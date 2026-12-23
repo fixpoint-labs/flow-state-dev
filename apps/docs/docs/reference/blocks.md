@@ -129,7 +129,7 @@ A block needs a non-empty `name`, or building throws `Cannot build "<kind>" bloc
 | `connectInput` | `(input, ctx) => nextInput` | none | handler, generator, evaluator, router | Runs before the input check, and `inputSchema` then checks its result. On a sequencer it is a method. |
 | `activeStatusMessage` | `string` or `(input, ctx) => string` | none | all | Calls `ctx.emit.status(message)` when the block starts. A sequencer's function receives the sequencer's `ctx`. |
 | `container` | `{ component?, label?, metadata? }` | none | **read only on sequencer and router** | Wraps the block's items in a `container` item. `label` and `metadata` may be functions of the input. A handler, generator or evaluator that sets it emits none. |
-| `uses` | capability list; an entry may be `(ctx) => CapabilityRef[]` | none | all | Installs capabilities. `context`, `tools`, `controlTools`, `history`, `model`, `providerOptions` or `caching` from one throws at build on any kind but a generator (`<key> is only valid on generator blocks.`), and `sequencerStateSchema` on any kind but a sequencer. [Capabilities](./capabilities.md) |
+| `uses` | mixin list; an entry may be `(ctx) => MixinRef[]` | none | all | Installs mixins. `context`, `tools`, `controlTools`, `history`, `model`, `providerOptions` or `caching` from one throws at build on any kind but a generator (`<key> is only valid on generator blocks.`), and `sequencerStateSchema` on any kind but a sequencer. [Mixins](./mixins.md) |
 
 These fields apply to some kinds only.
 
@@ -139,7 +139,7 @@ These fields apply to some kinds only.
 | `rescue` | `RescueHandlerSpec[]` | none | handler, generator, evaluator, router | A recovery block. See [Errors](./errors.md#rescue). A sequencer uses the `.rescue()` method. |
 | `cacheable` | `true` or `BlockCacheableConfig` | off | handler, generator, router | Caches the block's result when it is a tool. See [Tools](./tools.md#caching-a-tools-result). |
 | `onCompleted`, `onErrored` | hooks | none | handler, generator, evaluator, router | See [Errors](./errors.md#oncompleted-and-onerrored). A sequencer has neither. |
-| `resources` | map | none | handler, generator, evaluator, router | Resources the block declares. They reach the flow without being repeated there. Resources from capabilities in a sequencer's `uses` reach the flow. |
+| `resources` | map | none | handler, generator, evaluator, router | Resources the block declares. They reach the flow without being repeated there. Resources from mixins in a sequencer's `uses` reach the flow. |
 | `requestStateSchema`, `sessionStateSchema`, `userStateSchema`, `orgStateSchema` | Zod | none | handler, generator, evaluator, router | Type `ctx.request.state`, `ctx.session.state`, `ctx.user.state` and `ctx.org.state`. They type the handles. What is stored comes from the flow's own state schemas, and from [blocks that declare the same field](./flows.md#state-a-block-declares). |
 | `sequencerStateSchema` | Zod object | none | handler, generator, evaluator, router | What the block expects of `ctx.sequencer`. Merged into the nearest sequencer's state when that sequencer is built. |
 | `parentInputSchema` | Zod | none | handler and evaluator only | Types `ctx.parent.input`. It is not checked at run time. |
@@ -151,12 +151,12 @@ These fields apply to some kinds only.
 | Kind | Required |
 |---|---|
 | handler | `name` (non-empty) and `execute`. Both schemas are optional. |
-| generator | `name`, `prompt`, and `model` unless a capability in `uses` supplies one. |
+| generator | `name`, `prompt`, and `model` unless a mixin in `uses` supplies one. |
 | evaluator | `name`, `model`, `questions`. |
 | sequencer | `name`. |
 | router | `name`, `routes`, `execute`. |
 
-A handler with no `execute` throws `Cannot build "<name>" (handler) without an execute function`. A generator with no model, on the block or from a capability, throws ``Generator "<name>" requires a model. Set one on the block or via a capability that contributes `model`.``
+A handler with no `execute` throws `Cannot build "<name>" (handler) without an execute function`. A generator with no model, on the block or from a mixin, throws ``Generator "<name>" requires a model. Set one on the block or via a mixin that contributes `model`.``
 
 ## Options per kind
 
@@ -172,7 +172,7 @@ A handler is the kind that runs code. It accepts every field above.
 
 ### Generator
 
-[Generators](./generators.md) lists every generator option with its type and default, and the build-time refusals for an output schema. A generator needs a `prompt`, and a `model` unless a capability in `uses` supplies one. With no `outputSchema` it returns text, and its output schema is `z.string()`. It takes no `parentInputSchema`.
+[Generators](./generators.md) lists every generator option with its type and default, and the build-time refusals for an output schema. A generator needs a `prompt`, and a `model` unless a mixin in `uses` supplies one. With no `outputSchema` it returns text, and its output schema is `z.string()`. It takes no `parentInputSchema`.
 
 ### Evaluator
 
@@ -180,7 +180,7 @@ An evaluator asks an evaluation model typed questions about one state and return
 
 | Field | Type | Default | What it does |
 |---|---|---|---|
-| `model` | a model string or an evaluation model instance | required | A string resolves at the first run through the app's model resolver's `resolveEvaluationModel` hook. An intent, an array, a `selectModel` function and a model from a capability are refused. |
+| `model` | a model string or an evaluation model instance | required | A string resolves at the first run through the app's model resolver's `resolveEvaluationModel` hook. An intent, an array, a `selectModel` function and a model from a mixin are refused. |
 | `questions` | map of id to `choice`, `score` or `boolean`, or `(input, ctx) => map` | required | The ids become the keys of `answers`. |
 | `state` | `(input, ctx) => string \| array \| plain object` | the block's input | What the model reads. |
 
@@ -219,7 +219,7 @@ The output schema is a type only. Answers are not checked against it at run time
 | `inputSchema` | Zod | the first step's `inputSchema` when a first step is added; otherwise `z.any()` | |
 | `outputSchema` | Zod | none | Checked against the returned value after the last step, on any exit (tail, `exitIf`, rescue). Failure throws `SequencerOutputSchemaError`. Left off, nothing is checked. |
 | `stateSchema` | Zod object | none | Sequencer state: `ctx.sequencer`, and `ctx.self` in the sequencer's own callbacks. See [Sequencer state](#sequencer-state). |
-| `uses` | capability list | none | |
+| `uses` | mixin list | none | |
 | `durable` | `boolean` | `true` | Writes a checkpoint of the sequencer's state at each step boundary. See [Pause, resume and replay](./durable-execution.md#sequencer-checkpoints). |
 | `transient` | `boolean` | `false` | As above. |
 | `activeStatusMessage` | string or `(input, ctx) => string` | none | |
@@ -327,14 +327,14 @@ A block that declares a `stateSchema` has state of its own. A sequencer's `state
 
 | Handle | Points to | Declared with | `undefined` when |
 |---|---|---|---|
-| `ctx.self` | This block's own state | `stateSchema` on the block, or one a capability in `uses` contributes | The block and its capabilities declare no state. |
+| `ctx.self` | This block's own state | `stateSchema` on the block, or one a mixin in `uses` contributes | The block and its mixins declare no state. |
 | `ctx.parent` | The immediate parent: `name`, `kind` and `input` always, plus its state operations when it has state | `parentStateSchema` (types only), and `parentInputSchema` for `.input` (handler and evaluator only) | The block is the outermost block of the run. The state operations are absent, not throwing, when the parent declares no `stateSchema`. |
 | `ctx.sequencer` | The nearest enclosing sequencer that declares a `stateSchema`, including the block itself when it is that sequencer | `sequencerStateSchema` on the block, `stateSchema` on the sequencer | No enclosing sequencer has state. |
 | `ctx.targets.<name>`, `ctx.getTarget<T>(name)` | A named block | `targetStateSchemas` (types only) | No block of that name is in scope. See [State targets](#state-targets-and-parents). |
 
-A capability can contribute `stateSchema`, `sequencerStateSchema` and `targetStateSchemas`. A block's own state lives in memory for one run, and a block that is not a sequencer loses it at a suspend. A sequencer's `stateSchema` state is checkpointed and restored on resume: see [Pause, resume and replay](./durable-execution.md). It cannot declare `ctx.parent`: the capability preset has no `parentStateSchema` or `parentInputSchema`.
+A mixin can contribute `stateSchema`, `sequencerStateSchema` and `targetStateSchemas`. A block's own state lives in memory for one run, and a block that is not a sequencer loses it at a suspend. A sequencer's `stateSchema` state is checkpointed and restored on resume: see [Pause, resume and replay](./durable-execution.md). It cannot declare `ctx.parent`: the mixin preset has no `parentStateSchema` or `parentInputSchema`.
 
-Two sources that contribute the same `ctx.self` field, two capabilities or a capability and the block's own `stateSchema`, must use the same schema object. Otherwise building throws `Own-state conflict (<where>): field "<key>" is declared by two sources with different schema references. Two contributors to the same ctx.self field must share the schema definition (reference one constant) or use distinct field names.` Both sides must be `z.object()`. Targets with one name and different schemas throw `Target conflict in capability "<cap>" (<source>): "<name>" is declared with different schema references`.
+Two sources that contribute the same `ctx.self` field, two mixins or a mixin and the block's own `stateSchema`, must use the same schema object. Otherwise building throws `Own-state conflict (<where>): field "<key>" is declared by two sources with different schema references. Two contributors to the same ctx.self field must share the schema definition (reference one constant) or use distinct field names.` Both sides must be `z.object()`. Targets with one name and different schemas throw `Target conflict in mixin "<cap>" (<source>): "<name>" is declared with different schema references`.
 
 ### The state reference
 
@@ -363,7 +363,7 @@ In a sequencer's own callbacks, `ctx.sequencer.state` is typed from its `stateSc
 | Rule | Detail |
 |---|---|
 | Child requirements merge in | A child's `sequencerStateSchema` is merged into the nearest sequencer that has a `stateSchema`, when that sequencer is built. It passes through a sequencer with no state, through a router's routes and through block-level rescue handlers. A field the sequencer lacks is added to its state. If the child's schema for that field does not accept `undefined`, the added field is made optional. A shared field must agree in kind. |
-| From a capability | A capability's `sequencerStateSchema` is installed on the sequencer that uses it, and conflicts the same way. |
+| From a mixin | A mixin's `sequencerStateSchema` is installed on the sequencer that uses it, and conflicts the same way. |
 | Nesting | `ctx.sequencer` resolves to the nearest enclosing sequencer with state. A nested sequencer with no `stateSchema` is skipped. |
 
 In the example, `cleanMessage` writes `trimmedChars` and `escalate` reads it. Both ask for it through `sequencerStateSchema`, and `handleTicket` declares it. `escalate` is a route of `pickReplier`, so its requirement passes through the router. If `handleTicket` declared `trimmedChars` as a string, building throws `SequencerSchemaMismatchError`, see [Errors](./errors.md#router-target-and-sequencer-state-errors).

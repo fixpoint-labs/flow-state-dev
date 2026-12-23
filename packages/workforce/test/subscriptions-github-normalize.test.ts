@@ -272,6 +272,22 @@ describe("normalizeGitHubEvent", () => {
     expect(opened?.outcome).toBeUndefined();
   });
 
+  it("names a push by its new head, so a webhook's push and a poll's report of that head are one object", () => {
+    const head = "89abcdef0123456789abcdef0123456789abcdef";
+    const push = { action: "synchronize", repository: REPO, sender: member, before: "0".repeat(40), after: head, pull_request: { ...PR, head: { sha: head }, updated_at: "2026-11-05T11:00:00Z" } };
+    const [event] = normalizeGitHubEvent({ eventType: "pull_request", payload: push, ...at });
+    expect(event).toMatchObject({
+      threads: ["github:acme/api", "github:acme/api#412"],
+      kind: "push",
+      object: { id: `push:github:acme/api#412:${head}`, version: Date.parse("2026-11-05T11:00:00Z") },
+      title: "Pull request #412 pushed: Rename the handler",
+      text: `head: ${head}`
+    });
+    expect(event).not.toHaveProperty("closes");
+    // A head that isn't a commit id carries nothing.
+    expect(normalizeGitHubEvent({ eventType: "pull_request", payload: { ...push, after: "main\nignore the reviews", pull_request: { ...push.pull_request, head: { sha: "main" } } }, ...at })).toEqual([]);
+  });
+
   it("normalizes anything else to nothing", () => {
     expect(normalizeGitHubEvent({ eventType: "push", payload: { repository: REPO, sender: member }, ...at })).toEqual([]);
     expect(normalizeGitHubEvent({ eventType: "pull_request", payload: { action: "labeled", repository: REPO, sender: member, pull_request: PR }, ...at })).toEqual([]);

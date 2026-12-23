@@ -35,7 +35,7 @@ flowchart TD
   at every host that hands an integration's check to `harnessReadiness`.
 - **Locks in:** the public names `HarnessReadiness`, `HarnessReadinessCheck`,
   `checkClaudeCodeReadiness`, `checkCodexReadiness`, `checkCursorReadiness`,
-  `harnessReadiness`, `harnessReadinessAction`, `harnessReadinessCapability`,
+  `harnessReadiness`, `harnessReadinessAction`, `harnessReadinessMixin`,
   `formatHarnessReadiness`.
 - **If wrong, it costs:** a move of two types and three import lines per integration.
 
@@ -57,7 +57,7 @@ flowchart TD
   not a resource collection. Two server processes each read their own machine.
 - **E5 · One formatter.** `formatHarnessReadiness(rows)` makes the start log's table and the
   coordinator's context text, so they never disagree.
-- **E6 · The coordinator's context is a capability a host opts into** (ER-2, FIX-2268): no
+- **E6 · The coordinator's context is a mixin a host opts into** (ER-2, FIX-2268): no
   generator default changes, and a host that leaves it off sees no difference.
 - **E7 · The remedy is a sentence, separate from the reason.** `reason` says what is wrong
   ("no `CODEX_API_KEY` and `codex login status` says not logged in"), `remedy` what to do

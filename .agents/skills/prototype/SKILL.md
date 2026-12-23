@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: Build a throwaway prototype to flesh out an FSD design — either a runnable flow harness in apps/kitchen-sink for block/pattern/capability/state-machine questions, or several radically different UI variants on a single route for devtool or renderer questions. Use when the user wants to prototype, sanity-check a block shape, mock up a UI, explore design options, or says "prototype this", "let me play with it", "try a few designs".
+description: Build a throwaway prototype to flesh out an FSD design — either a runnable flow harness in apps/kitchen-sink for block/pattern/mixin/state-machine questions, or several radically different UI variants on a single route for devtool or renderer questions. Use when the user wants to prototype, sanity-check a block shape, mock up a UI, explore design options, or says "prototype this", "let me play with it", "try a few designs".
 ---
 
 # Prototype
@@ -11,7 +11,7 @@ A prototype is **throwaway code that answers a question**. The question decides 
 
 Identify which question is being answered — from the user's prompt, the surrounding code, or by asking if the user is around:
 
-- **"Does this block / pattern / capability / state shape feel right?"** → [LOGIC.md](LOGIC.md). Build a throwaway flow in `apps/kitchen-sink/flows/_prototypes/<name>/` whose action drives the candidate construct through cases that are hard to reason about on paper. Inspect the NDJSON stream from `fsdev run` to see every state change and item emitted.
+- **"Does this block / pattern / mixin / state shape feel right?"** → [LOGIC.md](LOGIC.md). Build a throwaway flow in `apps/kitchen-sink/flows/_prototypes/<name>/` whose action drives the candidate construct through cases that are hard to reason about on paper. Inspect the NDJSON stream from `fsdev run` to see every state change and item emitted.
 - **"What should this look like?"** → [UI.md](UI.md). Generate several radically different UI variants on a single route (devtool, kitchen-sink page, or item-type renderer), switchable via a `?variant=` URL param and a floating bottom bar.
 
 **Not this skill — two neighbours, told apart by who reads the answer.** A prototype is *yours*: you're undecided, you build to learn, and the only durable output is the answer. This file's "Rules that apply to both" governs the throwaway code in all three cases; what differs is the contract.
@@ -27,7 +27,7 @@ The practical tell: a spec POC has to be runnable by someone who isn't you, and 
 
 **The fourth row is on a different axis.** The first three all answer a question by *building* something; `adhd` builds nothing and generates the candidate set instead. If you can name what you'd build, you're in the first three. If you can't — or everything you can name feels like the same idea — diverge first, then build the survivor.
 
-The two branches produce very different artifacts — getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code: a new block / pattern / capability / scope-shape question → logic; a renderer / devtool / kitchen-sink page question → UI. State the assumption at the top of the prototype.
+The two branches produce very different artifacts — getting this wrong wastes the whole prototype. If the question is genuinely ambiguous and the user isn't reachable, default to whichever branch better matches the surrounding code: a new block / pattern / mixin / scope-shape question → logic; a renderer / devtool / kitchen-sink page question → UI. State the assumption at the top of the prototype.
 
 ## Rules that apply to both
 
@@ -39,7 +39,7 @@ The two branches produce very different artifacts — getting this wrong wastes 
 3. **No persistence by default.** Use the in-memory store. Seed session state via `--seed-session` if the question depends on starting state. Reach for `@flow-state-dev/store-sqlite` only when the question is specifically about persistence semantics — and label the database file `PROTOTYPE-wipe-me.sqlite`.
 4. **Skip the polish.** No vitest specs, no error handling beyond what makes the prototype runnable, no abstractions. Prototypes that grow specs aren't prototypes any more — they're code, and they need to go through `tdd` instead.
 5. **Surface the state.** For logic: every `fsdev run` invocation produces NDJSON on stdout — that *is* the state surface. Don't pretty-print or filter; let the user read the full stream. For UI: render the full relevant state inside the variant (real data shape, real cardinality), or print it in a debug panel during prototyping.
-6. **Keep the candidate module portable.** The piece that's actually answering the question — the candidate block, pattern, capability, or state model — should be importable from somewhere that could one day become a real package location. The kitchen-sink flow / variant component is the throwaway shell; the underlying construct is the bit worth keeping if the answer is "yes, ship it."
+6. **Keep the candidate module portable.** The piece that's actually answering the question — the candidate block, pattern, mixin, or state model — should be importable from somewhere that could one day become a real package location. The kitchen-sink flow / variant component is the throwaway shell; the underlying construct is the bit worth keeping if the answer is "yes, ship it."
 7. **Delete or absorb when done.** When the prototype has answered its question, either delete it or fold the validated decision into the real code. Don't leave it under `_prototypes/` rotting; that directory must stay genuinely temporary.
 
 ## When done

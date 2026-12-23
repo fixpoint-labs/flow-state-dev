@@ -15,7 +15,7 @@
  * Four verbs over both: `listRoutines`, `saveRoutine`, `pauseRoutine` (one
  * `paused` flag) and `deleteRoutine`. The user reaches them on the roster
  * flow, and reaches every routine of theirs; a worker reaches them as tools
- * (`createRoutinesCapability`), and reaches only the routines that act through it (a clock
+ * (`createRoutinesMixin`), and reaches only the routines that act through it (a clock
  * routine it files, an event routine it hears), else `not_yours`.
  *
  * A routine the app declares (`routines.declared`) is seeded into each user's
@@ -24,9 +24,9 @@
  * or changed. The config owns its settings: the user may pause it, and save and
  * delete refuse naming why. A seed keeps a pause.
  */
-import { defineCapability, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { deepEqual, updateStateWith, type UpdateStateRunner } from "@flow-state-dev/core/helpers";
-import { retryOnConflict } from "../projects/cas-retry";
+import { retryOnConflict } from "@flow-state-dev/core/helpers";
 import type { ActionConfig, BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { ScheduleIndex } from "@flow-state-dev/scheduled";
 import { z } from "zod";
@@ -149,7 +149,7 @@ export interface RoutinesOptions {
   /**
    * A schedule index (a polling or BullMQ one) to mirror every clock routine
    * into, for a tick to find due schedules. Omitted, the host's own cron POSTs to
-   * each schedule's dispatch endpoint. The routines capability a worker flow uses mirrors into it too.
+   * each schedule's dispatch endpoint. The routines mixin a worker flow uses mirrors into it too.
    */
   readonly index?: ScheduleIndex;
   /** The providers an event routine may follow a thread on. Omitted, none. */
@@ -776,7 +776,7 @@ function workerCaller(ctx: BlockContext): Caller | { refused: string } {
  * when a verb runs.
  */
 export function workerRoutineVerbs(installation: WorkerInstallation) {
-  // One set per installation: a flow that declares the verbs and the capability declares one collection.
+  // One set per installation: a flow that declares the verbs and the mixin declares one collection.
   const known = workerVerbsByInstallation.get(installation);
   if (known !== undefined) return known;
   const built = buildWorkerRoutineVerbs(installation);
@@ -785,7 +785,7 @@ export function workerRoutineVerbs(installation: WorkerInstallation) {
 }
 
 const workerVerbsByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildWorkerRoutineVerbs>>();
-const capabilityByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesCapability>>();
+const mixinByInstallation = new WeakMap<WorkerInstallation, ReturnType<typeof buildRoutinesMixin>>();
 
 function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
   // The poll schedules are declared whether or not the app polls: a worker flow is built before `hireWorkforce` says.
@@ -824,18 +824,18 @@ function buildWorkerRoutineVerbs(installation: WorkerInstallation) {
  *
  * @param installation The installation whose `hireWorkforce` sets the routines.
  */
-export function createRoutinesCapability(installation: WorkerInstallation) {
-  const known = capabilityByInstallation.get(installation);
+export function createRoutinesMixin(installation: WorkerInstallation) {
+  const known = mixinByInstallation.get(installation);
   if (known !== undefined) return known;
-  const built = buildRoutinesCapability(installation);
-  capabilityByInstallation.set(installation, built);
+  const built = buildRoutinesMixin(installation);
+  mixinByInstallation.set(installation, built);
   return built;
 }
 
-function buildRoutinesCapability(installation: WorkerInstallation) {
+function buildRoutinesMixin(installation: WorkerInstallation) {
   const verbs = workerRoutineVerbs(installation);
   const tools = [verbs.listRoutines, verbs.saveRoutine, verbs.pauseRoutine, verbs.deleteRoutine];
-  return defineCapability({
+  return defineMixin({
     name: "routines",
     resources: verbs.resources,
     presets: {

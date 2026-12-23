@@ -31,7 +31,7 @@ describe("a run's question holds its task", () => {
       expect(first.result.error, messageOf(first.result.error)).toBeUndefined();
       const held = await lab.row(ledger, id, partition);
       // Held on the run's question: still this attempt's, with no lease, and not settled.
-      expect(held).toMatchObject({ status: "in_progress", attempts: 1 });
+      expect(held).toMatchObject({ status: "waiting", attempts: 1 });
       expect(held.leaseUntil ?? undefined).toBeUndefined();
       expect(openOwnHolds(held).map((hold) => [hold.ask.kind, hold.ask.prompt])).toEqual([["question", "which branch should I read?"]]);
 
@@ -51,7 +51,7 @@ describe("a run's question holds its task", () => {
       const marker = (prompt: string) => /ASK: (\S+)/.exec(prompt)?.[1];
       expect(marker(lab.seen[1]!.prompt)).not.toBe(marker(lab.seen[0]!.prompt));
       const done = await lab.row(ledger, id, partition);
-      expect(done).toMatchObject({ status: "completed", attempts: 1 });
+      expect(done).toMatchObject({ status: "done", attempts: 1 });
     }, 60_000);
   }
 
@@ -66,7 +66,7 @@ describe("a run's question holds its task", () => {
     await lab.act("answer", { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", answer: "main" });
     await lab.runAttempt(CONVERSATIONS, "t1", "conv-a");
     const again = await lab.row(CONVERSATIONS, "t1", "conv-a");
-    expect(again).toMatchObject({ status: "in_progress", attempts: 1 });
+    expect(again).toMatchObject({ status: "waiting", attempts: 1 });
     expect(openOwnHolds(again).map((hold) => hold.ask.prompt)).toEqual(["and which package?"]);
 
     await lab.act("answer", { ledgerId: CONVERSATIONS, partition: "conv-a", id: "t1", answer: "storefront" });
@@ -81,7 +81,7 @@ describe("a run's question holds its task", () => {
     expect(new Set(markers).size).toBe(3);
     // No run is handed the same prompt twice.
     expect(new Set(lab.seen.map((run) => run.prompt)).size).toBe(3);
-    expect(await lab.row(CONVERSATIONS, "t1", "conv-a")).toMatchObject({ status: "completed", attempts: 1 });
+    expect(await lab.row(CONVERSATIONS, "t1", "conv-a")).toMatchObject({ status: "done", attempts: 1 });
   }, 60_000);
 
   it("the answer's run in the asking run's own request (an inline drain) has a marker of its own, and completes", async () => {
@@ -99,7 +99,7 @@ describe("a run's question holds its task", () => {
     expect(marker(lab.seen[1]!.prompt)).not.toBe(marker(lab.seen[0]!.prompt));
     const done = await lab.row(CONVERSATIONS, "t1", "conv-a");
     expect(openOwnHolds(done)).toEqual([]);
-    expect(done).toMatchObject({ status: "completed", attempts: 1 });
+    expect(done).toMatchObject({ status: "done", attempts: 1 });
   }, 60_000);
 
   it("cancelled while it waits: no further run starts, and the work its run committed stays on its branch", async () => {

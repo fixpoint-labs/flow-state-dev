@@ -20,8 +20,11 @@
  * Fixture: GOAL_FIXTURE=<file in fixtures/> (default `default.json`)
  * Stores: GOAL_STORES=sqlite,postgres (default both)
  * Attempts: GOAL_ATTEMPTS=<n> fresh hosts per store until em's first turn files (default 3)
- * Controls: GOAL_CONTROL=topic-off, applied as a scratch patch as this process
- *   loads its modules (`goals/lib/module-patch.mts`).
+ * Controls: GOAL_CONTROL=topic-off, declared on the goal with its patch, which
+ *   the goal DSL applies as this process loads its modules.
+ *
+ * Built on the goal DSL: two `.it(...)` legs, the static sweep and the run per
+ * store. A failure's tag is goal.md's assertion, `:<store>` for a store's.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,13 +46,13 @@ import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { codingBoardViewRef } from "@flow-state-dev/harness-manager/browser";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
   workerMessagesResources,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { conversationBoardViewRef, inboxViewRef, sessionTurnsViewRef } from "@flow-state-dev/workforce/browser";
@@ -63,8 +66,6 @@ import {
   goalTmpDir,
   keysServing,
   loadFixture,
-  runGoal,
-  runPatchedGoal,
   silentLogger,
   sleep,
   stripIntentOverrides,
@@ -72,11 +73,11 @@ import {
   type ModulePatch,
   workforceFolders,
 } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 stripIntentOverrides();
 
 const SCRATCH = goalTmpDir("boards-per-session");
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 
 /** Each control swaps one rule for the wrong one, and must fail the assertion goal.md names. */
 const CONTROLS: Record<string, ModulePatch[]> = {
@@ -89,13 +90,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     }
   ]
 };
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL ${JSON.stringify(CONTROL)}; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: CONTROLS[CONTROL]!, scratch: SCRATCH, label: `control ${CONTROL}:` }).status);
-}
 
 const fixture = z.object({ ask: z.string().min(1), subTask: z.string().min(1) }).parse(loadFixture(import.meta.url, process.env.GOAL_FIXTURE ?? "default.json"));
 const STORES = (process.env.GOAL_STORES ?? "sqlite,postgres").split(",").map((s) => s.trim()).filter(Boolean) as Array<"sqlite" | "postgres">;
@@ -160,28 +154,26 @@ const TREE = workforceTree(WORKERS);
 function buildHost(stores: StoreAdapter): FlowState {
   const doorInput = z.object({ message: z.string() });
 
-  const builderFlow = (installation: WorkerInstallation) => {
-    const board = defineSessionBoard({ installation, flowKind: "builder" });
+  const builderFlow = (installation: WorkerInstallation, taskBoard: WorkerTaskBoard) => {
     const turn = handler({
       name: "boards-per-session-builder-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
-      resources: { ...installation.resources, ...board.resources },
+      resources: { ...installation.resources },
       execute: async (_input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         // This session's own board: the sub-task goes here, never on the conversation's.
-        const own = await board.board.resolver(ctx as never);
-        if (own === undefined) throw new Error("coder's task session has no board of its own");
+        const own = await taskBoard.tasks(ctx);
         if (own.list().length > 0) return "The CSV export is built, and its tests pass.";
         await own.createTask({ goal: fixture.subTask, assignee: TESTER });
         return "Built it; its tests are filed.";
       }
     });
-    return defineFlow({
+    return {
       kind: "builder",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-      resources: { ...installation.resources, ...board.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       request: {
         hooks: { requestStarted: [handler({
           name: "boards-per-session-builder-worker",
@@ -191,11 +183,11 @@ function buildHost(stores: StoreAdapter): FlowState {
           execute: async (_input, ctx) => ({ worker: (await installation.resolveWorker(ctx, "builder")).id })
         })] }
       },
-      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-      views: { ...board.views },
-      internal: { actions: board.entries(turn as never) },
-      task: { actions: { work: workerTaskEntry({ name: "boards-per-session-builder-task", turn: turn as never }) } }
-    } as never);
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn as never,
+      onTaskSettled: turn as never,
+      onTaskReceived: workerTaskEntry({ name: "boards-per-session-builder-task", turn: turn as never })
+    };
   };
 
   const testerFlow = (installation: WorkerInstallation) => {
@@ -219,7 +211,7 @@ function buildHost(stores: StoreAdapter): FlowState {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: turn, userMessage: (i: { message: string }) => i.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "tester", turn: messageTurn }) } },
-      task: { actions: { work: workerTaskEntry({ name: "boards-per-session-tester-task", turn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "boards-per-session-tester-task", turn }) } }
     } as never);
   };
 
@@ -236,7 +228,7 @@ function buildHost(stores: StoreAdapter): FlowState {
     fill: {
       [harnesses.slots.harnesses]: [coder],
       [workforce.slots.workerFlows]: {
-        builder: workerFlow(builderFlow, { roles: ["contributor", "manager"] }),
+        builder: workerFlow(builderFlow),
         tester: workerFlow(testerFlow, { roles: ["contributor"] })
       }
     },
@@ -254,8 +246,8 @@ function buildHost(stores: StoreAdapter): FlowState {
 
 let postgres: RunningPostgres | undefined;
 
-async function storesFor(name: "sqlite" | "postgres", attempt: number): Promise<StoreAdapter> {
-  if (name === "sqlite") return sqliteStores({ filename: join(SCRATCH, `${RUN_STAMP}-${CONTROL || "plain"}-${attempt}.db`) });
+async function storesFor(name: "sqlite" | "postgres", attempt: number, control: string): Promise<StoreAdapter> {
+  if (name === "sqlite") return sqliteStores({ filename: join(SCRATCH, `${RUN_STAMP}-${control || "plain"}-${attempt}.db`) });
   postgres ??= await startPostgres({ slug: "boards-per-session" });
   await postgres.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
   return postgresStores({ connectionString: postgres.url });
@@ -282,12 +274,13 @@ function firstShown<T>(seen: Seen<T>, rowsOf: (value: T) => readonly BoardRow[],
   return undefined;
 }
 
-type Leg = { failures: string[]; evidence: string; filed: boolean };
+/** One attempt's failures, as `[tag, detail]`: only the last attempt's are recorded. */
+type Leg = { failures: Array<[string, string]>; evidence: string; filed: boolean };
 
-async function runLeg(name: "sqlite" | "postgres", attempt: number): Promise<Leg> {
+async function runLeg(name: "sqlite" | "postgres", attempt: number, control: string): Promise<Leg> {
   const tag = (assertion: string) => `${assertion}:${name}`;
-  const failures: string[] = [];
-  const state = buildHost(await storesFor(name, attempt));
+  const failures: Array<[string, string]> = [];
+  const state = buildHost(await storesFor(name, attempt, control));
   const runtime = await state.getRuntime();
   const handle: ServeHandle = await serve(await state.getRouter(), { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
   const base = `http://127.0.0.1:${handle.port}`;
@@ -333,7 +326,7 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number): Promise<Leg
     const emTask = panel.find((row) => row.assignee === CODER);
     // Whether em's first turn filed at all: a model miss, retried, not a board's fault.
     if (emTask === undefined) {
-      failures.push(`${tag("em-filed")} · em's turn filed no task for ${CODER}; the TASKS panel shows ${show(panel)}`);
+      failures.push([tag("em-filed"), `em's turn filed no task for ${CODER}; the TASKS panel shows ${show(panel)}`]);
       return { failures, evidence: "", filed: false };
     }
 
@@ -341,7 +334,7 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number): Promise<Leg
     const rowsOf = (value: { tasks: BoardRow[] }) => value.tasks;
     const task = firstShown(tasksBoard.seen, rowsOf, (row) => row.id === emTask.id && row.boardRef === `${launch}.tasks`);
     if (task === undefined || task.row.createdAt === null || task.at - task.row.createdAt > SHOWN_WITHIN_MS) {
-      failures.push(`${tag("task-shown")} · wanted em's task on the Tasks board within ${SHOWN_WITHIN_MS} ms of its filing; ${task === undefined ? "never shown" : `shown ${task.at - (task.row.createdAt ?? 0)} ms after`}`);
+      failures.push([tag("task-shown"), `wanted em's task on the Tasks board within ${SHOWN_WITHIN_MS} ms of its filing; ${task === undefined ? "never shown" : `shown ${task.at - (task.row.createdAt ?? 0)} ms after`}`]);
     }
 
     // late-subtask-shown: coder's sub-task, on the board of a session made after the board opened, within 2 s.
@@ -353,24 +346,25 @@ async function runLeg(name: "sqlite" | "postgres", attempt: number): Promise<Leg
     }
     if (sub === undefined || sub.row.createdAt === null || sub.at - sub.row.createdAt > SHOWN_WITHIN_MS) {
       const stored = everyRow.find((row) => row.assignee === TESTER);
-      failures.push(
-        `${tag("late-subtask-shown")} · wanted coder's sub-task on the Tasks board within ${SHOWN_WITHIN_MS} ms of its filing; ` +
+      failures.push([
+        tag("late-subtask-shown"),
+        `wanted coder's sub-task on the Tasks board within ${SHOWN_WITHIN_MS} ms of its filing; ` +
           `${sub === undefined ? `never shown (a fresh read holds ${show(stored === undefined ? null : { id: stored.id, board: stored.boardRef })})` : `shown ${sub.at - (sub.row.createdAt ?? 0)} ms after`}`
-      );
+      ]);
     } else if (subSession === undefined || subSession.id === launch || subSession.createdAt <= boardOpenedAt) {
-      failures.push(`${tag("late-subtask-shown")} · the sub-task's board is ${show(subSession)}, not a session made after the board opened at ${boardOpenedAt}`);
+      failures.push([tag("late-subtask-shown"), `the sub-task's board is ${show(subSession)}, not a session made after the board opened at ${boardOpenedAt}`]);
     }
 
     // same-task-on-every-screen: the Tasks board (and the Inbox, its one answer), the TASKS panel and the coding board.
     const onBoard = everyRow.some((row) => row.id === emTask.id);
     const onCoding = coding.some((row) => row.id === emTask.id);
-    if (!onBoard || !onCoding) failures.push(`${tag("same-task-on-every-screen")} · task ${emTask.id}: Tasks board ${onBoard}, TASKS panel true, coding board ${onCoding}`);
+    if (!onBoard || !onCoding) failures.push([tag("same-task-on-every-screen"), `task ${emTask.id}: Tasks board ${onBoard}, TASKS panel true, coding board ${onCoding}`]);
 
     // settled-once: the task completed, and em's turn after its ending started exactly once.
     const turns = (await person.view(sessionTurnsViewRef(), { sessionId: launch })).value;
     const after = emTask.completedAt === undefined ? [] : turns.filter((turn) => turn.startedAt >= emTask.completedAt!);
-    if (emTask.status !== "completed" || after.length !== 1) {
-      failures.push(`${tag("settled-once")} · wanted the task completed and one turn of em's after it; task ${show(emTask)}, turns ${show(turns.map((t) => [t.action, t.startedAt]))}`);
+    if (emTask.status !== "done" || after.length !== 1) {
+      failures.push([tag("settled-once"), `wanted the task completed and one turn of em's after it; task ${show(emTask)}, turns ${show(turns.map((t) => [t.action, t.startedAt]))}`]);
     }
 
     const evidence =
@@ -402,47 +396,59 @@ function filesMatching(dirs: readonly string[], pattern: RegExp): string[] {
   return dirs.flatMap(sourcesUnder).filter((file) => pattern.test(readFileSync(join(REPO_ROOT, file), "utf8")));
 }
 
-function staticSweep(failures: string[], tell: { over<T>(name: string, list: T[], options?: { emptyIs: string }): T[] }): string {
-  const boardSources = ["packages/orchestration/src/tasks", "packages/orchestration/src/task-board", "packages/workforce/src/conversation-board/ledger.ts", "packages/workforce/src/conversation-board/plan.ts"];
-  tell.over("no-partition-left · board sources read", boardSources.flatMap(sourcesUnder));
+function staticSweep({ fail, over }: Pick<LegContext, "fail" | "over">): string {
+  const boardSources = ["packages/orchestration/src/tasks", "packages/orchestration/src/task-board", "packages/workforce/src/conversation-board/ledger.ts"];
+  over("no-partition-left · board sources read", boardSources.flatMap(sourcesUnder));
   // A declaration names it as a key; the refusal that names it by its old name (BP-034) only reads it.
-  const declared = tell.over("no-partition-left · a board declaring partitionBy", filesMatching(boardSources, /\bpartitionBy\s*:/), { emptyIs: "the claim: no board declares a partition" });
-  const named = tell.over(
+  const declared = over("no-partition-left · a board declaring partitionBy", filesMatching(boardSources, /\bpartitionBy\s*:/), { emptyIs: "the claim: no board declares a partition" });
+  const named = over(
     "no-partition-left · the partition's helpers named in package source",
     filesMatching(["packages"].flatMap((p) => readdirSync(join(REPO_ROOT, p)).map((pkg) => `${p}/${pkg}/src`)), /\b(findTaskPartitions|boardAboveOf)\b/),
     { emptyIs: "the claim: the partition's helpers are gone" }
   );
-  const index = tell.over("no-partition-left · the byTaskId index in orchestration", filesMatching(["packages/orchestration/src"], /\bbyTaskId\b/), { emptyIs: "the claim: no task-id index" });
-  if (declared.length + named.length + index.length > 0) failures.push(`no-partition-left · ${show({ declared, named, index })}`);
+  const index = over("no-partition-left · the byTaskId index in orchestration", filesMatching(["packages/orchestration/src"], /\bbyTaskId\b/), { emptyIs: "the claim: no task-id index" });
+  if (declared.length + named.length + index.length > 0) fail("no-partition-left", `${show({ declared, named, index })}`);
 
   // A Shift Manager screen reads a board through a session: the board's session view.
-  tell.over("screens-read-across-sessions · Shift Manager sources read", sourcesUnder("packages/shift-manager/src"));
-  const throughSession = tell.over("screens-read-across-sessions · a board read through a session", filesMatching(["packages/shift-manager/src"], /\btaskListViewRef\b/), {
+  over("screens-read-across-sessions · Shift Manager sources read", sourcesUnder("packages/shift-manager/src"));
+  const throughSession = over("screens-read-across-sessions · a board read through a session", filesMatching(["packages/shift-manager/src"], /\btaskListViewRef\b/), {
     emptyIs: "the claim: no screen reads a board through a session"
   });
-  if (throughSession.length > 0) failures.push(`screens-read-across-sessions · ${throughSession.join(", ")} read a board through a session`);
+  if (throughSession.length > 0) fail("screens-read-across-sessions", `${throughSession.join(", ")} read a board through a session`);
   return `no partition left; no Shift Manager screen reads a board through a session`;
 }
 
 // ── the run ─────────────────────────────────────────────────────────────────
 
-await runGoal(async (failures, tell) => {
-  const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-  if (key === undefined) return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
-  const evidence: string[] = [staticSweep(failures, tell)];
-  try {
+await goal("sessions-reach › boards are per session", { model: MODEL, issue: "FIX-2946" })
+  .control("topic-off", {
+    patches: CONTROLS["topic-off"]!,
+    mustFail: STORES.map((name) => `late-subtask-shown:${name}`),
+    alsoRed: STORES.map((name) => `task-shown:${name}`)
+  })
+  .setup(({ defer }) => {
+    defer(() => postgres?.stop());
+    return {};
+  })
+  .it("no board keeps a partition, and no Shift Manager screen reads a board through a session", ({ fail, over, evidence }) => {
+    evidence(staticSweep({ fail, over }));
+  })
+  .it("per store, the task and the late sub-task show on every screen, and em's turn after the settle starts once", async ({ control, fail, evidence }) => {
+    const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
+    if (key === undefined) {
+      fail("blocked", `no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`);
+      return;
+    }
     for (const name of STORES) {
       let leg: Leg | undefined;
       for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-        leg = await runLeg(name, attempt);
+        leg = await runLeg(name, attempt, control);
         if (leg.filed) break;
         say(`${name} #${attempt}: em filed nothing; ${attempt < ATTEMPTS ? "again on a fresh host" : "no attempts left"}`);
       }
-      failures.push(...leg!.failures);
-      if (leg!.evidence !== "") evidence.push(leg!.evidence);
+      for (const [tag, detail] of leg!.failures) fail(tag, detail);
+      if (leg!.evidence !== "") evidence(leg!.evidence);
     }
-  } finally {
-    await postgres?.stop();
-  }
-  return { failures, evidence: `model ${MODEL}; ${evidence.join(" · ")}` };
-});
+    evidence(`model ${MODEL}`);
+  })
+  .run();

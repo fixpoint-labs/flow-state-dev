@@ -83,9 +83,9 @@ describe("FIX-1068: session-scoped dispatching boards", () => {
     const fileTask = handler({
       name: "file-task",
       inputSchema: z.object({ request: z.string() }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (input, ctx) => {
-        await ctx.cap.briefs.createTask({
+        await ctx.fns.briefs.createTask({
           goal: input.request,
           assignee: "brief",
           input: { request: input.request }
@@ -139,7 +139,7 @@ describe("FIX-1068: session-scoped dispatching boards", () => {
       "any"
     );
 
-    // Filed through the real action path, so the board capability is installed
+    // Filed through the real action path, so the board mixin is installed
     // the way it is at runtime rather than reached for off the root context.
     const filed = await runAction({
     orgId: DEFAULT_ORG_ID,

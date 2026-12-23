@@ -52,7 +52,7 @@ Written by `docs-writer` (sonnet), 5418 words. Scenario: The `support` flow: `ha
 - After the loop (review): the two review edits above merged, both kept. check-docs-page and lint-brand pass. 5351 words. Page sha256 be2622d4490e.
 
 - After the loop (Blocks depth pass): the Blocks page moved its mechanism here, the page that owns it: one entry: a `state_change` from block state has `scope: "block_instance"` and `blockInstanceId` (packages/engine/src/context/scope-emit.ts:19-27). The repeated visibility and storage halves were cut; `persistStateChanges` stays off the page, as this record decided earlier. A read-only fact check of the moved lines found two untrue claims across the receiving pages and eight lines that repeated or contradicted text already on a page; all were fixed. check-docs-page and lint-brand (parses as MDX) pass. 5360 words. Page sha256 607b309cfb9f.
-- After the loop (batch 6 depth passes): one sentence: a capability that sets `itemVisibility` is dropped for a block whose visibility is not among its values, and a block that sets none counts as `{ client: true, history: true }` (packages/core/src/blocks/internal/resolve-capabilities.ts:45-54). check-docs-page and lint-brand pass. 5390 words. Page sha256 1b77fa67af8e.
+- After the loop (batch 6 depth passes): one sentence: a mixin that sets `itemVisibility` is dropped for a block whose visibility is not among its values, and a block that sets none counts as `{ client: true, history: true }` (packages/core/src/blocks/internal/resolve-mixins.ts:45-54). check-docs-page and lint-brand pass. 5390 words. Page sha256 1b77fa67af8e.
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `showOrder` and `lookUpOrder` both read the order with one `findOrder` stand-in; `showOrder` emits the real status instead of a hard-coded `shipped`, and the inline order map is gone. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 5360 words. Page sha256 4f134990b90d.
 
@@ -61,6 +61,8 @@ Written by `docs-writer` (sonnet), 5418 words. Scenario: The `support` flow: `ha
 - After the security review (owner-approved): the order stand-ins take the caller. `findOrder(orderId, caller)` returns nothing and `refundOrder(orderId, caller)` throws for an order the caller may not see; blocks pass `ctx.session.identity`, a projected read hook passes `ctx.userId`/`ctx.orgId`. Examples that read `order.status` directly gained a not-found branch. The changed examples type-check against the real core types with only `src/lib/orders.ts` stubbed; dropping `caller` fails with TS2554. 5579 words. Page sha256 91c045938f7f.
 
 - After the release docs pass for 2026-12-07, page sha256 67a78a913286: exit 0.
+
+- After the mixins rename (capabilities became mixins), page sha256 153fa393671a: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
 
 ## 5 · Fact check
 
@@ -81,6 +83,8 @@ No untrue claim found.
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 67a78a913286): every line the pass added or changed was checked against packages/ by a read-only code reader, about 25 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 153fa393671a): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

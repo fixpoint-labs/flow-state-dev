@@ -1,12 +1,12 @@
 /**
  * MCP (Model Context Protocol) shorthand for the kitchen-sink app.
  *
- * Reads `LINEAR_MCP_API_KEY` from the environment and builds an MCP capability
+ * Reads `LINEAR_MCP_API_KEY` from the environment and builds an MCP mixin
  * with curated metadata. Apps needing additional servers import them inline.
  * Heavy lifting (client management, tool namespacing, filtering, guidance)
  * lives in `@flow-state-dev/tools/mcp`.
  */
-import { createMcpCapability, type MCPServerConfig } from "@flow-state-dev/tools/mcp";
+import { createMcpMixin, type MCPServerConfig } from "@flow-state-dev/tools/mcp";
 
 function resolveServers(): MCPServerConfig[] {
   const servers: MCPServerConfig[] = [];
@@ -35,6 +35,6 @@ function resolveServers(): MCPServerConfig[] {
 
 const servers = resolveServers();
 
-export const mcpCapability = servers.length > 0
-  ? createMcpCapability({ servers })
+export const mcpMixin = servers.length > 0
+  ? createMcpMixin({ servers })
   : null;

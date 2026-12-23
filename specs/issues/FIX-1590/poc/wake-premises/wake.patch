@@ -116,7 +116,7 @@ index 55d95e4d1..967bc24e5 100644
 --- a/packages/workforce/src/agent-worker-flow.ts
 +++ b/packages/workforce/src/agent-worker-flow.ts
 @@ -90,6 +90,7 @@ import {
- } from "./seat-capabilities";
+ } from "./seat-mixins";
  import { SEAT_DISCOVER_KEY } from "./seat-discovery";
  import { seatSkillSchema, workerConfigSchema } from "./worker-config";
 +import { channelNotifyInputSchema, type ChannelNotifyInput } from "./channel/channel-flow"; // POC FIX-1590

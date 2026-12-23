@@ -54,6 +54,8 @@ Written by `docs-writer` (sonnet), 8981 words. Scenario: The `support` app: one 
 
 - After the release docs pass for 2026-12-07, page sha256 154d31af8463: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 e43f81673be3: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b2d53408ac2a, and the 18 Reference row(s) pass 6 moved.
@@ -78,6 +80,8 @@ Final fact check of the page as it closed, sha256 f3d344b6c9df: 6 untrue, fixed 
 - Re-run after the review edit: each changed claim was read against the cited code by a code reader. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 154d31af8463): every line the pass added or changed was checked against packages/ by a read-only code reader, about 190 claims. 1 untrue, corrected on the page before commit: Cursor was said to report tool calls only; it also reports reasoning and lacks assistant messages (packages/cursor/src/agent.ts:962). Imprecise lines corrected too: the readiness row's `credential`, the `before-run-settings` refusal, `report` being `null` off the named row, and `CodexAgentAbortedError` carrying `sessionId`. Fixed. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 e43f81673be3): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 

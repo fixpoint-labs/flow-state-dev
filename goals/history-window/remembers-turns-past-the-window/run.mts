@@ -4,14 +4,17 @@
  * said before the window, and the model reads that summary instead of the turn.
  *
  * The flow is this goal's own: a chat whose answer generator installs core's
- * `historySummary` capability and runs its fold step first, on a real model,
+ * `historySummary` mixin and runs its fold step first, on a real model,
  * over the SQLite store, with no memory. The host is disposed and started again
  * on the same file midway, so later folds read the summary back from the store.
  * The legs and what each control must fail are in goal.md.
  *
  * Run: pnpm tsx goals/history-window/remembers-turns-past-the-window/run.mts
  * Size: GOAL_WINDOW=50 GOAL_TURNS=60 (default 8 and 14); GOAL_RUNS (default 3)
- * Controls: GOAL_CONTROL=no-summary (no capability, no fold) · GOAL_CONTROL=no-mark (no historyStart)
+ * Controls: GOAL_CONTROL=no-summary (no mixin, no fold) · GOAL_CONTROL=no-mark (no historyStart)
+ *
+ * Built on the goal DSL: one leg, `w`, whose tags are the signals (`w:answer`,
+ * `w:out-of-window`, `w:mark`, `w:folds`).
  */
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
@@ -23,17 +26,16 @@ import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
   RUN_STAMP,
   actingAs,
-  runPatchedGoal,
   gatewayModel,
   goalModel,
   goalTmpDir,
   keysServing,
   loadFixture,
-  runGoal,
   silentLogger,
   summaryAsSeen,
   type ModulePatch
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const SCRATCH = goalTmpDir("remembers-turns-past-the-window");
 const MODEL = gatewayModel(goalModel());
@@ -46,30 +48,14 @@ const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const TURN_TIMEOUT_MS = 180_000;
 const SUMMARY_LIMIT = 4_000;
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS: Record<string, { patches: ModulePatch[]; assertions: string[] }> = {
-  // The flow as it was before: the answer generator reads the window and nothing else.
-  "no-summary": { patches: [], assertions: ["w:answer"] },
-  // Main before this change: no request records where the turns it read begin.
-  "no-mark": {
-    assertions: ["w:mark"],
-    patches: [
-      {
-        module: "packages/engine/src/context/createExecutionContext.ts",
-        from: String.raw`if \(historyStart !== undefined && requestRecord\.historyStart`,
-        to: "if (false && historyStart !== undefined && requestRecord.historyStart"
-      }
-    ]
+// Main before this change: no request records where the turns it read begin.
+const NO_MARK: ModulePatch[] = [
+  {
+    module: "packages/engine/src/context/createExecutionContext.ts",
+    from: String.raw`if \(historyStart !== undefined && requestRecord\.historyStart`,
+    to: "if (false && historyStart !== undefined && requestRecord.historyStart"
   }
-};
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-if (control !== undefined && control.patches.length > 0 && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({ patches: control.patches, scratch: SCRATCH, label: `control ${CONTROL}:` }).status);
-}
+];
 if (TURNS - 1 <= WINDOW) {
   console.error(`GOAL_TURNS (${TURNS}) must exceed GOAL_WINDOW + 1 (${WINDOW + 1}), or turn 1 never leaves the window`);
   process.exit(2);
@@ -110,9 +96,9 @@ function expectedFolds(window: number, turns: number): { total: number; firstAt:
 
 type ModelCall = { id: string; messages: Array<{ role: string; content: unknown }> };
 
-function startHost(db: string, calls: ModelCall[]) {
+function startHost(db: string, calls: ModelCall[], control: string) {
   const earlier =
-    CONTROL === "no-summary"
+    control === "no-summary"
       ? undefined
       : utility.historySummary({
           summarize: utility.summarizer({
@@ -132,7 +118,7 @@ function startHost(db: string, calls: ModelCall[]) {
     prompt: "You are a helpful assistant. Answer in one or two sentences.",
     history: true,
     itemVisibility: { client: true, history: true },
-    ...(earlier ? { uses: [earlier.capability] } : {})
+    ...(earlier ? { uses: [earlier.mixin] } : {})
   });
   const chat = sequencer({ name: "chat", inputSchema: z.object({ message: z.string() }) });
   const flow = defineFlow({
@@ -197,9 +183,14 @@ async function storedSummary(host: Host, sessionId: string): Promise<string | nu
   return row === undefined ? undefined : (row.state?.summary ?? null);
 }
 
-await runGoal(async (failures, tell) => {
+await goal("history-window › it remembers turns past the window", { model: MODEL, issue: "FIX-1613" })
+  // The flow as it was before: the answer generator reads the window and nothing else, so no summary resource either.
+  .control("no-summary", { mustFail: ["w:answer"], alsoRed: ["w:mark", "w:folds"] })
+  .control("no-mark", { patches: NO_MARK, mustFail: ["w:mark"] })
+  .leg("w", "the last turn answers from turn 1, read through the summary and not the turn, across a restart", async ({ control, fail, over, evidence }) => {
   const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-  if (key === undefined) return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
+  if (key === undefined) throw new Error(`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`);
+  const CONTROL = control;
   const plan = expectedFolds(WINDOW, TURNS);
   const restartBefore = plan.firstAt + 1;
   say(`model ${MODEL}; window ${WINDOW}; turns ${TURNS}; runs ${RUNS}; folds expected ${plan.total}, restart before turn ${restartBefore}${CONTROL ? `; control ${CONTROL}` : ""}`);
@@ -216,7 +207,7 @@ await runGoal(async (failures, tell) => {
     ];
     const db = join(SCRATCH, `${RUN_STAMP}-${run}.sqlite`);
     const calls: ModelCall[] = [];
-    let host = startHost(db, calls);
+    let host = startHost(db, calls, control);
     const sessionId = await actingAs(host as never, USER_ID).open(FLOW, {});
     let foldsBeforeRestart = 0;
     try {
@@ -224,7 +215,7 @@ await runGoal(async (failures, tell) => {
         if (t === restartBefore) {
           foldsBeforeRestart = (await summaryOf(host, sessionId))?.folds ?? 0;
           await host.dispose();
-          host = startHost(db, calls);
+          host = startHost(db, calls, control);
           say(`run ${run}: restarted on ${db} before turn ${t} (${foldsBeforeRestart} folds so far)`);
         }
         if (t === TURNS) calls.length = 0;
@@ -233,33 +224,33 @@ await runGoal(async (failures, tell) => {
 
       const { client } = actingAs(host as never, USER_ID);
       const requests = await client.sessions.requests(sessionId, { includeResultOutput: true, limit: TURNS + 5 });
-      tell.over(`run ${run} · the session's requests`, requests);
+      over(`run ${run} · the session's requests`, requests);
       const byStart = [...requests].sort((a: any, b: any) => (a.startedAtMs ?? a.createdAt) - (b.startedAtMs ?? b.createdAt));
       const last = byStart.at(-1) as any;
       const answer = textOf(last?.result?.output);
       say(`run ${run}: code ${code}; answer ${show(answer)}`);
 
       // w:answer — the last answer holds the fact said in turn 1.
-      tell.over(`run ${run} · the last answer`, [answer].filter((s) => s !== ""));
+      over(`run ${run} · the last answer`, [answer].filter((s) => s !== ""));
       const missing = [fact.colour, fact.animal, String(fact.number)].filter((word) => !answer.toLowerCase().includes(word));
-      if (missing.length > 0) failures.push(`w:answer — run ${run}: the last answer lacks ${missing.join(", ")} of "${code}": ${show(answer)}`);
+      if (missing.length > 0) fail("answer", `run ${run}: the last answer lacks ${missing.join(", ")} of "${code}": ${show(answer)}`);
 
       // w:out-of-window — turn 1 is not among what the answer model read on the last turn.
-      const answerCalls = tell.over(`run ${run} · the answer model's calls on the last turn`, calls.filter((c) => c.id === "goal/answer"));
+      const answerCalls = over(`run ${run} · the answer model's calls on the last turn`, calls.filter((c) => c.id === "goal/answer"));
       const spoken = answerCalls.flatMap((c) => c.messages.filter((m) => m.role !== "system"));
-      tell.over(`run ${run} · the conversation the answer model read`, spoken);
+      over(`run ${run} · the conversation the answer model read`, spoken);
       say(`run ${run}: the answer model read ${show(spoken.map((m) => [m.role, textOf(m.content).slice(0, 30)]))}`);
       const leaked = spoken.filter((m) => textOf(m.content).toLowerCase().includes(fact.animal));
-      if (leaked.length > 0) failures.push(`w:out-of-window — run ${run}: turn 1's words reached the answer model as conversation: ${show(leaked.map((m) => [m.role, textOf(m.content).slice(0, 80)]))}`);
+      if (leaked.length > 0) fail("out-of-window", `run ${run}: turn 1's words reached the answer model as conversation: ${show(leaked.map((m) => [m.role, textOf(m.content).slice(0, 80)]))}`);
 
       // w:mark — the screen's divider and the summary's public state.
       const seen = await summaryOf(host, sessionId);
       const ids = new Set(requests.map((r: any) => r.id));
       if (last?.historyStart?.requestId === undefined || !ids.has(last.historyStart.requestId)) {
-        failures.push(`w:mark — run ${run}: the last request carries no historyStart naming a turn of this session: ${show(last?.historyStart)}`);
+        fail("mark", `run ${run}: the last request carries no historyStart naming a turn of this session: ${show(last?.historyStart)}`);
       }
       if (seen?.complete !== true || seen.throughRequestId === undefined || !ids.has(seen.throughRequestId)) {
-        failures.push(`w:mark — run ${run}: the summary does not read complete through a turn of this session: ${show(seen)}`);
+        fail("mark", `run ${run}: the summary does not read complete through a turn of this session: ${show(seen)}`);
       }
 
       // w:folds — enough folds, one after the restart, and the summary stays bounded.
@@ -267,10 +258,10 @@ await runGoal(async (failures, tell) => {
       const summary = await storedSummary(host, sessionId);
       const wanted = Math.min(3, plan.total);
       say(`run ${run}: summary ${show(summary)}`);
-      if (folds < wanted) failures.push(`w:folds — run ${run}: ${folds} folds ran, wanted at least ${wanted} (${plan.total} by the rule)`);
-      if (folds <= foldsBeforeRestart) failures.push(`w:folds — run ${run}: no fold ran after the restart (${foldsBeforeRestart} before, ${folds} after)`);
+      if (folds < wanted) fail("folds", `run ${run}: ${folds} folds ran, wanted at least ${wanted} (${plan.total} by the rule)`);
+      if (folds <= foldsBeforeRestart) fail("folds", `run ${run}: no fold ran after the restart (${foldsBeforeRestart} before, ${folds} after)`);
       if (typeof summary !== "string" || summary.length >= SUMMARY_LIMIT) {
-        failures.push(`w:folds — run ${run}: the stored summary is ${typeof summary === "string" ? `${summary.length} characters` : show(summary)}, wanted under ${SUMMARY_LIMIT}`);
+        fail("folds", `run ${run}: the stored summary is ${typeof summary === "string" ? `${summary.length} characters` : show(summary)}, wanted under ${SUMMARY_LIMIT}`);
       }
       notes.push(`run ${run}: "${code}" → ${show(answer)}; folds ${foldsBeforeRestart}→${folds}; summary ${typeof summary === "string" ? summary.length : "-"} chars; historyStart ${last?.historyStart?.requestId}; read ${spoken.length} conversation messages (${spoken.map((m) => m.role[0]).join("")})`);
     } finally {
@@ -278,8 +269,6 @@ await runGoal(async (failures, tell) => {
     }
   }
 
-  return {
-    failures,
-    evidence: `${RUNS} conversations of ${TURNS} turns on a ${WINDOW}-turn window, each restarted on its SQLite file before turn ${restartBefore}:\n${notes.join("\n")}`
-  };
-});
+  evidence(`${RUNS} conversations of ${TURNS} turns on a ${WINDOW}-turn window, each restarted on its SQLite file before turn ${restartBefore}:\n${notes.join("\n")}`);
+  })
+  .run();

@@ -7,12 +7,14 @@
  * each the real HTTP router over one on-disk SQLite file, driven through the
  * shipped clients the way an app drives them. See goal.md for the contract.
  *
+ * Built on the goal DSL as one `.it` body: leg b reads what leg a made, so
+ * each check is a tag (`a:roster`, `b:create`).
+ *
  * Run: pnpm tsx goals/workers-as-resources/keeps-each-users-workers-their-own/run.mts
  * Controls: GOAL_CONTROL=org-scoped-workers must FAIL leg b on "b:reads-worker";
  * GOAL_CONTROL=no-create-check must FAIL leg b on "b:create".
  */
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createClient, type ClientFetch } from "@flow-state-dev/client";
@@ -21,20 +23,14 @@ import { type FlowRegistry } from "@flow-state-dev/engine/host";
 import { createSQLiteStores } from "@flow-state-dev/store-sqlite/host";
 import { createWorkforceClient, ROSTER_FLOW } from "@flow-state-dev/workforce/browser";
 import {
-  REPO_ROOT,
-  RUN_STAMP,
-  assertPatched,
-  describePatches,
   fixtureDir,
-  goalTmpDir,
   loadFixture,
-  modulePatchEnv,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   type ModulePatch,
 } from "../../lib/index.mts";
 import { appFlows, markerEchoModel, RESEARCH, verified } from "./fixtures/app";
+import { goal } from "../../lib/goal.mts";
 
 type Fixture = {
   org: string;
@@ -66,23 +62,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     },
   ],
 };
-const control = process.env.GOAL_CONTROL || undefined;
-if (control !== undefined && CONTROLS[control] === undefined) {
-  throw new Error(`Unknown GOAL_CONTROL "${control}". This goal understands: ${Object.keys(CONTROLS).join(", ")}.`);
-}
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const patches = CONTROLS[control]!;
-  const mark = join(goalTmpDir("workers-as-resources"), `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${control}:\n${describePatches(patches, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, ...modulePatchEnv(patches, REPO_ROOT, mark) },
-  });
-  assertPatched(patches, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
-
 // The app's folder: the kit reads it, and refuses on a file it can't load, as an app's start does.
 const directory = join(fixtureDir(import.meta.url), "workforce");
 const MARKERS = [fixture.markers.onAgent, fixture.markers.onResearch, fixture.markers.skill, fixture.hire.marker];
@@ -151,14 +130,22 @@ async function refused(attempt: () => Promise<{ status: string } | unknown>): Pr
   }
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
+await goal("workers-as-resources › it keeps each user's workers their own", { model: "n/a" })
+  // The users' workers at org scope: Bob's create naming Alice's worker goes through with it.
+  .control("org-scoped-workers", { patches: CONTROLS["org-scoped-workers"]!, mustFail: ["b:reads-worker"], alsoRed: ["b:create"] })
+  // No create check: the session on a flow the worker doesn't run on goes through with it.
+  .control("no-create-check", { patches: CONTROLS["no-create-check"]!, mustFail: ["b:create"], alsoRed: ["b:other-flow"] })
+  .it("each user's workers are theirs alone, on one shared copy of each flow, and a hire reaches a second process", async ({ fail, evidence, defer }) => {
   const { markers, standard, fork, hire } = fixture;
   const dbFile = join(mkdtempSync(join(tmpdir(), "fsd-workers-as-resources-")), "goal.db");
 
   const first = await host(dbFile);
   // The second process is up before anything is hired.
   const second = await host(dbFile);
+  defer(() => {
+    first.close();
+    second.close();
+  });
   const registered = (h: Awaited<ReturnType<typeof host>>) => h.registry.list().map((flow) => flow.id).sort();
   const before = { first: registered(first), second: registered(second) };
 
@@ -166,19 +153,19 @@ await runGoal(async (failures) => {
   const alice = first.as(fixture.alice);
   await alice.workforce.roster(); // her roster session
   const [rosterSession] = await alice.sessions.list({ flowKind: ROSTER_FLOW, userId: fixture.alice });
-  if (rosterSession === undefined) return { failures: ["a:roster — Alice has no roster session"], evidence: "" };
+  if (rosterSession === undefined) return fail("a:roster", "Alice has no roster session");
   const forked = await alice.act(ROSTER_FLOW, rosterSession.id, "fork", { from: standard.onAgent, id: fork.id });
-  if (forked.status !== "completed") failures.push(`a:fork — fork ended ${forked.status}: ${forked.error}`);
+  if (forked.status !== "completed") fail("a:fork", `fork ended ${forked.status}: ${forked.error}`);
   const hired = await alice.act(ROSTER_FLOW, rosterSession.id, "hire", {
     id: hire.id,
     flow: "agent",
     instructions: hire.instructions,
   });
-  if (hired.status !== "completed") failures.push(`a:hire — hire ended ${hired.status}: ${hired.error}`);
+  if (hired.status !== "completed") fail("a:hire", `hire ended ${hired.status}: ${hired.error}`);
 
   const roster = (await alice.workforce.roster()).map((entry) => `${entry.id}@${entry.flow}`).sort();
   for (const expected of [`${fork.id}@agent`, `${hire.id}@agent`, `${standard.onAgent}@agent`, `${standard.onResearch}@${RESEARCH}`]) {
-    if (!roster.includes(expected)) failures.push(`a:roster — Alice's roster lacks ${expected}: ${roster.join(", ")}`);
+    if (!roster.includes(expected)) fail("a:roster", `Alice's roster lacks ${expected}: ${roster.join(", ")}`);
   }
 
   // Each worker answers as its own configuration. The hire is reached through
@@ -196,38 +183,38 @@ await runGoal(async (failures) => {
     try {
       session = await client.workforce.ensureWorkerSession({ worker: talk.worker });
     } catch (error) {
-      failures.push(`${talk.leg} — ensureWorkerSession(${talk.worker}) refused: ${(error as Error).message}`);
+      fail(talk.leg, `ensureWorkerSession(${talk.worker}) refused: ${(error as Error).message}`);
       continue;
     }
     sessionOf.set(talk.worker, session);
     const again = await client.workforce.ensureWorkerSession({ worker: talk.worker });
-    if (again.id !== session.id) failures.push(`${talk.leg} — a second ensureWorkerSession(${talk.worker}) opened another session`);
+    if (again.id !== session.id) fail(talk.leg, `a second ensureWorkerSession(${talk.worker}) opened another session`);
     // Every worker is asked for the skill only the standard worker and its fork hold.
     const turn = await client.act(session.flowKind, session.id, "respond", { message: "/refund-policy Who are you?" });
     if (turn.status !== "completed") {
-      failures.push(`${talk.leg} — ${talk.worker}'s turn ended ${turn.status}: ${turn.error}`);
+      fail(talk.leg, `${talk.worker}'s turn ended ${turn.status}: ${turn.error}`);
       continue;
     }
     for (const marker of talk.own) {
-      if (!turn.output.includes(marker)) failures.push(`${talk.leg} — ${talk.worker} answered without its own ${marker}: ${turn.output}`);
+      if (!turn.output.includes(marker)) fail(talk.leg, `${talk.worker} answered without its own ${marker}: ${turn.output}`);
     }
     for (const marker of MARKERS.filter((m) => !talk.own.includes(m))) {
       if (!turn.output.includes(marker)) continue;
       // A skill seen by a worker that doesn't hold it came from another
       // worker's drawer: the standard worker and the fork both run first.
       const leg = marker === markers.skill ? "a:own-memory" : talk.leg;
-      failures.push(`${leg} — ${talk.worker} answered with another worker's ${marker}: ${turn.output}`);
+      fail(leg, `${talk.worker} answered with another worker's ${marker}: ${turn.output}`);
     }
   }
   for (const [name, h] of [["first", first], ["second", second]] as const) {
     const after = registered(h);
     if (JSON.stringify(after) !== JSON.stringify(before[name])) {
-      failures.push(`a:one-copy — the ${name} process's registry changed: ${before[name].join(", ")} → ${after.join(", ")}`);
+      fail("a:one-copy", `the ${name} process's registry changed: ${before[name].join(", ")} → ${after.join(", ")}`);
     }
     const perWorker = after.filter((id) => [fork.id, hire.id, standard.onAgent, standard.onResearch].includes(id));
-    if (perWorker.length > 0) failures.push(`a:one-copy — the ${name} process registered a copy per worker: ${perWorker.join(", ")}`);
+    if (perWorker.length > 0) fail("a:one-copy", `the ${name} process registered a copy per worker: ${perWorker.join(", ")}`);
   }
-  evidence.push(
+  evidence(
     `a: Alice forked ${fork.id} and hired ${hire.id}; ${talks.length} workers answered as their own configuration on one copy per flow (${before.first.join(", ")}), ${hire.id} through the second process with no restart, and ${hire.id} read no other worker's skills`,
   );
 
@@ -235,56 +222,52 @@ await runGoal(async (failures) => {
   const bob = first.as(fixture.bob);
   const bobsRoster = (await bob.workforce.roster()).map((entry) => entry.id);
   const leaked = bobsRoster.filter((id) => id === fork.id || id === hire.id);
-  if (leaked.length > 0) failures.push(`b:reads-worker — Bob reads Alice's worker(s) ${leaked.join(", ")} on his roster`);
+  if (leaked.length > 0) fail("b:reads-worker", `Bob reads Alice's worker(s) ${leaked.join(", ")} on his roster`);
   const hireSession = sessionOf.get(hire.id);
   try {
     const found = await bob.workforce.findWorkerSession({ worker: hire.id });
-    if (found !== undefined) failures.push(`b:find — Bob found ${found.id}, a session with Alice's ${hire.id}`);
+    if (found !== undefined) fail("b:find", `Bob found ${found.id}, a session with Alice's ${hire.id}`);
   } catch {
     // Refused outright: nothing found.
   }
   if (hireSession !== undefined) {
     if (!(await refused(() => bob.sessions.get(hireSession.id)))) {
-      failures.push(`b:open — Bob opened Alice's session ${hireSession.id}`);
+      fail("b:open", `Bob opened Alice's session ${hireSession.id}`);
     }
     if (!(await refused(() => bob.act("agent", hireSession.id, "respond", { message: "hello" })))) {
-      failures.push(`b:run — Bob ran a turn in Alice's session ${hireSession.id}`);
+      fail("b:run", `Bob ran a turn in Alice's session ${hireSession.id}`);
     }
   }
   if (!(await refused(() => bob.flow("agent").createSession({ state: { workerId: hire.id } })))) {
-    failures.push(`b:create — Bob's create naming Alice's ${hire.id} wrote a session`);
+    fail("b:create", `Bob's create naming Alice's ${hire.id} wrote a session`);
   }
   if (!(await refused(() => alice.flow("agent").createSession()))) {
-    failures.push("b:no-worker — a session was created on agent with no worker");
+    fail("b:no-worker", "a session was created on agent with no worker");
   }
   if (!(await refused(() => alice.flow(RESEARCH).createSession({ state: { workerId: hire.id } })))) {
-    failures.push(`b:other-flow — Alice's ${hire.id}, which runs on agent, got a session on ${RESEARCH}`);
+    fail("b:other-flow", `Alice's ${hire.id}, which runs on agent, got a session on ${RESEARCH}`);
   }
   const deskSession = sessionOf.get(standard.onAgent);
   if (deskSession !== undefined) {
     if (!(await refused(() => alice.act("agent", deskSession.id, "respond", { message: "hello", workerId: hire.id })))) {
-      failures.push(`b:names-worker — a turn on agent whose message named ${hire.id} ran`);
+      fail("b:names-worker", `a turn on agent whose message named ${hire.id} ran`);
     }
   }
   const researchSession = sessionOf.get(standard.onResearch);
   if (researchSession !== undefined) {
     if (!(await refused(() => alice.act(RESEARCH, researchSession.id, "respond", { message: "hello", workerId: hire.id })))) {
-      failures.push(`b:names-worker — a turn on ${RESEARCH} whose message named ${hire.id} ran`);
+      fail("b:names-worker", `a turn on ${RESEARCH} whose message named ${hire.id} ran`);
     }
     if (!(await refused(() => alice.act(RESEARCH, researchSession.id, "reassign", { to: hire.id })))) {
-      failures.push(`b:reassign — a turn moved a ${RESEARCH} session to ${hire.id}`);
+      fail("b:reassign", `a turn moved a ${RESEARCH} session to ${hire.id}`);
     }
     const after = await alice.act(RESEARCH, researchSession.id, "respond", { message: "Who are you now?" });
     if (!after.output.includes(markers.onResearch) || after.output.includes(hire.marker)) {
-      failures.push(`b:reassign — after the refused move, the session answered as: ${after.output}`);
+      fail("b:reassign", `after the refused move, the session answered as: ${after.output}`);
     }
   }
-  evidence.push(
+  evidence(
     "b: Bob's roster lists none of Alice's workers, and his find, open, run and create naming her worker are refused; a session with no worker, a turn naming a worker, a turn moving a session to another worker, and a session on a flow the worker doesn't run on are refused",
   );
-  if (control !== undefined) evidence.push(`control ${control} active`);
-
-  first.close();
-  second.close();
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

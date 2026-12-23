@@ -15,13 +15,20 @@ export interface PlatformDecisions {
   readonly toolPaths: readonly string[];
   /** Closing the last window leaves the app (and its server) running, as that OS's apps do. Quit always stops both. */
   readonly staysOpenWithNoWindow: boolean;
+  /** The Node executable inside a Node release, where packaging puts it under the app's `resources/node`. */
+  readonly bundledNode: string;
+  /**
+   * What packaging builds on this OS (electron-builder's target): `dmg`, the installer; `dir`, the
+   * unpacked app the desktop goal runs, no installer. `undefined`: not packaged yet (FIX-3228).
+   */
+  readonly packageTarget: "dmg" | "dir" | undefined;
 }
 
 /** The table. */
 export const PLATFORMS = {
-  darwin: { toolPaths: ["/opt/homebrew/bin", "/usr/local/bin"], staysOpenWithNoWindow: true },
-  linux: { toolPaths: [], staysOpenWithNoWindow: false },
-  win32: { toolPaths: [], staysOpenWithNoWindow: false },
+  darwin: { toolPaths: ["/opt/homebrew/bin", "/usr/local/bin"], staysOpenWithNoWindow: true, bundledNode: "bin/node", packageTarget: "dmg" },
+  linux: { toolPaths: [], staysOpenWithNoWindow: false, bundledNode: "bin/node", packageTarget: "dir" },
+  win32: { toolPaths: [], staysOpenWithNoWindow: false, bundledNode: "node.exe", packageTarget: undefined },
 } as const satisfies Record<string, PlatformDecisions>;
 
 /**

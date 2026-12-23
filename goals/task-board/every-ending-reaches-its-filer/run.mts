@@ -34,6 +34,10 @@
  * (a scratch patch to the engine as it loads; `goals/lib/module-patch.mts`).
  * Must FAIL leg b on "the filer hears within due time" and leg e.
  *
+ * Legs run a, c, d on the main host, then b and e, each against a second
+ * process this file starts (`GOAL_PHASE`); a leg that throws records
+ * `<leg>:threw` and the next still runs. `--list` prints the legs.
+ *
  * Run: pnpm tsx goals/task-board/every-ending-reaches-its-filer/run.mts
  */
 import { spawnSync } from "node:child_process";
@@ -41,7 +45,7 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, dispatcher, handler, sequencer } from "@flow-state-dev/core";
-import { type BlockContext } from "@flow-state-dev/core/types";
+import { type BlockContext, type BlockDefinition } from "@flow-state-dev/core/types";
 import { dispatchThroughSeam } from "@flow-state-dev/core/internal";
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
@@ -58,8 +62,7 @@ import {
 } from "@flow-state-dev/orchestration/tasks";
 import { NOTICE_DUE_MS } from "@flow-state-dev/orchestration/internal";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
@@ -72,11 +75,9 @@ import {
   REPO_ROOT,
   RUN_STAMP,
   assertPatched,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
   modulePatchEnv,
-  runGoal,
   silentLogger,
   type ModulePatch,
   workforceTree,
@@ -85,10 +86,10 @@ import {
 import { KILL_AFTER_ENDING, PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 const USER = "u_every_ending";
 const ORG = "org_every_ending";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const PHASE = process.env.GOAL_PHASE ?? "main";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("every-ending");
 /** What each worker saw from inside its own run, and what the intake was sent. */
@@ -96,20 +97,6 @@ const PROOFS = join(SCRATCH, "proofs.ndjson");
 const INTAKE = join(SCRATCH, "intake.ndjson");
 const KILL_DB = join(SCRATCH, "kill.sqlite");
 const KILL_PLAN = join(SCRATCH, "kill-plan.json");
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A patched control runs this same file again with the patch applied as it loads.
-if (PHASE === "main" && PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
 
 type Proof = { taskId?: string; attempt: number; sessionId: string; goal: string; at: number };
 
@@ -150,16 +137,11 @@ async function work(goal: string, attempt: number): Promise<string> {
 }
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
-    const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
+  const doorInput = z.object({ message: z.string() });
 
+  // Each worker flow declares its entry points; the builder installs its task board. Neither
+  // declares `onTaskSettled`: an ending lands as a line, and wakes no turn.
+  const desk = workerFlow((installation, deskBoard) => {
     const deskTurn = handler({
       name: "every-ending-desk-turn",
       inputSchema: doorInput,
@@ -167,7 +149,7 @@ function buildHost(filename: string) {
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
         const script = JSON.parse(input.message) as Script;
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await deskBoard.tasks(ctx).catch(() => undefined);
         if (ref === undefined) return { ok: false, error: "no_delegation_board" };
         // The wait parks the turn by throwing its park; nothing here may catch it.
         // Release the held task, then wait on it, as `updateTask({ status:
@@ -190,40 +172,44 @@ function buildHost(filename: string) {
         }
       }
     });
+    return flowOf(installation, "desk", deskTurn);
+  });
 
+  const doer = workerFlow((installation, doerBoard) => {
     const doerTurn = handler({
       name: "every-ending-doer-turn",
       inputSchema: doorInput,
       outputSchema: z.unknown(),
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const above = await filingConversationBoard(ctx);
-        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "in_progress");
+        const above = await filingTaskBoard(ctx);
+        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const proof: Proof = { ...(row !== undefined ? { taskId: row.id } : {}), attempt, sessionId: ctx.session.identity.id, goal: input.message, at: Date.now() };
         appendFileSync(PROOFS, `${JSON.stringify(proof)}\n`, "utf8");
         const piece = /\[file:([^\]]+)\]/.exec(input.message);
         if (piece !== null) {
-          const ref = await doerBoard.board.resolver(ctx as never);
-          await ref!.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
+          const ref = await doerBoard.tasks(ctx);
+          await ref.createTask({ goal: `${piece[1]} [slow:400]`, assignee: "eng.helper" });
           return "filed a piece";
         }
         return work(input.message, attempt);
       }
     });
+    return flowOf(installation, "doer", doerTurn);
+  });
 
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: typeof deskTurn) =>
-      defineFlow({
-        kind,
-        configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: `every-ending-${kind}-task`, turn: turn as never }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn as never) });
-  };
+  function flowOf(installation: WorkerInstallation, kind: string, turn: BlockDefinition<any, any>) {
+    return {
+      kind,
+      configSchema: workerConfigSchema(),
+      session: installation.session(),
+      resources: { ...installation.resources },
+      actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+      onMessageReceived: turn,
+      onTaskReceived: workerTaskEntry({ name: `every-ending-${kind}-task`, turn })
+    };
+  }
 
   // The plain flow: orchestration's board, with no Workforce, handing rows to
   // its own task entry in sessions of their own.
@@ -300,8 +286,8 @@ function buildHost(filename: string) {
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk,
+        doer
       }
     },
     flows: [planner, intake],
@@ -356,7 +342,7 @@ if (PHASE === "kill-after-ending" || PHASE === "kill-mid-claim") {
     writeFileSync(KILL_PLAN, JSON.stringify({ conversation, x, piece: `kill-piece-${RUN_STAMP}` }), "utf8");
     await h.script(conversation, { op: "file", tasks: [{ id: x, goal: `[file:kill-piece-${RUN_STAMP}] parent` }] });
     // Under a control nothing kills this process: it leaves once the piece ended.
-    await h.until(async () => (await h.rows()).some((r) => r.goal.startsWith(`kill-piece-${RUN_STAMP}`) && r.status === "completed"), 20_000);
+    await h.until(async () => (await h.rows()).some((r) => r.goal.startsWith(`kill-piece-${RUN_STAMP}`) && r.status === "done"), 20_000);
     await sleep(500);
     process.exit(0);
   }
@@ -372,27 +358,61 @@ if (PHASE === "kill-after-ending" || PHASE === "kill-mid-claim") {
 
 // ---- the legs ----------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  writeFileSync(PROOFS, "", "utf8");
-  writeFileSync(INTAKE, "", "utf8");
-  const notes: string[] = [];
-  const leg = async (name: string, body: () => Promise<void>) => {
-    try {
-      await body();
-    } catch (error) {
-      failures.push(`${name}:threw — ${errorText(error)}`);
+/** Run this file again as a second process (`GOAL_PHASE`), with `extra` and the control's patches; what it left. */
+const killed = (control: string, phase: string, extra: ModulePatch[]) => {
+  rmSync(KILL_PLAN, { force: true });
+  rmSync(KILL_DB, { force: true });
+  const patches = [...extra, ...(PATCHES[control] ?? [])];
+  const mark = join(SCRATCH, `kill-mark-${phase}-${RUN_STAMP}`);
+  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      GOAL_PHASE: phase,
+      GOAL_KILL: phase === "kill-after-ending" ? "after-ending" : "",
+      GOAL_SCRATCH: SCRATCH,
+      ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {})
     }
-  };
-  const once = (heard: Array<{ taskId: string }>, id: string) => heard.filter((n) => n.taskId === id).length;
+  });
+  if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
+  if (child.status !== 0 || !existsSync(KILL_PLAN)) throw new Error(`the second process ended ${child.status} with no plan`);
+  return JSON.parse(readFileSync(KILL_PLAN, "utf8")) as unknown;
+};
 
-  const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
+/** A throw is the leg's failure (`<leg>:threw`), and the next leg still runs. */
+async function guarded(fail: LegContext["fail"], body: () => Promise<void>): Promise<void> {
   try {
+    await body();
+  } catch (error) {
+    fail("threw", errorText(error));
+  }
+}
+
+const once = (heard: Array<{ taskId: string }>, id: string) => heard.filter((n) => n.taskId === id).length;
+
+await goal("task-board › every ending reaches its filer", { model: "n/a", issue: "FIX-2078" })
+  // The sweeper fires no due wake (controls.mts, shared with the coordination closure).
+  .control("no-sweeper-payment", {
+    patches: PATCHES["no-sweeper-payment"]!,
+    mustFail: ["b:the filer hears within due time", "e:within its lease's end plus 2 s the row is reclaimed or settled"],
+    // The parent settles only once its piece's notice is paid, and no wake pays it.
+    alsoRed: ["b:the parent whose last filed task ended settles within due time"],
+  })
+  .setup(async ({ defer }) => {
+    writeFileSync(PROOFS, "", "utf8");
+    writeFileSync(INTAKE, "", "utf8");
+    const host = buildHost(join(SCRATCH, `main-${RUN_STAMP}.sqlite`));
+    let stopped: Promise<void> | undefined;
+    /** Stop the main host, once: before the kill legs, or at the end. */
+    const stopMain = () => (stopped ??= host.state.dispose());
+    defer(stopMain);
     const h = await host.connect();
     const conversation = await h.http.open("desk", { workerId: "lead" });
     const planner = await h.http.open("planner", {});
-
-    // ---- a. every ending, two flows -------------------------------------------------
-    await leg("a", async () => {
+    return { h, conversation, planner, stopMain };
+  })
+  .leg("a", 'every ending, two flows: a done, a failed and a cancelled task are each heard once; a waited task resumes its waiter and starts no onTaskSettled', ({ h, conversation, planner, fail, over, evidence }) =>
+    guarded(fail, async () => {
       const done = `a-done-${RUN_STAMP}`;
       const failed = `a-failed-${RUN_STAMP}`;
       const cancelled = `a-cancelled-${RUN_STAMP}`;
@@ -426,24 +446,24 @@ await runGoal(async (failures, tell) => {
       await h.act("planner", planner, "cancel", { taskId: `p-${cancelled}` });
       await h.until(async () => (await h.heard(conversation)).length >= 3 && (await h.heard(planner)).length >= 3, 10_000);
       await sleep(2_500); // a duplicate would arrive by now
-      const desk = tell.over("a · the conversation's notices", await h.heard(conversation));
-      const plain = tell.over("a · the plain flow's notices", await h.heard(planner));
+      const desk = over("the conversation's notices", await h.heard(conversation));
+      const plain = over("the plain flow's notices", await h.heard(planner));
       for (const [id, ending] of [[done, "completed"], [failed, "errored"], [cancelled, "cancelled"]] as const) {
         if (once(desk, id) !== 1 || desk.find((n) => n.taskId === id)?.ending !== ending) {
-          failures.push(`a:each ending heard once — Workforce ${id}: heard ${once(desk, id)} time(s), ${desk.find((n) => n.taskId === id)?.ending}`);
+          fail("each ending heard once", `Workforce ${id}: heard ${once(desk, id)} time(s), ${desk.find((n) => n.taskId === id)?.ending}`);
         }
         if (once(plain, `p-${id}`) !== 1 || plain.find((n) => n.taskId === `p-${id}`)?.ending !== ending) {
-          failures.push(`a:each ending heard once — plain flow p-${id}: heard ${once(plain, `p-${id}`)} time(s), ${plain.find((n) => n.taskId === `p-${id}`)?.ending}`);
+          fail("each ending heard once", `plain flow p-${id}: heard ${once(plain, `p-${id}`)} time(s), ${plain.find((n) => n.taskId === `p-${id}`)?.ending}`);
         }
       }
       if (answer?.ok !== true || once(desk, waited) !== 0) {
-        failures.push(`a:a waited task resumes its waiter and starts no onTaskSettled — the wait answered ${JSON.stringify(answer)}, onTaskSettled ran ${once(desk, waited)} time(s)`);
+        fail("a waited task resumes its waiter and starts no onTaskSettled", `the wait answered ${JSON.stringify(answer)}, onTaskSettled ran ${once(desk, waited)} time(s)`);
       }
-      notes.push(`a: Workforce heard ${desk.length} ending(s), the plain flow ${plain.length}; the waiter got ${JSON.stringify(answer?.answer ?? null).slice(0, 60)}`);
-    });
-
-    // ---- c. a dependent starts on its own; one pass at a time ---------------------------
-    await leg("c", async () => {
+      evidence(`Workforce heard ${desk.length} ending(s), the plain flow ${plain.length}; the waiter got ${JSON.stringify(answer?.answer ?? null).slice(0, 60)}`);
+    }),
+  )
+  .leg("c", 'a dependent starts within 5 s of its dependency ending, with no read of the board; one pass at a time per session', ({ h, conversation, planner, fail, over, evidence }) =>
+    guarded(fail, async () => {
       const first = `c-first-${RUN_STAMP}`;
       const then = `c-then-${RUN_STAMP}`;
       await h.script(conversation, { op: "file", tasks: [{ id: first, goal: word("[slow:500] first") }, { id: then, goal: word("then"), deps: [first] }] });
@@ -452,7 +472,7 @@ await runGoal(async (failures, tell) => {
       const a = await h.byId(first);
       const b = await h.byId(then);
       const gap = (b?.startedAt ?? Infinity) - (a?.completedAt ?? 0);
-      if (!(gap <= 5_000)) failures.push(`c:a dependent starts within 5 s, with no read of the board — it started ${gap} ms after its dependency ended (${b?.status})`);
+      if (!(gap <= 5_000)) fail("a dependent starts within 5 s, with no read of the board", `it started ${gap} ms after its dependency ended (${b?.status})`);
       const two = await h.script(conversation, { op: "two-passes" });
       await sleep(1_500);
       const runs = (await h.passes(conversation))
@@ -460,14 +480,14 @@ await runGoal(async (failures, tell) => {
         .map((r) => ({ id: r.id, ran: Math.min(...(r.items ?? []).map((item) => (item as { ts?: number }).ts ?? Infinity)), ended: r.completedAtMs! }))
         .filter((r) => Number.isFinite(r.ran))
         .sort((x, y) => x.ran - y.ran);
-      tell.over("c · the conversation's passes", runs);
+      over("the conversation's passes", runs);
       const overlaps = runs.filter((r, i) => i > 0 && r.ran < runs[i - 1]!.ended);
-      if (overlaps.length > 0) failures.push(`c:one pass at a time — ${overlaps.length} pass(es) started while another ran`);
-      notes.push(`c: the dependent started ${gap} ms after its dependency ended; ${runs.length} pass(es), none overlapping; two at once answered ${JSON.stringify((two?.outcomes ?? []).map((o: { ok: boolean; refused?: string }) => (o.ok ? "ok" : o.refused)))}`);
-    });
-
-    // ---- d. a final failure ------------------------------------------------------------------
-    await leg("d", async () => {
+      if (overlaps.length > 0) fail("one pass at a time", `${overlaps.length} pass(es) started while another ran`);
+      evidence(`the dependent started ${gap} ms after its dependency ended; ${runs.length} pass(es), none overlapping; two at once answered ${JSON.stringify((two?.outcomes ?? []).map((o: { ok: boolean; refused?: string }) => (o.ok ? "ok" : o.refused)))}`);
+    }),
+  )
+  .leg("d", 'a final failure: one failure notice naming the dependent it cancelled, none for the dependent, one occurrence at the intake', ({ h, conversation, planner, fail, over, evidence }) =>
+    guarded(fail, async () => {
       const failing = `d-fails-${RUN_STAMP}`;
       const dependent = `d-dependent-${RUN_STAMP}`;
       await h.script(conversation, {
@@ -482,93 +502,71 @@ await runGoal(async (failures, tell) => {
       const heard = await h.heard(conversation);
       const notice = heard.filter((n) => n.taskId === failing);
       if (notice.length !== 1 || notice[0]!.ending !== "errored" || !(notice[0]!.error ?? "").includes("fails on purpose") || !(notice[0]!.cancelled ?? []).includes(dependent)) {
-        failures.push(`d:one failure notice, with its error, naming the dependent it cancelled — ${JSON.stringify(notice)}`);
+        fail("one failure notice, with its error, naming the dependent it cancelled", `${JSON.stringify(notice)}`);
       }
-      if (once(heard, dependent) !== 0) failures.push(`d:no notice of its own for the cancelled dependent — heard ${once(heard, dependent)}`);
+      if (once(heard, dependent) !== 0) fail("no notice of its own for the cancelled dependent", `heard ${once(heard, dependent)}`);
       const occurrences = lines<{ taskId?: string }>(INTAKE).filter((o) => o.taskId === failing);
-      if (occurrences.length !== 1) failures.push(`d:one task occurrence at the intake — ${occurrences.length}`);
-      notes.push(`d: one errored notice naming ${notice[0]?.cancelled?.join(", ")}; ${occurrences.length} occurrence at the intake`);
-    });
-  } finally {
-    await host.state.dispose();
-  }
-
-  // ---- b. killed after an ending, before its send ----------------------------------------------
-  const killed = (phase: string, extra: ModulePatch[]) => {
-    rmSync(KILL_PLAN, { force: true });
-    rmSync(KILL_DB, { force: true });
-    const patches = [...extra, ...(PATCHES[CONTROL] ?? [])];
-    const mark = join(SCRATCH, `kill-mark-${phase}-${RUN_STAMP}`);
-    const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        GOAL_PHASE: phase,
-        GOAL_KILL: phase === "kill-after-ending" ? "after-ending" : "",
-        GOAL_SCRATCH: SCRATCH,
-        ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {})
+      if (occurrences.length !== 1) fail("one task occurrence at the intake", `${occurrences.length}`);
+      evidence(`one errored notice naming ${notice[0]?.cancelled?.join(", ")}; ${occurrences.length} occurrence at the intake`);
+    }),
+  )
+  .leg("b", "killed after a piece's ending is written, before its notice: after restart, with no touch, the filer hears it and the parent settles within due time plus 2 s", ({ stopMain, control, fail, evidence }) =>
+    guarded(fail, async () => {
+      await stopMain();
+      const plan = killed(control, "kill-after-ending", [KILL_AFTER_ENDING]) as unknown as { conversation: string; x: string; piece: string };
+      const restarted = buildHost(KILL_DB);
+      try {
+        const h = await restarted.connect();
+        const back = Date.now();
+        const piece = (await h.rows()).find((r) => r.goal.startsWith(plan.piece));
+        const taskSession = lines<Proof>(PROOFS).find((p) => p.taskId === plan.x)?.sessionId;
+        if (piece === undefined || taskSession === undefined) {
+          throw new Error(
+            `the second process left ${piece === undefined ? "no piece" : "a piece"} and ${taskSession === undefined ? "no task session" : "a task session"}: ` +
+              `rows ${JSON.stringify((await h.rows()).map((r) => [r.goal.slice(0, 40), r.status]))}, proofs ${JSON.stringify(lines<Proof>(PROOFS).map((p) => [p.taskId, p.goal.slice(0, 30)]))}`
+          );
+        }
+        // No action on any board: only a wake can pay it.
+        await h.until(async () => (await h.heard(taskSession)).some((n) => n.taskId === piece.id), 6_000);
+        await h.until(async () => (await h.byId(plan.x))?.status === "done", 6_000);
+        const told = (await h.heard(taskSession)).filter((n) => n.taskId === piece.id);
+        const parent = await h.byId(plan.x);
+        // The notice falls due NOTICE_DUE_MS after the piece's ending; a restart
+        // before that may wait for it. Both are measured from the later of the two.
+        const due = Math.max(back, (piece.completedAt ?? back) + NOTICE_DUE_MS);
+        const toldIn = told.length === 0 ? Infinity : told[0]!.at - due;
+        const settledIn = parent?.completedAt === undefined || parent.status !== "done" ? Infinity : parent.completedAt - due;
+        if (!(toldIn <= 2_000) || told.length !== 1) fail("the filer hears within due time", `${told.length} notice(s), the first ${toldIn} ms after its due time`);
+        if (!(settledIn <= 2_000)) fail("the parent whose last filed task ended settles within due time", `${parent?.status}, ${settledIn} ms after its due time`);
+        evidence(`the notice fell due ${due - back} ms after the restart; the filer heard ${toldIn} ms and the parent settled ${settledIn} ms after that`);
+      } finally {
+        await restarted.state.dispose();
       }
-    });
-    if (patches.length > 0) assertPatched(patches, REPO_ROOT, mark);
-    if (child.status !== 0 || !existsSync(KILL_PLAN)) throw new Error(`the second process ended ${child.status} with no plan`);
-    return JSON.parse(readFileSync(KILL_PLAN, "utf8")) as unknown;
-  };
-
-  await leg("b", async () => {
-    const plan = killed("kill-after-ending", [KILL_AFTER_ENDING]) as unknown as { conversation: string; x: string; piece: string };
-    const restarted = buildHost(KILL_DB);
-    try {
-      const h = await restarted.connect();
-      const back = Date.now();
-      const piece = (await h.rows()).find((r) => r.goal.startsWith(plan.piece));
-      const taskSession = lines<Proof>(PROOFS).find((p) => p.taskId === plan.x)?.sessionId;
-      if (piece === undefined || taskSession === undefined) {
-        throw new Error(
-          `the second process left ${piece === undefined ? "no piece" : "a piece"} and ${taskSession === undefined ? "no task session" : "a task session"}: ` +
-            `rows ${JSON.stringify((await h.rows()).map((r) => [r.goal.slice(0, 40), r.status]))}, proofs ${JSON.stringify(lines<Proof>(PROOFS).map((p) => [p.taskId, p.goal.slice(0, 30)]))}`
-        );
-      }
-      // No action on any board: only a wake can pay it.
-      await h.until(async () => (await h.heard(taskSession)).some((n) => n.taskId === piece.id), 6_000);
-      await h.until(async () => (await h.byId(plan.x))?.status === "completed", 6_000);
-      const told = (await h.heard(taskSession)).filter((n) => n.taskId === piece.id);
-      const parent = await h.byId(plan.x);
-      // The notice falls due NOTICE_DUE_MS after the piece's ending; a restart
-      // before that may wait for it. Both are measured from the later of the two.
-      const due = Math.max(back, (piece.completedAt ?? back) + NOTICE_DUE_MS);
-      const toldIn = told.length === 0 ? Infinity : told[0]!.at - due;
-      const settledIn = parent?.completedAt === undefined || parent.status !== "completed" ? Infinity : parent.completedAt - due;
-      if (!(toldIn <= 2_000) || told.length !== 1) failures.push(`b:the filer hears within due time — ${told.length} notice(s), the first ${toldIn} ms after its due time`);
-      if (!(settledIn <= 2_000)) failures.push(`b:the parent whose last filed task ended settles within due time — ${parent?.status}, ${settledIn} ms after its due time`);
-      notes.push(`b: the notice fell due ${due - back} ms after the restart; the filer heard ${toldIn} ms and the parent settled ${settledIn} ms after that`);
-    } finally {
-      await restarted.state.dispose();
-    }
-  });
-
-  // ---- e. a claimant killed mid-lease ----------------------------------------------------------
-  await leg("e", async () => {
-    const plan = killed("kill-mid-claim", []) as unknown as { conversation: string; z: string; leaseUntil?: number };
-    if (plan.leaseUntil === undefined) throw new Error("the row held no lease when the process died");
-    const restarted = buildHost(KILL_DB);
-    try {
-      const h = await restarted.connect();
-      const deadline = plan.leaseUntil + 2_000;
-      // No action on the board: only the wake at the lease's end can reclaim it.
-      await h.until(async () => {
+    }),
+  )
+  .leg("e", "killed while a worker holds a claim: after restart, with no touch, the row is reclaimed or settled within the lease's end plus 2 s", ({ stopMain, control, fail, evidence }) =>
+    guarded(fail, async () => {
+      await stopMain();
+      const plan = killed(control, "kill-mid-claim", []) as unknown as { conversation: string; z: string; leaseUntil?: number };
+      if (plan.leaseUntil === undefined) throw new Error("the row held no lease when the process died");
+      const restarted = buildHost(KILL_DB);
+      try {
+        const h = await restarted.connect();
+        const deadline = plan.leaseUntil + 2_000;
+        // No action on the board: only the wake at the lease's end can reclaim it.
+        await h.until(async () => {
+          const row = await h.byId(plan.z);
+          return row !== undefined && (row.attempts >= 2 || row.status === "done" || row.status === "failed");
+        }, Math.max(0, deadline - Date.now()) + 500);
         const row = await h.byId(plan.z);
-        return row !== undefined && (row.attempts >= 2 || row.status === "completed" || row.status === "errored");
-      }, Math.max(0, deadline - Date.now()) + 500);
-      const row = await h.byId(plan.z);
-      const at = Date.now();
-      if (row === undefined || !(row.attempts >= 2 || ["completed", "errored"].includes(row.status)) ) {
-        failures.push(`e:within its lease's end plus 2 s the row is reclaimed or settled — at ${at - plan.leaseUntil} ms past the lease it is ${row?.status}, attempt ${row?.attempts}`);
+        const at = Date.now();
+        if (row === undefined || !(row.attempts >= 2 || ["done", "failed"].includes(row.status)) ) {
+          fail("within its lease's end plus 2 s the row is reclaimed or settled", `at ${at - plan.leaseUntil} ms past the lease it is ${row?.status}, attempt ${row?.attempts}`);
+        }
+        evidence(`the lease ended ${plan.leaseUntil - Date.now()} ms from now; the row is ${row?.status}, attempt ${row?.attempts}`);
+      } finally {
+        await restarted.state.dispose();
       }
-      notes.push(`e: the lease ended ${plan.leaseUntil - Date.now()} ms from now; the row is ${row?.status}, attempt ${row?.attempts}`);
-    } finally {
-      await restarted.state.dispose();
-    }
-  });
-
-  return { failures, evidence: notes.join("; ") };
-});
+    }),
+  )
+  .run();

@@ -41,7 +41,7 @@ the cheap model. Test mode scripts `channel-route`, as FIX-1610 BR-23 has it.
 | | |
 |---|---|
 | **Instead of** | A Workforce "file onto a board" tool mirroring `post-to-channel`, offered to every app |
-| **Because** | The epic scopes filing to the app ("the app composes … escalations"). Who works `escalations` is the owner's held call (FIX-1591), and a public tool would promise a filing surface before it. The desk clerk filed this way, reviewed (FIX-1589); this moves that tool onto the built-in kind. It stays a bare tool, not a capability: it does one thing, and it is a like-for-like port of that reviewed shape. Moving it into Workforce later is additive |
+| **Because** | The epic scopes filing to the app ("the app composes … escalations"). Who works `escalations` is the owner's held call (FIX-1591), and a public tool would promise a filing surface before it. The desk clerk filed this way, reviewed (FIX-1589); this moves that tool onto the built-in kind. It stays a bare tool, not a mixin: it does one thing, and it is a like-for-like port of that reviewed shape. Moving it into Workforce later is additive |
 | **Locks in** | Kitchen-sink holds one `dispatcher`, in `escalate`. This PR amends FIX-1601's sweep row to match: no dispatcher for routing or notify (ER-18), `escalate` and the test-mode controls allowed ([FIX-1601 PLAN](../FIX-1601/PLAN.md#part-4--gap-sweep)) |
 
 **What would change my mind:** FIX-1591 deciding that seats filing onto boards is a framework

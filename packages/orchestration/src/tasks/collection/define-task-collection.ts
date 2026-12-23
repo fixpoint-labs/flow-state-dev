@@ -27,6 +27,68 @@ import type { TaskEnding, TaskEndingRecorder } from "./ending";
 import type { TaskSettingsSupport } from "./filing";
 import { assertSafeCollectionId } from "./safe-key";
 import type { DeclaredDelivery } from "../notice/delivery";
+import { taskPhases } from "./phase";
+
+/** The declared index every task ledger keeps on `Task.parent`: a task's children in one read. */
+export const TASK_PARENT_INDEX = "parent";
+
+/**
+ * The declared index every task ledger keeps on a task's phase (`./phase`): a request reads a
+ * board's `open` and `owed` rows through it, and history pages its `finished` ones.
+ */
+export const TASK_PHASE_INDEX = "phase";
+
+/**
+ * The declared index every task ledger keeps on `Task.causedBy`: the tasks an ending cancelled,
+ * read by id when its notice names them, never by reading the board.
+ */
+export const TASK_CAUSE_INDEX = "causedBy";
+
+/**
+ * The declared index every task ledger keeps on the session a task ran in (`Task.run.sessionId`):
+ * the rows of one session, finished ones included, read without reading the board.
+ */
+export const TASK_RUN_SESSION_INDEX = "runSession";
+
+/**
+ * The declared index every task ledger keeps on `Task.followUpOf`: a task's follow-ups, finished
+ * ones included, read without reading the board, so a task's read shows its latest result.
+ */
+export const TASK_FOLLOW_UP_INDEX = "followUpOf";
+
+/** A string field of a row, as an index value: absent when the row has none. */
+const stringField = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
+
+/**
+ * The indexes every task ledger declares, and the resource backing refuses a collection without:
+ * a task's children by `parent` (`listTasks({ under })`, on this board or, for a board kept per
+ * session, across the owner's sessions); its phase, so a request reads the tasks in play and
+ * never the whole board; and the task that cancelled it, so an ending's notice names what it
+ * cancelled.
+ */
+export const TASK_LEDGER_INDEXES = {
+  [TASK_PARENT_INDEX]: (_key: string, state: { parent?: unknown }) => stringField(state.parent),
+  [TASK_PHASE_INDEX]: (_key: string, state: Task) => taskPhases(state),
+  [TASK_CAUSE_INDEX]: (_key: string, state: { causedBy?: unknown }) => stringField(state.causedBy),
+  [TASK_RUN_SESSION_INDEX]: (_key: string, state: { run?: { sessionId?: unknown } | null }) => stringField(state.run?.sessionId),
+  [TASK_FOLLOW_UP_INDEX]: (_key: string, state: { followUpOf?: unknown }) => stringField(state.followUpOf),
+};
+
+/**
+ * Refuse a collection that isn't a task ledger: one without the indexes a board reads it by.
+ *
+ * @throws naming the collection and the index it lacks.
+ */
+export function assertTaskLedgerIndexes(collectionId: string, config: { readonly indexes?: Readonly<Record<string, unknown>> }): void {
+  for (const name of Object.keys(TASK_LEDGER_INDEXES)) {
+    if (config.indexes?.[name] === undefined) {
+      throw new Error(
+        `[tasks] collection "${collectionId}" declares no "${name}" index, so a board can't read it without reading every task. ` +
+          `Declare a task ledger with defineTaskCollection, which keeps the indexes a board reads it by.`
+      );
+    }
+  }
+}
 
 /**
  * The resource-instance schema for a durable task: the whole `Task`, with `input` narrowed to the
@@ -153,7 +215,7 @@ export function defineTaskCollection<
     throw new Error(
       `[tasks] defineTaskCollection "${options.id}": partitionBy is gone. A board kept per conversation ` +
         `is a session-scoped ledger (scope: "session"); another session's board is reached with ` +
-        `ctx.cap.<name>.at({ session }).`
+        `ctx.fns.<name>.at({ session }).`
     );
   }
   // A midway question is a point the ledger carries now (FIX-3143), not a delivery callback.
@@ -180,16 +242,18 @@ export function defineTaskCollection<
     pattern: `${options.id}/**`,
     scope: options.scope,
     stateSchema: envelope,
+    indexes: TASK_LEDGER_INDEXES,
     ...(options.sharedToLineage !== undefined
       ? { sharedToLineage: options.sharedToLineage }
       : {}),
     ...(options.maxInstances !== undefined
       ? { maxInstances: options.maxInstances }
       : {}),
-    // A board kept per session loads on first read, not at request start, so a write landing between
-    // the two is in what the run reads; a board that skips a trigger behind a not-yet-started run
-    // relies on that.
-    ...(options.scope === "session" ? { prefetchMode: "lazy" as const } : {}),
+    // A ledger loads on first read, not at request start: a request reads the rows it asks for (the
+    // tasks in play, a row by id, a page of history), never the whole board. A write landing between
+    // request start and that read is in what the run reads; a board that skips a trigger behind a
+    // not-yet-started run relies on that.
+    prefetchMode: "lazy" as const,
   });
 
   return Object.assign(collection, {
@@ -212,8 +276,8 @@ export function taskLedgerResources(ledger: DefinedTaskCollection): Record<strin
 
 /**
  * A ledger that keeps one board per session: session-scoped, and not shared
- * to a lineage. The boards `ctx.cap.<name>.at({ session })` names and
- * `ctx.cap.<name>.acrossSessions()` reads, and the only ledgers a claim names
+ * to a lineage. The boards `ctx.fns.<name>.at({ session })` names and
+ * `ctx.fns.<name>.acrossSessions()` reads, and the only ledgers a claim names
  * a session on.
  */
 export type PerSessionLedger = DefinedTaskCollection<"session", false>;

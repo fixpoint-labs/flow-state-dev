@@ -133,7 +133,7 @@ they are held, not waiting.
 
 | The debt | |
 |---|---|
-| **Removes** | Eight places that set how far a harness run reaches: three vendor defaults, three app overrides, the coding lab's direct sandbox and the Claude Code workspace capability's `contain`. Folders nobody removes |
+| **Removes** | Eight places that set how far a harness run reaches: three vendor defaults, three app overrides, the coding lab's direct sandbox and the Claude Code workspace mixin's `contain`. Folders nobody removes |
 | **Adds** | One level, one declaration shape, a process registry and a preview command |
 | **Leaves** | Abandoned unmerged worktrees, listed by FIX-2904 and kept |
 

@@ -13,6 +13,10 @@
  *
  * Every grade reads the store file the run wrote, read-only.
  *
+ * Built on the goal DSL. The attempts run inside one leg; only the last
+ * attempt's findings become its tags (`a:completed`, `b:once`, …), so a retried
+ * attempt's red never sticks.
+ *
  * Run:      pnpm tsx goals/hand-offs/ask-survives-a-restart/run.mts
  * Controls: GOAL_CONTROL=no-waker
  * Wording:  GOAL_ASK=recorded (ask to file the task first, then wait on it by id, in so many words)
@@ -20,18 +24,18 @@
  */
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { REPO_ROOT, RUN_STAMP, goalModel, goalTmpDir, keysServing, loadFixture, runGoal } from "../../lib/index.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import { REPO_ROOT, RUN_STAMP, goalModel, keysServing, loadFixture } from "../../lib/index.mts";
+import { type ModulePatch } from "../../lib/module-patch.mts";
+import { goal } from "../../lib/goal.mts";
 import { buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { loadShipped, type Person } from "../../coordinators/files-tasks-down-the-owners-chain/devteam.mts";
 import { items, requests, taskRows, textOf, type StoredTask } from "../../coordinators/files-tasks-down-the-owners-chain/store.mts";
 import { sleep } from "../../lib/time.mts";
 
-const SCRATCH = goalTmpDir("ask-survives-a-restart");
-const say = (s: string) => console.error(`[ask ${new Date().toISOString().slice(11, 19)}] ${s}`);
+let say: (line: string) => void = (line) => console.error(line);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 400);
 const word = () => `${["heron", "copper", "lantern", "saffron", "willow", "glacier"][randomBytes(1)[0]! % 6]}${randomBytes(3).toString("hex")}`;
 
@@ -52,42 +56,19 @@ interface Graded {
   path: WaitPath;
 }
 
-interface Control {
-  name: string;
-  /** The assertions the control must fail, on the path the asker took. */
-  assertions: (path: Exclude<WaitPath, "none">) => string[];
-  /** The assertions that must stay green under the control, on that path. */
-  holds?: (path: Exclude<WaitPath, "none">) => string[];
-  patches: ModulePatch[];
-  does: string;
-}
-
 const WAIT = "packages/orchestration/src/tasks/helpers/wait-on-task.ts";
 
 // FIX-2082 retired `no-run-once`: it removed the `runOnce` that kept the wait's
 // own filing, and the wait no longer files. `createTask` files in a tool call
 // of its own, which the replay after the resume reads back from the log.
-const CONTROLS: Record<string, Control> = {
-  "no-waker": {
-    name: "no-waker",
-    assertions: () => ["a:completed"],
-    patches: [
-      {
-        module: WAIT,
-        from: String.raw`const owed = collection\.list\(\{ resumeOwed: true \}\);`,
-        to: "const owed = collection.list({ resumeOwed: true }).slice(0, 0);",
-      },
-    ],
-    does: "nothing resumes a waiting turn: the board's touch finds no owed resume, whatever the rows say",
+/** `no-waker`: nothing resumes a waiting turn: the board's touch finds no owed resume, whatever the rows say. */
+const NO_WAKER: ModulePatch[] = [
+  {
+    module: WAIT,
+    from: String.raw`const owed = collection\.list\(\{ resumeOwed: true \}\);`,
+    to: "const owed = collection.list({ resumeOwed: true }).slice(0, 0);",
   },
-};
-
-const controlName = process.env.GOAL_CONTROL ?? "";
-if (controlName !== "" && CONTROLS[controlName] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${controlName}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = controlName === "" ? undefined : CONTROLS[controlName];
+];
 
 // GOAL_ASK=recorded asks in words that name the recorded-task path, so that
 // path, which the model takes only some of the time, can be run on purpose.
@@ -218,7 +199,7 @@ async function attempt(o: {
     for (const until = Date.now() + 300_000; Date.now() < until; await sleep(5_000)) {
       await act(alice, "agent", conv, "listTasks_tasks", {}, 30_000).catch(() => undefined);
       if (requests(o.store).find((r) => r.id === asked)?.status === "completed") break;
-      const ended = taskRows(o.store, o.alice.userId, LAB_ORG).filter((t) => ["completed", "errored", "cancelled"].includes(t.status));
+      const ended = taskRows(o.store, o.alice.userId, LAB_ORG).filter((t) => ["done", "failed", "cancelled"].includes(t.status));
       if (ended.length > 0) quietSince ??= Date.now();
       // The asked work ended a minute ago and the turn still hasn't: it won't.
       if (quietSince !== undefined && Date.now() - quietSince > 60_000) break;
@@ -267,7 +248,7 @@ function grade(O: Observed, store: string, userId: string): Graded {
   const asked = rows.filter((t) => (t as { wait?: unknown }).wait != null);
   if (asked.length !== rows.length) failures.push(`one-row — a row for ${O.colleague} isn't marked asked`);
   const completedRuns = all.filter((r) => r.actionName === "work" && r.status === "completed" && rows.some((t) => t.run?.sessionId === r.sessionId));
-  const completedRows = rows.filter((t) => t.status === "completed");
+  const completedRows = rows.filter((t) => t.status === "done");
   if (completedRows.length !== 1 || completedRuns.length !== 1) {
     failures.push(`b:once — ${O.colleague} completed ${completedRows.length} rows in ${completedRuns.length} runs, not one`);
   }
@@ -280,73 +261,65 @@ function grade(O: Observed, store: string, userId: string): Graded {
 
 // ---- the run ------------------------------------------------------------------------
 
-await runGoal(async () => {
-  const model = goalModel();
-  const keys = keysServing(model);
-  if (!keys.some((k) => (process.env[k] ?? "") !== "")) {
-    return { failures: [`blocked: no key here serves ${model}; none of ${keys.join(", ")} is set`], evidence: "" };
-  }
-  mkdirSync(join(SCRATCH, "stores"), { recursive: true });
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  const env = control === undefined ? {} : modulePatchEnv(control.patches, REPO_ROOT, mark);
-  if (control !== undefined) say(`control ${control.name}: ${control.does}\n${describePatches(control.patches, REPO_ROOT)}`);
-
-  const profile = join(REPO_ROOT, "packages", "shift-manager", "teams", "devteam");
-  const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }>; LAB_ORG_ID?: string };
-  const owner = host.LAB_USERS?.owner;
-  if (owner === undefined || host.LAB_ORG_ID === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner or LAB_ORG_ID");
-  LAB_ORG = host.LAB_ORG_ID;
-  const alice: Person = { label: "Alice", ...owner };
-  const shipped = await loadShipped(REPO_ROOT);
-  say(`building Shift Manager's pages`);
-  const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
-
-  // Under a control an attempt is graded once the asker's request parked before the kill. One
-  // that didn't (the keeper ended first, so the wait returned inline and nothing waited) grades
-  // nothing, so it is tried again, up to 5 attempts.
-  const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === undefined ? 3 : 5));
-  let result: Graded = { failures: ["no attempt ran"], notes: [], path: "none" };
-  for (let n = 1; n <= attempts; n += 1) {
-    const label = `${control?.name ?? "plain"}-${n}`;
-    const storeDir = join(SCRATCH, "stores", `${RUN_STAMP}-${label}`);
-    const store = join(storeDir, "devteam.sqlite");
-    mkdirSync(storeDir, { recursive: true });
-    const serve = (name: string) =>
-      startShiftManager({ scratch: SCRATCH, label: name, config: join(profile, "fsdev.config.mts"), pages, env: { DEVTEAM_STORE: store, ...env }, timeoutMs: 180_000 });
-    try {
-      const observed = await attempt({ serve, store, shipped, alice, model, label });
-      result = grade(observed, store, alice.userId);
-    } catch (error) {
-      result = { failures: [`setup — ${error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error)}`], notes: [], path: "none" };
+await goal("hand-offs › an ask survives a restart", { model: goalModel(), issue: "FIX-1816" })
+  // `a:word` goes red with it: the asking request never resumes to say the word.
+  .control("no-waker", { patches: NO_WAKER, mustFail: ["a:completed"], alsoRed: ["a:word"] })
+  .it("the asker carries on the same turn with the colleague's answer across a SIGKILL, and the work is filed once", async ({ scratch: SCRATCH, control, fail, evidence, say: log }) => {
+    say = log;
+    const model = goalModel();
+    const keys = keysServing(model);
+    if (!keys.some((k) => (process.env[k] ?? "") !== "")) {
+      fail("blocked", `no key here serves ${model}; none of ${keys.join(", ")} is set`);
+      return;
     }
-    for (const note of result.notes) say(`attempt ${n}: ${note}`);
-    say(`attempt ${n} of ${attempts}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
-    if (result.failures.length === 0) break;
-    // A control stops early only on a graded attempt; an ungraded one (never parked) is retried.
-    if (control !== undefined && !result.failures.some((f) => f.startsWith("kill:suspended "))) break;
-    // A model that never asked is the model's flakiness; a mechanism failure fails every attempt the same way.
-  }
+    mkdirSync(join(SCRATCH, "stores"), { recursive: true });
 
-  if (control !== undefined) assertPatched(control.patches, REPO_ROOT, mark);
-  const failures = [...result.failures];
-  const path = result.path;
-  if (control !== undefined && path === "none") {
-    failures.unshift(`control ${control.name}: the asker didn't wait one way (it never dispatched with wait, or waited both ways), so the control can't be graded`);
-  } else if (control !== undefined && path !== "none") {
-    for (const assertion of control.assertions(path)) {
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(
-        named
-          ? `control ${control.name}: ${assertion} failed, as it must`
-          : `control ${control.name}: ${assertion} did NOT fail, so the check can't see what the control removes`,
-      );
-    }
-    for (const assertion of control.holds?.(path) ?? []) {
-      if (failures.some((f) => f.startsWith(`${assertion} `))) {
-        failures.unshift(`control ${control.name}: ${assertion} failed, but on a ${path} task it must hold, so something other than the control broke the run`);
+    const profile = join(REPO_ROOT, "packages", "shift-manager", "teams", "devteam");
+    const host = (await import(pathToFileURL(join(profile, "host.mts")).href)) as { LAB_USERS?: Record<string, { userId: string; bearer: string }>; LAB_ORG_ID?: string };
+    const owner = host.LAB_USERS?.owner;
+    if (owner === undefined || host.LAB_ORG_ID === undefined) throw new Error("setup: the DevTeam host exports no LAB_USERS owner or LAB_ORG_ID");
+    LAB_ORG = host.LAB_ORG_ID;
+    const alice: Person = { label: "Alice", ...owner };
+    const shipped = await loadShipped(REPO_ROOT);
+    say(`building Shift Manager's pages`);
+    const pages = await buildShiftManagerPages(join(SCRATCH, "pages"));
+
+    // Under a control an attempt is graded once the asker's request parked before the kill. One
+    // that didn't (the keeper ended first, so the wait returned inline and nothing waited) grades
+    // nothing, so it is tried again, up to 5 attempts.
+    const attempts = Number(process.env.GOAL_ATTEMPTS ?? (control === "" ? 3 : 5));
+    let result: Graded = { failures: ["setup — no attempt ran"], notes: [], path: "none" };
+    for (let n = 1; n <= attempts; n += 1) {
+      const label = `${control || "plain"}-${n}`;
+      const storeDir = join(SCRATCH, "stores", `${RUN_STAMP}-${label}`);
+      const store = join(storeDir, "devteam.sqlite");
+      mkdirSync(storeDir, { recursive: true });
+      // The control's patch reaches the server through the environment the goal DSL re-ran this file under.
+      const serve = (name: string) =>
+        startShiftManager({ scratch: SCRATCH, label: name, config: join(profile, "fsdev.config.mts"), pages, env: { DEVTEAM_STORE: store }, timeoutMs: 180_000 });
+      try {
+        const observed = await attempt({ serve, store, shipped, alice, model, label });
+        result = grade(observed, store, alice.userId);
+      } catch (error) {
+        result = { failures: [`setup — ${error instanceof Error ? (error.stack ?? error.message).slice(0, 1500) : String(error)}`], notes: [], path: "none" };
       }
+      for (const note of result.notes) say(`attempt ${n}: ${note}`);
+      say(`attempt ${n} of ${attempts}: ${result.failures.length === 0 ? "PASS" : `FAIL (${[...new Set(result.failures.map((f) => f.split(" — ")[0]))].join(", ")})`}`);
+      if (result.failures.length === 0) break;
+      // A control stops early only on a graded attempt; an ungraded one (never parked) is retried.
+      if (control !== "" && !result.failures.some((f) => f.startsWith("kill:suspended "))) break;
+      // A model that never asked is the model's flakiness; a mechanism failure fails every attempt the same way.
     }
-  }
-  return { failures, evidence: `DevTeam on ${model}, SQLite, the server killed with SIGKILL while the ask waited; ${result.notes.join("; ")}` };
-});
+
+    // Only the last attempt is graded: its findings become the run's tags.
+    for (const line of result.failures) {
+      const [tag, ...detail] = line.split(" — ");
+      fail(tag!, detail.join(" — "));
+    }
+    // A control reads the wait it removes: an asker that never waited one way leaves it ungraded.
+    if (control !== "" && result.path === "none") {
+      fail("ungraded", `the asker didn't wait one way (it never dispatched with wait, or waited both ways), so the control can't be graded`);
+    }
+    evidence(`DevTeam on ${model}, SQLite, the server killed with SIGKILL while the ask waited; ${result.notes.join("; ")}`);
+  })
+  .run();

@@ -1,13 +1,13 @@
 # Logic Prototype
 
-A throwaway flow in `apps/kitchen-sink/flows/_prototypes/<name>/` that lets the user push a candidate block, pattern, capability, or state model through cases by hand. Use this when the question is about **block contracts, sequencer composition, capability shape, scope semantics, or item-emission patterns** — the kind of thing that looks reasonable on paper but only feels wrong once you run it.
+A throwaway flow in `apps/kitchen-sink/flows/_prototypes/<name>/` that lets the user push a candidate block, pattern, mixin, or state model through cases by hand. Use this when the question is about **block contracts, sequencer composition, mixin shape, scope semantics, or item-emission patterns** — the kind of thing that looks reasonable on paper but only feels wrong once you run it.
 
 The `fsdev run` NDJSON output is the state surface. There's no separate UI to build.
 
 ## When this is the right shape
 
 - "I'm not sure if this state machine handles the case where the user re-enters the flow with stale session state."
-- "Does this capability's tool wiring actually let the generator do X under condition Y?"
+- "Does this mixin's tool wiring actually let the generator do X under condition Y?"
 - "I want to feel out what the pattern factory's input config should look like before committing to it."
 - "Will this sequencer composition emit the items in the order I think it will?"
 - Anything where the user wants to **invoke an action by hand and watch state / items change**.
@@ -22,9 +22,9 @@ Before writing code, write down the question and the candidate shape you're prot
 
 ### 2. Isolate the candidate in a portable module
 
-The piece that's actually answering the question — the candidate block / pattern / capability — lives in its own file under the prototype directory but is written **as if** it could be imported into `packages/<pkg>/src/...` tomorrow:
+The piece that's actually answering the question — the candidate block / pattern / mixin — lives in its own file under the prototype directory but is written **as if** it could be imported into `packages/<pkg>/src/...` tomorrow:
 
-- Real `defineBlock` / `defineCapability` / pattern factory.
+- Real `defineBlock` / `defineMixin` / pattern factory.
 - Real `inputSchema` / `outputSchema` (don't shortcut with `z.any()` — that defeats the point).
 - No `console.log` for control flow inside the candidate. No prototype-only branches keyed on env vars. No `if (process.env.NODE_ENV === 'prototype')` shortcuts.
 - BP-007 doc comments aren't required for prototypes — but BP-016 (no `z.optional` / `z.default` / `z.record` / heterogeneous `z.union` on generator outputs) **is** required if the candidate is a generator, because that's part of what the prototype is validating.
@@ -34,7 +34,7 @@ Pick whichever construct best fits the question:
 - **A handler block** when the question is about a single transformation or side-effect.
 - **A sequencer** when the question is about composition: how does state flow through `.step()` / `.parallel()` / `.forEach()` / `.rescue()` / `.sideChainIf()` chains, what gets emitted at each step.
 - **A generator** when the question involves model behaviour or tool invocation. Use `mockGenerator` (from `@flow-state-dev/testing`) to make the loop deterministic during prototyping; swap to a real provider only if the question is specifically about provider behaviour.
-- **A capability** when the question is "what does the right `uses: [cap]` surface look like for this set of tools/context/resources?"
+- **A mixin** when the question is "what does the right `uses: [mixin]` surface look like for this set of tools/context/resources?"
 - **A pattern factory** when the question is "what's the right input shape for this reusable composition?"
 
 The throwaway shell is the kitchen-sink flow that wraps the candidate. The candidate itself is the bit worth keeping.
@@ -111,5 +111,5 @@ When the prototype has done its job, the answer to the question is the only thin
 - **Don't wire it to the real Vercel AI SDK** for the first invocations. Use `mockGenerator` so the loop is deterministic; if the question is specifically about provider behaviour, switch to a real provider for the last few invocations only.
 - **Don't generalise.** No "what if we wanted to support X later" in the candidate. The prototype answers one question.
 - **Don't blur the candidate and the kitchen-sink shell together.** If `candidate.ts` imports anything from the prototype's flow definition, it's no longer portable. The flow shell imports the candidate; nothing flows the other direction.
-- **Don't ship the kitchen-sink shell into the framework.** The shell is optimised for being driven by hand from `fsdev run`. The candidate block / pattern / capability is the bit worth keeping; the shell gets deleted.
+- **Don't ship the kitchen-sink shell into the framework.** The shell is optimised for being driven by hand from `fsdev run`. The candidate block / pattern / mixin is the bit worth keeping; the shell gets deleted.
 - **Don't let `_prototypes/` accumulate.** A prototype whose question has been answered should be gone by the next merge to main. The leading underscore is a signal, not a permanent home.

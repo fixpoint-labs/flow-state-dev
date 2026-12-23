@@ -1,9 +1,9 @@
 /**
- * Memory capability for the rich-text-component flow.
+ * Memory mixin for the rich-text-component flow.
  *
  * This flow only *reads* memory — the `personalize` action weaves user-scoped
  * episodic + semantic facts into rewritten text. It never captures, so it uses
- * `createMemoryCapability` (the read-side entry point) rather than `system()`,
+ * `createMemoryMixin` (the read-side entry point) rather than `system()`,
  * which would also build the capture/consolidation/prune/janitor pipeline this
  * flow never invokes.
  *
@@ -16,7 +16,7 @@
  * and starts empty — that is fine: recall reads cross-store and falls back
  * gracefully when working memory is empty.
  */
-import { createMemoryCapability } from "@flow-state-dev/memory";
+import { createMemoryMixin } from "@flow-state-dev/memory";
 import { DEFAULT_KITCHEN_SINK_MODEL } from "../../lib/models";
 
 /**
@@ -26,7 +26,7 @@ import { DEFAULT_KITCHEN_SINK_MODEL } from "../../lib/models";
  */
 export const MODEL_ID = DEFAULT_KITCHEN_SINK_MODEL;
 
-export const mem = createMemoryCapability({
+export const mem = createMemoryMixin({
   model: MODEL_ID,
   working: { capacity: 7 },
   episodic: true,

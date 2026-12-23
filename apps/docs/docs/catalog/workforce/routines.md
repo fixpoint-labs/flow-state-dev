@@ -49,13 +49,13 @@ export default createFlowState({
 
 ### Give a worker the tools
 
-A worker gets the four tools when its file picks the `routines` capability:
+A worker gets the four tools when its file picks the `routines` mixin:
 
 ```md title="workforce/teams/desk/workers/lead/WORKER.md"
 ---
 description: Hands each request to a coder and keeps you posted.
 delegates: [desk.coder]
-capabilities:
+mixins:
   routines: [tools]
 ---
 
@@ -160,7 +160,7 @@ export default createFlowState({
 });
 ```
 
-In a flow built on the installation, `internalEventsOf(installation)` gives `publishEvent`, the `resources` a block that calls it declares, and a `capability` that hands a worker flow the same verb as a tool:
+In a flow built on the installation, `internalEventsOf(installation)` gives `publishEvent`, the `resources` a block that calls it declares, and a `mixin` that hands a worker flow the same verb as a tool:
 
 ```ts title="src/flows/deploys/flow.ts"
 import { defineFlow, handler } from "@flow-state-dev/core";
@@ -296,7 +296,7 @@ Routines fill no slot. The roster flow serves the `routines` view. The routines 
 
 ## Change it
 
-`createRoutinesCapability(installation)` builds the capability for a worker flow you write yourself: add it to the flow's `uses`.
+`createRoutinesMixin(installation)` builds the mixin for a worker flow you write yourself: add it to the flow's `uses`.
 
 ## Next
 

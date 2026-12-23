@@ -221,7 +221,7 @@ describe("BlockDefinition.ownDeclaredResources", () => {
     expect(seq.declaredResources?.b).toBe(resB);
 
     // Own: a plain sequencer declares no resources of its own (no `resources`
-    // config field, no capabilities), so ownDeclaredResources is undefined.
+    // config field, no mixins), so ownDeclaredResources is undefined.
     expect(seq.ownDeclaredResources).toBeUndefined();
   });
 });

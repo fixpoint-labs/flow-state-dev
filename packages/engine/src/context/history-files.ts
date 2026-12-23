@@ -21,7 +21,7 @@
  *    its extracted text everywhere else. A file that can't be read is named
  *    instead of failing the call.
  *
- * A flow with the attachments capability reads its history with
+ * A flow with the attachments mixin reads its history with
  * `earlierDocuments: "named"`: step 1 names an earlier turn's document with
  * its id instead of keeping it. The model reads one with `readAttachment`,
  * whose result holds the file's reference; step 2 turns that result into the

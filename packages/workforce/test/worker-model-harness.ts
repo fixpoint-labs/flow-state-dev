@@ -65,7 +65,7 @@ export const teamNotes = sharedResource("team-notes/*", { text: z.string() });
 
 /** Two standard workers, one per worker flow, the way the loader reads them. */
 export function standardWorkers(
-  overrides: { researcherBody?: string; researcherCapabilities?: Record<string, string[]>; plannerTools?: string[] } = {}
+  overrides: { researcherBody?: string; researcherMixins?: Record<string, string[]>; plannerTools?: string[] } = {}
 ): WorkerManifest[] {
   return [
     {
@@ -74,7 +74,7 @@ export function standardWorkers(
         flow: FIXTURE,
         description: "Finds things out.",
         tone: "formal",
-        capabilities: overrides.researcherCapabilities ?? { routines: ["tools"] }
+        mixins: overrides.researcherMixins ?? { routines: ["tools"] }
       },
       body: overrides.researcherBody ?? "Research carefully.",
       teamInstructions: "We cite sources.",
@@ -95,8 +95,8 @@ export type TurnAnswer = {
   instructions: string | null;
   teamInstructions: string | null;
   tone: string;
-  /** The capabilities and presets the worker picks, as its flow parsed them. */
-  capabilities: Record<string, string[]>;
+  /** The mixins and presets the worker picks, as its flow parsed them. */
+  mixins: Record<string, string[]>;
   /** The worker's `tools:` line, or `null` when it writes none. */
   tools: string[] | null;
   skills: string[];
@@ -122,8 +122,8 @@ export type HostOptions = {
 
 export type Host = ReturnType<typeof bootHost>;
 
-/** A worker's `capabilities:` pick and `tools:` line, as the agent flow takes them. */
-const capabilities = z.record(z.string(), z.array(z.string())).default({});
+/** A worker's `mixins:` pick and `tools:` line, as the agent flow takes them. */
+const mixins = z.record(z.string(), z.array(z.string())).default({});
 const tools = z.array(z.string()).optional();
 
 const doorInput = z.object({ message: z.string() }).strict();
@@ -153,7 +153,7 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
         instructions: (config.instructions as string | undefined) ?? null,
         teamInstructions: (config.teamInstructions as string | undefined) ?? null,
         tone: String(config.tone),
-        capabilities: (config.capabilities as Record<string, string[]> | undefined) ?? {},
+        mixins: (config.mixins as Record<string, string[]> | undefined) ?? {},
         tools: (config.tools as string[] | undefined) ?? null,
         skills: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.name),
         skillMds: ((config.workerSkills as InitialSkill[] | undefined) ?? []).map((s) => s.skillMd),
@@ -183,8 +183,8 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
   return defineFlow({
     kind: flow,
     configSchema: withoutTone
-      ? workerConfigSchema().extend({ apiToken: z.string().optional(), capabilities, tools })
-      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional(), capabilities, tools }),
+      ? workerConfigSchema().extend({ apiToken: z.string().optional(), mixins, tools })
+      : workerConfigSchema().extend({ tone: z.string().default("plain"), apiToken: z.string().optional(), mixins, tools }),
     session: installation.session(),
     resources: { ...installation.resources, handbook, ledger, teamNotes },
     actions: {
@@ -192,7 +192,7 @@ function workerFlow(flow: string, installation: WorkerInstallation, withoutTone 
     },
     // The gate lets every task through: what is under test is the child's
     // birth, which happens before any gate runs.
-    task: { actions: { work: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
+    task: { actions: { onTaskReceived: { block: work, from: { boardId: "board", gate: (entry) => entry } } } }
   });
 }
 
@@ -210,7 +210,7 @@ function filerFlow() {
         block: dispatcher({
           name: "filer-send",
           type: "task",
-          action: "work",
+          action: "onTaskReceived",
           flowKind: FIXTURE,
           session: "per-task",
           state: lookup.state

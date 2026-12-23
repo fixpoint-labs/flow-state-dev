@@ -2,7 +2,7 @@
 /**
  * A coordinator's configuration: what its `WORKER.md` (or a user's row) may
  * set on top of the settings of the turn it runs (the built-in agent's: its
- * model, tools, skills and capabilities).
+ * model, tools, skills and mixins).
  *
  * - `delegates`: the defaults each conversation starts from, the worker
  *   contract's key (`workerConfigSchema()`), which any worker may list.
@@ -56,7 +56,7 @@ export function coordinatorRunsOwnTurn(routing: unknown): boolean {
 /**
  * A coordinator's configuration schema: the settings of the turn it runs plus
  * its own. On the `coordinator` flow the base is the built-in agent's settings
- * (its model, tools, skills and capabilities), since its judgment is the
+ * (its model, tools, skills and mixins), since its judgment is the
  * agent's turn; with no base, the worker contract and a `model`.
  */
 export function coordinatorConfigSchema<TBase extends z.AnyZodObject>(base?: TBase) {

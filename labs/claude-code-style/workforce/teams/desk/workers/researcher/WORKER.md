@@ -1,6 +1,6 @@
 ---
 description: Researches one topic from what it already knows and from the project's files, with a short progress note as it goes.
-capabilities:
+mixins:
   projectSource: [read]
   routines: [tools]
 ---

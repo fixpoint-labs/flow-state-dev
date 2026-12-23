@@ -68,9 +68,9 @@
       "types": "./dist/models/index.d.ts",
       "default": "./src/models/index.ts"
     },
-    "./capability": {
-      "types": "./dist/capability/index.d.ts",
-      "default": "./src/capability/index.ts"
+    "./mixin": {
+      "types": "./dist/mixin/index.d.ts",
+      "default": "./src/mixin/index.ts"
     },
     "./graph": {
       "types": "./dist/graph/index.d.ts",
@@ -155,9 +155,9 @@
         "types": "./dist/models/index.d.ts",
         "default": "./dist/models/index.js"
       },
-      "./capability": {
-        "types": "./dist/capability/index.d.ts",
-        "default": "./dist/capability/index.js"
+      "./mixin": {
+        "types": "./dist/mixin/index.d.ts",
+        "default": "./dist/mixin/index.js"
       },
       "./graph": {
         "types": "./dist/graph/index.d.ts",
@@ -198,10 +198,10 @@
   },
   "sideEffects": false,
   "dependencies": {
-    "@ai-sdk/gateway": "^4.0.108",
+    "@ai-sdk/gateway": "^4.0.177",
     "@flow-state-dev/contracts": "workspace:*",
     "@openrouter/ai-sdk-provider": "^3.1.0",
-    "ai": "^7.0.133",
+    "ai": "^7.1.16",
     "cron-parser": "^5.5.0",
     "gray-matter": "^4.0.3",
     "jsonrepair": "^3.14.0",
@@ -219,8 +219,8 @@
     }
   },
   "devDependencies": {
-    "@ai-sdk/openai": "^4.0.75",
-    "@ai-sdk/typesafe-ai": "^3.0.6",
+    "@ai-sdk/openai": "^4.0.142",
+    "@ai-sdk/typesafe-ai": "^3.0.57",
     "@types/node": "^22.0.0",
     "@types/picomatch": "^3.0.1"
   },

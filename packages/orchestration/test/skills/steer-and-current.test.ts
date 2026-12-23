@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { runForTest } from "@flow-state-dev/testing";
-import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-capability";
+import { buildTaskTools, READ_OUTPUT_LIMIT, taskToolActions } from "../../src/skills/task-tools-mixin";
 import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { MAX_STEERS } from "../../src/tasks/schema/steer";
 import { buildDelegationCtx, ownStateResolver } from "./delegation-ctx";
@@ -44,7 +44,7 @@ describe("updateTask's message (FIX-2086)", () => {
     expect(await b.call("updateTask", { id: "t", message: "Use the North America numbers" })).toEqual({ ok: true });
 
     const row = b.get("t")!;
-    expect(row).toMatchObject({ status: "pending", attempts: 0, goal: "count the rows" });
+    expect(row).toMatchObject({ status: "queued", attempts: 0, goal: "count the rows" });
     expect(row.steers).toEqual([expect.objectContaining({ message: "Use the North America numbers", from: "filer" })]);
     // Readable through getTask (D1), not taken until an attempt reads it.
     expect((await b.call("getTask", { id: "t" })).task.steers).toEqual([
@@ -59,7 +59,7 @@ describe("updateTask's message (FIX-2086)", () => {
 
     expect(await b.call("updateTask", { id: "t", message: "Skip the archive" })).toEqual({ ok: true });
 
-    expect(b.get("t")).toMatchObject({ status: "in_progress", attempts: 1, leaseUntil: claimed.leaseUntil });
+    expect(b.get("t")).toMatchObject({ status: "running", attempts: 1, leaseUntil: claimed.leaseUntil });
     expect(b.get("t")!.steers!.map((steer) => steer.message)).toEqual(["Skip the archive"]);
   });
 
@@ -82,7 +82,7 @@ describe("updateTask's message (FIX-2086)", () => {
 
   it.each([
     ["an edit", { goal: "count every row" }, "goal"],
-    ["a hold", { status: "held" }, "status"],
+    ["a hold", { status: "waiting" }, "status"],
   ] as const)("never half-applies: a message sent with %s is refused, and neither is written", async (_label, edit, named) => {
     // Two writes can't be one: the edit could land and the steer be refused
     // (a finish or the limit in between), so the pair is refused up front.
@@ -115,7 +115,7 @@ describe("updateTask's message (FIX-2086)", () => {
     await b.ref.createTask({ id: "t", goal: "count the rows" });
     const out = await b.call("updateTask", { id: "t", status: "cancelled", message: "never mind" });
     expect(out).toMatchObject({ ok: false, error: expect.stringMatching(/^cancel_takes_no_edits:/) });
-    expect(b.get("t")).toMatchObject({ status: "pending" });
+    expect(b.get("t")).toMatchObject({ status: "queued" });
     expect(b.get("t")!.steers).toBeUndefined();
   });
 

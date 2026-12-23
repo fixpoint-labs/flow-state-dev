@@ -70,7 +70,7 @@ Everything right of the commit line runs together; the sweep also joins CI.
 **One rule engine, called by both.** The three rules and their allow lists live in one `rules.mjs`
 that the goal and CI both call, as `goals/vocabulary/one-word-per-thing/` keeps its own, so the two
 can't give different answers on one commit. The tools rule allows the five, `answerTask` and
-`parkOnQuestion`, and reads every tool the task-tools capability declares, by literal name or
+`parkOnQuestion`, and reads every tool the task-tools mixin declares, by literal name or
 `named()`. The removed rule reads the epic's [migration table](../../epics/FIX-2056/migration.md)
 as it stands on the closure's commit, rows its children's implementation PRs added included. A name
 row is matched by a scoped matcher where its name means that surface: a removed tool or its

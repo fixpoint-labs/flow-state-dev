@@ -7,7 +7,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { generator } from "../src/blocks/generator";
+import { defineMixin } from "../src/mixin";
 import { handler } from "../src/blocks/handler";
+import type { BlockContext } from "../src";
+import type { ItemQuery } from "../src/types";
+import { HISTORY_SUMMARY_DEFAULT } from "../src/utility/history-summary-resource";
+import { createMockContext, runForTest } from "./helpers";
 import { MAX_READING_CHARS } from "../src/utility/consult-session-history";
 import { historySummary } from "../src/utility/history-summary";
 
@@ -18,10 +24,10 @@ const summarize = handler({
   execute: () => ({ summary: "" }),
 });
 
-/** Render the capability's context section for a stored summary. */
+/** Render the mixin's context section for a stored summary. */
 function render(summary: string | null): string | null {
-  const { capability } = historySummary({ summarize });
-  const contextOf = (capability.__presetDefs as any).context.context as (input: unknown, ctx: unknown) => string | null;
+  const { mixin } = historySummary({ summarize });
+  const contextOf = (mixin.__presetDefs as any).context.context as (input: unknown, ctx: unknown) => string | null;
   const ctx = { resources: { historySummary: { state: { summary, attempts: 1 } } }, session: {} };
   return contextOf(undefined, ctx);
 }
@@ -77,5 +83,62 @@ describe("historySummary context wrapper", () => {
   it("does not mark a summary right at the cap as truncated", () => {
     const summary = "y".repeat(MAX_READING_CHARS);
     expect(inside(render(summary)!)).toBe(summary);
+  });
+});
+
+describe("historySummary at the answer, with a fold landing while the answer builds its prompt", () => {
+  it("reads the history after the mark of the summary it gave the model, so no turn goes missing", async () => {
+    const { mixin } = historySummary({ summarize });
+    let state = { ...HISTORY_SUMMARY_DEFAULT, summary: "turns 1-2", throughRequestId: "req_2", attempts: 1 };
+    const landsTheFold = defineMixin({
+      name: "landsTheFold",
+      presets: {
+        default: ["context"],
+        context: {
+          context: async () => {
+            state = { ...state, summary: "turns 1-4", throughRequestId: "req_4", folds: 1 };
+            return null;
+          },
+        },
+      },
+    });
+    const queries: (ItemQuery | undefined)[] = [];
+    let seen: unknown[] = [];
+    const answer = generator({
+      name: "answer",
+      model: "mock",
+      prompt: "p",
+      history: true,
+      // Another mixin's context loads after the summary's; the fold beside
+      // the answer lands meanwhile, folding turns 3-4.
+      uses: [mixin, landsTheFold],
+    });
+    const ctx = createMockContext({
+      resolveModel: () =>
+        ({
+          modelId: "mock",
+          async generate(options: { messages: unknown[] }) {
+            seen = options.messages;
+            return { text: "ok" };
+          },
+        }) as any,
+      resources: { historySummary: { get state() { return state; } } } as any,
+      session: {
+        window: { turns: 10 },
+        items: {
+          history: async (query?: ItemQuery) => {
+            queries.push(query);
+            return [];
+          },
+        },
+      } as unknown as BlockContext["session"],
+    });
+
+    await runForTest(answer, "hi", ctx);
+
+    const prompt = JSON.stringify(seen);
+    expect(prompt).toContain("turns 1-2");
+    // Turns 3-4 are not in that summary, so the history read must include them.
+    expect(queries).toEqual([{ afterRequestId: "req_2" }]);
   });
 });

@@ -26,7 +26,7 @@
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="54" y="215">teams/support/resources/</text>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="434" y1="210" x2="518" y2="210" marker-end="url(#ah)"/>
 <rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="520" y="192" width="372" height="36"/>
-<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="534" y="214">documents workers write; capabilities</text>
+<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="534" y="214">documents workers write; mixins</text>
 <rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="42" y="236" width="392" height="36"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="54" y="259">teams/support/packages/</text>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="434" y1="254" x2="518" y2="254" marker-end="url(#ah)"/>

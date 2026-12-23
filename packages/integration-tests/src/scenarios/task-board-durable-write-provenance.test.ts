@@ -100,9 +100,9 @@ function execution(name: string, body: (tasks: Board) => Promise<unknown>) {
         block: handler({
           name: `write-provenance-${name}-body`,
           inputSchema: z.unknown(),
-          uses: [board.capability],
+          uses: [board.mixin],
           execute: async (_input, ctx) => {
-            const accessor = (ctx.cap as Record<string, { tasks(): Promise<Board> }>)[
+            const accessor = (ctx.fns as Record<string, { tasks(): Promise<Board> }>)[
               COLLECTION_ID
             ]!;
             return (await body(await accessor.tasks())) ?? null;
@@ -177,7 +177,7 @@ describe("durable task board: telling a committed write from one that never land
     // rejection and no verdict, which is the whole problem.
     const crashed = await run(stores, sessionId, "committer", async (tasks) => {
       const mine = await tasks.claim("worker-1", {
-        eligibility: (t) => t.id === "a" && t.status === "pending",
+        eligibility: (t) => t.id === "a" && t.status === "queued",
       });
       const write = beginTaskWrite(tasks.get("a"));
       minted.a = write;
@@ -195,7 +195,7 @@ describe("durable task board: telling a committed write from one that never land
     // it. Its lease then expires.
     const abandoned = await run(stores, sessionId, "abandoner", async (tasks) => {
       const mine = await tasks.claim("worker-1", {
-        eligibility: (t) => t.id === "b" && t.status === "pending",
+        eligibility: (t) => t.id === "b" && t.status === "queued",
       });
       minted.b = beginTaskWrite(tasks.get("b"));
       return ticketForClaim(tasks.collectionId, mine!);
@@ -209,8 +209,8 @@ describe("durable task board: telling a committed write from one that never land
 
     // --- a second worker picks both tasks up -----------------------------
     const next = await run(stores, sessionId, "next-worker", async (tasks) => {
-      const first = await tasks.claim("worker-2", { eligibility: (t) => t.status === "pending" });
-      const second = await tasks.claim("worker-2", { eligibility: (t) => t.status === "pending" });
+      const first = await tasks.claim("worker-2", { eligibility: (t) => t.status === "queued" });
+      const second = await tasks.claim("worker-2", { eligibility: (t) => t.status === "queued" });
       return [first?.id, second?.id].sort();
     });
     expect(next.output).toEqual(["a", "b"]);
@@ -239,7 +239,7 @@ describe("durable task board: telling a committed write from one that never land
       status: b?.status,
       attempts: b?.attempts,
     });
-    expect(a?.status).toBe("in_progress");
+    expect(a?.status).toBe("running");
     expect(a?.attempts).toBe(2);
 
     // THEN: provenance separates them, off the durable row, from outside every
@@ -274,7 +274,7 @@ describe("durable task board: telling a committed write from one that never land
     const token = written.output as TaskWriteToken;
 
     const row = await durableTask(stores, sessionId, "a");
-    expect(row?.status).toBe("completed");
+    expect(row?.status).toBe("done");
     // createTask (1), claim (2), complete (3) — every committed write bumped it.
     expect(row?.revision).toBe(3);
     expect(row?.writeLog).toEqual([{ id: token.id, revision: 3 }]);

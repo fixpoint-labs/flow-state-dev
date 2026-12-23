@@ -3,14 +3,14 @@
  * Consulting a conversation: a worker answers a read-only question
  * from another of its user's conversations, without waking it.
  *
- * `consultSessionsCapability(installation)` puts `consultSessionHistory` on a
+ * `consultSessionsMixin(installation)` puts `consultSessionHistory` on a
  * worker's turns: core's `utility.consultSessionHistoryTool`, which reads the
  * conversation's finished turns through the engine's session read (the user's
  * own sessions only) and answers on a cheaper model. Nothing lands in that
  * conversation, nothing runs there, and no message-log row is written.
  *
  * What it adds to core's tool is `of`, which names a conversation the way
- * `sendMessage`'s `to` does: a worker's id reads the user's existing
+ * `tell`'s `to` does: a worker's id reads the user's existing
  * conversation with that worker (it never opens one), `{ task: id }` the
  * session that works the task, open or finished, and `{ session: id }` that
  * conversation whatever it runs. The checks that exist because a message runs
@@ -20,23 +20,23 @@
  * Its one preset, `consult`, is off until a worker's own file names it:
  *
  * ```yaml
- * capabilities:
+ * mixins:
  *   consultSessions: [consult]
  * ```
  */
-import { defineCapability, utility, type GeneratorConfig } from "@flow-state-dev/core";
+import { defineMixin, utility, type GeneratorConfig } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { conversationLedgerResources } from "../conversation-board/ledger";
 import type { WorkerInstallation } from "../workers/installation";
-import { SEND_MESSAGE_TOOL } from "./keys";
+import { TELL_TOOL } from "./keys";
 import { taskSessionOf } from "./message-target";
 import { messageHearingOf } from "./received-mark";
 import { conversationAddress } from "./send-message";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 
-/** The capability's name, as a worker file names it. */
-export const CONSULT_SESSIONS_CAPABILITY = "consultSessions";
+/** The mixin's name, as a worker file names it. */
+export const CONSULT_SESSIONS_MIXIN = "consultSessions";
 /** The tool's name, as the model calls it. */
 export const CONSULT_SESSION_HISTORY_TOOL = "consultSessionHistory";
 
@@ -61,9 +61,9 @@ const DESCRIPTION =
   "Read another conversation of the user's and answer a question from what it already holds: what the user told " +
   "another worker, what a task's session found along the way. It reads that conversation's finished turns on a " +
   "smaller model and returns a reading as of a time, not that worker's reply. The worker is not told, runs nothing " +
-  `and doesn't change, so this only finds what was already said there. To have a worker act, decide, or learn something, use ${SEND_MESSAGE_TOOL}.`;
+  `and doesn't change, so this only finds what was already said there. To let a worker know something, use ${TELL_TOOL}; for work, file it a task.`;
 
-/** Options for {@link consultSessionsCapability}. */
+/** Options for {@link consultSessionsMixin}. */
 export type ConsultSessionsOptions = {
   /** The model the answer runs on. Default `intent/utility`: the app's `models.intents.utility`. */
   model?: GeneratorConfig["model"];
@@ -71,7 +71,7 @@ export type ConsultSessionsOptions = {
   budgetTokens?: number;
 };
 
-/** Where `of` reads, or why it can't. Each miss reads as `sendMessage`'s refusal where it has one. */
+/** Where `of` reads, or why it can't. Each miss reads as `tell`'s refusal where it has one. */
 async function resolveOf(
   ctx: BlockContext,
   installation: WorkerInstallation,
@@ -87,13 +87,12 @@ async function resolveOf(
   }
   // A worker naming itself reads its conversation with the user: from a task or
   // delegate session that is another session, and core refuses only the running one.
-  const { state } = ctx.session;
   const worker = await installation.rosterWorker(ctx, of);
   if (worker === undefined) return { ok: false, error: `no_worker: no worker "${of}" on your roster.` };
   if (messageHearingOf(installation.workerFlows()[worker.flow]?.flow) === "task-sessions") {
     return { ok: false, error: `no_conversation: "${of}" has no conversation with the user; read one of its tasks with of: { task: id }.` };
   }
-  const address = await conversationAddress(ctx, installation, worker.id, worker.flow, state);
+  const address = await conversationAddress(ctx, worker.id, worker.flow);
   // Read, never opened: a worker the user never spoke to has no session, and the read answers none.
   if ((await requestHostOf(ctx)?.sessions?.read(address.sessionId)) === undefined) {
     return { ok: false, error: `no_conversation: the user has no conversation with "${of}" yet.` };
@@ -102,15 +101,15 @@ async function resolveOf(
 }
 
 /**
- * The capability: `consultSessionHistory` on the turns of a worker whose own
+ * The mixin: `consultSessionHistory` on the turns of a worker whose own
  * file names `consultSessions: [consult]`.
  *
  * @example
- *   defineAgentWorkerFlow({ installation, model, uses: [consultSessionsCapability(installation)] });
+ *   defineAgentWorkerFlow({ installation, model, uses: [consultSessionsMixin(installation)] });
  *   // and the app says what "cheaper" is, once:
  *   createFlowState({ flows, stores, models: { default: model, intents: { utility: ["openai/gpt-6-luna"] } } });
  */
-export function consultSessionsCapability(installation: WorkerInstallation, options: ConsultSessionsOptions = {}) {
+export function consultSessionsMixin(installation: WorkerInstallation, options: ConsultSessionsOptions = {}) {
   const tool = utility.consultSessionHistoryTool({
     name: CONSULT_SESSION_HISTORY_TOOL,
     description: DESCRIPTION,
@@ -121,8 +120,8 @@ export function consultSessionsCapability(installation: WorkerInstallation, opti
       resolve: (input: z.infer<typeof consultSessionHistoryInputSchema>, ctx) => resolveOf(ctx, installation, input.of)
     }
   });
-  return defineCapability({
-    name: CONSULT_SESSIONS_CAPABILITY,
+  return defineMixin({
+    name: CONSULT_SESSIONS_MIXIN,
     // `{ task }` finds its row in the conversation ledger.
     resources: { ...installation.resources, ...conversationLedgerResources },
     presets: {

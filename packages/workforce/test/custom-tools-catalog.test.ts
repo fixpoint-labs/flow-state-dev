@@ -19,7 +19,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineCapability, handler } from "@flow-state-dev/core";
+import { defineMixin, handler } from "@flow-state-dev/core";
 import { defineResource } from "@flow-state-dev/core/types";
 import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createTestContext, mockGenerator } from "@flow-state-dev/testing";
@@ -120,12 +120,12 @@ describe("a catalog tool's declared stores are installed on the worker flow", ()
     stateSchema: z.object({ lines: z.number() }),
   });
 
-  /** Declares its store through a capability, which is the shape an app writes. */
+  /** Declares its store through a mixin, which is the shape an app writes. */
   function writeAudit(seen: { outcome: string }) {
     return handler({
       name: "write-audit",
       description: "Appends to the audit log.",
-      uses: [defineCapability({ name: "audit", resources: { auditLog } })],
+      uses: [defineMixin({ name: "audit", resources: { auditLog } })],
       inputSchema: z.object({}),
       outputSchema: z.object({ ok: z.boolean() }),
       execute: async (_input, ctx) => {
@@ -173,13 +173,13 @@ describe("a catalog tool's declared stores are installed on the worker flow", ()
   // the same reason a catalog tool's is.
   it("installs the store of a tool a worker reaches by picking an off-by-default preset", async () => {
     const seen = { outcome: "never ran" };
-    const ledgerWork = defineCapability({
+    const ledgerWork = defineMixin({
       name: "ledger-work",
       presets: { audit: { tools: [writeAudit(seen)] }, default: [] }
     });
     const flow = defineAgentWorkerFlow({ uses: [ledgerWork] });
     const [worker] = hire(
-      [record({ id: "support.picker", declared: { capabilities: { "ledger-work": ["audit"] } } })],
+      [record({ id: "support.picker", declared: { mixins: { "ledger-work": ["audit"] } } })],
       { [AGENT_FLOW]: flow }
     );
 
@@ -267,15 +267,15 @@ describe("a block renamed with .as() to its catalog key", () => {
     expect(message).toContain("hireWorker");
   });
 
-  it("refuses two different copies under one key from a capability and the catalog; one shared copy is fine", () => {
+  it("refuses two different copies under one key from a mixin and the catalog; one shared copy is fine", () => {
     const blocks = createWorkerHireBlocks(createWorkerInstallation());
     const grant = (tool: unknown) =>
-      defineCapability({ name: "roster-tools", presets: { roster: { tools: [tool as never] }, default: ["roster"] } });
+      defineMixin({ name: "roster-tools", presets: { roster: { tools: [tool as never] }, default: ["roster"] } });
 
-    const fromCapability = blocks.hire.as({ name: "hire" });
+    const fromMixin = blocks.hire.as({ name: "hire" });
     const fromCatalog = blocks.hire.as({ name: "hire" });
     expect(() =>
-      defineAgentWorkerFlow({ uses: [grant(fromCapability)], catalog: { hire: fromCatalog } }),
+      defineAgentWorkerFlow({ uses: [grant(fromMixin)], catalog: { hire: fromCatalog } }),
     ).toThrow(/catalog key "hire"/);
 
     const shared = blocks.hire.as({ name: "hire" });

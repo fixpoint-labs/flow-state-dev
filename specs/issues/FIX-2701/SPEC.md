@@ -9,7 +9,7 @@
 | **has run a starter and wants to understand it** | Reads `fundamentals/`, then guides, then `advanced/`, with no end and the same idea told several ways | Reads C-01 to C-23 in order, each page using only what earlier pages taught |
 | **reads a page about tasks** | Meets claim races and retry limits in the middle of the idea | Meets the idea, two or more figures, short examples, and a link to R-23 for the races |
 | **copies an example** | Gets a fragment with names it never declared | Gets a file with its path, its imports, and code that type-checks |
-| **can't tell a capability from a kit** | Finds no page that says when to pick which | Reads it on C-11 and C-12, which each say when to pick the other |
+| **can't tell a mixin from a kit** | Finds no page that says when to pick which | Reads it on C-11 and C-12, which each say when to pick the other |
 | **knows LangChain or another framework** | Has to work out what differs | Reads one "If you know …" section where our word differs (ER-6) |
 
 ## The goal, and how we'll know it's met

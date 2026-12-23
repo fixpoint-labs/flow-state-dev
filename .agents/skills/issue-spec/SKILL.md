@@ -63,11 +63,11 @@ The seams and the tests for either discipline are the implementer's. The spec's 
 
 Other skills the spec author should reach for when relevant:
 
-- **`zoom-out`** — when sub-agents land in an unfamiliar area of the codebase during Step 2. Asks for a terse map in FSD vocabulary (flow / actions / blocks / capabilities / scopes / items / boundaries / callers). Faster than re-reading the docs cold.
-- **`prototype`** — when a design question can't be answered from existing code alone. If you find yourself unable to decide between two block shapes / capability surfaces / state models in Step 4 (Synthesize), pause and run a LOGIC prototype against the candidate. For UI questions about devtool / kitchen-sink / renderer changes, run a UI prototype. The prototype's NOTES.md becomes input to the spec; don't ship a spec that hand-waves through a question a one-day prototype would have answered.
+- **`zoom-out`** — when sub-agents land in an unfamiliar area of the codebase during Step 2. Asks for a terse map in FSD vocabulary (flow / actions / blocks / mixins / scopes / items / boundaries / callers). Faster than re-reading the docs cold.
+- **`prototype`** — when a design question can't be answered from existing code alone. If you find yourself unable to decide between two block shapes / mixin surfaces / state models in Step 4 (Synthesize), pause and run a LOGIC prototype against the candidate. For UI questions about devtool / kitchen-sink / renderer changes, run a UI prototype. The prototype's NOTES.md becomes input to the spec; don't ship a spec that hand-waves through a question a one-day prototype would have answered.
 - **`settle-claim`** — not `prototype`: a review thread has looped on a factual claim, and a throwaway POC returns a verdict (Step 6.5's **Settle** disposition). `prototype` is yours, for when you are undecided (Step 4).
 - **`adhd`** — when the candidate set itself is too narrow: it *generates* alternatives where `prototype` and `settle-claim` judge ones you hold. Triggers here: Step 3.5's *third move* stall, and a Step 4 design question where the two shapes on the table may not be the only two. 8 sub-agent calls. Survivors go **back through Step 3.5's necessity bar**.
-- **`improve-codebase-architecture`** — when Step 2 codebase analysis surfaces shallow-module / capability-shaped / pattern-shaped friction in the area being touched. The spec stays scoped to the issue, but the friction is filed as an issue through `issue-manager` and named in `SPEC.md`'s debt table, *Leaves* row — *"<area> has a deepening opportunity (see candidate X); not in scope for this spec, follow up via `improve-codebase-architecture`" (FIX-N).*
+- **`improve-codebase-architecture`** — when Step 2 codebase analysis surfaces shallow-module / mixin-shaped / pattern-shaped friction in the area being touched. The spec stays scoped to the issue, but the friction is filed as an issue through `issue-manager` and named in `SPEC.md`'s debt table, *Leaves* row — *"<area> has a deepening opportunity (see candidate X); not in scope for this spec, follow up via `improve-codebase-architecture`" (FIX-N).*
 - **`reuse-review`** — required on every spec. The Step 4.5 analyst runs it for the reuse objective, and it runs again at Step 6.5 after a fold that moves Adds.
   Separate from `second-look`. The rule it checks is
   [`orchestration.md`](../../../docs/contributing/orchestration.md#compose-existing-pieces).
@@ -134,12 +134,12 @@ Launch two sub-agents in parallel:
 #### Agent A: Codebase Analysis
 Launch a `feature-dev:code-explorer` sub-agent to:
 - Trace the relevant code paths that this issue touches
-- Map the current architecture for the affected area (packages, modules, key abstractions). If the area is genuinely unfamiliar, ask for the map in `zoom-out` shape first (package / flow / actions / block kinds / capabilities / scopes / items / package boundaries / callers) before diving deeper
+- Map the current architecture for the affected area (packages, modules, key abstractions). If the area is genuinely unfamiliar, ask for the map in `zoom-out` shape first (package / flow / actions / block kinds / mixins / scopes / items / package boundaries / callers) before diving deeper
 - Identify existing patterns and conventions that the implementation must follow
 - Find related code that might be affected by or inform the implementation
 - Read relevant architecture docs (`docs/architecture/*.md`) and best practices
 - Check `AGENTS.md` for any implementation guardrails
-- Surface any **deepening opportunities** the analysis reveals — shallow handlers, repeated capability-shaped wiring, BP-violating patterns in the area being touched. These do not block the spec; they go in `SPEC.md`'s debt table as *Leaves* rows, each naming the issue filed to handle it later via `improve-codebase-architecture`
+- Surface any **deepening opportunities** the analysis reveals — shallow handlers, repeated mixin-shaped wiring, BP-violating patterns in the area being touched. These do not block the spec; they go in `SPEC.md`'s debt table as *Leaves* rows, each naming the issue filed to handle it later via `improve-codebase-architecture`
 
 #### Agent B: Dependency & PR Context
 Launch an `Explore` sub-agent to:
@@ -200,7 +200,7 @@ The agent must answer, in order:
 
 3. **For each reference-docs change: new page, or extend an existing page?**
    - **Extend existing** when: adding a parameter/option to a documented API, adding an edge case to a documented behavior, refining wording, or the new content is one section under an existing concept's umbrella.
-   - **New page** when: introducing a new vocabulary term users will search for, a new block/pattern/tool/capability, or a topic that needs >~300 words and its own examples.
+   - **New page** when: introducing a new vocabulary term users will search for, a new block/pattern/tool/mixin, or a topic that needs >~300 words and its own examples.
    - When in doubt, prefer extending. New pages fragment the sidebar; over-fragmented sidebars hide content.
 
 4. **For each new page: exactly where in the sidebar?**
@@ -212,7 +212,7 @@ The agent must answer, in order:
 **Return the one docs line** for `SPEC.md → What changes`: each destination with its create/update/remove operation and, for a new page, where it sits in the sidebar — or *no documentation impact* with the reason ("docs later" is not one). Under an epic, respect its docs line: when it names a child that publishes the shared story, this line names only this issue's specifics.
 
 **Heuristics the agent should apply:**
-- A new public function or capability almost always needs at least: a README entry, an API reference entry, and either a Fundamentals/Ecosystem page or an extension to one.
+- A new public function or mixin almost always needs at least: a README entry, an API reference entry, and either a Fundamentals/Ecosystem page or an extension to one.
 - A new option on an existing function usually needs only: README update + the existing concept page extended + API reference entry.
 - A new pattern (in `@flow-state-dev/patterns`) lives under `Ecosystem → Patterns`, grouped with siblings of similar coordination shape.
 - A new tool block lives under `Ecosystem → Tools`.
@@ -233,17 +233,17 @@ The incentive gradient of this workflow pulls toward producing a spec: that's th
 
 **Answer these in your reasoning before drafting:**
 
-1. **What existing primitive could a user adopt today to solve this in their own code?** Identify the framework feature(s) — block kind, capability, pattern, escape hatch (`providerTools`, raw `tools`, `uses`), connector, slot type, item type. If none exists, say so explicitly. If one exists, write down the minimal code snippet a user would write to use it (no more than 5 lines).
+1. **What existing primitive could a user adopt today to solve this in their own code?** Identify the framework feature(s) — block kind, mixin, pattern, escape hatch (`providerTools`, raw `tools`, `uses`), connector, slot type, item type. If none exists, say so explicitly. If one exists, write down the minimal code snippet a user would write to use it (no more than 5 lines).
 
 2. **What does the proposed spec add that the existing primitive doesn't?** Be honest. Possible deltas, ranked from strongest to weakest:
    - **Normalization across providers / variants.** The framework maps one config shape to many provider-specific shapes. Strongest case.
    - **First-class observability or replay.** DevTool integration, item taxonomy, trace events, time-travel. Strong case — but verify the observability can't be added independently of the proposed field (e.g., extending `BlockTraceItem.generator.providerTools` once instead of one field per tool).
-   - **Composition with framework features.** The new thing has to interact with state scopes, lifecycle hooks, capability resolution, sequencer state in ways a user-space wrapper couldn't. Strong case.
+   - **Composition with framework features.** The new thing has to interact with state scopes, lifecycle hooks, mixin resolution, sequencer state in ways a user-space wrapper couldn't. Strong case.
    - **New vocabulary that shapes user reasoning.** Introduces a term users will search for, teach to teammates, encounter in error messages — the term lives in the framework's mental model. Real case, but examine carefully whether the term *needs* to be at framework level.
    - **Discoverability only.** Users would find it faster as a config field than in docs. Weak — docs solve discoverability.
    - **Ergonomic only.** Saves a few characters, bakes in a default. Weakest — a docs recipe or a tiny exported helper captures the same value at far less cost.
 
-3. **Does the cited precedent actually apply?** If the spec mirrors an existing pattern (an analogous field, capability, or block), verify the precedent has the same load-bearing properties. A precedent that normalized across providers does not transfer to a provider-locked feature. A precedent that composed with framework lifecycle does not transfer to a one-shot config flag. Mirroring syntax without mirroring semantics is the most common spec-skill failure mode.
+3. **Does the cited precedent actually apply?** If the spec mirrors an existing pattern (an analogous field, mixin, or block), verify the precedent has the same load-bearing properties. A precedent that normalized across providers does not transfer to a provider-locked feature. A precedent that composed with framework lifecycle does not transfer to a one-shot config flag. Mirroring syntax without mirroring semantics is the most common spec-skill failure mode.
 
 4. **Is the framework being asked to absorb single-vendor knowledge?** Provider-specific identifiers (versioned tool names like `advisor_20260301`, `bash_20250124`, `webSearch_20250305`; provider-only enums; vendor SDK shapes) on the framework's public type surface mean every vendor beta becomes framework API churn. This is sometimes the right call — but only when cross-provider normalization is happening *or* will plausibly happen within the next release window. If the feature is structurally one-vendor-only with no analog elsewhere, treat that as a strong signal to push back toward `providerTools` (or the analogous escape hatch).
 
@@ -267,7 +267,7 @@ The incentive gradient of this workflow pulls toward producing a spec: that's th
 **The required output of this step: a verdict** — one of:
 
 - **Build as scoped.** The work serves apps broadly and composes with existing features; the surface it adds earns its place. Proceed to Step 4.
-- **Refine the substrate.** The cleanest answer is to sharpen an existing primitive so it covers this case — subtract-then-add, or realign a capability / pattern / block — rather than add a new concept beside it. Describe the refinement: what changes, what it subsumes, what gets removed. This is often the *best* outcome when a request strains the current surface — the framework gets more impactful without getting bigger (tenet 2). Pause for user confirmation on the refinement before drafting.
+- **Refine the substrate.** The cleanest answer is to sharpen an existing primitive so it covers this case — subtract-then-add, or realign a mixin / pattern / block — rather than add a new concept beside it. Describe the refinement: what changes, what it subsumes, what gets removed. This is often the *best* outcome when a request strains the current surface — the framework gets more impactful without getting bigger (tenet 2). Pause for user confirmation on the refinement before drafting.
 - **Build smaller.** Some part of the issue earns its keep (e.g., a DevTool field, a docs entry), but the rest is wrapper-over-primitive. Propose a reduced scope; describe what to drop. Pause for user confirmation before proceeding to Step 4 with the reduced scope.
 - **Don't build — close the issue.** The existing primitive solves the problem; users can adopt it today. Optionally surface the recipe in docs.
 - **Don't build — reshape to docs / recipe.** The existing primitive works but isn't discoverable. Propose a docs-only deliverable with a concrete page placement.
@@ -296,7 +296,7 @@ Keep it brief — the user shouldn't have to read a page to make a call. If the 
 **Calibration — balanced, not a purist gate (tenet 4).** The check exists to catch wrapper-feature requests and single-vendor leakage, and to spot refinement openings — not to second-guess every framework addition. Default to **"Build as scoped"** when the issue describes any of:
 
 - A feature that normalizes behavior across multiple provider / platform / runtime variants
-- A new vocabulary term that becomes part of how users reason about the system (block kind, scope, item type, capability category)
+- A new vocabulary term that becomes part of how users reason about the system (block kind, scope, item type, mixin category)
 - An observability or lifecycle integration that needs framework-side hooks unavailable in user space
 - A composition with existing framework features that wouldn't work outside the framework's resolution path
 - A bug fix or correctness change — those don't go through this gate at all, **unless the fix adds a way to do a job something already does**. That isn't a bug ([`orchestration.md`](../../../docs/contributing/orchestration.md) → "Which issues get a spec"), and question 7 applies
@@ -318,7 +318,7 @@ Keep it brief — the user shouldn't have to read a page to make a call. If the 
 
 Before drafting, check whether the research has surfaced a **design question that cannot be resolved from existing code alone**. Examples:
 
-- Two plausible block / pattern / capability shapes that exercise different runtime behaviours
+- Two plausible block / pattern / mixin shapes that exercise different runtime behaviours
 - A state model that "looks fine on paper" but you can't tell whether scope boundaries handle edge cases correctly
 - A UI choice for devtool / kitchen-sink / renderer changes where the answer needs to be seen, not described
 
@@ -610,7 +610,7 @@ For each piece of feedback ask the only question that matters at this altitude: 
 - **Fold in (spec-level).** The approach, decision, debt verdict, or scope are wrong or incomplete. A `reuse-review` verdict of reuse X or extend X on an Adds item treated as new is this disposition. Re-draft the affected documents per 6.5.2 and reply on the thread; keep Linear links current, not a content mirror.
 - **Note for the implementer (the default).** Everything below that line: naming, file layout, local structure, which helper, error-message wording, a micro-optimization, a test-name preference, "have you considered X *here*", or a detail the spec left to the implementer on purpose. Record it **verbatim** in **`DECISIONS.md → Notes from review`**, and reply once saying it's recorded for implementation rather than baked into the design. **Do not rewrite the design prose around it** — that pretends the spec can settle something it can't, and it's what turns a sound spec into a churning one.
 - **Drop.** Already answered in the spec · out of the issue's scope · a preference with no defect behind it · a factual error about the codebase. Reply once with the pointer or the correction. No spec edit, no review note.
-- **Settle (empirical dispute — only once a loop has formed).** A **factual claim about how the system behaves** — "a router can't do that", "the store won't preserve ordering there", "that capability doesn't compose with a sequencer's state" — that has now been **asserted and counter-asserted at least twice**, where the spec's approach *depends* on it and running code can decide it. You can't fold it (you'd be guessing which side is right) and you can't note it (the approach rests on it), so **settle it with a POC** — see 6.5.3. **Requesting a settlement costs zero review rounds**, and the spec keeps converging while it runs.
+- **Settle (empirical dispute — only once a loop has formed).** A **factual claim about how the system behaves** — "a router can't do that", "the store won't preserve ordering there", "that mixin doesn't compose with a sequencer's state" — that has now been **asserted and counter-asserted at least twice**, where the spec's approach *depends* on it and running code can decide it. You can't fold it (you'd be guessing which side is right) and you can't note it (the approach rests on it), so **settle it with a POC** — see 6.5.3. **Requesting a settlement costs zero review rounds**, and the spec keeps converging while it runs.
 
 **Settle on the loop, not on the assertion**: a claim asserted once is ordinary triage. The trigger is canonical in [`orchestration.md`](../../../docs/contributing/orchestration.md) → "When it fires".
 
@@ -721,7 +721,7 @@ This step is required, not optional. The spec now exists as the authoritative so
 
 **7.4. What's legitimately allowed to stay even though it's specific:**
 
-- Concrete success criteria that happen to mention public API surface a user will see (e.g., "users can call `defineCapability({...})` to declare a reusable capability") — this is *what users get*, not *how it's built*.
+- Concrete success criteria that happen to mention public API surface a user will see (e.g., "users can call `defineMixin({...})` to declare a reusable mixin") — this is *what users get*, not *how it's built*.
 - A short "Documentation Deliverables" line if the project requires it for user-visible features. Keep it short — the spec's docs line names the destinations.
 - Performance, latency, or compatibility targets — these are outcomes.
 

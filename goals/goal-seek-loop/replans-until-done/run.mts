@@ -21,6 +21,11 @@
  * (`goal-seek-loop-termination`), read for `value.reason` and `value.iterations`
  * exactly as goal.md prescribes — never board-meta.
  *
+ * Built on the goal DSL as one `.it`. Tags: `ran` (the loop errored or emitted no
+ * termination item), `cap` (it landed on max-iterations), `converged`,
+ * `replanned` and `new-work` (the final attempt's grades), and `pae` (the
+ * planAndExecute arm).
+ *
  * Run: pnpm tsx goals/goal-seek-loop/replans-until-done/run.mts
  */
 import { defineFlow, generator, handler, sequencer } from "@flow-state-dev/core";
@@ -44,10 +49,10 @@ import {
   goalAttempts,
   goalSessionId,
   loadFixture,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 const MODEL = DEFAULT_MODEL;
 const MAX_ITERATIONS = 4;
@@ -172,9 +177,9 @@ function buildLoop(): { board: TaskBoardHandle<any, any, any>; loop: ReturnType<
   const seed = handler({
     name: "gsl-seed",
     inputSchema: z.unknown(),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      await (ctx.cap as any)[board.capability.name].createTasks([
+      await (ctx.fns as any)[board.mixin.name].createTasks([
         { id: "covered", goal: `Research ${fx.coveredAspect} of ${fx.subject}.` },
       ]);
     },
@@ -189,19 +194,19 @@ function buildLoop(): { board: TaskBoardHandle<any, any, any>; loop: ReturnType<
   // `TaskCollectionRef` is a methods-bearing object that would not survive the
   // structured-clone boundary between steps. See the `judgeStep` comment in
   // `packages/orchestration/src/task-board/goal-seek-loop.ts`. So this is a
-  // capability-using handler, not a `.map()`.
+  // mixin-using handler, not a `.map()`.
   const renderForJudge = handler({
     name: "gsl-render-board",
     inputSchema: z.unknown(),
     outputSchema: z.object({ goal: z.string(), board: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_drainResult, ctx) => {
       // `.tasks()` is the accessor that yields the live `TaskCollectionRef` —
-      // the capability object itself only carries the write conveniences
+      // the mixin object itself only carries the write conveniences
       // (`createTasks`), not the query surface (`list`).
       const collection = await (
-        ctx.cap as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
-      )[board.capability.name].tasks();
+        ctx.fns as Record<string, { tasks: () => Promise<TaskCollectionRef> }>
+      )[board.mixin.name].tasks();
       return { goal: fx.goal, board: renderBoard(collection) };
     },
   });
@@ -349,7 +354,8 @@ async function runPlanAndExecuteArm(): Promise<string[]> {
   return failures;
 }
 
-await runGoal(async (failures) => {
+await goal("goal-seek-loop › it replans until done", { model: MODEL })
+  .it("a real judge replans an incomplete plan and terminates on converged, not on the cap", async ({ fail, evidence }) => {
   let last: Observation | undefined;
   let lastNote = "";
 
@@ -359,16 +365,15 @@ await runGoal(async (failures) => {
   // retry — that is precisely the failure this goal exists to catch.
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     last = await runLoopOnce(attempt);
-    if (last.error) return { failures: [`loop run failed: ${last.error}`], evidence: "" };
+    if (last.error) {
+      fail("ran", `loop run failed: ${last.error}`);
+      return;
+    }
 
     const term = last.termination;
     if (term === undefined) {
-      return {
-        failures: [
-          "no goal-seek-loop-termination item was emitted — the loop did not reach its terminal block",
-        ],
-        evidence: "",
-      };
+      fail("ran", "no goal-seek-loop-termination item was emitted — the loop did not reach its terminal block");
+      return;
     }
 
     console.log(
@@ -379,25 +384,23 @@ await runGoal(async (failures) => {
     // The headline failure — NOT retried. Landing on the cap is the exact
     // regression this goal guards against.
     if (term.reason === "max-iterations") {
-      return {
-        failures: [
-          `the loop terminated on "max-iterations" after ${term.iterations} drains — it ran out of ` +
-            `budget instead of reaching the goal. maxIterations was ${MAX_ITERATIONS}, well above ` +
-            `the 2 drains a correct run needs, so this is genuine non-convergence.`,
-        ],
-        evidence: "",
-      };
+      fail(
+        "cap",
+        `the loop terminated on "max-iterations" after ${term.iterations} drains — it ran out of ` +
+          `budget instead of reaching the goal. maxIterations was ${MAX_ITERATIONS}, well above ` +
+          `the 2 drains a correct run needs, so this is genuine non-convergence.`,
+      );
+      return;
     }
 
     if (term.reason === "converged" && term.iterations >= 2 && last.finalTaskCount > SEEDED_TASK_COUNT) {
       // The primitive converged. Now the second arm goal.md prescribes: the
       // re-expressed planAndExecute built on this loop still completes.
       const paeFailures = await runPlanAndExecuteArm();
-      if (paeFailures.length > 0) return { failures: paeFailures, evidence: "" };
-      return {
-        failures: [],
-        evidence:
-          `a real ${MODEL} evaluator judge drove goalSeekLoop to terminate on "converged" after ` +
+      for (const line of paeFailures) fail("pae", line);
+      if (paeFailures.length > 0) return;
+      evidence(
+        `a real ${MODEL} evaluator judge drove goalSeekLoop to terminate on "converged" after ` +
           `${term.iterations} drains (cap was ${MAX_ITERATIONS}, so it stopped because the goal was ` +
           `REACHED, not because it ran out of budget). The seeded plan was deliberately incomplete ` +
           `(${SEEDED_TASK_COUNT} task, covering only "${fx.coveredAspect}"); the board ended with ` +
@@ -406,7 +409,8 @@ await runGoal(async (failures) => {
           `The re-expressed planAndExecute built on this loop also completed and synthesized ` +
           `through the task-board substrate.` +
           (attempt > 1 ? ` [passed on attempt ${attempt}; earlier: ${lastNote}]` : ""),
-      };
+      );
+      return;
     }
 
     // Everything else is model flakiness worth another attempt.
@@ -418,29 +422,32 @@ await runGoal(async (failures) => {
 
   const term = last?.termination;
   if (term === undefined) {
-    failures.push("no termination item on the final attempt");
-  } else {
-    if (term.reason !== "converged") {
-      failures.push(
-        `terminated on "${term.reason}", expected "converged" — the loop did not stop because the ` +
-          `goal was reached. ("judge-error" means the real judge returned a malformed verdict, ` +
-          `e.g. a "replan" with no tasks, which goalSeekLoop rejects by design.)`,
-      );
-    }
-    if (term.iterations < 2) {
-      failures.push(
-        `only ${term.iterations} drain(s) — no replan happened, so the loop never demonstrated it ` +
-          `iterates until done. The seeded plan omits "${fx.missingAspect}", so a correct judge ` +
-          `should have asked for at least one replan.`,
-      );
-    }
-    if ((last?.finalTaskCount ?? 0) <= SEEDED_TASK_COUNT) {
-      failures.push(
-        `the board ended with ${last?.finalTaskCount} task(s), no more than the ${SEEDED_TASK_COUNT} ` +
-          `seeded — the extra drain(s) re-drained a settled board ("continue") instead of replanning ` +
-          `with new work.`,
-      );
-    }
+    fail("ran", "no termination item on the final attempt");
+    return;
   }
-  return { failures, evidence: "" };
-});
+  if (term.reason !== "converged") {
+    fail(
+      "converged",
+      `terminated on "${term.reason}", expected "converged" — the loop did not stop because the ` +
+        `goal was reached. ("judge-error" means the real judge returned a malformed verdict, ` +
+        `e.g. a "replan" with no tasks, which goalSeekLoop rejects by design.)`,
+    );
+  }
+  if (term.iterations < 2) {
+    fail(
+      "replanned",
+      `only ${term.iterations} drain(s) — no replan happened, so the loop never demonstrated it ` +
+        `iterates until done. The seeded plan omits "${fx.missingAspect}", so a correct judge ` +
+        `should have asked for at least one replan.`,
+    );
+  }
+  if ((last?.finalTaskCount ?? 0) <= SEEDED_TASK_COUNT) {
+    fail(
+      "new-work",
+      `the board ended with ${last?.finalTaskCount} task(s), no more than the ${SEEDED_TASK_COUNT} ` +
+        `seeded — the extra drain(s) re-drained a settled board ("continue") instead of replanning ` +
+        `with new work.`,
+    );
+  }
+  })
+  .run();

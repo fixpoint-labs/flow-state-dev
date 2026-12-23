@@ -17,7 +17,7 @@ import {
   conversationLedgers,
   defineAgentWorkerFlow,
   defineCoordinatorFlow,
-  filingConversationBoard,
+  filingTaskBoard,
   startOwedSteerTurn,
   steerTurnEntry,
   workerTaskEntry,
@@ -31,11 +31,9 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { seedRepo } from "../../../packages/harness-manager/test/fixtures.ts";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
   hearsMessages,
-  runGoal,
   silentLogger,
   untilIdle,
   type ModulePatch,
@@ -43,12 +41,12 @@ import {
   workforceFolders,
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal } from "../../lib/goal.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 const ALICE = "u_steer_alice";
 const ORG = "org_steer";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("steer-and-follow-up");
+const SCRATCH = goalTmpDir("steer-and-follow-up");
 
 const PATCHES: Record<string, ModulePatch[]> = {
   // Rule 6 no longer reads the row's untaken steers: the gate settles over one.
@@ -60,49 +58,35 @@ const PATCHES: Record<string, ModulePatch[]> = {
     },
     {
       module: "packages/orchestration/src/task-board/task-request.ts",
-      from: String.raw`  const fenceSteers = !noProgress && !rechecked && record\.rules\.steerTurn !== undefined && ref\.setKeptOpenBy !== undefined;`,
-      to: "  const fenceSteers = false; void rechecked;"
+      from: String.raw`  const fenceSteers = fence && record\.rules\.steerTurn !== undefined && ref\.parkTurn !== undefined;`,
+      to: "  const fenceSteers = false; void fence;"
     }
   ],
   // As before FIX-2086: a message on a finished task is taken, and the task
   // goes back in the queue, where its next attempt replaces its output.
   reopen: [
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`if \(isTerminalStatus\(current\.status\)\) return lockedError\(current, \["message"\]\);`,
       to: "void 0;"
     },
     {
-      module: "packages/orchestration/src/skills/task-tools-capability.ts",
+      module: "packages/orchestration/src/skills/task-tools-mixin.ts",
       from: String.raw`\.\.\.\(message !== undefined \? \(\["message"\] as const\) : \[\]\),`,
       to: ""
     },
     {
       module: "packages/orchestration/src/tasks/steers.ts",
-      from: String.raw`(\.\.\.\(task\.status === "in_progress" && task\.keptOpenBy === "filed" \?)`,
-      to: '...(task.status === "completed" ? { status: "pending", attempts: 0 } : {}), $1'
+      from: String.raw`if \(!children && wait === undefined\) return \{ patch: \{ steers: next\.steers \} \};`,
+      to: 'if (!children && wait === undefined) return { patch: { steers: next.steers, ...(task.status === "done" ? { status: "queued" as const, attempts: 0 } : {}) } };'
     },
     {
-      module: "packages/orchestration/src/tasks/collection/resource-backed.ts",
-      from: String.raw`(const decided = steerWrite\(task(?: as Task)?, input, steerId, at\);[\s\S]{0,600}?)\{ declineOnTerminal: true \}`,
+      module: "packages/orchestration/src/tasks/collection/method-table.ts",
+      from: String.raw`(const steered = steerWrite\(task, input, steerId, at\);[\s\S]{0,300}?)\{ declineOnTerminal: true \}`,
       to: "$1{ declineOnTerminal: false }"
     }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A patched control runs this same file again with the patch applied as it loads.
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
 
 const show = (value: unknown) => JSON.stringify(value);
 
@@ -273,8 +257,8 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
   const message = harnessSessionDoor({
     name: "steer-goal-coder",
     harness: fakeHarness,
-    board: async (ctx) => {
-      const filed = await filingConversationBoard(ctx);
+    taskBoard: async (ctx) => {
+      const filed = await filingTaskBoard(ctx);
       return filed === undefined ? undefined : { tasks: filed.tasks, runOf };
     },
     onSteered: (ctx, row) => startOwedSteerTurn(ctx, row)
@@ -292,7 +276,7 @@ function defineCoderFlow(installation: WorkerInstallation, repo: string, checkou
         ...hearsMessages(installation, "coder")
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "steer-goal-coder-work", block: manager as never }) } }
   } as never);
 }
 
@@ -332,7 +316,21 @@ function buildHost(filename: string, repo: string, checkouts: string) {
 
 // ---- the legs ------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("task-tools › steer an open task, and correct a finished one with a follow-up", { model: "n/a", issue: "FIX-2086" })
+  // With the settle not waiting on the steer, b2's steer turn never runs, so its checkpoint never lands either;
+  // in some runs a's steer to a waiting task moves where it stands too.
+  .control("drop-late-steer", {
+    patches: PATCHES["drop-late-steer"]!,
+    mustFail: ["b:one more turn before the settle"],
+    alsoRed: ["b:where the steer turn checkpoints, its checkpoint is the output", "a:waiting on its filed task"],
+  })
+  // A taken message is no refusal either.
+  .control("reopen", {
+    patches: PATCHES.reopen!,
+    mustFail: ["d:the original's output reads byte-identical"],
+    alsoRed: ["d:a message on a finished task is refused naming the rule"],
+  })
+  .it("a steer reaches an open task's next turn, and a finished task is corrected only by a follow-up", async ({ fail, evidence }) => {
   mkdirSync(SCRATCH, { recursive: true });
   const repo = join(SCRATCH, `repo-${RUN_STAMP}`);
   mkdirSync(repo, { recursive: true });
@@ -344,7 +342,7 @@ await runGoal(async (failures) => {
     try {
       await body();
     } catch (error) {
-      failures.push(`${name}:threw — ${errorText(error)}`);
+      fail(`${name}:threw`, `${errorText(error)}`);
       // A leg that threw leaves no worker holding, so the next leg starts on a quiet host.
       for (const g of gates.values()) g.release();
     }
@@ -371,7 +369,7 @@ await runGoal(async (failures) => {
       const out = await deskAct("updateTask_tasks", { id, message });
       if (out?.ok !== true) throw new Error(`steering ${id} was refused: ${show(out)}`);
     };
-    const finished = (id: string) => until(async () => ["completed", "errored", "cancelled"].includes((await get(id))?.status), 60_000, `${id} to finish`);
+    const finished = (id: string) => until(async () => ["done", "failed", "cancelled"].includes((await get(id))?.status), 60_000, `${id} to finish`);
     /** The desk's settle notices for a task: one per ending heard. */
     const settles = async (id: string) =>
       (await runtime.stores.request.list({ sessionId: desk } as never)).filter(
@@ -383,15 +381,15 @@ await runGoal(async (failures) => {
     /** A steer must change nothing about where the task stands, and it completes on attempt 1. */
     const checkSteer = async (legName: string, what: string, id: string, before: Record<string, any> | undefined) => {
       const after = await get(id);
-      if (standing(after) !== standing(before)) failures.push(`${legName}:${what} — the steer changed where the task stands: ${standing(before)} → ${standing(after)}`);
+      if (standing(after) !== standing(before)) fail(`${legName}:${what}`, `the steer changed where the task stands: ${standing(before)} → ${standing(after)}`);
     };
     const completesOnce = async (legName: string, what: string, id: string) => {
       await finished(id);
       await idle();
       const row = await get(id);
       const heard = (await settles(id)).length;
-      if (row?.status !== "completed" || row?.attempts !== 1 || heard !== 1) {
-        failures.push(`${legName}:${what} completes once, on attempt 1 — ${show({ status: row?.status, attempts: row?.attempts, settles: heard, error: row?.error })}`);
+      if (row?.status !== "done" || row?.attempts !== 1 || heard !== 1) {
+        fail(`${legName}:${what} completes once, on attempt 1`, `${show({ status: row?.status, attempts: row?.attempts, settles: heard, error: row?.error })}`);
       }
       return row;
     };
@@ -406,11 +404,11 @@ await runGoal(async (failures) => {
       const a1Before = await get(a1);
       await steer(a1, a1Words);
       await checkSteer("a", "before start", a1, a1Before);
-      const released = await deskAct("updateTask_tasks", { id: a1, status: "pending" });
+      const released = await deskAct("updateTask_tasks", { id: a1, status: "queued" });
       if (released?.ok !== true) throw new Error(`releasing a1 was refused: ${show(released)}`);
       await completesOnce("a", "before start", a1);
       const a1First = calls.find((c) => c.tag === "a1");
-      if (a1First?.sent.includes(a1Words) !== true) failures.push(`a:a steer before start is in the first model call's brief — first a1 call ${a1First === undefined ? "never ran" : "lacks it"}`);
+      if (a1First?.sent.includes(a1Words) !== true) fail(`a:a steer before start is in the first model call's brief`, `first a1 call ${a1First === undefined ? "never ran" : "lacks it"}`);
 
       // To a running request: its first model call holds while the steer lands.
       const a2Words = `a2 steer: cite the changelog ${RUN_STAMP}`;
@@ -423,7 +421,7 @@ await runGoal(async (failures) => {
       await completesOnce("a", "running", a2);
       const a2Calls = calls.filter((c) => c.tag === "a2");
       if (a2Calls.length < 2 || a2Calls[0]!.sent.includes(a2Words) || !a2Calls[1]!.sent.includes(a2Words)) {
-        failures.push(`a:a steer to a running request is in its next model call, not the one before — ${show(a2Calls.map((c) => c.sent.includes(a2Words)))}`);
+        fail(`a:a steer to a running request is in its next model call, not the one before`, `${show(a2Calls.map((c) => c.sent.includes(a2Words)))}`);
       }
 
       // To a task waiting on the task it filed: a turn starts with the steer while the piece is open.
@@ -445,12 +443,12 @@ await runGoal(async (failures) => {
       try {
         await until(async () => callsWith(a4Words).length > 0, 15_000, "a turn with a4's steer");
       } catch {
-        failures.push(`a:a steer to a task waiting on its filed task starts a turn while the piece is open — no model call carried it`);
+        fail(`a:a steer to a task waiting on its filed task starts a turn while the piece is open`, `no model call carried it`);
       }
       // The piece is still open: its worker holds until released below.
       const pieces = ((await alice.act("agent", a4Session, "listTasks_tasks", {})) as { tasks?: Array<Record<string, any>> }).tasks ?? [];
-      const pieceOpen = pieces.length > 0 && pieces.every((p) => p.status === "in_progress");
-      if (!pieceOpen) failures.push(`a:the steer turn runs while the filed piece is open — the pieces read ${show(pieces.map((p) => p.status))}`);
+      const pieceOpen = pieces.length > 0 && pieces.every((p) => p.status === "running");
+      if (!pieceOpen) fail(`a:the steer turn runs while the filed piece is open`, `the pieces read ${show(pieces.map((p) => p.status))}`);
       gate("a4p").release();
       await completesOnce("a", "waiting on its filed task", a4);
       notes.push(`a: a1 brief carried the steer; a2 calls ${calls.filter((c) => c.tag === "a2").length}; a4 steer turn ran with the piece open ${pieceOpen}`);
@@ -466,7 +464,7 @@ await runGoal(async (failures) => {
       const before = calls.length;
       const line = await alice.act("agent", b1Before!.run.sessionId, "respond", { message: b1Words });
       if (line?.steered !== b1 || calls.length !== before) {
-        failures.push(`e:a line in an open task's session is a steer, and no reply runs beside it — answered ${show(line)}, ${calls.length - before} model call(s) beside it`);
+        fail(`e:a line in an open task's session is a steer, and no reply runs beside it`, `answered ${show(line)}, ${calls.length - before} model call(s) beside it`);
       }
       await checkSteer("b", "a line in its session", b1, b1Before);
       gate("b1").release();
@@ -475,7 +473,7 @@ await runGoal(async (failures) => {
       const settled = (await settles(b1))[0];
       const settledAt = settled?.createdAt ?? settled?.startedAt ?? 0;
       if (turn === undefined || settledAt === 0 || turn.at > settledAt) {
-        failures.push(`b:one more turn before the settle — a model call with the steer ${turn === undefined ? "never ran" : `ran at ${turn.at}`}, the settle at ${settledAt}; output ${show(row?.output)}`);
+        fail("b:one more turn before the settle", `a model call with the steer ${turn === undefined ? "never ran" : `ran at ${turn.at}`}, the settle at ${settledAt}; output ${show(row?.output)}`);
       }
 
       // b2: checkpointed before the steer; the steer turn checkpoints again, and that is the output.
@@ -484,7 +482,7 @@ await runGoal(async (failures) => {
       await steer(b2, `#b2s# redo it with the new pricing ${RUN_STAMP}`);
       gate("b2").release();
       const b2Row = await completesOnce("b", "checkpointed, and the steer turn checkpoints", b2);
-      if (b2Row?.output !== "b2-second") failures.push(`b:where the steer turn checkpoints, its checkpoint is the output — read ${show(b2Row?.output)}`);
+      if (b2Row?.output !== "b2-second") fail(`b:where the steer turn checkpoints, its checkpoint is the output`, `read ${show(b2Row?.output)}`);
 
       // b3: checkpointed before the steer; the steer turn reports none, so the earlier one stands.
       const b3 = await dispatch({ goal: "#b3# draft the guide", assignee: "writer" });
@@ -492,7 +490,7 @@ await runGoal(async (failures) => {
       await steer(b3, `#b3s# also note the limits ${RUN_STAMP}`);
       gate("b3").release();
       const b3Row = await completesOnce("b", "checkpointed, and the steer turn doesn't", b3);
-      if (b3Row?.output !== "b3-first") failures.push(`b:where the steer turn doesn't checkpoint, the earlier one stands — read ${show(b3Row?.output)}`);
+      if (b3Row?.output !== "b3-first") fail(`b:where the steer turn doesn't checkpoint, the earlier one stands`, `read ${show(b3Row?.output)}`);
       notes.push(`b: b1 steer turn before its settle; outputs ${show({ b1: row?.output, b2: b2Row?.output, b3: b3Row?.output })}`);
     });
 
@@ -506,9 +504,9 @@ await runGoal(async (failures) => {
       await checkSteer("c", "a steer to a coding run", c, cBefore);
       const row = await completesOnce("c", "a steered coding run", c);
       const [first, next] = harnessSteps;
-      if (first?.stopped !== true) failures.push(`c:the running harness step ends — it ${first === undefined ? "never ran" : "was not stopped"}`);
+      if (first?.stopped !== true) fail(`c:the running harness step ends`, `it ${first === undefined ? "never ran" : "was not stopped"}`);
       if (next === undefined || !next.prompt.includes(cWords) || next.resume !== first?.session || next.request !== first?.request || first?.prompt.includes(cWords)) {
-        failures.push(`c:the next run resumes the same coding session with the message, in the same request — ${show(harnessSteps.map((s) => ({ resume: s.resume, session: s.session, request: s.request, carries: s.prompt.includes(cWords) })))}`);
+        fail(`c:the next run resumes the same coding session with the message, in the same request`, `${show(harnessSteps.map((s) => ({ resume: s.resume, session: s.session, request: s.request, carries: s.prompt.includes(cWords) })))}`);
       }
       notes.push(`c: ${harnessSteps.length} harness steps, first stopped ${first?.stopped}, next resumed ${next?.resume}; output ${show(row?.output)}`);
     });
@@ -520,29 +518,29 @@ await runGoal(async (failures) => {
       const original = await get(d1);
       const refused = await deskAct("updateTask_tasks", { id: d1, message: "also add the timeline" });
       if (refused?.ok !== false || !String(refused?.error).includes("a finished task takes no message")) {
-        failures.push(`d:a message on a finished task is refused naming the rule — answered ${show(refused)}`);
+        fail(`d:a message on a finished task is refused naming the rule`, `answered ${show(refused)}`);
       }
       // Under the reopen control the message re-queued the task: give a re-run its time.
       await sleep(1500);
       await idle();
       const afterMessage = await get(d1);
-      if (show(afterMessage?.output) !== show(original?.output) || afterMessage?.status !== "completed") {
-        failures.push(`d:the original's output reads byte-identical — after the message, ${show(original?.output)} → ${show(afterMessage?.output)} (${afterMessage?.status})`);
+      if (show(afterMessage?.output) !== show(original?.output) || afterMessage?.status !== "done") {
+        fail(`d:the original's output reads byte-identical`, `after the message, ${show(original?.output)} → ${show(afterMessage?.output)} (${afterMessage?.status})`);
       }
       const followUp = await dispatch({ goal: "#d2# correct the summary: the outage was 14 minutes", followUpOf: d1 });
       await finished(followUp);
       await idle();
       const f = await get(followUp);
       const after = await get(d1);
-      if (f?.status !== "completed" || f?.run?.sessionId !== original?.run?.sessionId) {
-        failures.push(`d:a follow-up runs in its session — ${show({ status: f?.status, session: f?.run?.sessionId, original: original?.run?.sessionId })}`);
+      if (f?.status !== "done" || f?.run?.sessionId !== original?.run?.sessionId) {
+        fail(`d:a follow-up runs in its session`, `${show({ status: f?.status, session: f?.run?.sessionId, original: original?.run?.sessionId })}`);
       }
-      if (show(after?.output) !== show(original?.output) || after?.status !== "completed") {
-        failures.push(`d:the original's output reads byte-identical — ${show(original?.output)} → ${show(after?.output)} (${after?.status})`);
+      if (show(after?.output) !== show(original?.output) || after?.status !== "done") {
+        fail(`d:the original's output reads byte-identical`, `${show(original?.output)} → ${show(after?.output)} (${after?.status})`);
       }
       const view = await get(d1);
       if (view?.current?.id !== followUp || show(view?.current?.output) !== show(f?.output)) {
-        failures.push(`d:getTask shows the follow-up's output as current — read ${show(view?.current)}`);
+        fail(`d:getTask shows the follow-up's output as current`, `read ${show(view?.current)}`);
       }
       // A routed task ran in the delegate's ongoing session, not one of its own:
       // its follow-up runs there too (FIX-2111).
@@ -554,8 +552,8 @@ await runGoal(async (failures) => {
       await finished(d4);
       await idle();
       const g = await get(d4);
-      if (g?.status !== "completed" || routed?.run?.sessionId === undefined || g?.run?.sessionId !== routed.run.sessionId) {
-        failures.push(`d:a follow-up of a routed task runs in the session it ran in — ${show({ status: g?.status, session: g?.run?.sessionId, routed: routed?.run?.sessionId })}`);
+      if (g?.status !== "done" || routed?.run?.sessionId === undefined || g?.run?.sessionId !== routed.run.sessionId) {
+        fail(`d:a follow-up of a routed task runs in the session it ran in`, `${show({ status: g?.status, session: g?.run?.sessionId, routed: routed?.run?.sessionId })}`);
       }
       notes.push(`d: refused "${String(refused?.error).slice(0, 60)}…"; current ${show(view?.current)}; routed follow-up in ${g?.run?.sessionId === routed?.run?.sessionId ? "its" : "another"} session`);
     });
@@ -569,17 +567,17 @@ await runGoal(async (failures) => {
       const reply = await alice.act("agent", session, "respond", { message: "#e2t# which licence was it?" });
       await idle();
       if (!show(reply).includes("KESTREL-41") || show(reply).includes("steered")) {
-        failures.push(`e:in a finished task's session, a reply that names what the task did — answered ${show(reply)}`);
+        fail(`e:in a finished task's session, a reply that names what the task did`, `answered ${show(reply)}`);
       }
-      if (show(await get(e2)) !== before) failures.push(`e:the row is unchanged by talk — ${before} → ${show(await get(e2))}`);
+      if (show(await get(e2)) !== before) fail(`e:the row is unchanged by talk`, `${before} → ${show(await get(e2))}`);
       notes.push(`e: talk answered ${show(reply).slice(0, 80)}`);
     });
 
-    return { failures, evidence: notes.join(" | ") };
+    evidence(notes.join(" | "));
   } finally {
     for (const g of gates.values()) g.release();
     // Every model call as it was sent, for a reader chasing a failure.
     writeFileSync(join(SCRATCH, `calls-${RUN_STAMP}.ndjson`), calls.map((c) => JSON.stringify(c)).join("\n"));
     await state.dispose();
   }
-});
+}).run();

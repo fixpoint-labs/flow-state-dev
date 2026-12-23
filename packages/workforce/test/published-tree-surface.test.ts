@@ -396,7 +396,7 @@ function extensionsDeclaredIn(text: string): Set<string> {
 const PROSE_PUBLISHED: ReadonlyArray<{ shape: string; why: string }> = [
   {
     shape: "org/resources/<name>.ts",
-    why: "published by 'A capability is a `.ts` file in the `resources/` folder of the org or of a team' — the pages spell only a team's `resources/` in their trees",
+    why: "published by 'A mixin is a `.ts` file in the `resources/` folder of the org or of a team' — the pages spell only a team's `resources/` in their trees",
   },
   {
     shape: "org/workers/<worker>/resources/<name>.ts",
@@ -700,7 +700,7 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
     publishedIn: {
       file: "apps/docs/docs/catalog/workforce/the-workforce-folder.md",
       quote:
-        "resources/research.ts       a capability",
+        "resources/research.ts       a mixin",
     },
     write: (root) =>
       writeFile(root, "teams/alpha/resources/research.ts", "export default {};\n"),
@@ -713,7 +713,7 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
     publishedIn: {
       file: "apps/docs/docs/catalog/workforce/the-workforce-folder.md",
       quote:
-        "A capability is a `.ts` file in the `resources/` folder of the org or of a team",
+        "A mixin is a `.ts` file in the `resources/` folder of the org or of a team",
     },
     write: (root) => writeFile(root, "org/resources/house.ts", "export default {};\n"),
     accountedFor: (out) =>
@@ -726,13 +726,13 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
   // covered here.
   //
   // The page splits a worker-level `.ts` two ways by what the file *is*: "A
-  // plain resource there is fine", while a capability in the same folder "is
+  // plain resource there is fine", while a mixin in the same folder "is
   // refused by name". The walk cannot tell them apart — it reads names, not
   // default exports — so it consumes both and flags the position
-  // (`atWorkerRoot`), leaving the capability refusal to the seam that installs
+  // (`atWorkerRoot`), leaving the mixin refusal to the seam that installs
   // them. These rows therefore cover the plain-resource half, which is the half
   // this suite is about: a published path that produces nothing and says
-  // nothing. Whether the refusal actually fires for the capability half is a
+  // nothing. Whether the refusal actually fires for the mixin half is a
   // different check at a different seam, and asserting it from a path alone
   // would be claiming coverage this fixture cannot have.
   {

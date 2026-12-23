@@ -14,14 +14,14 @@
  */
 
 import { z } from "zod";
-import { defineCapability, type DefinedCapability } from "@flow-state-dev/core";
+import { defineMixin, type DefinedMixin } from "@flow-state-dev/core";
 import type {
   DeclaredResourceEntry,
   ResourceScope,
   InitialSkill,
   ToolCatalog,
 } from "@flow-state-dev/core/types";
-import type { CapabilityConfigResolveCtx } from "@flow-state-dev/core/capability";
+import type { MixinConfigResolveCtx } from "@flow-state-dev/core/mixin";
 import type {
   GeneratorTool,
   ItemVisibility,
@@ -173,7 +173,7 @@ const bindingConfigSchema = z
  */
 export function createSkillsLibrary(
   options: SkillsLibraryOptions = {},
-): DefinedCapability {
+): DefinedMixin {
   const collectionKey = options.collection ?? "skills";
   const catalog: ToolCatalog = options.catalog ?? {};
   const registerCatalogTools = options.registerCatalogTools ?? true;
@@ -248,7 +248,7 @@ export function createSkillsLibrary(
 
   const resolve = (
     cfg: z.output<typeof bindingConfigSchema>,
-    resolveCtx: CapabilityConfigResolveCtx,
+    resolveCtx: MixinConfigResolveCtx,
   ): Partial<PresetDef> => {
     const active = cfg.active ?? [];
     for (const name of active) {
@@ -356,7 +356,7 @@ export function createSkillsLibrary(
     return contributions;
   };
 
-  return defineCapability({
+  return defineMixin({
     name: "skills",
     itemVisibility: options.itemVisibility,
     resources,

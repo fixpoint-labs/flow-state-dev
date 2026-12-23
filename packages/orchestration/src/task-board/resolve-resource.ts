@@ -2,8 +2,8 @@
  * Resolve a durable board's `TaskCollectionRef` from the resource registry.
  *
  * Shared by the two places a resource-backed board reaches its collection: the
- * board's own drain factory (`index.ts`) and the capability accessor
- * (`capability.ts`). Keeping the lookup + not-registered error in one spot means
+ * board's own drain factory (`index.ts`) and the mixin accessor
+ * (`mixin.ts`). Keeping the lookup + not-registered error in one spot means
  * the "how did the resource fail to resolve" message never drifts between them.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
@@ -27,7 +27,7 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
      * in as a boolean the caller captured when it was constructed.
      *
      * Both of a durable board's routes to its rows come through this function
-     * (the drain's factory and the `ctx.cap.<name>` accessor), and so does every
+     * (the drain's factory and the `ctx.fns.<name>` accessor), and so does every
      * other board bound to the same declaration. Reading the policy off the
      * shared declaration at the moment of resolution is what makes those agree:
      * a boolean captured per call site guards only that call site, and one
@@ -35,7 +35,7 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
      */
     ledger: DefinedTaskCollection;
     /**
-     * Another session whose board to read and write (`ctx.cap.<name>.at`):
+     * Another session whose board to read and write (`ctx.fns.<name>.at`):
      * the ledger is resolved through `ctx.resources.at({ session })`, so the
      * engine admits that session as it admits every reach. Omitted, the
      * running session's own.
@@ -51,7 +51,7 @@ export async function resolveResourceTaskCollection<TInput = unknown, TOutput = 
     throw new Error(
       `[task-board] durable board "${opts.boardName}" could not resolve its resource ` +
         `collection at ctx.resources["${opts.resourceKey}"]. Run this block under ` +
-        `board.drain or list board.capability in \`uses\`.`
+        `board.drain or list board.mixin in \`uses\`.`
     );
   }
   return getOrCreateTaskCollection<TInput, TOutput>({

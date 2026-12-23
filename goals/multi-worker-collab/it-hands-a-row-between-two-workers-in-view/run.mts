@@ -10,8 +10,11 @@
  * Chromium loads the shipped DevTool bundle, so what is graded is what a person
  * running the dev server sees — not a harness assembled around the pieces.
  *
- * Legs (every failure line is tagged with its leg, so a control can prove it
- * went red where it says it does and nowhere else):
+ * Built on the goal DSL as one `.it` body whose tags are the legs below (the
+ * legs interleave in one scenario, so they are tags rather than DSL legs). A
+ * control is a switch the server's config, the filer and this run read; the
+ * DSL grades it against the tags it names, so it holds only when it went red
+ * there and nowhere else:
  *
  *   V0  no file declares a board: no MAILBOX.md, no `boards:`; the planner's
  *       file names its delegates
@@ -38,7 +41,8 @@ import { fileURLToPath } from "node:url";
 import { launchChromium } from "../../lib/playwright.mts";
 import type { Browser, Page } from "playwright";
 import { taskStatusSchema } from "@flow-state-dev/orchestration/tasks";
-import { REPO_ROOT, goalTmpDir, loadFixture, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, loadFixture } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { LAB_USER_ID, readLabTree, routesFor } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/host.mts";
 import { LAB_CONFIG, Scenario, serveLab, type ActResult, type BoardRow, type ChangeRecord } from "../run-scenario.mts";
 import type { WorkLine } from "../../../packages/shift-manager/test/fixtures/multi-worker-collab/workforce/flows/workers/worker.mts";
@@ -59,23 +63,10 @@ const PROOF_DIRS = [fileURLToPath(new URL("..", import.meta.url)), dirname(LAB_C
 const SHOTS = goalTmpDir("multi-worker-collab");
 
 /**
- * The legs each control must redden, and only those. `one-worker` is the one
- * that reddens two, and must redden BOTH: filing the review row for the build
- * desk's worker is what puts a review row on a worker that answers for build.
- */
-const EXPECTED: Record<string, readonly string[]> = {
-  "swapped-desks": ["V2"],
-  "ignore-the-answer": ["V3"],
-  "second-principal": ["V4"],
-  "silent-park": ["VB"],
-  "one-worker": ["V2", "V5"],
-};
-
-/**
  * `TaskStatus`, written out. **Pinned** — a later widening (for *handed-off*,
  * *notified* or *waiting on you*) must fail here rather than pass.
  */
-const TASK_STATUSES = ["pending", "in_progress", "held", "completed", "errored", "cancelled"];
+const TASK_STATUSES = ["queued", "running", "waiting", "done", "failed", "cancelled"];
 
 /** How long a second person's delivery gets to land before it is judged not to have. */
 const SECOND_PRINCIPAL_WINDOW_MS = 3_000;
@@ -83,11 +74,7 @@ const SECOND_PRINCIPAL_WINDOW_MS = 3_000;
 /** The board run's own action on the filing conversation: where every claim is made. */
 const BOARD_RUN_ACTION = "dispatch";
 
-const failures: string[] = [];
-const notes: string[] = [];
-function fail(leg: string, line: string): void {
-  failures.push(`[${leg}] ${line}`);
-}
+type Fail = LegContext["fail"];
 
 /**
  * V4's rule for a `404` to the second person's delivery, in one place.
@@ -213,10 +200,13 @@ async function taskRow(
 // The run
 // ---------------------------------------------------------------------------
 
-async function main() {
-  if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-    return { failures: [`unknown control ${JSON.stringify(CONTROL)}`], evidence: "" };
-  }
+async function main({ fail, defer, say, evidence }: Pick<LegContext, "fail" | "defer" | "say" | "evidence">): Promise<void> {
+  /** What the run read beside its grades; said as found, so a failing run shows them too. */
+  const notes: string[] = [];
+  const note = (line: string) => {
+    notes.push(line);
+    say(`note: ${line}`);
+  };
   const tree = await readLabTree();
   const workers = tree.workerIds;
   const desks = new Set(Object.values(tree.declaredDesks));
@@ -228,7 +218,8 @@ async function main() {
   // grades a desk nobody answers for.
   for (const desk of [fixture.piece.desk, fixture.piece.then.desk]) {
     if (!desks.has(desk)) {
-      return { failures: [`the fixture names desk "${desk}", which no WORKER.md answers for`], evidence: "" };
+      fail("fixture", `the fixture names desk "${desk}", which no WORKER.md answers for`);
+      return;
     }
   }
 
@@ -261,12 +252,13 @@ async function main() {
   }
 
   const served = await serveLab({ control: CONTROL, workDir: join(SHOTS, "server") });
+  defer(() => served.stop());
   const lab = new Scenario(served, tree, routes);
   const plannerFlow = tree.workerFlows[tree.plannerId]!;
-  let browser: Browser | undefined;
-  try {
+  {
     await lab.open();
-    browser = await launchChromium();
+    const browser: Browser = await launchChromium();
+    defer(() => browser.close().catch(() => {}));
     const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
     await page.goto(served.origin, { waitUntil: "networkidle" });
 
@@ -274,7 +266,8 @@ async function main() {
     const filed = await lab.file({ goal: fixture.piece.goal, desk: fixture.piece.desk, asks: fixture.piece.asks });
     const firstId = typeof filed.output?.taskId === "string" ? (filed.output.taskId as string) : undefined;
     if (filed.status !== "completed" || filed.output?.ok !== true || firstId === undefined) {
-      return { failures: [...failures, `[V1] the planner's filing ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`], evidence: "" };
+      fail("V1", `the planner's filing ended ${filed.status ?? filed.refusal}: ${JSON.stringify(filed.output)}`);
+      return;
     }
     // The work the first piece implies for the other desk, filed now and
     // waiting on it: one board, a second row, a second assignee.
@@ -285,7 +278,8 @@ async function main() {
     }
     const first = await lab.waitForRow((row) => row.id === firstId);
     if (first === undefined) {
-      return { failures: [...failures, `[V1] the row the filing answered (${firstId}) never reached the board`], evidence: "" };
+      fail("V1", `the row the filing answered (${firstId}) never reached the board`);
+      return;
     }
     const rowsAfterFiling = lab.rows();
     if (rowsAfterFiling.length !== 2) {
@@ -307,15 +301,13 @@ async function main() {
     /** The row's open question: a row hold no steer answers yet. */
     const openQuestion = (row: BoardRow | undefined) => {
       const answered = new Set((row?.steers ?? []).flatMap((steer) => (steer.answers === undefined ? [] : [steer.answers])));
-      return row?.status === "in_progress" ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
+      return (row?.status === "running" || row?.status === "waiting") ? row.holds?.find((hold) => hold.source.kind === "task" && !answered.has(hold.id)) : undefined;
     };
     const heldRow = await lab.waitForRow((row) => row.id === firstId && openQuestion(row) !== undefined);
     const askedLine = askedLines()[0];
     if (askedLine === undefined || heldRow === undefined) {
-      return {
-        failures: [...failures, `[V3] the first row never held on its question (lines: ${askedLines().length}, status: ${lab.rows().find((row) => row.id === firstId)?.status})`],
-        evidence: "",
-      };
+      fail("V3", `the first row never held on its question (lines: ${askedLines().length}, status: ${lab.rows().find((row) => row.id === firstId)?.status})`);
+      return;
     }
     const owner = askedLine.worker;
     const question = openQuestion(heldRow)!;
@@ -376,7 +368,7 @@ async function main() {
       if (childSession !== askedLine.session) {
         fail("VB", `screen 2: the navigator opened ${childSession}, not ${askedLine.session}, where the row ran`);
       }
-      const screen2 = await taskRow(page, firstId, (cells) => cells.Status === "in_progress");
+      const screen2 = await taskRow(page, firstId, (cells) => cells.Status === "waiting");
       await page.screenshot({ path: join(SHOTS, "2a-task-session-held.png") });
       const expanded = await page.locator("main [data-task-id] button[aria-expanded='true']").count();
       if (expanded !== 0) fail("VB", `screen 2: ${expanded} row(s) open; the reason must be legible without opening one`);
@@ -391,7 +383,7 @@ async function main() {
         if (screen2.reasonTitle !== question.ask.prompt) {
           fail("VB", `screen 2: the reason is clamped on screen and its title reads ${JSON.stringify(screen2.reasonTitle)}`);
         } else {
-          notes.push("the reason is clamped to its slot on screen and whole on hover");
+          note("the reason is clamped to its slot on screen and whole on hover");
         }
       }
     }
@@ -417,13 +409,13 @@ async function main() {
     // that is not a 202 with a request id proves nothing about the fence.
     if (otherPerson !== undefined) {
       if (otherPerson.httpStatus === 401 || otherPerson.httpStatus === 403) {
-        notes.push(`the second person's delivery was refused at the door (${otherPerson.httpStatus} ${otherPerson.refusal})`);
+        note(`the second person's delivery was refused at the door (${otherPerson.httpStatus} ${otherPerson.refusal})`);
       } else if (otherPerson.httpStatus === 404) {
         // Judged below, with the owner's admission.
       } else if (otherPerson.httpStatus !== 202 || otherPerson.requestId === undefined) {
         fail("V4", `the second person's delivery came back ${otherPerson.httpStatus} ${otherPerson.refusal ?? "with no request id"} — neither an explicit refusal nor a request the fence was exercised on`);
       } else {
-        notes.push(`the second person's delivery was admitted as ${otherPerson.requestId} and ended ${otherPerson.status}`);
+        note(`the second person's delivery was admitted as ${otherPerson.requestId} and ended ${otherPerson.status}`);
       }
     }
     await lab.settled();
@@ -437,13 +429,13 @@ async function main() {
     if (otherPerson?.httpStatus === 404) {
       const verdict = judgeHiddenSession(otherPerson, answered, lab.conversation);
       if ("fail" in verdict) fail("V4", verdict.fail);
-      else notes.push(verdict.note);
+      else note(verdict.note);
     }
     if (answered.status !== "completed") fail("V3", `the answer request ended ${answered.status ?? answered.refusal}`);
     await lab.settled();
     const afterAnswer = lab.rows().find((row) => row.id === firstId);
     const finishedFirst = lab.workLines().filter((line) => line.taskId === firstId && line.event === "finished");
-    if (afterAnswer?.status !== "completed") fail("V3", `after the answer the first row is "${afterAnswer?.status}", not completed`);
+    if (afterAnswer?.status !== "done") fail("V3", `after the answer the first row is "${afterAnswer?.status}", not completed`);
     const answerOnRow = (afterAnswer?.steers ?? []).find((steer) => steer.answers === question.id)?.message;
     if (answerOnRow !== fixture.answer) fail("V3", `after the answer the row's question is answered with ${JSON.stringify(answerOnRow)}, not the answer`);
     if (askedLines().length !== 1) fail("V3", `the first row asked ${askedLines().length} times; the answered turn must finish, not ask again`);
@@ -504,7 +496,7 @@ async function main() {
       await page.screenshot({ path: join(SHOTS, "2b-task-session-answered.png") });
       if (screen2b === undefined) {
         fail("VB", `screen 2: after the answer the task session never showed the row as "${firstNow?.status}"`);
-      } else if (firstNow?.status === "completed" && screen2b.cells.Reason !== undefined && screen2b.cells.Reason === question.ask.prompt) {
+      } else if (firstNow?.status === "done" && screen2b.cells.Reason !== undefined && screen2b.cells.Reason === question.ask.prompt) {
         // Graded on a finished row only: one that asked again is V3's failure,
         // and on screen it rightly reads the new question.
         fail("VB", `screen 2: after the answer the row still reads its question ${JSON.stringify(screen2b.cells.Reason)} as what it waits for`);
@@ -512,7 +504,7 @@ async function main() {
     }
     // Screen 3: the ledger collection, on the Resources panel of the session
     // open now — any session whose flow declares the ledger will do.
-    await screenThree(page, ledgerNow.filter((row) => row.board === first.board), lab.workLines());
+    await screenThree(fail, page, ledgerNow.filter((row) => row.board === first.board), lab.workLines());
 
     // ---- V1 (a row for nobody). it reaches the board and runs nowhere -------
     const orphanFiled = await lab.file({ goal: fixture.orphan, maxAttempts: 1 });
@@ -524,7 +516,7 @@ async function main() {
       if (orphan.assignee !== undefined) fail("V1", `the row for nobody was filed for "${orphan.assignee}"`);
       await lab.settled();
       const settled = lab.rows().find((row) => row.id === orphan.id);
-      if (settled?.status !== "pending" || settled.run !== undefined || settled.attempts !== 0) {
+      if (settled?.status !== "queued" || settled.run !== undefined || settled.attempts !== 0) {
         fail("V1", `the row for nobody is "${settled?.status}" after ${settled?.attempts} attempt(s); with no assignee it must wait, handed to no worker`);
       }
       if (lab.workLines().some((line) => line.taskId === orphan.id)) fail("V1", `the row for nobody ran anyway`);
@@ -582,7 +574,7 @@ async function main() {
     // ---- V5. the handoff ----------------------------------------------------
     const finishedFirstLine = ran.find((line) => line.taskId === firstId && line.event === "finished");
     if (finishedFirstLine === undefined) {
-      notes.push("V5 not graded past the freeze: the first row never finished, which is V3's failure");
+      note("V5 not graded past the freeze: the first row never finished, which is V3's failure");
     } else {
       const secondRow = rowsNow.find((row) => row.id === secondId);
       const firstFinal = rowsNow.find((row) => row.id === firstId);
@@ -601,7 +593,7 @@ async function main() {
             fail("V5", `both rows ran on ${secondRan.worker}; one worker did the whole thing and nothing changed hands`);
           }
           if (secondRan.session === finishedFirstLine.session) fail("V5", `both rows ran in one session, ${secondRan.session}`);
-          if (secondRow.status !== "completed") fail("V5", `the follow-on row is "${secondRow.status}"`);
+          if (secondRow.status !== "done") fail("V5", `the follow-on row is "${secondRow.status}"`);
           // It waited: the board took it only once the row it follows was done.
           if (secondRow.startedAt === undefined || firstFinal?.completedAt === undefined || secondRow.startedAt < firstFinal.completedAt) {
             fail("V5", `the follow-on row started at ${secondRow.startedAt}, before the row it follows completed at ${firstFinal?.completedAt}`);
@@ -611,34 +603,10 @@ async function main() {
     }
     const firstFinalAssignee = rowsNow.find((row) => row.id === firstId)?.assignee;
     if (firstFinalAssignee !== first.assignee) fail("V5", `the first row's assignee moved to "${firstFinalAssignee}"`);
-  } finally {
-    await browser?.close().catch(() => {});
-    served.stop();
   }
 
-  // ---- the controls grade THEMSELVES --------------------------------------
-  // A control certifies that THIS check fails when THIS thing breaks, so it
-  // must go red at the legs it names and at no other.
-  if (CONTROL !== "") {
-    const expected = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((line) => /^\[(\w+)\]/.exec(line)?.[1]));
-    const offLeg = failures.filter((line) => !expected.some((leg) => line.startsWith(`[${leg}]`)));
-    const missing = expected.filter((leg) => !legs.has(leg));
-    if (failures.length === 0) {
-      failures.push(`the ${CONTROL} control did not go red at all; ${expected.join(" and ")} do not grade what they claim`);
-    } else if (offLeg.length > 0 || missing.length > 0) {
-      failures.push(
-        `the ${CONTROL} control must redden ${expected.join(" and ")} and nothing else` +
-          (missing.length > 0 ? `; never reddened: ${missing.join(", ")}` : "") +
-          (offLeg.length > 0 ? `; reddened elsewhere: ${offLeg.join(" | ")}` : ""),
-      );
-    }
-  }
-
-  return {
-    failures,
-    evidence:
-      `the shipped \`fsdev dev\` served a hire read from ${tree.roster.workers.length} WORKER.md files and no MAILBOX.md; ` +
+  evidence(
+    `the shipped \`fsdev dev\` served a hire read from ${tree.roster.workers.length} WORKER.md files and no MAILBOX.md; ` +
       `no file declares a board. The planner filed one row for "${fixture.piece.desk}" and one for "${fixture.piece.then.desk}" waiting on it, ` +
       `on its own conversation's board; the worker whose own file answers for "${fixture.piece.desk}" held the first on its question ` +
       `and nothing stayed running; moving its assignee was refused; a second person's answer did not land; the person's answer through ` +
@@ -649,14 +617,14 @@ async function main() {
       `with their assignees and the task session each ran in. ` +
       (notes.length > 0 ? `Notes: ${notes.join("; ")}. ` : "") +
       `Screenshots: ${SHOTS}`,
-  };
+  );
 }
 
 /**
  * Screen 3: the ledger collection on the Resources panel of the session open
  * now, each listed row opened and read against what the board holds.
  */
-async function screenThree(page: Page, rows: readonly BoardRow[], workLines: readonly WorkLine[]): Promise<void> {
+async function screenThree(fail: Fail, page: Page, rows: readonly BoardRow[], workLines: readonly WorkLine[]): Promise<void> {
   const aside = page.locator("aside").last();
   await page.getByTitle("Refresh debug resources").click();
   await aside.getByRole("button", { name: /^\s*tasks\b/ }).first().click();
@@ -702,11 +670,13 @@ async function screenThree(page: Page, rows: readonly BoardRow[], workLines: rea
 }
 
 mkdirSync(SHOTS, { recursive: true });
-void runGoal(async () => {
-  const result = await main();
-  // Notes travel with a failure too — a control's red state is read with them.
-  if (result.failures.length > 0 && notes.length > 0) {
-    return { ...result, failures: [...result.failures, ...notes.map((note) => `(note) ${note}`)] };
-  }
-  return result;
-});
+await goal("multi-worker-collab › it hands a row between two seats in view", { model: "n/a", issue: "FIX-1497" })
+  // Each control must redden the tags it names, and only those. `one-worker` reddens two, and must redden BOTH:
+  // filing the review row for the build desk's worker is what puts a review row on a worker that answers for build.
+  .control("swapped-desks", { mustFail: ["V2"] })
+  .control("ignore-the-answer", { mustFail: ["V3"] })
+  .control("second-principal", { mustFail: ["V4"] })
+  .control("silent-park", { mustFail: ["VB"] })
+  .control("one-worker", { mustFail: ["V2", "V5"] })
+  .it("a planner's row changes hands between two workers, and the DevTool shows it", (ctx) => main(ctx))
+  .run();

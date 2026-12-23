@@ -27,10 +27,14 @@
  *   e  retired rows stored at upgrade: a blocked row and a recorded row read
  *      as held and start on release; the entries still off read as stored
  *
+ * A leg that throws records `<leg>:threw` and the next leg still runs. Leg d
+ * ends by killing a second process (this file again, `GOAL_PHASE=kill`)
+ * between an ending and its cascade.
+ *
  * Control: GOAL_CONTROL=no-cascade switches both cascades off (a scratch
  * patch to the code under test as it loads; `goals/lib/module-patch.mts`).
  * Must FAIL leg d on "the open filed task is cancelled" and "the dependent
- * chain is cancelled".
+ * chain is cancelled". `--list` prints the legs and the control.
  *
  * Run: pnpm tsx goals/task-board/runs-by-its-filing-settings/run.mts
  */
@@ -44,12 +48,12 @@ import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import type { Task, TaskInit } from "@flow-state-dev/orchestration/tasks";
 import {
-  defineSessionBoard,
-  filingConversationBoard,
+  filingTaskBoard,
   workerConfigSchema,
   workerFlow,
   workerTaskEntry,
   type WorkerInstallation,
+  type WorkerTaskBoard,
   type WorkerManifest
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
@@ -59,11 +63,9 @@ import {
   REPO_ROOT,
   RUN_STAMP,
   assertPatched,
-  runPatchedGoal,
   goalTmpDir,
   actingAs,
   modulePatchEnv,
-  runGoal,
   silentLogger,
   untilIdle,
   type ModulePatch,
@@ -74,10 +76,10 @@ import { PATCHES } from "./controls.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 const USER = "u_filing_settings";
 const ORG = "org_filing_settings";
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const PHASE = process.env.GOAL_PHASE ?? "main";
 const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("filing-settings");
 /** Where each worker writes what it saw from inside its own run. */
@@ -94,20 +96,6 @@ const KILL_PATCH: ModulePatch = {
   from: String.raw`export async function payCascadeAfterWrite\(writes: CascadeWrites, row: Task \| undefined\): Promise<void> \{`,
   to: 'export async function payCascadeAfterWrite(writes: CascadeWrites, row: Task | undefined): Promise<void> { if (row?.cascadeOwed != null && process.env.GOAL_KILL === "at-cascade") process.exit(0);'
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-// A patched control runs this same file again with the patch applied as it loads.
-if (PHASE === "main" && PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: PATCHES[CONTROL]!,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_SCRATCH: SCRATCH }
-  }).status);
-}
 
 type Proof = {
   taskId?: string;
@@ -146,15 +134,9 @@ type Script =
   | { op: "wait"; taskId: string };
 
 function buildHost(filename: string) {
-  // The kit hands each worker flow's builder the installation it hired; the flows are built once on it.
-  let built: Record<string, unknown> | undefined;
-  let builtOn: WorkerInstallation | undefined;
-  const flowsOn = (installation: WorkerInstallation): Record<string, unknown> => {
-    if (built !== undefined && builtOn === installation) return built;
-    builtOn = installation;
+  // The kit hands each worker flow's builder the installation it hired; each flow is built on it.
+  const flowsOn = (kind: string, installation: WorkerInstallation, taskBoard: WorkerTaskBoard): unknown => {
     const doorInput = z.object({ message: z.string() });
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
-    const doerBoard = defineSessionBoard({ installation, flowKind: "doer" });
 
     // The desk's turn runs a script against the board its conversation holds:
     // the same guarded ref the task tools and actions write through.
@@ -164,7 +146,7 @@ function buildHost(filename: string) {
       outputSchema: z.unknown(),
       execute: async (input, ctx) => {
         const script = JSON.parse(input.message) as Script;
-        const ref = await deskBoard.board.resolver(ctx as never);
+        const ref = await taskBoard.tasks(ctx as never);
         if (ref === undefined) return { ok: false, error: "no_delegation_board" };
         try {
           if (script.op === "file") return { ok: true, ids: (await ref.createTasks(script.tasks)).map((t) => t.id) };
@@ -188,15 +170,15 @@ function buildHost(filename: string) {
       outputSchema: z.unknown(),
       execute: async (input, rawCtx) => {
         const ctx = rawCtx as unknown as BlockContext;
-        const above = await filingConversationBoard(ctx);
-        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "in_progress");
+        const above = await filingTaskBoard(ctx);
+        const row = above?.tasks.list().find((r) => r.run?.requestId === ctx.request.identity.id && r.status === "running");
         const attempt = row?.attempts ?? 0;
         const message = input.message;
         const refused: string[] = [];
         const own = /\[file(-ongoing|-conversation)?(?::([^\]]+))?\]/g;
         let match: RegExpExecArray | null;
         while ((match = own.exec(message)) !== null) {
-          const ref = await doerBoard.board.resolver(ctx as never);
+          const ref = await taskBoard.tasks(ctx as never);
           const goal =
             match[1] === undefined ? `${match[2]}#${attempt} [slow:${PIECE_MS}]` : `refused piece${match[1]} ${RUN_STAMP}`;
           try {
@@ -229,25 +211,25 @@ function buildHost(filename: string) {
       }
     });
 
-    const flowOf = (kind: string, board: ReturnType<typeof defineSessionBoard>, turn: typeof deskTurn | typeof doerTurn) =>
-      defineFlow({
+    const flowOf = (turn: typeof deskTurn | typeof doerTurn) =>
+      ({
         kind,
         configSchema: workerConfigSchema(),
-        session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-        resources: { ...installation.resources, ...board.resources },
-        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-        internal: { actions: board.entries(turn, () => "fixed") },
-        task: { actions: { work: workerTaskEntry({ name: `filing-settings-${kind}-task`, turn }) } }
-      } as never);
-    return (built = { desk: flowOf("desk", deskBoard, deskTurn), doer: flowOf("doer", doerBoard, doerTurn) });
+        session: installation.session(),
+        resources: { ...installation.resources },
+        actions: { respond: { inputSchema: doorInput.strict(), block: turn, userMessage: (i: { message: string }) => i.message } },
+        onMessageReceived: turn,
+        onTaskReceived: workerTaskEntry({ name: `filing-settings-${kind}-task`, turn })
+      });
+    return kind === "desk" ? flowOf(deskTurn) : flowOf(doerTurn);
   };
 
   const state = createFlowState({
     kits: [workforce()], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow((installation) => flowsOn(installation).desk, { roles: ["contributor", "manager"] }),
-        doer: workerFlow((installation) => flowsOn(installation).doer, { roles: ["contributor", "manager"] })
+        desk: workerFlow((installation, taskBoard) => flowsOn("desk", installation, taskBoard)),
+        doer: workerFlow((installation, taskBoard) => flowsOn("doer", installation, taskBoard))
       }
     },
     stores: { default: { primary: sqliteStores({ filename }) } },
@@ -306,34 +288,41 @@ if (PHASE === "kill") {
   }
   // Under a control nothing owes a cascade, so nothing kills this process:
   // it leaves once X has ended.
-  await h.until(async () => (await h.byId(x))?.status === "errored", 20_000);
+  await h.until(async () => (await h.byId(x))?.status === "failed", 20_000);
   await sleep(1500);
   process.exit(0);
 }
 
 // ---- the legs ----------------------------------------------------------------
 
-await runGoal(async (failures, tell) => {
-  writeFileSync(PROOFS, "", "utf8");
-  rmSync(KILL_DB, { force: true });
-  const host = buildHost(join(SCRATCH, "main.sqlite"));
-  const notes: string[] = [];
-  /** Run a leg; a throw is that leg's failure, and the next leg still runs. */
-  const leg = async (name: string, body: () => Promise<void>) => {
-    try {
-      await body();
-    } catch (error) {
-      failures.push(`${name}:threw — ${errorText(error)}`);
-    }
-  };
+/** A throw is the leg's failure (`<leg>:threw`), and the next leg still runs. */
+async function guarded(fail: LegContext["fail"], body: () => Promise<void>): Promise<void> {
   try {
+    await body();
+  } catch (error) {
+    fail("threw", errorText(error));
+  }
+}
+
+await goal("task-board › it runs by its filing settings", { model: "n/a", issue: "FIX-2080" })
+  // Both cascades off (controls.mts, shared with the coordination closure).
+  .control("no-cascade", {
+    patches: PATCHES["no-cascade"]!,
+    mustFail: ["d:the open filed task is cancelled", "d:the dependent chain is cancelled"],
+  })
+  .setup(async ({ defer }) => {
+    writeFileSync(PROOFS, "", "utf8");
+    rmSync(KILL_DB, { force: true });
+    const host = buildHost(join(SCRATCH, "main.sqlite"));
+    defer(() => host.state.dispose());
     const h = await host.connect();
     const conversation = await h.http.open("desk", { workerId: "lead" });
     const other = await h.http.open("desk", { workerId: "lead" });
     const proofsOf = (taskId: string | undefined) => readProofs().filter((p) => p.taskId === taskId);
-
-    // ---- a. start ----------------------------------------------------------
-    await leg("a", async () => {
+    return { h, conversation, other, proofsOf };
+  })
+  .leg("a", "start: a dependent starts after its dependency; a held task starts on release; a dependency off the board or in a loop is refused; a retried task's settings are fixed", ({ h, conversation, other, proofsOf, fail, over, evidence }) =>
+    guarded(fail, async () => {
       const dep = await h.act(conversation, "createTask_tasks", { goal: word("[slow:300] the dependency") });
       const after = await h.act(conversation, "createTask_tasks", { goal: word("the dependent"), deps: [dep.taskId] });
       const held = await h.script(conversation, { op: "file", tasks: [{ goal: word("held until released"), held: true }] });
@@ -341,20 +330,20 @@ await runGoal(async (failures, tell) => {
       for (let i = 0; i < 5; i += 1) await h.act(conversation, "listTasks_tasks", {});
       await h.idle();
       const heldRow = await h.byId(heldId);
-      if (heldRow?.status !== "held" || proofsOf(heldId).length !== 0) {
-        failures.push(`a:held starts only on release — before the release it is ${heldRow?.status} with ${proofsOf(heldId).length} run(s)`);
+      if (heldRow?.status !== "waiting" || proofsOf(heldId).length !== 0) {
+        fail("held starts only on release", `before the release it is ${heldRow?.status} with ${proofsOf(heldId).length} run(s)`);
       }
-      const released = await h.act(conversation, "updateTask_tasks", { id: heldId, status: "pending" });
+      const released = await h.act(conversation, "updateTask_tasks", { id: heldId, status: "queued" });
       await h.idle();
       const ran = proofsOf(heldId);
-      if (released?.ok !== true || (await h.byId(heldId))?.status !== "completed" || ran.length !== 1) {
-        failures.push(`a:held starts only on release — the release answered ${JSON.stringify(released)}, then ${(await h.byId(heldId))?.status} with ${ran.length} run(s)`);
+      if (released?.ok !== true || (await h.byId(heldId))?.status !== "done" || ran.length !== 1) {
+        fail("held starts only on release", `the release answered ${JSON.stringify(released)}, then ${(await h.byId(heldId))?.status} with ${ran.length} run(s)`);
       }
       const depRow = await h.byId(dep.taskId);
       const afterRow = await h.byId(after.taskId);
-      tell.over("a · the dependent's runs", proofsOf(after.taskId));
+      over("the dependent's runs", proofsOf(after.taskId));
       if (depRow?.completedAt === undefined || afterRow?.startedAt === undefined || afterRow.startedAt < depRow.completedAt) {
-        failures.push(`a:dependent starts after its dependency ends — dependency ended ${depRow?.completedAt}, dependent started ${afterRow?.startedAt}`);
+        fail("dependent starts after its dependency ends", `dependency ended ${depRow?.completedAt}, dependent started ${afterRow?.startedAt}`);
       }
 
       // Another board's task (the other conversation's), and a loop.
@@ -368,13 +357,13 @@ await runGoal(async (failures, tell) => {
       });
       const stored = [...(await h.named(word("on another board"))), ...(await h.named(word("loop a"))), ...(await h.named(word("loop b")))];
       if (foreign?.ok !== false || !String(foreign.error).startsWith("dependency_not_on_board")) {
-        failures.push(`a:refused and files nothing — a dependency on another board answered ${JSON.stringify(foreign)}`);
+        fail("refused and files nothing", `a dependency on another board answered ${JSON.stringify(foreign)}`);
       }
       if (loop?.ok !== false || !String(loop.error).startsWith("dependency_loop")) {
-        failures.push(`a:refused and files nothing — a loop answered ${JSON.stringify(loop)}`);
+        fail("refused and files nothing", `a loop answered ${JSON.stringify(loop)}`);
       }
-      tell.over("a · rows the refused filings stored", stored, { emptyIs: "the claim: a refused filing stores nothing" });
-      if (stored.length > 0) failures.push(`a:refused and files nothing — ${stored.length} row(s) stored: ${stored.map((r) => r.goal).join(", ")}`);
+      over("rows the refused filings stored", stored, { emptyIs: "the claim: a refused filing stores nothing" });
+      if (stored.length > 0) fail("refused and files nothing", `${stored.length} row(s) stored: ${stored.map((r) => r.goal).join(", ")}`);
 
       // After a retry, its settings are fixed.
       const retried = await h.act(conversation, "createTask_tasks", { goal: word("[fail-until:2][slow:1500] retried") });
@@ -384,33 +373,33 @@ await runGoal(async (failures, tell) => {
       const retriedRow = await h.byId(retried.taskId);
       for (const [what, answer] of [["attempts", editAttempts], ["dependencies", editDeps]] as const) {
         if (answer?.outcome?.outcome !== "declined" || answer.outcome.reason !== "started") {
-          failures.push(`a:after a retry the ${what} refuse an edit — answered ${JSON.stringify(answer)}`);
+          fail(`after a retry the ${what} refuse an edit`, `answered ${JSON.stringify(answer)}`);
         }
       }
       if (retriedRow?.maxAttempts !== 2 || (retriedRow.deps ?? []).length !== 0) {
-        failures.push(`a:after a retry the attempts refuse an edit — the row holds maxAttempts ${retriedRow?.maxAttempts}, deps ${JSON.stringify(retriedRow?.deps)}`);
+        fail("after a retry the attempts refuse an edit", `the row holds maxAttempts ${retriedRow?.maxAttempts}, deps ${JSON.stringify(retriedRow?.deps)}`);
       }
       await h.idle();
-      notes.push(`a: dependent started ${(afterRow?.startedAt ?? 0) - (depRow?.completedAt ?? 0)} ms after its dependency ended; refusals ${String(foreign.error).split(":")[0]}, ${String(loop.error).split(":")[0]}`);
-    });
-
-    // ---- b. session and result --------------------------------------------------
-    await leg("b", async () => {
+      evidence(`dependent started ${(afterRow?.startedAt ?? 0) - (depRow?.completedAt ?? 0)} ms after its dependency ended; refusals ${String(foreign.error).split(":")[0]}, ${String(loop.error).split(":")[0]}`);
+    }),
+  )
+  .leg("b", "session and result: a follow-up runs in its task's session after it; ongoing tasks share the delegate's session; a task's session can't choose either; a conversation-result task can't be waited on", ({ h, conversation, proofsOf, fail, over, evidence }) =>
+    guarded(fail, async () => {
       const root = await h.act(conversation, "createTask_tasks", { goal: word("[slow:1500] the root") });
       await h.until(async () => proofsOf(root.taskId).length > 0, 5000);
       const followUp = await h.act(conversation, "createTask_tasks", { goal: word("the follow-up"), followUpOf: root.taskId });
       const early = followUp?.taskId === undefined ? undefined : await h.byId(followUp.taskId);
       const rootEarly = await h.byId(root.taskId);
-      if (followUp?.ok !== true || early?.status !== "pending" || early.attempts !== 0 || rootEarly?.status !== "in_progress") {
-        failures.push(`b:the follow-up stays unstarted — while its task is ${rootEarly?.status}, the follow-up answered ${JSON.stringify(followUp)} and is ${early?.status}`);
+      if (followUp?.ok !== true || early?.status !== "queued" || early.attempts !== 0 || rootEarly?.status !== "running") {
+        fail("the follow-up stays unstarted", `while its task is ${rootEarly?.status}, the follow-up answered ${JSON.stringify(followUp)} and is ${early?.status}`);
       }
       await h.idle();
       const rootRun = proofsOf(root.taskId)[0];
-      const followRun = tell.over("b · the follow-up's runs", proofsOf(followUp?.taskId));
+      const followRun = over("the follow-up's runs", proofsOf(followUp?.taskId));
       const rootRow = await h.byId(root.taskId);
       const followRow = followUp?.taskId === undefined ? undefined : await h.byId(followUp.taskId);
       if (followRun.length !== 1 || followRun[0]!.sessionId !== rootRun?.sessionId || (followRow?.startedAt ?? 0) < (rootRow?.completedAt ?? Infinity)) {
-        failures.push(`b:then runs in that task's session — ran in ${followRun.map((p) => p.sessionId)}, its task in ${rootRun?.sessionId}`);
+        fail("then runs in that task's session", `ran in ${followRun.map((p) => p.sessionId)}, its task in ${rootRun?.sessionId}`);
       }
 
       const ongoing = await h.script(conversation, {
@@ -421,48 +410,49 @@ await runGoal(async (failures, tell) => {
         ]
       });
       await h.idle();
-      const runs = tell.over("b · the ongoing tasks' runs", ((ongoing.ids ?? []) as string[]).flatMap((id) => proofsOf(id)));
+      const runs = over("the ongoing tasks' runs", ((ongoing.ids ?? []) as string[]).flatMap((id) => proofsOf(id)));
       const sessions = new Set(runs.map((p) => p.sessionId));
       const ongoingSession = runs[0] === undefined ? undefined : await h.runtime.stores.session.get(runs[0].sessionId);
       const ongoingState = (ongoingSession?.state ?? {}) as Record<string, unknown>;
       if (runs.length !== 2 || sessions.size !== 1 || "taskId" in ongoingState || ongoingState.workerId !== "eng.doer" || sessions.has(rootRun?.sessionId ?? "")) {
-        failures.push(
-          `b:an ongoing task runs in the delegate's session for the conversation — ${runs.length} run(s) in ${[...sessions].join(", ")}, ` +
+        fail(
+          "an ongoing task runs in the delegate's session for the conversation",
+          `${runs.length} run(s) in ${[...sessions].join(", ")}, ` +
             `that session's state ${JSON.stringify({ workerId: ongoingState.workerId, taskId: ongoingState.taskId })}`
         );
       }
 
       const fromTask = await h.act(conversation, "createTask_tasks", { goal: word("[file-ongoing][file-conversation] from a task") });
       await h.idle();
-      const refused = tell.over("b · the task's refused filings", proofsOf(fromTask.taskId).flatMap((p) => p.refused ?? []));
+      const refused = over("the task's refused filings", proofsOf(fromTask.taskId).flatMap((p) => p.refused ?? []));
       const strays = await h.named(`refused piece-ongoing ${RUN_STAMP}`);
       if (refused.length !== 2 || !refused.every((r) => r.startsWith("setting_not_from_task_session")) || strays.length > 0) {
-        failures.push(`b:from a task's session both settings are refused — refusals ${JSON.stringify(refused)}, ${strays.length} stored`);
+        fail("from a task's session both settings are refused", `refusals ${JSON.stringify(refused)}, ${strays.length} stored`);
       }
 
       const told = await h.script(conversation, { op: "file", tasks: [{ goal: word("for the conversation"), held: true, resultTo: "conversation" }] });
       const waited = await h.script(conversation, { op: "wait", taskId: told.ids?.[0] });
       const toldRow = await h.byId(told.ids?.[0]);
-      if (waited?.ok !== false || waited.error !== "wait_on_conversation_result" || toldRow?.status !== "held" || toldRow.wait !== undefined || toldRow.maxAttempts !== 1) {
-        failures.push(`b:a wait on a conversation-result task is refused — answered ${JSON.stringify(waited)}, the row ${toldRow?.status}, attempts ${toldRow?.maxAttempts}`);
+      if (waited?.ok !== false || waited.error !== "wait_on_conversation_result" || toldRow?.status !== "waiting" || toldRow.wait !== undefined || toldRow.maxAttempts !== 1) {
+        fail("a wait on a conversation-result task is refused", `answered ${JSON.stringify(waited)}, the row ${toldRow?.status}, attempts ${toldRow?.maxAttempts}`);
       }
-      notes.push(`b: the follow-up ran in its root's session ${rootRun?.sessionId}; two ongoing tasks in ${[...sessions][0]}`);
-    });
-
-    // ---- c. attempts ---------------------------------------------------------------
-    await leg("c", async () => {
+      evidence(`the follow-up ran in its root's session ${rootRun?.sessionId}; two ongoing tasks in ${[...sessions][0]}`);
+    }),
+  )
+  .leg("c", "attempts 3 fails after the third failure, each retry in one session", ({ h, conversation, proofsOf, fail, over }) =>
+    guarded(fail, async () => {
       const three = await h.script(conversation, { op: "file", tasks: [{ goal: word("[fail] three attempts"), maxAttempts: 3 }] });
       await h.idle();
       const id = three.ids?.[0] as string;
-      const runs = tell.over("c · the runs", proofsOf(id));
+      const runs = over("the runs", proofsOf(id));
       const row = await h.byId(id);
-      if (row?.status !== "errored" || row.attempts !== 3 || runs.length !== 3 || new Set(runs.map((p) => p.sessionId)).size !== 1) {
-        failures.push(`c:attempts 3 fails after the third failure, in one session — ${row?.status} after ${row?.attempts}, ${runs.length} run(s) in ${new Set(runs.map((p) => p.sessionId)).size} session(s)`);
+      if (row?.status !== "failed" || row.attempts !== 3 || runs.length !== 3 || new Set(runs.map((p) => p.sessionId)).size !== 1) {
+        fail("attempts 3 fails after the third failure, in one session", `${row?.status} after ${row?.attempts}, ${runs.length} run(s) in ${new Set(runs.map((p) => p.sessionId)).size} session(s)`);
       }
-    });
-
-    // ---- d. cascades -------------------------------------------------------------------
-    await leg("d", async () => {
+    }),
+  )
+  .leg("d", "cascades: a cancel, a retry and a final failure cancel the open filed task; a failed or cancelled dependency cancels a two-deep chain; killed between an ending and its cascade, the next touch pays it", ({ h, conversation, control, fail, evidence, defer }) =>
+    guarded(fail, async () => {
       const piece = (name: string, attempt: number) => h.named(`${name}#${attempt} [slow:${PIECE_MS}]`);
       // A cancel, while the task's own turn is still running.
       const name1 = `cancelled-${RUN_STAMP}`;
@@ -470,21 +460,21 @@ await runGoal(async (failures, tell) => {
       await h.until(async () => (await piece(name1, 1)).length === 1, 5000);
       await h.act(conversation, "updateTask_tasks", { id: cancelled.taskId, status: "cancelled" });
       const paid = await h.until(async () => (await piece(name1, 1))[0]?.status === "cancelled", 2500);
-      if (!paid) failures.push(`d:the open filed task is cancelled — by a cancel: the piece is ${(await piece(name1, 1))[0]?.status ?? "missing"} 2.5 s on, its task's turn still running`);
+      if (!paid) fail("the open filed task is cancelled", `by a cancel: the piece is ${(await piece(name1, 1))[0]?.status ?? "missing"} 2.5 s on, its task's turn still running`);
 
       // A retry: the first attempt files and fails, the second succeeds.
       const name2 = `retried-${RUN_STAMP}`;
       const retried = await h.script(conversation, { op: "file", tasks: [{ goal: word(`[file:${name2}][fail-until:2] retried`), maxAttempts: 2 }] });
       await h.until(async () => (await piece(name2, 1))[0]?.status === "cancelled", 8000);
       const firstPiece = (await piece(name2, 1))[0];
-      if (firstPiece?.status !== "cancelled") failures.push(`d:the open filed task is cancelled — by a retry: the first attempt's piece is ${firstPiece?.status ?? "missing"}`);
+      if (firstPiece?.status !== "cancelled") fail("the open filed task is cancelled", `by a retry: the first attempt's piece is ${firstPiece?.status ?? "missing"}`);
 
       // A final failure.
       const name3 = `failed-${RUN_STAMP}`;
       await h.act(conversation, "createTask_tasks", { goal: word(`[file:${name3}][fail] failed`) });
       await h.until(async () => (await piece(name3, 1))[0]?.status === "cancelled", 8000);
       const lastPiece = (await piece(name3, 1))[0];
-      if (lastPiece?.status !== "cancelled") failures.push(`d:the open filed task is cancelled — by a final failure: the piece is ${lastPiece?.status ?? "missing"}`);
+      if (lastPiece?.status !== "cancelled") fail("the open filed task is cancelled", `by a final failure: the piece is ${lastPiece?.status ?? "missing"}`);
 
       // A failed and a cancelled dependency, each under a two-deep chain.
       const chains = await h.script(conversation, {
@@ -498,22 +488,52 @@ await runGoal(async (failures, tell) => {
           { id: `c2-${RUN_STAMP}`, goal: word("two after the cancel"), deps: [`c1-${RUN_STAMP}`] }
         ]
       });
-      if (chains?.ok !== true) failures.push(`d:the dependent chain is cancelled — the chains weren't filed: ${JSON.stringify(chains)}`);
+      if (chains?.ok !== true) fail("the dependent chain is cancelled", `the chains weren't filed: ${JSON.stringify(chains)}`);
       await h.act(conversation, "updateTask_tasks", { id: `c0-${RUN_STAMP}`, status: "cancelled" });
       await h.idle();
       await h.until(async () => (await h.byId(`f2-${RUN_STAMP}`))?.status === "cancelled", 4000);
       for (const [cause, ids] of [["failed", ["f1", "f2"]], ["cancelled", ["c1", "c2"]]] as const) {
         const chain = await Promise.all(ids.map((id) => h.byId(`${id}-${RUN_STAMP}`)));
         if (!chain.every((r) => r?.status === "cancelled" && (r.labels ?? []).includes("skipped") && r.causedBy !== undefined)) {
-          failures.push(`d:the dependent chain is cancelled — under a ${cause} dependency: ${chain.map((r) => `${r?.id} ${r?.status} caused by ${r?.causedBy}`).join(", ")}`);
+          fail("the dependent chain is cancelled", `under a ${cause} dependency: ${chain.map((r) => `${r?.id} ${r?.status} caused by ${r?.causedBy}`).join(", ")}`);
         }
       }
       await h.idle();
-      notes.push(`d: pieces cancelled by a cancel, a retry (${retried.ids?.[0]}) and a final failure; both chains cancelled, labelled skipped`);
-    });
+      evidence(`pieces cancelled by a cancel, a retry (${retried.ids?.[0]}) and a final failure; both chains cancelled, labelled skipped`);
 
-    // ---- e. retired rows in the store at upgrade -----------------------------------------
-    await leg("e", async () => {
+      // ---- killed between an ending and its cascade, in a second process on its own store ----
+      {
+        rmSync(KILL_PLAN, { force: true });
+        const patches = [KILL_PATCH, ...(PATCHES[control] ?? [])];
+        const mark = join(SCRATCH, `kill-mark-${RUN_STAMP}`);
+        const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
+          stdio: "inherit",
+          env: { ...process.env, GOAL_PHASE: "kill", GOAL_KILL: "at-cascade", GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(patches, REPO_ROOT, mark) }
+        });
+        assertPatched(patches, REPO_ROOT, mark);
+        if (child.status !== 0 || !existsSync(KILL_PLAN)) throw new Error(`the second process ended ${child.status} with no plan`);
+        const plan = JSON.parse(readFileSync(KILL_PLAN, "utf8")) as { conversation: string; x: string; y: string };
+        const restarted = buildHost(KILL_DB);
+        defer(() => restarted.state.dispose());
+        const h = await restarted.connect();
+        const kid = async () => (await h.rows()).find((r) => r.goal.startsWith("kill-child#"));
+        const before = { x: await h.byId(plan.x), y: await h.byId(plan.y), kid: await kid() };
+        // Where the kill left it: X ended, and neither its dependent nor its piece paid.
+        if (before.x?.status !== "failed" || before.y?.status !== "queued" || before.kid === undefined || before.kid.status === "cancelled") {
+          evidence(`kill: before the touch X ${before.x?.status}, Y ${before.y?.status}, its piece ${before.kid?.status}`);
+      }
+      await sleep(2500); // past the debt's due time
+      await h.act(plan.conversation, "listTasks_tasks", {});
+      await h.until(async () => (await h.byId(plan.y))?.status === "cancelled" && (await kid())?.status === "cancelled", 5000);
+      const after = { y: await h.byId(plan.y), kid: await kid() };
+      if (after.kid?.status !== "cancelled") fail("the open filed task is cancelled", `after the kill, on the next touch: the piece is ${after.kid?.status ?? "missing"}`);
+      if (after.y?.status !== "cancelled") fail("the dependent chain is cancelled", `after the kill, on the next touch: the dependent is ${after.y?.status ?? "missing"}`);
+      evidence(`kill: X ${before.x?.status} with its debt ${before.x?.cascadeOwed === undefined ? "absent" : "owed"}; the touch cancelled Y and the piece`);
+      }
+    }),
+  )
+  .leg("e", "retired rows stored at upgrade are left as stored, never run, and a release names the retired word", ({ h, conversation, proofsOf, fail }) =>
+    guarded(fail, async () => {
       // The conversation's own board: a board is its session's.
       const board = conversation;
       const now = Date.now();
@@ -523,61 +543,30 @@ await runGoal(async (failures, tell) => {
       await h.writeRow(board, { ...base, id: blocked, goal: word("stored blocked"), status: "blocked", error: "waiting on legal" });
       await h.writeRow(board, { ...base, id: recorded, goal: word("stored recorded"), status: "pending", undispatched: true });
       // On since FIX-2083: a post row reads as a routed task, its status as stored.
-      await h.writeRow(board, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "completed", sealed: { kind: "post" } });
+      await h.writeRow(board, { ...base, id: `post-${RUN_STAMP}`, goal: word("stored post"), status: "done", sealed: { kind: "post" } });
       // A stored `parked` row (a split, or a row parked for a person's turn) is
       // not written here: FIX-2131 retired the status with stores reset, so no
       // store holds one to read.
       for (let i = 0; i < 3; i += 1) await h.act(conversation, "listTasks_tasks", {});
       await h.idle();
-      const listed = new Map(((await h.act(conversation, "listTasks_tasks", {})).tasks as Array<{ id: string; status: string }>).map((t) => [t.id, t.status]));
-      for (const id of [blocked, recorded]) {
-        if (listed.get(id) !== "held" || proofsOf(id).length !== 0) failures.push(`e:a retired not-started row reads as held — ${id} reads ${listed.get(id)}, ran ${proofsOf(id).length} time(s)`);
+      // A row stored under a retired word is refused by that word (BP-034): never claimed, never run,
+      // left as stored, and every write on it declines `unknown-status`.
+      for (const [id, stored] of [[blocked, "blocked"], [recorded, "pending"]] as const) {
+        const row = await h.byId(id);
+        if (String(row?.status) !== stored || proofsOf(id).length !== 0) fail("a retired row is left as stored", `${id} reads ${row?.status}, ran ${proofsOf(id).length} time(s)`);
       }
       // A stored post keeps its status.
-      if (listed.get(`post-${RUN_STAMP}`) !== "completed") failures.push(`e:a stored post keeps its status — post-${RUN_STAMP} reads ${listed.get(`post-${RUN_STAMP}`)}`);
-      for (const id of [blocked, recorded]) await h.act(conversation, "updateTask_tasks", { id, status: "pending" });
+      const listed = new Map(((await h.act(conversation, "listTasks_tasks", {})).tasks as Array<{ id: string; status: string }>).map((t) => [t.id, t.status]));
+      if (listed.get(`post-${RUN_STAMP}`) !== "done") fail("a stored post keeps its status", `post-${RUN_STAMP} reads ${listed.get(`post-${RUN_STAMP}`)}`);
+      for (const id of [blocked, recorded]) {
+        const released = (await h.act(conversation, "updateTask_tasks", { id, status: "queued" })) as { ok?: boolean; error?: string };
+        if (released?.ok !== false || !String(released.error).includes("(unknown-status)")) fail("a release names the retired word", `${id} answered ${JSON.stringify(released)}`);
+      }
       await h.idle();
       for (const id of [blocked, recorded]) {
         const row = await h.byId(id);
-        if (row?.status !== "completed" || proofsOf(id).length !== 1) failures.push(`e:it starts on release — ${id} is ${row?.status} after ${proofsOf(id).length} run(s)`);
+        if (proofsOf(id).length !== 0) fail("a refused row never runs", `${id} is ${row?.status} after ${proofsOf(id).length} run(s)`);
       }
-    });
-  } finally {
-    await host.state.dispose();
-  }
-
-  // ---- d. killed between an ending and its cascade ---------------------------------------
-  await leg("d", async () => {
-    rmSync(KILL_PLAN, { force: true });
-    const patches = [KILL_PATCH, ...(PATCHES[CONTROL] ?? [])];
-    const mark = join(SCRATCH, `kill-mark-${RUN_STAMP}`);
-    const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-      stdio: "inherit",
-      env: { ...process.env, GOAL_PHASE: "kill", GOAL_KILL: "at-cascade", GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(patches, REPO_ROOT, mark) }
-    });
-    assertPatched(patches, REPO_ROOT, mark);
-    if (child.status !== 0 || !existsSync(KILL_PLAN)) throw new Error(`the second process ended ${child.status} with no plan`);
-    const plan = JSON.parse(readFileSync(KILL_PLAN, "utf8")) as { conversation: string; x: string; y: string };
-    const restarted = buildHost(KILL_DB);
-    try {
-      const h = await restarted.connect();
-      const kid = async () => (await h.rows()).find((r) => r.goal.startsWith("kill-child#"));
-      const before = { x: await h.byId(plan.x), y: await h.byId(plan.y), kid: await kid() };
-      // Where the kill left it: X ended, and neither its dependent nor its piece paid.
-      if (before.x?.status !== "errored" || before.y?.status !== "pending" || before.kid === undefined || before.kid.status === "cancelled") {
-        notes.push(`kill: before the touch X ${before.x?.status}, Y ${before.y?.status}, its piece ${before.kid?.status}`);
-      }
-      await sleep(2500); // past the debt's due time
-      await h.act(plan.conversation, "listTasks_tasks", {});
-      await h.until(async () => (await h.byId(plan.y))?.status === "cancelled" && (await kid())?.status === "cancelled", 5000);
-      const after = { y: await h.byId(plan.y), kid: await kid() };
-      if (after.kid?.status !== "cancelled") failures.push(`d:the open filed task is cancelled — after the kill, on the next touch: the piece is ${after.kid?.status ?? "missing"}`);
-      if (after.y?.status !== "cancelled") failures.push(`d:the dependent chain is cancelled — after the kill, on the next touch: the dependent is ${after.y?.status ?? "missing"}`);
-      notes.push(`kill: X ${before.x?.status} with its debt ${before.x?.cascadeOwed === undefined ? "absent" : "owed"}; the touch cancelled Y and the piece`);
-    } finally {
-      await restarted.state.dispose();
-    }
-  });
-
-  return { failures, evidence: notes.join("; ") };
-});
+    }),
+  )
+  .run();

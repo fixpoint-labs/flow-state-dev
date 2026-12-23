@@ -61,7 +61,7 @@ whose text happens to contain "just" fails the phrasing test).
 
 1. **Open-ended?** Would a senior engineer give several viable answers, or is there one
    canonical one? Canonical → abort.
-2. **High-stakes?** Public API surface, a new pattern or capability, a block-kind or
+2. **High-stakes?** Public API surface, a new pattern or mixin, a block-kind or
    scope decision, a schema, a fuzzy bug with no known root cause → yes. A one-file
    internal helper → no.
 3. **Open phrasing?** If the ask contains "quick", "standard", "canonical", "textbook",
@@ -129,7 +129,7 @@ selection decides which ideas survive, so it belongs on the same tier as the gen
    the user ([`analysis`](../analysis/SKILL.md) → Guardrails).
 
 2. **Cluster.** Group into 3–6 clusters by underlying angle, not surface keywords. Label
-   each by its angle: "make it a capability", "push it to user space", "remove the
+   each by its angle: "make it a mixin", "push it to user space", "remove the
    framework's role", "do it at trace time".
 
 3. **Deepen 3 — one per cluster first, score second.** Same explicit
@@ -198,8 +198,8 @@ the others don't reproduce.
 | Frame | Vantage prompt | Tags |
 |---|---|---|
 | **subtract-then-add** | Nothing new may be added until something is removed. Which *existing* primitive, sharpened, would dissolve this request — and what does sharpening it subsume or delete? (tenet 2) | fsd, design |
-| **user-space only** | The framework may not change. An app author solves this today with escape hatches only — `providerTools`, raw `tools`, `uses`, a capability of their own, a 5-line helper. Write what they'd write. | fsd, code |
-| **wrong block kind** | The shape is in the wrong place. Re-pose it as a different block kind (handler ↔ sequencer ↔ router ↔ generator), as a capability, as a resource, as a scope, or as an item type. Where does it actually belong? | fsd, code |
+| **user-space only** | The framework may not change. An app author solves this today with escape hatches only — `providerTools`, raw `tools`, `uses`, a mixin of their own, a 5-line helper. Write what they'd write. | fsd, code |
+| **wrong block kind** | The shape is in the wrong place. Re-pose it as a different block kind (handler ↔ sequencer ↔ router ↔ generator), as a mixin, as a resource, as a scope, or as an item type. Where does it actually belong? | fsd, code |
 | **the trace** | Start at the far end: what should show up in the stream and the DevTool when this runs? Design backwards from the items a user wants to see. | fsd, design |
 
 ## The two entry contexts

@@ -21,12 +21,11 @@
  *   c  — no removed name on any root, and the glossary's "read" check fails
  *        a planted `reads:`. Red until the PR that removes `reads` (PR 5).
  *
- * Control (runs this file again with a patch applied as it loads):
+ * Control (the goal DSL runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=blind-child  the recorder skips reads made by child blocks:
  *                             b must FAIL on the probe write.
  */
-import { spawnSync } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { defineFlow, defineResourceCollection, defineView, handler, sequencer } from "@flow-state-dev/core";
@@ -36,14 +35,13 @@ import { createClient, readEveryCollectionPage, viewRef, type Client } from "@fl
 import { watchView } from "@flow-state-dev/client/internal";
 import { taskListViewRef } from "@flow-state-dev/orchestration/inbox";
 import { serve, type ServeHandle } from "@flow-state-dev/node";
-import { REPO_ROOT, RUN_STAMP, assertPatched, describePatches, goalTmpDir, modulePatchEnv, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { REPO_ROOT, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { bootBoardHost } from "../../../packages/workforce/test/conversation-board-harness.ts";
 import { createWorkforceClient, type RosterEntry } from "../../../packages/workforce/src/workers/client.ts";
 import { rosterView } from "../../../packages/workforce/src/workers/roster-view-ref.ts";
 import { sleep } from "../../lib/time.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const SCRATCH = process.env.GOAL_SCRATCH ?? goalTmpDir("views-screen-watches");
 const BOUND_MS = 1_000;
 const IDLE_MS = 10_000;
 const CONTEXT = "packages/engine/src/context/createExecutionContext.ts";
@@ -59,22 +57,6 @@ const PATCHES: Record<string, ModulePatch[]> = {
     }
   ]
 };
-
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(PATCHES).join(", ")}`);
-  process.exit(2);
-}
-if (PATCHES[CONTROL] !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  const mark = join(SCRATCH, `patch-mark-${RUN_STAMP}`);
-  rmSync(mark, { force: true });
-  console.error(`control ${CONTROL}:\n${describePatches(PATCHES[CONTROL]!, REPO_ROOT)}`);
-  const child = spawnSync(process.execPath, [...process.execArgv, ...process.argv.slice(1)], {
-    stdio: "inherit",
-    env: { ...process.env, GOAL_SCRATCH: SCRATCH, ...modulePatchEnv(PATCHES[CONTROL]!, REPO_ROOT, mark) }
-  });
-  assertPatched(PATCHES[CONTROL]!, REPO_ROOT, mark);
-  process.exit(child.status ?? 1);
-}
 
 // ---------------------------------------------------------------------------
 // The probe: a view whose only read is one user collection, one block down.
@@ -171,38 +153,41 @@ async function legacyRoster(client: Client): Promise<Array<{ id: string; flow: s
 const shape = (entries: ReadonlyArray<{ id: string; flow: string; standard: boolean }>) =>
   entries.map(({ id, flow, standard }) => `${id}:${flow}:${standard}`).sort();
 
-await runGoal(async (failures, tell) => {
-  const evidence: string[] = [];
-  const host = bootBoardHost({ plainFlows: { probe: probeFlow() } });
-  let handle: ServeHandle | undefined;
-  const stops: Array<() => void> = [];
-  try {
+await goal("views › a screen watches a view", { model: "n/a", issue: "FIX-2623" })
+  .control("blind-child", { patches: PATCHES["blind-child"]!, mustFail: ["b:within-1s"] })
+  .setup(async ({ defer }) => {
+    const host = bootBoardHost({ plainFlows: { probe: probeFlow() } });
+    const stops: Array<() => void> = [];
+    let handle: ServeHandle | undefined;
+    defer(async () => {
+      for (const stop of stops) stop();
+      await handle?.close();
+      await host.dispose();
+    });
     handle = await serve((await host.router()) as never, { port: 0, host: "127.0.0.1", handleSignals: false, shutdownGraceMs: 200 });
     const base = `http://127.0.0.1:${handle.port}`;
     const stores = (await host.state.getRuntime()).stores;
     const watcher = clientOf(base, "alice");
     const writer = clientOf(base, "alice").client;
-
-    // ------------------------------------------------------------------ a
-    {
+    return { host, stops, base, stores, watcher, writer };
+  })
+  .leg("a", "the roster view answers a user who never had a session, equal to the roster, and makes no session", async ({ stores, watcher, writer, fail, over, evidence }) => {
       const before = (await stores.session.list({})).map((s) => s.id).sort();
       const answer = await watcher.client.view(rosterView);
       const after = (await stores.session.list({})).map((s) => s.id).sort();
       const hadSession = (await stores.session.list({})).some((s) => s.userId === "alice" && before.includes(s.id));
       const today = await legacyRoster(writer);
       const same = JSON.stringify(shape(answer.value)) === JSON.stringify(shape(today));
-      tell.over("a:no-session · roster rows", answer.value.map((entry) => entry.id));
-      if (JSON.stringify(before) !== JSON.stringify(after)) failures.push(`a:no-session: the session store changed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
-      if (hadSession) failures.push("a:no-session: alice had a session before the view, so the check proves nothing");
-      if (!same) failures.push(`a:no-session: the roster view ${JSON.stringify(shape(answer.value))} differs from today's roster ${JSON.stringify(shape(today))}`);
-      if (answer.value.length === 0) failures.push("a:no-session: the roster view answered no worker");
+      over("no-session · roster rows", answer.value.map((entry) => entry.id));
+      if (JSON.stringify(before) !== JSON.stringify(after)) fail("no-session", `the session store changed: ${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+      if (hadSession) fail("no-session", "alice had a session before the view, so the check proves nothing");
+      if (!same) fail("no-session", `the roster view ${JSON.stringify(shape(answer.value))} differs from today's roster ${JSON.stringify(shape(today))}`);
+      if (answer.value.length === 0) fail("no-session", "the roster view answered no worker");
       if (same && JSON.stringify(before) === JSON.stringify(after) && answer.value.length > 0) {
-        evidence.push(`a: roster view answered ${answer.value.length} workers for a user with no session, equal to today's roster; session store unchanged (${before.length})`);
+        evidence(`roster view answered ${answer.value.length} workers for a user with no session, equal to today's roster; session store unchanged (${before.length})`);
       }
-    }
-
-    // ------------------------------------------------------------------ b
-    {
+  })
+  .leg("b", "another client's hire, filed task and probe write each reach the watching client under 1 s; a second user's reaches no one; idle makes 0 view calls", async ({ host, stops, base, watcher, writer, fail, over, evidence }) => {
       const conversation = await host.conversation("alice", "lead");
       const roster: Array<{ at: number; value: RosterEntry[] }> = [];
       const board: Array<{ at: number; value: Array<{ id: string }> }> = [];
@@ -214,7 +199,7 @@ await runGoal(async (failures, tell) => {
       stops.push(watchView<{ count: number }>(watcher.client, viewRef("probe", "probe"), {}, { onValue: (value) => probe.push({ at: Date.now(), value }) }, { pollIntervalMs: null }));
       await sleep(1_500);
       await quiet([watcher.views]);
-      if (roster.length === 0 || board.length === 0 || probe.length === 0) failures.push("b:within-1s: a watch never answered at start");
+      if (roster.length === 0 || board.length === 0 || probe.length === 0) fail("within-1s", "a watch never answered at start");
 
       // Each clock starts before its write is sent and the search runs from
       // there, so a value that lands while the write's call is still
@@ -237,13 +222,13 @@ await runGoal(async (failures, tell) => {
       const wrote = await firstAt(probe, (v) => v.count > 0, writeFrom, 3_000);
       lat["probe write"] = wrote === undefined ? undefined : wrote - writeFrom;
 
-      tell.over("b:within-1s · latency per change", Object.values(lat).filter((v): v is number => v !== undefined));
+      over("within-1s · latency per change", Object.values(lat).filter((v): v is number => v !== undefined));
       for (const [what, ms] of Object.entries(lat)) {
-        if (ms === undefined) failures.push(`b:within-1s: the ${what} never reached the watching client within 3 s`);
-        else if (ms >= BOUND_MS) failures.push(`b:within-1s: the ${what} reached it ${ms} ms after the write (bound ${BOUND_MS})`);
+        if (ms === undefined) fail("within-1s", `the ${what} never reached the watching client within 3 s`);
+        else if (ms >= BOUND_MS) fail("within-1s", `the ${what} reached it ${ms} ms after the write (bound ${BOUND_MS})`);
       }
       if (Object.values(lat).every((ms) => ms !== undefined && ms < BOUND_MS)) {
-        evidence.push(`b: from each write's start, ${Object.entries(lat).map(([what, ms]) => `${what} ${ms} ms`).join(", ")}`);
+        evidence(`from each write's start, ${Object.entries(lat).map(([what, ms]) => `${what} ${ms} ms`).join(", ")}`);
       }
 
       // A second user's change reaches no one watching the first.
@@ -252,21 +237,19 @@ await runGoal(async (failures, tell) => {
       await createWorkforceClient(clientOf(base, "bob").client).hire({ id: "bobs", flow: "tasker" });
       await sleep(BOUND_MS);
       const bobWoke = watcher.views.length - beforeBob;
-      if (bobWoke > 0) failures.push(`b:within-1s: a second user's hire woke ${bobWoke} of alice's view calls`);
-      else evidence.push("b: a second user's hire reached none of alice's watches");
+      if (bobWoke > 0) fail("within-1s", `a second user's hire woke ${bobWoke} of alice's view calls`);
+      else evidence("a second user's hire reached none of alice's watches");
 
       // Idle.
       await quiet([watcher.views]);
       const idleFrom = watcher.views.length;
       await sleep(IDLE_MS);
       const idle = watcher.views.length - idleFrom;
-      tell.over("b:idle-0-reads · view calls over 10 s idle", [idle]);
-      if (idle > 0) failures.push(`b:idle-0-reads: ${idle} view calls over ${IDLE_MS / 1000} s idle`);
-      else evidence.push(`b: 0 view calls over ${IDLE_MS / 1000} s idle across the three watches`);
-    }
-
-    // ------------------------------------------------------------------ c
-    {
+      over("idle-0-reads · view calls over 10 s idle", [idle]);
+      if (idle > 0) fail("idle-0-reads", `${idle} view calls over ${IDLE_MS / 1000} s idle`);
+      else evidence(`0 view calls over ${IDLE_MS / 1000} s idle across the three watches`);
+  })
+  .leg("c", "no removed name remains on any root", async ({ fail, over, evidence }) => {
       // Removed names: none may remain on a root once reads and `derived` are gone.
       const read = (path: string) => readFileSync(join(REPO_ROOT, path), "utf8");
       const remaining = [
@@ -276,16 +259,8 @@ await runGoal(async (failures, tell) => {
         ["flow reads", /\breads\?: Record<string, ReadEntry>/.test(read("packages/core/src/types/flow.ts"))],
         ["scope derived", /\bderived\?: Record<string, ClientDataComputeFn/.test(read("packages/core/src/types/flow.ts"))]
       ].filter(([, present]) => present).map(([name]) => name as string);
-      tell.over("c:inventory · removed names still exported", remaining, { emptyIs: "the claim: no removed name remains on a root" });
-      if (remaining.length > 0) failures.push(`c:inventory: still exported: ${remaining.join(", ")} (removed by FIX-2623's PR 4 and PR 5)`);
-      else evidence.push("c: no removed name on any root");
-    }
-  } finally {
-    for (const stop of stops) stop();
-    await handle?.close();
-    await host.dispose();
-  }
-  // The legs that passed, shown even when another leg failed (c is red until PR 5).
-  console.error(`evidence: ${evidence.join(" · ")}`);
-  return { failures, evidence: evidence.join(" · ") };
-});
+      over("inventory · removed names still exported", remaining, { emptyIs: "the claim: no removed name remains on a root" });
+      if (remaining.length > 0) fail("inventory", `still exported: ${remaining.join(", ")} (removed by FIX-2623's PR 4 and PR 5)`);
+      else evidence("no removed name on any root");
+  })
+  .run();

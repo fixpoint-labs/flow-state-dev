@@ -53,7 +53,7 @@ function cappedCollection(caps: {
 }
 
 /** A ctx stub for blocks that never touch anything but the injected collection. */
-function bareCtx(cap?: Record<string, unknown>) {
+function bareCtx(mixin?: Record<string, unknown>) {
   return {
     request: { identity: { id: "r1", userId: "u1" }, state: {} },
     session: { identity: { id: "s1", userId: "u1" }, state: {}, patchState: async () => {} },
@@ -62,7 +62,7 @@ function bareCtx(cap?: Record<string, unknown>) {
     resources: { get: () => undefined, list: () => [] },
     signal: new AbortController().signal,
     response: { emit: async () => {}, getItems: () => [] },
-    cap: cap ?? {},
+    fns: mixin ?? {},
     sequencer: { state: {} },
     getTarget: () => undefined,
     getBlockOutput: () => undefined,
@@ -73,14 +73,14 @@ function bareCtx(cap?: Record<string, unknown>) {
 }
 
 /**
- * Drive a board's capability accessor from a real block, so the writes go
- * through `ctx.cap.<board>` exactly as a consumer's would. Adds `count` tasks
+ * Drive a board's mixin accessor from a real block, so the writes go
+ * through `ctx.fns.<board>` exactly as a consumer's would. Adds `count` tasks
  * and reports the first cap breach, if any.
  */
-function capabilityWriter(board: ReturnType<typeof taskBoard>, count: number) {
+function mixinWriter(board: ReturnType<typeof taskBoard>, count: number) {
   return handler({
     name: `${board.collectionId}-cap-writer`,
-    uses: [board.capability],
+    uses: [board.mixin],
     inputSchema: z.unknown(),
     outputSchema: z.object({
       added: z.number(),
@@ -88,7 +88,7 @@ function capabilityWriter(board: ReturnType<typeof taskBoard>, count: number) {
       viaEscapeHatch: z.string().nullable(),
     }),
     execute: async (_input, ctx) => {
-      const accessor = (ctx.cap as Record<string, never>)[board.capability.name] as unknown as {
+      const accessor = (ctx.fns as Record<string, never>)[board.mixin.name] as unknown as {
         createTask: (init: { goal: string }) => Promise<unknown>;
         tasks: () => Promise<TaskCollectionRef>;
       };
@@ -117,7 +117,7 @@ function capabilityWriter(board: ReturnType<typeof taskBoard>, count: number) {
 }
 
 async function writeVia(board: ReturnType<typeof taskBoard>, count: number) {
-  const result = await testBlock(capabilityWriter(board, count) as never, {
+  const result = await testBlock(mixinWriter(board, count) as never, {
     input: undefined as never,
   });
   expect(result.error).toBeNull();
@@ -262,7 +262,7 @@ describe("taskBoard caps — a SECOND ref over the same ledger", () => {
 
     const probe = handler({
       name: "second-ref-probe",
-      uses: [board.capability],
+      uses: [board.mixin],
       inputSchema: z.unknown(),
       outputSchema: z.object({ uncapped: z.number(), capped: z.string() }),
       execute: async (_input, ctx) => {
@@ -357,7 +357,7 @@ describe("taskBoard caps — a SUPPLIED collection is the sole authority", () =>
     // 120 > the default enqueue cap: proof no default leaked onto the supplied
     // collection.
     expect(supplied.count()).toBe(120);
-    expect(supplied.count({ status: "completed" })).toBe(120);
+    expect(supplied.count({ status: "done" })).toBe(120);
   });
 });
 
@@ -435,11 +435,11 @@ describe("applyReplan — propagates the breach and inserts nothing", () => {
     const collection = cappedCollection({ maxEnqueuedTasks: 2 });
     await collection.createTask({ goal: "existing" });
 
-    const capability = { name: "replanBoard" } as never;
+    const mixin = { name: "replanBoard" } as never;
     const applyReplan = createApplyReplan({
       name: "replanBoard",
       maxAttemptsPerTask: 1,
-      capability,
+      mixin,
     });
 
     const ctx = bareCtx({

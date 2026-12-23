@@ -101,7 +101,7 @@ The call sites move in their own mechanical PR in this issue's work, apart from 
 245 files outside `specs/` (`git grep -l "createFlowState(" -- '*.ts' '*.tsx' '*.mts' | grep -v ^specs/ | wc -l`
 on `main` at `01dcfdc02`). It carries a `minor` changeset for the engine.
 
-**Docs:** create *Kits* in Core → Fundamentals, after *Capabilities*; API reference entries for
+**Docs:** create *Kits* in Core → Fundamentals, after *Mixins*; API reference entries for
 `defineKit`, `createFlowState`'s `kits`, and `flows` as an array; the `core` and `engine` READMEs
 (the engine's new Node-only folder subpath). Same PR: `docs/architecture/kits.md`, the package roles in
 `overview.md`, a `kit` row in `docs/mechanisms/mechanisms.yaml`. This changeset carries the
@@ -123,7 +123,7 @@ first request.
 
 ## What stays as it is
 
-- **Capabilities**, the unit a block uses. A kit installs flows, which carry theirs.
+- **Mixins**, the unit a block uses. A kit installs flows, which carry theirs.
 - **The flow registry behind `createFlowState`'s `flows`**. Installs add to it; only the option's
   shape changes, to an array.
 - **Resources and views**, declared on blocks and flows. A kit holds them through its flows.
@@ -133,7 +133,7 @@ first request.
 
 | Already here | What this does with it |
 |---|---|
-| **The job: put a feature's pieces into an app.** `capability` (one block), `workforce`, `worker-loader`; the engine's `flows`. Searching `packages/*/src` for `install*`, `create*Installation`, `mount*`, `*Plugin` found only `createWorkerInstallation` | **Builds on** `flows`, the closest: the third way to do the job, beside `flows` and a block's `uses`, composed on the first |
+| **The job: put a feature's pieces into an app.** `mixin` (one block), `workforce`, `worker-loader`; the engine's `flows`. Searching `packages/*/src` for `install*`, `create*Installation`, `mount*`, `*Plugin` found only `createWorkerInstallation` | **Builds on** `flows`, the closest: the third way to do the job, beside `flows` and a block's `uses`, composed on the first |
 | [FIX-2618 O1](../../epics/FIX-2618/DECISIONS.md#o1), [ER-5](../../epics/FIX-2618/DECISIONS.md#who-owns-what) | **Builds** both. **Amends** O1's *Because* ([D1](DECISIONS.md#d1)), by an epic amendment not made here |
 | [FIX-2622 Settled](../FIX-2622/DECISIONS.md#settled), its `define-kit.ts` | **Builds on** the sketch; **keeps** "a relative override reads against the working directory" |
 | Workforce's loader rule: what the docs name is used or refused | **Extends** it to every entry. Today a folder's root entries have no reader, and a stray file in `teams/` is skipped ([D2](DECISIONS.md#d2)) |
@@ -142,7 +142,7 @@ first request.
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it is composed |
 |---|---|---|
-| `defineKit`, slot types (`core`) | `capability` · `defineCapability`; `flow` · `defineFlow` | A capability installs into one block and can't add flows or declare slots. A kit's install returns flows |
+| `defineKit`, slot types (`core`) | `mixin` · `defineMixin`; `flow` · `defineFlow` | A mixin installs into one block and can't add flows or declare slots. A kit's install returns flows |
 | `kits` and install (engine) | The `flows` option and flow registry | **Extends:** the same registry, which refuses a duplicate id as today |
 | `flows` as an array (engine) | The `flows` record | **Replaces** it: the registry keys by `flow.id`, so the record's keys were never read |
 | Slots, keyed or list | `createWorkerInstallation`'s `workerFlows`; FIX-2622's sketch | New, as a contract across packages; the sketch is the start |

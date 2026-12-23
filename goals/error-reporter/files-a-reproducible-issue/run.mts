@@ -1,4 +1,10 @@
-/** What this run proves is `goal.md` beside this file. */
+/**
+ * What this run proves is `goal.md` beside this file.
+ *
+ * Built on the goal DSL as one `.it`: the Labs run in order and share their
+ * stores, so each leg of goal.md is a tag (`1`, `2`, `Q`, `R`, …), and a control
+ * runs only the legs its `legs` names, as before.
+ */
 import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
@@ -9,13 +15,12 @@ import { createModelResolver } from "@flow-state-dev/core";
 import { inMemoryStores, runAction } from "@flow-state-dev/engine";
 import { serve } from "@flow-state-dev/node";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, projectWorkspaceCapability, type ReportResourceState } from "@flow-state-dev/workforce";
+import { deriveWorkerSessionId, ERROR_REPORTER_FLOW, ERROR_REPORTER_INTAKE_FLOW, INTAKE_SESSION_ID, runProjectLookup, type ReportResourceState } from "@flow-state-dev/workforce";
+import { projectWorkspaceMixin } from "@flow-state-dev/projects";
 import { z } from "zod";
 import {
-  runPatchedGoal,
   goalTmpDir,
   REPO_ROOT,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   type ModulePatch,
@@ -41,6 +46,7 @@ import { parseRoute } from "../../../packages/shift-manager/src/lib/routes.ts";
 import { plantedAgentModel, plantedCoderRun, plantedCoderStatus, plantedCoordinatorModel, type KnownProject } from "./plant.mts";
 import { startRecordingTracker, type TrackerCall } from "./recording-tracker.mts";
 import { sleep } from "../../lib/time.mts";
+import { goal } from "../../lib/goal.mts";
 
 const SLUG = "error-reporter-files-a-reproducible-issue";
 const say = (line: string) => console.log(`[${SLUG}] ${line}`);
@@ -55,6 +61,7 @@ const COORDINATOR_SRC = "packages/workforce/src/coordinator/coordinator-flow.ts"
 const POST_SRC = "packages/workforce/src/coordinator/delegated-post.ts";
 const HOST = "packages/shift-manager/teams/devteam/host.mts";
 
+// `fails` names the leg (the tag) a control must turn red, and the line it fails on.
 const CONTROLS: Record<string, { legs: string[]; does: string; fails: string; patches: ModulePatch[] }> = {
   "via-coordinator": {
     legs: ["1"],
@@ -141,27 +148,7 @@ const CONTROLS: Record<string, { legs: string[]; does: string; fails: string; pa
   },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL === "list") {
-  for (const [name, c] of Object.entries(CONTROLS)) console.log(`${name}: ${c.does} — must FAIL ${c.fails}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !Object.hasOwn(CONTROLS, CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-
-// A control runs this same script in a child process whose modules are patched as they load.
 const SCRATCH = goalTmpDir(SLUG);
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: control.patches,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}: ${control.does}`
-  }).status);
-}
-const runs = (leg: string) => control === undefined || control.legs.includes(leg);
 
 // ---- the environment ----------------------------------------------------------
 
@@ -319,7 +306,7 @@ async function open(options: {
   mkdirSync(join(SCRATCH, "runs"), { recursive: true });
   const lab = await openLab({
     stores: options.store === "memory" ? inMemoryStores() : sqliteStores({ filename: options.store }),
-    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceCapability] }).slot)],
+    harnesses: [readyHarness(harnessStub({ duringRun: plantedCoderRun, statusOf: plantedCoderStatus, outcomeOf: (run) => (plantedCoderStatus(run) === "errored" ? "failed" : "finished"), finalMessage: "Done.", mcpUses: [projectWorkspaceMixin(runProjectLookup)] }).slot)],
     runTimeoutMs: 60_000,
     workspace: { root: join(SCRATCH, "runs"), remotes: { allow: ["file"] } },
     coderWorkerId: CODER,
@@ -436,7 +423,7 @@ async function runTask(lab: Opened, goal: string, maxAttempts: number): Promise<
   if (filed.failed) throw new Error(`filing "${goal}" failed: ${filed.error}`);
   return until(async () => {
     const task = (await lab.tasks()).find((t) => !before.has(t.id) && String(t.goal ?? t.title).includes(goal));
-    return task !== undefined && ["completed", "errored", "cancelled"].includes(task.status) ? task : undefined;
+    return task !== undefined && ["done", "failed", "cancelled"].includes(task.status) ? task : undefined;
   }, 5 * 60_000);
 }
 
@@ -499,18 +486,26 @@ async function replayOf(issue: { title: string; description: string }): Promise<
   }
 }
 
-await runGoal(async (failures) => {
+let declared = goal("error-reporter › it files a reproducible issue", { model: "claude-code" });
+for (const [name, c] of Object.entries(CONTROLS)) {
+  // `does` is what the patch breaks; `fails`, the line its leg fails on.
+  declared = declared.control(name, { patches: c.patches, mustFail: c.legs });
+}
+await declared.it("an occurrence becomes one previewed report, filed as a reproducible issue", async (ctx) => {
+  const control = ctx.control === "" ? undefined : CONTROLS[ctx.control]!;
+  if (control !== undefined) say(`control ${ctx.control}: ${control.does} — must FAIL ${control.fails}`);
+  const runs = (leg: string) => control === undefined || control.legs.includes(leg);
   mkdirSync(SCRATCH, { recursive: true });
   // Claude Code drafts and replays only when a leg grades a draft: no control, or a control on leg 1 or 5.
   const claudeCode = control === undefined || control.legs.some((leg) => leg === "1" || leg === "5");
   if (claudeCode && (process.env.ANTHROPIC_API_KEY ?? "") === "") {
-    return { failures: ["blocked: no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code"], evidence: "" };
+    throw new Error("blocked: no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY) for Claude Code");
   }
   const evidence: string[] = [];
   const store = join(SCRATCH, `lab-${Date.now()}.sqlite`);
   const tracker = await startRecordingTracker(MCP_KEY);
   const fail = (leg: string, what: string) => {
-    failures.push(`leg ${leg}: ${what}`);
+    ctx.fail(leg, what);
     say(`FAIL leg ${leg}: ${what}`);
   };
   const SECRETS: Record<string, string> = {
@@ -651,7 +646,7 @@ await runGoal(async (failures) => {
         await lab.lab.errorReporter!.idle();
         const after = await lab.rows();
         say(`leg 4: the flaky task ${task?.status ?? "never settled"} after ${task?.attempts ?? "?"} attempt(s); ${after.length - before} new report(s)`);
-        if (task?.status !== "completed") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
+        if (task?.status !== "done") fail("4", `the flaky task did not pass on retry: ${task?.status}`);
         if (after.length !== before || after.some((r) => r.task?.error?.includes("locked"))) fail("4", "no report for a task that passed on retry: one was made");
         else evidence.push("leg 4: no report for a task that passed on retry");
       }
@@ -686,7 +681,7 @@ await runGoal(async (failures) => {
           const found = (await lab!.rows()).filter((r) => r.occurrences.some((o) => o.taskId === quietTask?.id));
           return found.length > 0 ? found : undefined;
         }, 60_000);
-        if (quietTask?.status !== "errored") fail("7", `the task didn't end errored: ${quietTask?.status}`);
+        if (quietTask?.status !== "failed") fail("7", `the task didn't end errored: ${quietTask?.status}`);
         if (quietRows?.length !== 1) fail("7", `exactly one report: ${quietRows?.length ?? 0}`);
         else evidence.push("leg 7: one report for a task that ended errored with no thrown failure");
 
@@ -789,7 +784,7 @@ await runGoal(async (failures) => {
         const asked = await lab.tellShiftCoordinator(COORDINATOR_QUESTION);
         if (asked.failed) fail("R", `the Shift Coordinator's turn failed: ${asked.error}`);
         const coordinator = await turnSince(lab.shiftCoordinatorSession, askedAt);
-        const relayed = coordinator.calls.filter((c) => /sendMessage|createTask/.test(c.name) && c.input.includes(REPORTER));
+        const relayed = coordinator.calls.filter((c) => /tell|createTask/.test(c.name) && c.input.includes(REPORTER));
         say(`leg R: the Shift Coordinator called ${coordinator.calls.map((c) => c.name).join(", ") || "no tool"}; answered ${coordinator.answer.slice(0, 400)}`);
         if (!coordinator.calls.some((c) => c.name === "searchResources" && c.output.includes("error-history/"))) {
           fail("R", "the Shift Coordinator searches error-history: no searchResources call with an error-history hit");
@@ -990,5 +985,5 @@ await runGoal(async (failures) => {
     await tracker.close();
   }
   if (tracker.refused() > 0) say(`the tracker turned away ${tracker.refused()} request(s) with no or a wrong key`);
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

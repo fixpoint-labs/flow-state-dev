@@ -9,9 +9,6 @@ import { taskSteerSchema } from "./steer";
 import { taskHoldSchema } from "./hold";
 import { taskSpendSchema } from "./spend";
 
-/** What keeps a task open with no lease: the values of a row's `keptOpenBy`. */
-export const taskKeptOpenBySchema = z.enum(["suspended", "filed", "steer"]);
-
 /** The base Task schema. */
 export const taskSchema = z.object({
   id: z.string(),
@@ -75,10 +72,12 @@ export const taskSchema = z.object({
   followUpOf: z.string().optional(),
 
   /**
-   * The task whose request filed this one. Server-written at filing from the filer's own claim or
-   * session, never input. Absent for a turn, screen or schedule.
+   * The task this one is under: the task whose turn filed it, or a task on the same board the
+   * filing named. Written once at filing, never changed; the filer's own claim or session is the
+   * default, never a model's guess. Absent for a task filed by a turn, screen or schedule with no
+   * task. A task's tree is read through it (`listTasks({ under })`), and a parent ends after it.
    */
-  filedByTask: z.string().optional(),
+  parent: z.string().optional(),
 
   /**
    * Where the task runs (filing setting): `"new"` session (default) or the delegate's `"ongoing"`
@@ -92,7 +91,7 @@ export const taskSchema = z.object({
    */
   resultTo: z.enum(["filer", "conversation"]).optional(),
 
-  /** The workstream record the task goes to (filing setting). Never changed. */
+  /** Where the task runs, by a name the board resolves to a session (filing setting). Never changed. */
   target: z.string().optional(),
 
   /** The session `target` resolved to at filing; server-written, top level so no caller reaches it. */
@@ -241,19 +240,12 @@ export const taskSchema = z.object({
   resumeOwed: z.boolean().optional(),
 
   /**
-   * What keeps this running task open while no worker holds it (no lease, so reclaim leaves it):
-   * `"suspended"` (its request is suspended), `"filed"` (work it filed), `"steer"` (an untaken
-   * steer's turn is on its way). Every ending and claim clears it. Not `held`, `holds` or `wait`.
-   * Written by the claim gate (`setKeptOpenBy`).
-   */
-  keptOpenBy: taskKeptOpenBySchema.nullable().optional(),
-
-  /**
-   * What holds the task for a person: its own questions and confirms (`source.kind: "task"`) and
-   * the mirror of a run's `suspendForUser` stop, oldest first. `openHolds` is the one predicate:
-   * the claim skips a row with one, it settles only by cancel, and the Inbox lists open
-   * `actor: "user"` holds. A cancel closes every hold. Written by `collection/holds` only. Rows
-   * stored under `questions` are read here.
+   * Why the task isn't moving, oldest first: its own questions, approvals and external waits
+   * (`source.kind: "task"`), the mirror of a run's `suspendForUser` stop, and the board's own holds
+   * (a filer's release, open children, a parked request). A `waiting` task has at least one open
+   * hold. `openHolds` is the one predicate: the claim skips a row with one, it settles only by
+   * cancel, and the Inbox lists open `actor: "user"` holds. A cancel closes every hold. Written
+   * through `collection/holds` only.
    */
   holds: z.array(taskHoldSchema).optional(),
 
@@ -264,8 +256,9 @@ export const taskSchema = z.object({
   turn: z.number().int().nonnegative().optional(),
 
   /**
-   * The last open own hold of a running task closed: it owes one more turn on the same attempt,
-   * taken by the claim without using an attempt.
+   * The task is queued for one more turn on its same attempt (its last own hold closed, or a
+   * steer's turn is on its way), taken by the claim without using an attempt. Only on a `queued`
+   * row.
    */
   turnOwed: z.literal(true).optional(),
 

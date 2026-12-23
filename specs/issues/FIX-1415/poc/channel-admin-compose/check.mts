@@ -24,7 +24,7 @@ import {
   workforceManifestSources,
   type DeclaredWorkforce,
 } from "../../../../../packages/workforce/src/manifest-sources";
-import { createChannelAdminCapability } from "./sketch-capability.mts";
+import { createChannelAdminMixin } from "./sketch-mixin.mts";
 
 let failures = 0;
 const ok = (name: string) => console.log(`  PASS  ${name}`);
@@ -272,10 +272,10 @@ console.log("\nCheck 4 · openChannels leaves a bound room's members alone");
 // ---------------------------------------------------------------------------
 // Check 5 — the Door B sketch is catalog tools, not a control, not a new type.
 // ---------------------------------------------------------------------------
-console.log("\nCheck 5 · sketch capability is catalog tools behind the fence");
+console.log("\nCheck 5 · sketch mixin is catalog tools behind the fence");
 
 {
-  const cap = createChannelAdminCapability({
+  const cap = createChannelAdminMixin({
     declaredIds: ["eng.standup"],
     mint: {
       create: async () => undefined,
@@ -290,7 +290,7 @@ console.log("\nCheck 5 · sketch capability is catalog tools behind the fence");
       verbs: { tools?: { name: string; inputSchema?: { shape?: Record<string, unknown>; strict?: () => unknown } }[]; controlTools?: unknown };
     };
   };
-  expect("capability is named channel-admin, not Channel", record.name === "channel-admin", `got ${record.name}`);
+  expect("mixin is named channel-admin, not Channel", record.name === "channel-admin", `got ${record.name}`);
   const verbs = record.__presetDefs.verbs;
   const tools = verbs.tools ?? [];
   const names = tools.map((tool) => tool.name).sort();

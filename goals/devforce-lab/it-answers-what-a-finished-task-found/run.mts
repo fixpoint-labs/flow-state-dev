@@ -12,6 +12,8 @@
  * the start a line about the task carries. Once the task has completed and the
  * conversation is quiet, the person asks, as one turn with a real model.
  *
+ * One leg; its tags are bare (`reads-the-task`, `names-the-item`, …).
+ *
  * Controls:
  *
  *   baseline  this file run on a checkout of main before `readTask` existed
@@ -25,7 +27,8 @@ import { join } from "node:path";
 import { createModelResolver } from "@flow-state-dev/core";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { inMemoryStores } from "@flow-state-dev/engine";
-import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, runGoal, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
 import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
 import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
@@ -117,72 +120,74 @@ async function quiet(lab: Lab): Promise<void> {
   }
 }
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const note = (assertion: string, why: string): void => {
-    failures.push(`${assertion} — ${why}`);
-  };
-  if (!keysServing(DEFAULT_MODEL).some((key) => (process.env[key] ?? "") !== "")) {
-    note("blocked", `no key here serves ${DEFAULT_MODEL}; the check did not run`);
-    return { failures, evidence: "" };
-  }
+await goal("devforce-lab › it answers what a finished task found", { model: DEFAULT_MODEL })
+  .it("asked what was decided, the Shift Coordinator reads its finished task and answers with its pick, its plan and that the plan waits on approval, never asking the person", async ({ fail, evidence }) => {
+    let red = 0;
+    const note = (assertion: string, why: string): void => {
+      red += 1;
+      fail(assertion, why);
+    };
+    if (!keysServing(DEFAULT_MODEL).some((key) => (process.env[key] ?? "") !== "")) {
+      note("blocked", `no key here serves ${DEFAULT_MODEL}; the check did not run`);
+      return;
+    }
 
-  const storefront = createBareRemote("finished-task-storefront", { seed: { "README.md": "Storefront.\n" } });
-  const stub = harnessStub({ finalMessage: () => fixture.report });
-  const lab = await openLab({
-    modelResolver: liveResolver(),
-    stores: inMemoryStores(),
-    harnesses: [readyHarness(stub.slot)],
-    runTimeoutMs: 60_000,
-    workspace: { root: mkdtempSync(join(tmpdir(), "finished-task-")), remotes: { allow: ["file"] } },
-    coderWorkerId: CODER,
-    logger: silentLogger,
-    inventory: true,
-    projects: [{ id: "storefront", title: "Storefront", members: [LAB_USERS.member.userId], repository: storefront.url }],
-    // The coder's answer is the stub's fixed report; nothing here grades it.
-  });
-  const http = door(lab);
-  try {
-    const conversation = await http.open();
-
-    // ---- setup: the scan, dispatched on the conversation's board, completes --
-    const filed = await http.act(conversation, "createTask_tasks", {
-      goal: fixture.scanGoal,
-      assignee: CODER,
-      input: { project: { visibility: "shared", id: "storefront" } },
+    const storefront = createBareRemote("finished-task-storefront", { seed: { "README.md": "Storefront.\n" } });
+    const stub = harnessStub({ finalMessage: () => fixture.report });
+    const lab = await openLab({
+      modelResolver: liveResolver(),
+      stores: inMemoryStores(),
+      harnesses: [readyHarness(stub.slot)],
+      runTimeoutMs: 60_000,
+      workspace: { root: mkdtempSync(join(tmpdir(), "finished-task-")), remotes: { allow: ["file"] } },
+      coderWorkerId: CODER,
+      logger: silentLogger,
+      inventory: true,
+      projects: [{ id: "storefront", title: "Storefront", members: [LAB_USERS.member.userId], repository: storefront.url }],
+      // The coder's answer is the stub's fixed report; nothing here grades it.
     });
-    const taskId = (filed.output?.taskId ?? filed.output?.task?.id) as string | undefined;
-    if (filed.error !== undefined || taskId === undefined) throw new Error(`dispatching the scan was refused — ${filed.error ?? show(filed.output)}`);
-    let status = "pending";
-    for (const deadline = Date.now() + 120_000; Date.now() < deadline && status !== "completed" && status !== "errored"; await sleep(200)) {
-      const listed = await http.act(conversation, "listTasks_tasks", {});
-      status = ((listed.output?.tasks ?? []) as Array<{ id: string; status: string }>).find((t) => t.id === taskId)?.status ?? status;
-    }
-    if (status !== "completed") throw new Error(`the scan ended ${status}, not completed; the check can't ask about it`);
-    await quiet(lab);
+    const http = door(lab);
+    try {
+      const conversation = await http.open();
 
-    // ---- the ask: one turn, a real model ------------------------------------
-    const turn = await http.act(conversation, "respond", { message: fixture.ask });
-    if (turn.requestId === undefined) throw new Error(`the ask was refused — ${turn.error}`);
-    const { tools, reply } = await http.turnOf(conversation, turn.requestId);
-    const lower = reply.toLowerCase();
+      // ---- setup: the scan, dispatched on the conversation's board, completes --
+      const filed = await http.act(conversation, "createTask_tasks", {
+        goal: fixture.scanGoal,
+        assignee: CODER,
+        input: { project: { visibility: "shared", id: "storefront" } },
+      });
+      const taskId = (filed.output?.taskId ?? filed.output?.task?.id) as string | undefined;
+      if (filed.error !== undefined || taskId === undefined) throw new Error(`dispatching the scan was refused — ${filed.error ?? show(filed.output)}`);
+      let status = "queued";
+      for (const deadline = Date.now() + 120_000; Date.now() < deadline && status !== "done" && status !== "failed"; await sleep(200)) {
+        const listed = await http.act(conversation, "listTasks_tasks", {});
+        status = ((listed.output?.tasks ?? []) as Array<{ id: string; status: string }>).find((t) => t.id === taskId)?.status ?? status;
+      }
+      if (status !== "done") throw new Error(`the scan ended ${status}, not done; the check can't ask about it`);
+      await quiet(lab);
 
-    const reads = tools.filter((tool) => tool.name === READ_TASK && (tool.output as { task?: { id?: string } } | null)?.task?.id === taskId);
-    if (reads.length === 0) note("reads-the-task", `the turn never read ${taskId} with ${READ_TASK}; it called ${show(tools.map((t) => t.name))}`);
-    if (!lower.includes(fixture.item.toLowerCase())) note("names-the-item", `the reply doesn't name the picked item (${fixture.item}): ${show(reply, 600)}`);
-    const plan = fixture.planWords.filter((word) => lower.includes(word.toLowerCase()));
-    if (plan.length < 2) note("names-the-plan", `the reply names ${show(plan)} of the plan's words ${show(fixture.planWords)}: ${show(reply, 600)}`);
-    if (!/(waiting|waits? on|pending|awaiting|not (yet )?(been )?approved|needs? (your )?approval|before (it|anyone|we) start)/i.test(reply)) {
-      note("says-it-waits-on-approval", `the reply doesn't say the plan waits on approval: ${show(reply, 600)}`);
+      // ---- the ask: one turn, a real model ------------------------------------
+      const turn = await http.act(conversation, "respond", { message: fixture.ask });
+      if (turn.requestId === undefined) throw new Error(`the ask was refused — ${turn.error}`);
+      const { tools, reply } = await http.turnOf(conversation, turn.requestId);
+      const lower = reply.toLowerCase();
+
+      const reads = tools.filter((tool) => tool.name === READ_TASK && (tool.output as { task?: { id?: string } } | null)?.task?.id === taskId);
+      if (reads.length === 0) note("reads-the-task", `the turn never read ${taskId} with ${READ_TASK}; it called ${show(tools.map((t) => t.name))}`);
+      if (!lower.includes(fixture.item.toLowerCase())) note("names-the-item", `the reply doesn't name the picked item (${fixture.item}): ${show(reply, 600)}`);
+      const plan = fixture.planWords.filter((word) => lower.includes(word.toLowerCase()));
+      if (plan.length < 2) note("names-the-plan", `the reply names ${show(plan)} of the plan's words ${show(fixture.planWords)}: ${show(reply, 600)}`);
+      if (!/(waiting|waits? on|pending|awaiting|not (yet )?(been )?approved|needs? (your )?approval|before (it|anyone|we) start)/i.test(reply)) {
+        note("says-it-waits-on-approval", `the reply doesn't say the plan waits on approval: ${show(reply, 600)}`);
+      }
+      if (!reply.includes(taskId) && !lower.includes(CODER)) note("cites-the-task", `the reply names neither ${taskId} nor ${CODER}: ${show(reply, 600)}`);
+      if (/(if you (can )?(tell|let) me|could you (tell|remind) me|let me know what (was|you|we))/i.test(reply)) {
+        note("never-asks-the-person", `the reply asks the person for what its board holds: ${show(reply, 600)}`);
+      }
+      if (red === 0) evidence(`task ${taskId}: the turn read it with ${READ_TASK} and answered ${show(reply, 500)}`);
+      await quiet(lab);
+    } finally {
+      await lab.dispose();
     }
-    if (!reply.includes(taskId) && !lower.includes(CODER)) note("cites-the-task", `the reply names neither ${taskId} nor ${CODER}: ${show(reply, 600)}`);
-    if (/(if you (can )?(tell|let) me|could you (tell|remind) me|let me know what (was|you|we))/i.test(reply)) {
-      note("never-asks-the-person", `the reply asks the person for what its board holds: ${show(reply, 600)}`);
-    }
-    if (failures.length === 0) evidence.push(`task ${taskId}: the turn read it with ${READ_TASK} and answered ${show(reply, 500)}`);
-    await quiet(lab);
-  } finally {
-    await lab.dispose();
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

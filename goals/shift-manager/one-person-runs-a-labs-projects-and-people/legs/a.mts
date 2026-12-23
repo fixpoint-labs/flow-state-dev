@@ -54,8 +54,7 @@ export async function legA(world: World): Promise<LegA | undefined> {
   const { owner, member } = world.people;
 
   // ---- a1 · ask for two projects ---------------------------------------------
-  // A project lists no mailbox, so D1's "one workstream on each of two teams" has no subject:
-  // a project's workstreams are entries people open in it, which the Shift Coordinator doesn't pick.
+  // A project has no workstreams, so D1's "one workstream on each of two teams" has no subject.
   const boot = await readProjects(world.routes.owner);
   const titles = [`Launch ${hex(2)}`, `Research ${hex(2)}`];
   const words =
@@ -126,15 +125,14 @@ export async function readBack(world: World, state: LegA, restarted: boolean): P
   for (const row of [row1, row2]) {
     const g = groups.find((x) => x.id === row.id);
     if (g === undefined) r.fail(tag("a2"), `PROJECTS does not list ${row.id} ("${row.title}")`);
-    else if (g.streams.length > 0) r.fail(tag("a2"), `PROJECTS lists [${g.streams.join(", ")}] under ${row.id}, and a project lists no mailbox`);
   }
   const titles = await world.page.locator("[data-testid=project-group]").evaluateAll((els) => els.map((e) => `${e.getAttribute("data-project-id")}=${(e.textContent ?? "").trim().slice(0, 80)}`));
   for (const row of [row1, row2]) if (!titles.some((t) => t.startsWith(`${row.id}=`) && t.toLowerCase().includes(row.title.toLowerCase()))) r.fail(tag("a2"), `PROJECTS does not title ${row.id} "${row.title}"`);
   for (const d of state.defaults) {
     const g = groups.find((x) => x.id === d.id);
-    if (g === undefined || g.streams.length > 0) r.fail(tag("a2"), `the default ${d.id} is drawn as [${g?.streams.join(", ") ?? "nothing"}], and a project lists no mailbox`);
+    if (g === undefined) r.fail(tag("a2"), `PROJECTS does not list the default ${d.id}`);
   }
-  r.saw(tag("a2"), `PROJECTS: ${groups.map((g) => `${g.id}[${g.streams.join(",")}]`).join(" ")}`);
+  r.saw(tag("a2"), `PROJECTS: ${groups.map((g) => g.id).join(" ")}`);
 
   // ---- a3 · four tabs each -----------------------------------------------------
   const tabs = tag("a3");
@@ -142,7 +140,7 @@ export async function readBack(world: World, state: LegA, restarted: boolean): P
   if ("error" in coordinator) r.fail(tabs, `the Stream's coordinator can't be graded: ${coordinator.error}`);
   for (const row of [row1, row2]) {
     // Any tab-level gap only: a Stream whose conversation has no line yet draws `project-stream-conversation-empty`.
-    const gaps = ["brief", "workstreams", "board", "stream"].map((t) => `[data-testid=project-${t}-empty]`).join(", ");
+    const gaps = ["brief", "stream"].map((t) => `[data-testid=project-${t}-empty]`).join(", ");
     const noGap = async (name: string) => {
       if ((await world.page.locator(gaps).count()) > 0) r.fail(tabs, `${row.id}'s ${name} draws a project-<tab>-empty gap state`);
     };
@@ -160,12 +158,6 @@ export async function readBack(world: World, state: LegA, restarted: boolean): P
       const drawn = ((await world.page.getByTestId("project-brief").textContent().catch(() => "")) ?? "").trim();
       if (drawn !== row.brief.trim()) r.fail(tabs, `${row.id}'s Brief draws "${drawn}", stored "${row.brief}"`);
     }
-    await tab("workstreams");
-    if (!(await visible(world.page, "project-progress"))) r.fail(tabs, `${row.id}'s Workstreams draws no progress`);
-    const listed = await world.page.locator("[data-testid=project-workstream]").evaluateAll((els) => els.map((e) => e.getAttribute("data-mailbox-id") ?? ""));
-    if (listed.length > 0) r.fail(tabs, `${row.id}'s Workstreams lists mailbox workstreams [${listed}], and a project lists none`);
-    await tab("board");
-    if (!(await visible(world.page, "project-board-none"))) r.fail(tabs, `${row.id}'s Board doesn't draw its named no-board state`);
     await tab("stream");
     // The Stream is the person's own project coordinator for this project, and after a restart the same one.
     if (!("error" in coordinator)) {

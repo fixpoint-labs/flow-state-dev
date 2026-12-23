@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · **Decisions**
 
 Two engineering calls inside the epic's direction (epic-em); neither goes to the owner. The
-epic's rules bind this spec: [D2](../../epics/FIX-3130/DECISIONS.md#d2) (a capability fills only a
+epic's rules bind this spec: [D2](../../epics/FIX-3130/DECISIONS.md#d2) (a mixin fills only a
 block whose own `uses` lists it and that declares the point), ER-2 (placement and order are
 FIX-3133's), ER-4 (the answer points live in core).
 
@@ -11,36 +11,36 @@ FIX-3133's), ER-4 (the answer points live in core).
 
 ```mermaid
 flowchart TD
-  E["FIX-3134"] --> D1["D1 · each preset of a fill-carrying capability lands on one block"]
+  E["FIX-3134"] --> D1["D1 · each preset of a fill-carrying mixin lands on one block"]
   D1 -.->|"rejected"| X1["agent-run gets a copy; the generator keeps capture on"]
   E --> D2["D2 · capture on by default; a hand-placed one with no declaring block is refused"]
   D2 -.->|"rejected"| X2["capture opt-in; hand-built flows unchanged"]
 ```
 
 <a name="d1"></a>
-## D1 · On the agent flow, each preset of a fill-carrying capability lands on exactly one block
+## D1 · On the agent flow, each preset of a fill-carrying mixin lands on exactly one block
 
 | | |
 |---|---|
 | **Instead of** | Passing `agent-run` a copy with its generator presets off, and leaving the generator's copy whole, capture included |
 | **Because** | "Fills once" in epic D2 is dedup on one block, not across blocks. With capture on both copies, the generator holds a fill for a point it doesn't declare, and FIX-3133 refuses that at build (its leg c). The split is the placement that builds, and it runs each fill once. `agent-run` keeps FIX-2088's rescue on the point through FIX-3133's `rescue` option, which takes `.rescue()`'s own handlers ([FIX-3133 D2](../FIX-3133/DECISIONS.md#d2)) |
-| **Locks in** | The internal helper (`@flow-state-dev/core/internal`) is the one writer of both copies: the generator's with every preset carrying `hooks` off, `agent-run`'s with every preset carrying context, tools or history off. The answering generators declare no answer point; `agent-run` declares both. A fill-carrying capability with context or tools outside a preset is refused by name on `agent-run` (epic D2) |
+| **Locks in** | The internal helper (`@flow-state-dev/core/internal`) is the one writer of both copies: the generator's with every preset carrying `hooks` off, `agent-run`'s with every preset carrying context, tools or history off. The answering generators declare no answer point; `agent-run` declares both. A fill-carrying mixin with context or tools outside a preset is refused by name on `agent-run` (epic D2) |
 
 **What would change my mind:** an answering generator that must declare an answer point itself.
 Then capture moves to it and `agent-run`'s copy goes.
 
-![D1: chosen, every preset on one block, beside agent-run getting a copy while the generator keeps capture on. Decides it: no fill sits on a block that doesn't declare its point; the other way is refused at build. Tie: the app lists memory once either way. Price: two .with() copies per capability. Locks in the split helper as the one writer. Flips if a generator must declare the point](figures/d1-one-block-per-preset.svg)
+![D1: chosen, every preset on one block, beside agent-run getting a copy while the generator keeps capture on. Decides it: no fill sits on a block that doesn't declare its point; the other way is refused at build. Tie: the app lists memory once either way. Price: two .with() copies per mixin. Locks in the split helper as the one writer. Flips if a generator must declare the point](figures/d1-one-block-per-preset.svg)
 
 It comes down to a fill on a block that doesn't declare it: the other way doesn't build.
 
 <a name="d2"></a>
-## D2 · `capture` is on by default; a hand-placed capability with no declaring block is refused
+## D2 · `capture` is on by default; a hand-placed mixin with no declaring block is refused
 
 | | |
 |---|---|
 | **Instead of** | Capture opt-in (`.with({ capture: true })`), so a hand-built flow that puts memory on its generator builds unchanged |
 | **Because** | The epic promises `.with({ capture: false })` as the opt-out. Today a memory with no capture is documented as silently empty (`reference/workforce.md`: "it stays empty"); a refusal turns that into a build error naming memory and `answerCompleted` |
-| **Locks in** | Hand-built flows list the capability twice: the declaring block with generator presets off, the generator with `capture: false`. In the repo: Kitchen Sink's chat. `createMemoryCapability` gains no `capture` preset, so a read-only memory places anywhere |
+| **Locks in** | Hand-built flows list the mixin twice: the declaring block with generator presets off, the generator with `capture: false`. In the repo: Kitchen Sink's chat. `createMemoryMixin` gains no `capture` preset, so a read-only memory places anywhere |
 
 **What would change my mind:** hand-built placements outnumbering the agent flow's. Then epic D2's
 named opt-in, never an inert fill.
@@ -72,10 +72,10 @@ It comes down to a forgotten write half: opt-in keeps today's silent empty memor
   agent options go, naming the `hooks` key (ER-6). Not through a `?: never` type field: that keeps
   the names declared, and the closure's row-6 probe reads a declared name as present. Selecting at
   runtime a preset whose `hooks` are on, such as a worker file picking `capture`, is refused by
-  name where dynamic `uses` resolves; this issue builds that refusal (epic ER-2). A capability
+  name where dynamic `uses` resolves; this issue builds that refusal (epic ER-2). A mixin
   that only defines such a preset is not refused. The summary's error names
   `hooks: { answerStarted: [earlier.fold] }` on the agent option.
-- **Memory's build order** (capture needs the capability's resources, the preset needs capture) is the implementer's call.
+- **Memory's build order** (capture needs the mixin's resources, the preset needs capture) is the implementer's call.
 - **Teammates' host.** On `main` at 9745fb55 it is `labs/teammates/host.mts:123-124`; FIX-3025's
   split has no issue, branch or PR yet. The implementation PR edits the host wherever `main` has
   it when the PR opens; if a split PR is open then, it waits for that merge and rebases. Never
@@ -86,7 +86,7 @@ It comes down to a forgotten write half: opt-in keeps today's silent empty memor
 
 - **A public split helper for hand-built flows.** Epic D2 keeps it internal; it is the opt-in
   that D2's trigger would bring.
-- **A separate capture capability** (`mem.captureCapability`). Today's two halves, renamed.
+- **A separate capture mixin** (`mem.captureMixin`). Today's two halves, renamed.
 - **Moving Kitchen Sink's other side chains to hooks.** Two ways to run your own step.
 - **A `fold` preset on the history summary.** Nothing in the repo would use it and the epic
   didn't ask for it; `hooks.answerStarted` on the agent option already places an app's fold.
@@ -102,7 +102,7 @@ Run by epic-agent over the whole spec set (spec-set member rule); not run here.
 
 ## How it got here
 
-- **Draft** — memory's two halves framed as one capability through FIX-3133's capability door;
+- **Draft** — memory's two halves framed as one mixin through FIX-3133's mixin door;
   each fill-carrying preset lands on one block, `agent-run` the one declaring block on the agent
   flow; built on epic D2, ER-2 and ER-4 at 9745fb55.
 - **Spec set (Dec 7)** — the EM's rulings over the set: the `fold` preset dropped, D1's strict

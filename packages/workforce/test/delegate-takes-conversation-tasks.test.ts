@@ -14,7 +14,7 @@
  * `workerTaskEntry`: it takes tasks, so the check can tell the two apart.
  */
 import { describe, expect, it } from "vitest";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { taskLedgers } from "@flow-state-dev/orchestration/task-board";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { z } from "zod";
@@ -41,7 +41,7 @@ function boardedFlow(installation: WorkerInstallation, flow: string, door: "othe
           from: taskLedgers({
             name: `${flow}-door`,
             resolve: async () => undefined,
-            uses: [defineCapability({ name: `${flow}-ledger`, resources: {} })]
+            uses: [defineMixin({ name: `${flow}-ledger`, resources: {} })]
           })
         };
   return defineFlow({
@@ -51,7 +51,7 @@ function boardedFlow(installation: WorkerInstallation, flow: string, door: "othe
     resources: { ...installation.resources, ...workerMessagesResources },
     internal: { actions: hearsMessages(installation, flow) },
     actions: { respond: { block: turn, userMessage: (i: { message: string }) => i.message } },
-    task: { actions: { work } }
+    task: { actions: { onTaskReceived: work } }
   } as never);
 }
 
@@ -105,7 +105,7 @@ describe("a delegate whose work entry takes tasks from another board only (FIX-1
       expect(filed.ok).toBe(true);
       await host.settled();
       expect(await host.row("alice", await host.filingOf("alice", conv), filed.taskId!)).toMatchObject({
-        status: "completed",
+        status: "done",
         assignee: "eng.doer"
       });
     } finally {
@@ -123,7 +123,7 @@ describe("a delegate whose work entry takes tasks from another board only (FIX-1
       const second = await file(host, conv, { goal: "look at the repo", assignee: "eng.tasker", deps: [first.taskId] });
       const filing = await host.filingOf("alice", conv);
       const stored = await host.row("alice", filing, second.taskId!);
-      expect(stored?.status).toBe("pending");
+      expect(stored?.status).toBe("queued");
       const { partition: _partition, ...row } = stored!;
       await host.writeRow("alice", filing, { ...(row as Task), assignee: "eng.coder" });
       await host.settled();
@@ -132,7 +132,7 @@ describe("a delegate whose work entry takes tasks from another board only (FIX-1
       await host.settled();
 
       expect(await host.row("alice", filing, second.taskId!)).toMatchObject({
-        status: "errored",
+        status: "failed",
         error: expect.stringContaining('wasn\'t handed to "eng.coder"')
       });
       const lines = (await host.messages(conv)).map((message) => message.text);

@@ -22,8 +22,8 @@
 
 **Controls:** on the same command:
 
-- `GOAL_CONTROL=ignore-edits`: the host reads a standard id from its file even when the user has their own copy (a scratch patch to `installation.ts`'s `lookupWorker`, applied as the host loads). Leg **a** must FAIL.
-- `GOAL_CONTROL=one-user`: the host is built without `user`, so it takes Bob as Alice, as the lab itself does. Leg **c** must FAIL (*c:roster*, then Bob's conversation is refused 403).
+- `GOAL_CONTROL=ignore-edits`: the host reads a standard id from its file even when the user has their own copy (a scratch patch to `installation.ts`'s `lookupWorker`, applied as the host loads). `a:identity` and `a:instructions` must FAIL; `a:roster` may go red with them.
+- `GOAL_CONTROL=one-user`: the host is built without `user`, so it takes Bob as Alice, as the lab itself does. `c:roster` must FAIL; `c:turn` goes red with it (Bob's conversation is refused 403).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

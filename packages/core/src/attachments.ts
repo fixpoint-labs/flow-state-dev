@@ -6,9 +6,9 @@
  *   packages read the one set through `core`, as they read the item taxonomy.
  * - The attachments block, `recordAttachments`, and the session list it keeps
  *   (`./helpers/record-attachments`).
- * - The attachments capability, `attachmentsCapability`, and its
+ * - The attachments mixin, `attachmentsMixin`, and its
  *   `readAttachment` tool: the model reads an earlier document on request
- *   (`./helpers/attachments-capability`).
+ *   (`./helpers/attachments-mixin`).
  * - {@link attachmentReferenceSchema}: a stored file's reference, as a schema
  *   reads one where only references may ride (a harness run's input, a task's
  *   brief).
@@ -33,4 +33,4 @@ export {
   recordAttachments,
   type AttachmentResourceState,
 } from "./helpers/record-attachments";
-export { attachmentsCapability, readAttachment } from "./helpers/attachments-capability";
+export { attachmentsMixin, readAttachment } from "./helpers/attachments-mixin";

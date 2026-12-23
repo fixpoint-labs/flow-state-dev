@@ -191,8 +191,8 @@ The answer depends on the routing.
 ## 4. Slots it opens, slots it fills, views it serves
 
 - **Slots it opens: none.** The `coordinator` flow declares no kit slot. `kit:177-181` lists the workforce kit's three: `workerFlows` (keyed), `uses` (a list), `flows` (keyed). **[page one sentence]** **[checked]**
-- **Slots it fills: none in another kit.** What reaches the coordinator is the workforce kit's own slots: the `uses` slot's capabilities are added to the agent and coordinator flows the kit builds (`kit:17-18`, `kit:221-227`, `kit:253`), so another kit that fills `uses` (the harness kit adds its readiness this way, `kit:17-18`) reaches the coordinator's turn. **[page one sentence]** **[checked]**
-- The kit also adds two capabilities of its own to the coordinator flow: consulting another conversation (`consultSessions`) and the routine tools. Each is offered only to a worker whose file picks it. `kit:24-26`, `kit:221-227`. **[ref]** **[checked]**
+- **Slots it fills: none in another kit.** What reaches the coordinator is the workforce kit's own slots: the `uses` slot's mixins are added to the agent and coordinator flows the kit builds (`kit:17-18`, `kit:221-227`, `kit:253`), so another kit that fills `uses` (the harness kit adds its readiness this way, `kit:17-18`) reaches the coordinator's turn. **[page one sentence]** **[checked]**
+- The kit also adds two mixins of its own to the coordinator flow: consulting another conversation (`consultSessions`) and the routine tools. Each is offered only to a worker whose file picks it. `kit:24-26`, `kit:221-227`. **[ref]** **[checked]**
 - A `workerFlows` entry keyed `coordinator` replaces the kit's own; the kit's `coordinator` key then must not also be set (the kit throws: ``workforce: `coordinator` is configured, and the app's worker flows hold a "coordinator" flow too. Keep one.``). `kit:12-16`, `kit:215-217`. **[page one sentence: change it]** **[checked]**
 - App session fields (the kit's `sessionFields`) are declared on the agent and coordinator sessions, written on the server only; declaring them under `coordinator.sessionFields` is refused. `kit:108-111`, `kit:210-214`, `wt/workforce-kit.test.ts:203-253`. **[ref]** **[checked]**
 - **Views it serves:** one session view, `listTasks_tasks`: the conversation's task list, watched with `useView`. `cf:1790-1791`, `wf/conversation-board/session-board.ts:19-20`, `:271-272`. **[page]** **[checked]**
@@ -208,7 +208,7 @@ The answer depends on the routing.
 - Change how it routes: edit `routing:` (and `fallback:`, `minConfidence:`, `rounds:`) in the `WORKER.md`. A coordinator's routing is read per message from the worker's configuration. `wf/coordinator/coordinator-flow.ts:1736-1741` (`coordinatorRunsOwnTurn(routing)` read at the turn). **[page]** **[verify]** whether an edit to a running conversation's `routing:` applies to the next message; the code reads the worker's config per turn, but no test was read for the file-edit case. The existing page is silent.
 - A conversation records its `policy` on each route record from the worker's `routing:`. `cr:307`. **[ref]**
 - Replace the whole flow: put a flow under the `coordinator` key of the kit's `workerFlows` slot. Section 4. **[page one sentence]** **[checked]**
-- Change the coordinator's own turn: `coordinator: { agent: { ... } }` on the kit takes the built-in agent's options, and the worker's own `model`, `tools`, `skills` and `capabilities` read the way an `agent` worker's do. `listDelegates` and the task tools come with the flow whatever the `tools:` line says. `cf:220-229`, `co:52`. **[page one sentence; ref]** **[checked]**
+- Change the coordinator's own turn: `coordinator: { agent: { ... } }` on the kit takes the built-in agent's options, and the worker's own `model`, `tools`, `skills` and `mixins` read the way an `agent` worker's do. `listDelegates` and the task tools come with the flow whatever the `tools:` line says. `cf:220-229`, `co:52`. **[page one sentence; ref]** **[checked]**
 
 ## 6. Stored parts: the four questions
 
@@ -302,7 +302,7 @@ A coordinator stores data in six places. Each answers who owns it, who can see i
 
 ## 10. Revise round 1 (page trimmed; facts above unchanged and still true)
 
-The page now states less than sections 3.1 to 3.8 allow: per-mode best-fit ladder, round timing per routing, the `uses` capabilities reaching the coordinator's turn, the `delegates: all` and 25 limits, and the copy-on-first-message rule are [ref] only. `reachable` is not used on the page; the page says a delegate that "can take it" is on the user's roster with a flow that takes tasks (3.1, 3.3). Another coordinator is a delegate with no setup (3.1 line on the `agent` and `coordinator` flows).
+The page now states less than sections 3.1 to 3.8 allow: per-mode best-fit ladder, round timing per routing, the `uses` mixins reaching the coordinator's turn, the `delegates: all` and 25 limits, and the copy-on-first-message rule are [ref] only. `reachable` is not used on the page; the page says a delegate that "can take it" is on the user's roster with a flow that takes tasks (3.1, 3.3). Another coordinator is a delegate with no setup (3.1 line on the `agent` and `coordinator` flows).
 
 ## 11. Revise round 2 (facts above unchanged and still true)
 

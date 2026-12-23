@@ -254,11 +254,11 @@ export {
 } from "../hooks/lifecycle";
 
 /**
- * Split a `uses` list so each preset of a fill-carrying capability lands on
+ * Split a `uses` list so each preset of a fill-carrying mixin lands on
  * one block: its hooks presets on the block that declares the point, its
  * generator surface on the generator.
  */
-export { splitHookCapabilities } from "../capability/split";
+export { splitHookMixins } from "../mixin/split";
 /**
  * The two answer points, for the packages that declare or fill them (Workforce
  * declares them on `agent-run`, memory's `capture` preset fills
@@ -266,6 +266,15 @@ export { splitHookCapabilities } from "../capability/split";
  * `@flow-state-dev/core/hooks`.
  */
 export { answerStarted, answerCompleted } from "../hooks/points";
-/** Whether a capability preset carries fills: `hooks` set, with at least one point. */
-export { presetFills } from "../capability/merge";
-export type { SplitHookCapabilities } from "../capability/split";
+/** Whether a mixin preset carries fills: `hooks` set, with at least one point. */
+export { presetFills } from "../mixin/merge";
+export type { SplitHookMixins } from "../mixin/split";
+
+// FIX-2174.
+/**
+ * The one recognizer of a provider's context-overflow message: the generator
+ * raises `ContextLengthError` from it at the model call, and the engine's
+ * provider-error classifier reports the same class through the same function.
+ * The pattern is exported for the goal check that grades a real overflow.
+ */
+export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";

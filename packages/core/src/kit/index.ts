@@ -10,6 +10,8 @@ export {
   type HookFileFill,
   type HookSlotFill,
   type HookSlotKeys,
+  type AuthoredEntry,
+  type AuthoredListSlot,
   type KeyedSlot,
   type KitDefinition,
   type KitFactory,

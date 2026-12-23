@@ -14,7 +14,7 @@
 import type { ApprovalAnswer, SuspendForUserOptions } from "@flow-state-dev/core/types";
 import type { HarnessToolApprovalDecision, HarnessToolApprovalHook, HarnessToolApprovalRequest } from "@flow-state-dev/core/harness";
 import { z } from "zod";
-import { toolCallDetail } from "./progress-note";
+import { toolCallDetail } from "@flow-state-dev/orchestration/internal";
 
 /** A call held for a person, as its stop names it and a grant matches it. */
 export const heldToolCallSchema = z.object({

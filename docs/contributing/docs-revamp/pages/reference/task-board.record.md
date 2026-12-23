@@ -51,6 +51,8 @@ Written by `docs-writer` (sonnet), 7328 words. Scenario: A `research` flow whose
 
 - After the release docs pass for 2026-12-07, page sha256 228e4cacbbb4: exit 0.
 
+- After the mixins rename (capabilities became mixins), page sha256 648c40f24560: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 84e0edadf0ea, and the 20 Reference row(s) pass 6 moved.
@@ -62,6 +64,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 84e
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 228e4cacbbb4): every line the pass added or changed was checked against packages/ by a read-only code reader, about 32 claims. 1 untrue, corrected on the page before commit: `sourceTask` was described as carried only by a result served to a different task; the code stamps it on every hit of an entry written during a task's turn (packages/core/src/blocks/internal/tool-executor.ts:340-368). Fixed. No untrue claim remains open.
+
+- Re-run on the mixins rename (page sha256 648c40f24560): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 ## 6 · Depth pass
 
@@ -107,7 +111,7 @@ Not sampled. The owner replaces this with `Read`, the date and what they found, 
 - Dispatch: when a dispatched task settles, keptOpenBy values (filed, suspended, steer), stale-claim check, side-chain failure, JSON round-trip requirement → R-19
 - onTaskSettled notice: fields, when it is and is not sent, redelivery after a crash, maxDebtAgeMs, undeliverable metadata, board topic notice → R-19
 - taskLedgers options and UnknownTaskLedgerError → R-19
-- Task tools: createTask, updateTask, getTask and listTasks fields, results and refusal codes; the wait refusals; createTaskToolsCapability and taskToolActions naming → R-42
+- Task tools: createTask, updateTask, getTask and listTasks fields, results and refusal codes; the wait refusals; createTaskToolsMixin and taskToolActions naming → R-42
 - retryTask action: input, result and refusal codes → R-42
 - reportProgress and filing questions: fields, limits (20 questions, 1,000 characters), confirm onNo, holdTaskForUser and askMidway → R-42
 - Workforce conversation boards: delegate-only pieces, keptOpenBy filed, completion rule, cascadeFiled, chain depth 5 and 100-task limit via hireWorkforce taskChainLimit → R-25

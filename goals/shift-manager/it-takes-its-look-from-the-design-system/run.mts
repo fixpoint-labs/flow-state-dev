@@ -20,7 +20,8 @@
  *   no-theme   Shift Manager with its design-system import line removed (leg c's
  *              premise); setup fails if there is no such line
  *
- * Legs (each failure is tagged `<leg> [<build> <variant>]`):
+ * Legs (each failure is tagged `<leg>`, its text led by `[<build> <variant>]`;
+ * on the goal DSL as one `.it`):
  *   reach      each swept registry part (message, tool group, tool step, code block)
  *              is drawn at least once in the task's Session
  *   themed     on the themed build, every colour painted on the shell and on
@@ -40,7 +41,7 @@
  *              on night, picking day paints its light value; the mark shows the
  *              theme the page is on each time, and each pick survives a reload
  *
- * Control:
+ * Control (`--list` prints them):
  *   GOAL_CONTROL=hardcoded-accent  Shift Manager's quiet tool line paints its
  *                                  label with Shift Manager's accent as a
  *                                  literal, in both builds. `neutral` must FAIL
@@ -63,20 +64,10 @@ import type { Browser, Page } from "playwright";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
 import { declarations, hex, near, parseColour, readShiftManagerTheme, type Rgb } from "../../lib/colour.mts";
 import { stripImportsAndComments } from "../../../labs/design-system/test/theme.ts";
-import { REPO_ROOT, goalTmpDir, readTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, pickShift, startShiftManager, type Patch, type ServedShiftManager } from "../../lib/shift-manager.mts";
-
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["hardcoded-accent", "switch-ignored", "fonts-not-loaded"] as const;
-if (CONTROL === "list") {
-  console.log(`controls: ${CONTROLS.join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !(CONTROLS as readonly string[]).includes(CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
-  process.exit(2);
-}
 
 const RUN_LAB = join(REPO_ROOT, "packages", "shift-manager", "test", "fixtures", "run-lab");
 const SCRATCH = goalTmpDir("shift-manager-theme");
@@ -350,7 +341,13 @@ function gradeNeutral(read: PageRead, tag: string): string[] {
 
 // ---- the goal ----------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it takes its look from the design system", { model: "n/a" })
+  .control("hardcoded-accent", { mustFail: ["neutral"] })
+  .control("switch-ignored", { mustFail: ["switch"] })
+  .control("fonts-not-loaded", { mustFail: ["themed"] })
+  .it("Shift Manager paints only the design system's values, and only with its import", async ({ control: CONTROL, fail, evidence: said }) => {
+  /** Each failure line, `<leg> [<build> <variant>] …`, graded under its leg. */
+  const failures: string[] = [];
   const evidence: string[] = [];
   const control: Patch[] =
     CONTROL === "hardcoded-accent"
@@ -445,8 +442,12 @@ await runGoal(async (failures) => {
     await browser.close();
   }
   if (process.env.GOAL_KEEP === "1") console.log(`kept: ${SCRATCH}`);
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager copied to ${SCRATCH}, built twice (as written, and with its theme import removed), served over the run-lab, a running task opened from Tasks in Chromium. ${evidence.join("; ")}`,
-  };
-});
+  for (const line of failures) {
+    const at = line.indexOf(" ");
+    fail(line.slice(0, at), line.slice(at + 1));
+  }
+  said(
+    `Shift Manager copied to ${SCRATCH}, built twice (as written, and with its theme import removed), served over the run-lab, a running task opened from Tasks in Chromium. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

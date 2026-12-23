@@ -1,7 +1,7 @@
 import type { CrawlProviderAdapter, CrawlResult } from "../types";
 import type { FetchResult } from "../../fetch/types";
 import { htmlToMarkdown } from "../../_internal/html-to-markdown";
-import { fetchValidated } from "../../_internal/fetch-validated";
+import { fetchValidated } from "@flow-state-dev/workspace/internal";
 import { sleep } from "@flow-state-dev/core/helpers";
 
 interface QueueEntry {

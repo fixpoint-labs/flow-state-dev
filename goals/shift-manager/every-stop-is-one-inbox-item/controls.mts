@@ -11,6 +11,8 @@ export interface Control {
   /** The legs it runs. */
   legs: string[];
   mustFail: string[];
+  /** What else the defect it plants turns red, read from the code it reaches. Default none. */
+  alsoRed?: string[];
   patches: ModulePatch[];
 }
 
@@ -21,12 +23,16 @@ export const CONTROLS: Record<string, Control> = {
   "public-resume": control("public-resume", {
     legs: ["a", "b"],
     mustFail: ["b:approval-same-attempt"],
+    // The review and the input are suspensions too, answered through the same route, so each is refused the same way.
+    alsoRed: ["b:review-same-attempt", "b:input-same-attempt"],
     patches: [{ module: "packages/client/src/client.ts", from: String.raw`\$\{base\}/answer`, to: "${base}/resume" }],
   }),
   // FIX-2132's: both ways an owed turn starts count it a new attempt.
   "new-attempt": control("new-attempt", {
     legs: ["a", "b"],
     mustFail: ["b:coding-same-attempt"],
+    // The asker's midway question is a row hold too: its answer owes a turn, which the patch charges as an attempt.
+    alsoRed: ["b:midway-same-attempt"],
     patches: [
       { module: "packages/orchestration/src/tasks/collection/internal.ts", from: String.raw`const turnOnly = !recovering && owesTurn\(task as Task\);`, to: "const turnOnly = false;" },
       {
@@ -53,8 +59,8 @@ export const CONTROLS: Record<string, Control> = {
     patches: [
       {
         module: "packages/workforce/src/conversation-board/board.ts",
-        from: String.raw`after\?\.keptOpenBy === "steer" && after\.assignee !== undefined`,
-        to: 'after?.status === "in_progress" && after.assignee !== undefined',
+        from: String.raw`after\?\.turnOwed === true && after\.assignee !== undefined`,
+        to: '(after?.turnOwed === true || after?.status === "waiting") && after.assignee !== undefined',
       },
     ],
   }),
@@ -62,6 +68,8 @@ export const CONTROLS: Record<string, Control> = {
   "no-question-message": control("no-question-message", {
     legs: ["j1"],
     mustFail: ["j1:filer-hears", "j1b:coder-heard"],
+    // A filer never told its task's question never answers it.
+    alsoRed: ["j1:filer-calls"],
     patches: [
       {
         module: "packages/workforce/src/messages/midway-question.ts",
@@ -80,6 +88,8 @@ export const CONTROLS: Record<string, Control> = {
   "session-only": control("session-only", {
     legs: ["nc"],
     mustFail: ["nc:listed"],
+    // With no item listed there is no reply box to read and no Approve to press.
+    alsoRed: ["nc:no-reply", "nc:answer-resumes"],
     patches: [
       {
         module: "packages/workforce/src/workers/inbox-view.ts",

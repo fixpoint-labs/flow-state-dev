@@ -165,7 +165,7 @@ Your posts are the `user` messages. Each specialist's answer is a message whose 
 
 ### Where the pieces come from
 
-Tools, blocks and capabilities come from files too: a file under `workforce/blocks/` or a `resources/` folder becomes an entry in `workforce/workforce.gen.ts` when you run `fsdev gen`. That module is committed, so the code an app can run is fixed when you run the command, which is what lets a bundler see it. The roster is read at boot: the workforce kit (`kitchenSinkWorkforce()` in `lib/workforce-kit.ts`) reads `workforce/` and a worker per `WORKER.md`, and refuses to start on a file it doesn't read. Adding a specialist means a folder, a line in the coordinator's `delegates:`, and a restart. Adding a tool means a file and `fsdev gen`.
+Tools, blocks and mixins come from files too: a file under `workforce/blocks/` or a `resources/` folder becomes an entry in `workforce/workforce.gen.ts` when you run `fsdev gen`. That module is committed, so the code an app can run is fixed when you run the command, which is what lets a bundler see it. The roster is read at boot: the workforce kit (`kitchenSinkWorkforce()` in `lib/workforce-kit.ts`) reads `workforce/` and a worker per `WORKER.md`, and refuses to start on a file it doesn't read. Adding a specialist means a folder, a line in the coordinator's `delegates:`, and a restart. Adding a tool means a file and `fsdev gen`.
 
 A conversation copies the coordinator's `delegates:` the first time it routes a post, and keeps its own list after that, so a specialist added to the file later reaches new conversations, not ones already under way.
 
@@ -414,7 +414,7 @@ apps/kitchen-sink/
     chat-agent/              The assistant
       flow.ts                Flow definition (source of truth)
       run/                   The chat turn
-      shared/                Schemas, prompts, capabilities, artifacts
+      shared/                Schemas, prompts, mixins, artifacts
       *.ts                   The other actions (approval gate, settings, ...)
     rich-text-component/     Text transformations for the artifact editor
     weekly-digest/           Scheduled actions
@@ -426,7 +426,7 @@ apps/kitchen-sink/
     ...                      Shared app UI (team panel, worker pane, mode selector, etc.)
   lib/
     flowstate.ts             Re-exports the FlowState from fsdev.config.ts for routes and the CLI
-    mcp.ts                   Optional MCP capability (env-gated)
+    mcp.ts                   Optional MCP mixin (env-gated)
     utils.ts                 cn() utility
   skills/                    Bundled skill markdown
   test/                      Vitest test suite

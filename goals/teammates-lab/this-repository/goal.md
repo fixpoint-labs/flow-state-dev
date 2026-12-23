@@ -17,11 +17,11 @@
 
 **Model:** n/a.
 
-**Run:** `pnpm tsx goals/teammates-lab/this-repository/run.mts`, on a committed HEAD, with the pages built (`pnpm --filter @flow-state-dev/teammates exec vite build`). Rerun with it, required for FIX-3170's sign-off, the two goals this folder touches (the spec's leg *d*): `goals/teammates-lab/runs-from-its-folder/` and `goals/app-kit/a-plugin-tab-in-teammates/` (needs a Chromium). The spec's leg *e*, the one-shot `specs/issues/FIX-3170/poc/old-ways/sweep.sh`, is run once and its result kept in the verdict log.
+**Run:** `pnpm tsx goals/teammates-lab/this-repository/run.mts`, on a committed HEAD, with the pages built (`pnpm --filter @flow-state-dev/teammates exec vite build`). Rerun with it, required for FIX-3170's sign-off, the two goals this folder touches (the spec's leg *d*): `goals/teammates-lab/runs-from-its-folder/` and `goals/app-kit/a-plugin-section-in-teammates/` (needs a Chromium). The spec's leg *e*, the one-shot `specs/issues/FIX-3170/poc/old-ways/sweep.sh`, is run once and its result kept in the verdict log.
 
 **Controls:**
 
-- `GOAL_CONTROL=no-folder`: deletes the clone's `.flow-state/settings.json`. Must FAIL on *a* (`start <clone>` refuses it) and *b*. Today's `main` fails *a* and *b*.
+- `GOAL_CONTROL=no-folder`: deletes the clone's `.flow-state/settings.json`. Must FAIL on `a:opens` (`start <clone>` refuses it) and `b:commands`; `a:clean` may go red with them (init writes the folder). Today's `main` fails *a* and *b*.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

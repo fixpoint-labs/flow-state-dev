@@ -5,8 +5,9 @@ packages:
   - examples/guides/*
   - labs/*
   - goals
-  # First-party FSD app plugins and harness-specific integrations.
-  - plugins/*
+  # Harness-specific integrations. The Claude Code plugin tree is a workspace member only so its
+  # tests run in CI; it runs from an installed plugin on somebody else's machine. The FSD plugins
+  # in plugins/ are folders a person packs and adds, never workspace packages.
   - integrations/claude-code/*
 
 # pnpm 11+ no longer reads the "pnpm" field in package.json; settings live here.
@@ -16,6 +17,8 @@ allowBuilds:
   core-js: false
   # The desktop app downloads Electron's binary only where it runs (its `start` and `self-check`), not on every install.
   electron: false
+  # electron-builder's Windows installer support; Windows packaging is FIX-3228.
+  electron-winstaller: false
   esbuild: false
   msgpackr-extract: false
   node-liblzma: false

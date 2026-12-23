@@ -79,7 +79,7 @@ const removedRequest: GetOrCreateTaskCollectionOptions = {
 
 // Reference the bindings so they are not reported as unused; the assertions
 // above are the type errors themselves.
-export type _CapTypeTests = [
+export type _MixinTypeTests = [
   typeof passedStateCapped,
   typeof requestStateCapped,
   typeof resourceCapped,

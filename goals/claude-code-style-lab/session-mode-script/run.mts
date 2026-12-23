@@ -8,6 +8,8 @@
  * the rendered page and from the server's own records (requests, `listTasks`,
  * the run's clone), never from the lab's hooks or its React state.
  *
+ * A failure's tag is its signal's number (`0` to `6`).
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command):
  *   - `answer-again-off`: the lab with `CLAUDE_CODE_STYLE_ANSWER_AGAIN=off`. Must FAIL signal 4.
  *   - `no-project`: a session made with no project. Must FAIL signals 0 and 6, with the
@@ -19,18 +21,10 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
-import {
-  goalAttempts,
-  goalTmpDir,
-  loadFixture,
-  REPO_ROOT,
-  runGoal,
-  RUN_STAMP,
-  stopProcessGroup,
-  type Tell,
-} from "../../lib/index.mts";
+import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, RUN_STAMP, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { clonesUnder, git, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
+import { clonesUnder, failEach, git, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; ask: string; stop: string; change: string }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
@@ -81,7 +75,7 @@ async function openDoneGroup(page: Page): Promise<void> {
 const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[a-z]{4,}/g) ?? []);
 
 /** One attempt: a fresh lab, a fresh project, the five steps and the harness leg. */
-async function attempt(n: number, failures: string[], notes: string[], tell: Tell): Promise<"retry" | "graded"> {
+async function attempt(n: number, failures: string[], notes: string[], over: LegContext["over"]): Promise<"retry" | "graded"> {
   const scratch = goalTmpDir(`claude-code-style-${n}`);
   // A retry is for a model that gave nothing to grade, never a way past a signal that already failed.
   const before = failures.length;
@@ -173,7 +167,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       if (ended !== undefined && now.at - ended > 3_000) break;
       await sleep(400);
     }
-    tell.over("page polls in the first turn", timeline);
+    over("page polls in the first turn", timeline);
     const requests = await fsd.sessions.requests(sessionId, { limit: 50 });
     const first = requests.filter((r) => r.actionName === "respond").sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0))[0];
     if (first === undefined) throw new Error("setup: no respond request was recorded for your line");
@@ -191,7 +185,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     if (shownRows.length < 2 || filed.length < 2) {
       return retry(`3: the model filed ${filed.length} task(s)`);
     }
-    tell.over("task rows shown", shownRows);
+    over("task rows shown", shownRows);
     const unknown = shownRows.filter((row) => !filed.some((task) => (task.title ?? task.goal) === row.title));
     if (unknown.length > 0) failures.push(`3: rows not on this session's board: ${unknown.map((r) => r.title).join(", ")}`);
 
@@ -216,7 +210,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     }
 
     // ── Signal 5: ask to stop the other task; its row reads cancelled through listTasks.
-    const open = filed.filter((task) => task.status !== "completed" && task.status !== "cancelled" && task.status !== "errored");
+    const open = filed.filter((task) => task.status !== "done" && task.status !== "cancelled" && task.status !== "failed");
     if (open.length === 0) {
       const turn = Math.round(((first.completedAtMs ?? 0) - (first.startedAtMs ?? 0)) / 1000);
       return retry(`5: both tasks had finished before the ask to stop (the turn took ${turn}s)`);
@@ -239,11 +233,11 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     for (let waited = 0; waited < 25 * 60_000; waited += 5_000) {
       await sleep(5_000);
       coding = (await rowsOf(sessionId)).find((task) => task.assignee === "desk.coder");
-      if (coding !== undefined && ["completed", "errored", "cancelled"].includes(coding.status)) break;
+      if (coding !== undefined && ["done", "failed", "cancelled"].includes(coding.status)) break;
     }
     if (coding === undefined) failures.push("6: no coding task was filed to desk.coder");
     else {
-      if (coding.status !== "completed") failures.push(`6: the coding task ended ${coding.status}: ${coding.statusNote ?? ""}`);
+      if (coding.status !== "done") failures.push(`6: the coding task ended ${coding.status}: ${coding.statusNote ?? ""}`);
       await openDoneGroup(page);
       const row = page.locator('aside[aria-label="Background tasks"] [data-task-status]').filter({ hasText: "desk.coder" }).first();
       await row.click();
@@ -264,7 +258,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     if (committed.length === 0) failures.push(`6: no branch of the run's clone holds the change (${clones.length} clone(s) under the data folder)`);
     if (git(repo, "rev-parse", "HEAD") !== repoHead || git(repo, "status", "--porcelain") !== "") failures.push("6: the project's own repository changed");
     if (labCheckout() !== labBefore) failures.push("6: the lab's own checkout changed");
-    if (errors.length > 0) failures.push(`page errors: ${errors.join(" | ")}`);
+    if (errors.length > 0) failures.push(`page-errors: ${errors.join(" | ")}`);
     notes.push(`first respond ${first.id}; ${filed.length} tasks; clone ${committed[0] ?? "none"}`);
     return "graded";
   } finally {
@@ -273,21 +267,26 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
   }
 }
 
-await runGoal(async (failures, tell) => {
-  // The pages `--app` serves are the lab's built ones.
-  execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  const notes: string[] = [];
-  const attempts = goalAttempts(3);
-  for (let n = 1; n <= attempts; n += 1) {
-    const before = failures.length;
-    const outcome = await attempt(n, failures, notes, tell);
-    if (outcome === "graded") {
-      tell.over("attempts graded", [n]);
-      return { failures, evidence: `attempt ${n} of ${attempts}: ${notes.join("; ")}` };
+await goal("claude-code-style-lab › session-mode script", { model: "the lab's default" })
+  .control("answer-again-off", { mustFail: ["4"] })
+  .control("no-project", { mustFail: ["0", "6"] })
+  .it("session mode asks for a project, answers, files, stops and changes code as the script says", async ({ fail, over, evidence }) => {
+    // The pages `--app` serves are the lab's built ones.
+    execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    const notes: string[] = [];
+    const attempts = goalAttempts(3);
+    for (let n = 1; n <= attempts; n += 1) {
+      const failures: string[] = [];
+      const outcome = await attempt(n, failures, notes, over);
+      if (outcome === "graded") {
+        over("attempts graded", [n]);
+        failEach(failures, fail);
+        evidence(`attempt ${n} of ${attempts}: ${notes.join("; ")}`);
+        return;
+      }
+      // A retried run's grades so far are kept as notes, not failures.
+      notes.push(...failures.map((failure) => `attempt ${n}: ${failure}`));
     }
-    // A retried run's grades so far are kept as notes, not failures.
-    notes.push(...failures.splice(before).map((failure) => `attempt ${n}: ${failure}`));
-  }
-  failures.push(`the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
-  return { failures, evidence: "" };
-});
+    fail("attempts", `the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
+  })
+  .run();

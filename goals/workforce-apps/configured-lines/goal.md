@@ -16,7 +16,7 @@
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/configured-lines/run.mts`. It builds both apps' pages itself, into the run's scratch folder. About two minutes.
 
-**Controls:** `GOAL_CONTROL=no-line-context` on the same command. It patches each app's `src/components/Conversation.tsx` in its scratch copy so its `LineContext.Provider` is handed an empty value (printed as `patched:`). It must fail exactly `t:failed`, `t:avatar`, `t:opens-sent`, `t:opens-result` and `s:failed`, with every other check green; anything else is reported as `WRONG:`.
+**Controls:** `GOAL_CONTROL=no-line-context` on the same command. It patches each app's `src/components/Conversation.tsx` in its scratch copy so its `LineContext.Provider` is handed an empty value (printed as `patched:`). It must fail exactly `t:failed`, `t:avatar`, `t:opens-sent`, `t:opens-result` and `s:failed`, with every other check green; anything else prints `CONTROL BROKEN`.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

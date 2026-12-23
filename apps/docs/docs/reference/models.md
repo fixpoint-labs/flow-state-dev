@@ -147,11 +147,11 @@ The Teammates starter passes `models: { default, intents: { utility: ["openai/gp
 
 | Where | Accepts | Notes |
 | --- | --- | --- |
-| Generator `model` | A string, a `string[]`, a `GeneratorModel` instance, or `(input, ctx) =>` any of those, or a `selectModel` result | Required unless a capability supplies one. |
+| Generator `model` | A string, a `string[]`, a `GeneratorModel` instance, or `(input, ctx) =>` any of those, or a `selectModel` result | Required unless a mixin supplies one. |
 | Evaluator `model` | A model string or an evaluation model | One model. Required. |
-| Capability preset | `model`, `providerOptions`, `caching` | Generators only. |
+| Mixin preset | `model`, `providerOptions`, `caching` | Generators only. |
 
-**Generator.** A string goes through the app's resolver, so an intent, a plain string and a named route all work. An array becomes a fallback group in array order, retried with a fixed `{ maxAttemptsPerModel: 2, baseDelayMs: 1000, maxDelayMs: 10000 }`. The resolver's `retryPolicy` does not apply to an array. An instance is used as it is, with no resolver and no fallback. An empty array throws `Generator "<name>" model array cannot be empty`. A generator with no model of its own and none from a capability throws when built: ``Generator "<name>" requires a model. Set one on the block or via a capability that contributes `model`.``
+**Generator.** A string goes through the app's resolver, so an intent, a plain string and a named route all work. An array becomes a fallback group in array order, retried with a fixed `{ maxAttemptsPerModel: 2, baseDelayMs: 1000, maxDelayMs: 10000 }`. The resolver's `retryPolicy` does not apply to an array. An instance is used as it is, with no resolver and no fallback. An empty array throws `Generator "<name>" model array cannot be empty`. A generator with no model of its own and none from a mixin throws when built: ``Generator "<name>" requires a model. Set one on the block or via a mixin that contributes `model`.``
 
 **An array does not skip unusable models.** Each string is resolved up front, in order. One string whose provider has no key, no package and no gateway throws before any model is called, even if an earlier entry would have answered. An intent's list skips such a string.
 
@@ -191,7 +191,7 @@ export const reply = generator({
 
 A string that does not parse throws the parser's `Invalid model format` at build.
 
-**Capabilities.** A capability that declares `model`, `providerOptions` or `caching` throws when a block that is not a generator uses it: `Capability "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` Among several capabilities the last wins, and the block's own setting wins over any of them.
+**Mixins.** A mixin that declares `model`, `providerOptions` or `caching` throws when a block that is not a generator uses it: `Mixin "<name>" <source> declares model, but the consuming block is a <kind>. model is only valid on generator blocks.` Among several mixins the last wins, and the block's own setting wins over any of them.
 
 ## Fallback and retry
 
@@ -319,7 +319,7 @@ Every generator caches by default. `caching` takes `{ enabled?, breakpoints?, tt
 | `auto` through a Vercel `gateway` instance | `providerOptions.gateway.caching = "auto"` on the request, and the gateway places the breakpoints. No size check. |
 | `auto` on OpenAI, Google and the rest | Nothing is added. Those providers cache on their own. |
 
-Caching never overwrites a `cacheControl` already on that message or a `gateway.caching` already set. `ttl` applies to the Anthropic marker only. A capability preset can set `caching`.
+Caching never overwrites a `cacheControl` already on that message or a `gateway.caching` already set. `ttl` applies to the Anthropic marker only. A mixin preset can set `caching`.
 
 When the provider reports them, a generator's usage carries `cacheCreationInputTokens` (written to the cache) and `cacheReadInputTokens` (read from it). On the trace row they are `modelUsage.cacheCreationTokens` and `cacheReadTokens`.
 

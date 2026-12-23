@@ -109,7 +109,7 @@ It comes down to the sibling's approval: the screens are the same, so reopening 
 | Rename only: workforce projects behind the word *repository* | D1 |
 | A repositories kit now | O1 lists it as a later candidate; one app needs it today |
 | The app's projects flow in `flows:`, as the epic's host example has it | The app kit already holds the app's flows; the flow becomes repositories |
-| Keep `projectSourceCapability` under its name | It names a project to the model and installs project resources. The lab takes FIX-2627's `sourceReadCapability`, its tool body with no project |
+| Keep `projectSourceMixin` under its name | It names a project to the model and installs project resources. The lab takes FIX-2627's `sourceReadMixin`, its tool body with no project |
 | Keep the fake lab beside the in-process host | Two ways to test one screen; the contract test already runs the real host |
 
 ## Open
@@ -164,7 +164,7 @@ fresh agent: this dispatch has no sub-agent tool. One finding folded: the storag
   picker still lists workforce projects until FIX-2594's dialog lands; the open writes the picked
   project's repository on the session, and the run never reads the project. The lab runs no
   project checks; its checks are the host's (`CLAUDE_CODE_STYLE_CHECKS`, as Teammates' are), and
-  `projectSourceCapability` stays until its words leave with the adapter.
+  `projectSourceMixin` stays until its words leave with the adapter.
   The read-once of a session opened on a project before this landed is not built: such a session
   has no repository, and its runs are refused `no-repository` (raised with the owner under BP-030).
 - **Amended 2026-11-15, owner decisions after the first two implementation PRs:**

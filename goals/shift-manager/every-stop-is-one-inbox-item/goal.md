@@ -38,15 +38,15 @@
 
 **Run:** `pnpm tsx --tsconfig goals/tsconfig.json goals/shift-manager/every-stop-is-one-inbox-item/run.mts`, with a key serving `openai/gpt-6-luna` and Claude Code signed in (`ANTHROPIC_API_KEY`). `GOAL_LEGS=a,b,c,d,j1,j2,j3,nc` runs some legs (b answers a's stops; `nc` alone needs neither). On demand only, never a CI gate.
 
-**Controls:** scratch patches applied as the code under test loads (`goals/lib/module-patch.mts`), in the goal and in every Lab it serves, printed by the run, and refused when they never reached the code. Run with `GOAL_HARNESS=stub`.
+**Controls:** scratch patches applied as the code under test loads (`goals/lib/module-patch.mts`), in the goal and in every Lab it serves, printed by the run, and refused when they never reached the code. Run with `GOAL_HARNESS=stub`. `--list` prints each, the legs it runs and what it must fail; it holds only when nothing else goes red.
 
-- `GOAL_CONTROL=public-resume` (FIX-2129's): the Inbox answers a suspension through the public resume route. Must fail **`b:approval-same-attempt`**.
-- `GOAL_CONTROL=new-attempt` (FIX-2132's): an answered coding question starts a new attempt. Must fail **`b:coding-same-attempt`**.
+- `GOAL_CONTROL=public-resume` (FIX-2129's): the Inbox answers a suspension through the public resume route. Must fail **`b:approval-same-attempt`**; `b:review-same-attempt` and `b:input-same-attempt` go red with it, since the review and the input are suspensions answered the same way.
+- `GOAL_CONTROL=new-attempt` (FIX-2132's): an answered coding question starts a new attempt. Must fail **`b:coding-same-attempt`**; `b:midway-same-attempt` goes red with it, since the asker's answered question owes a turn the same way.
 - `GOAL_CONTROL=cancel-keeps-item`: the cancel is written, but neither the suspension nor the row's holds are resolved. Must fail **`c:item-closes`** and **`c:held-cancel-closes-questions`**.
 - `GOAL_CONTROL=steer-ignores-mark`: steer admission ignores the row's open hold. Must fail **`d:no-request-beside`**.
-- `GOAL_CONTROL=no-question-message` (FIX-2241's): Workforce's fill of `orchestration.midwayQuestionAsked` sends nothing. Must fail **`j1:filer-hears`** and **`j1b:coder-heard`**.
+- `GOAL_CONTROL=no-question-message` (FIX-2241's): Workforce's fill of `orchestration.midwayQuestionAsked` sends nothing. Must fail **`j1:filer-hears`** and **`j1b:coder-heard`** (which reads under leg j1, `j1:j1b:coder-heard`); `j1:filer-calls` goes red with them, since a filer never told the question never answers it.
 - `GOAL_CONTROL=default-deadline` (FIX-2129's): a stop with no deadline gets one anyway. Must fail **`a:no-deadline-waits`**.
-- `GOAL_CONTROL=session-only` (FIX-2774's): the inbox view drops every ask with no conversation (no session, or a one-off one). Must fail **`nc:listed`**.
+- `GOAL_CONTROL=session-only` (FIX-2774's): the inbox view drops every ask with no conversation (no session, or a one-off one). Must fail **`nc:listed`**; `nc:no-reply` and `nc:answer-resumes` go red with it, since with nothing listed there is no reply box and no Approve.
 - `GOAL_CONTROL=wrapper-kill` (FIX-2407's): j3's crash signals only the spawned `tsx` wrapper, and the server under it keeps running on the store. Must fail **`j3:crashed`**.
 
 ## Verdict log

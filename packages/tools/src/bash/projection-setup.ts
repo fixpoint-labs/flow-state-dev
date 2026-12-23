@@ -14,7 +14,7 @@
  * `@flow-state-dev/tools/bash`, and it is not part of the package's public
  * API — these are `export`ed only so the two entry points in this directory
  * can share them. The public surface stays `createBashTool`,
- * `createBashBlocks` and `createBashCapability`.
+ * `createBashBlocks` and `createBashMixin`.
  */
 import path from "node:path";
 import { projectionSession } from "@flow-state-dev/workspace";
@@ -53,7 +53,7 @@ import type { Sandbox } from "./types";
 export type MountSkip = CollectionMountSkip | "scratch";
 
 /**
- * The bash mount rule, shared by the bash blocks, the capability's prompt and
+ * The bash mount rule, shared by the bash blocks, the mixin's prompt and
  * `createBashTool`: workspace's {@link mountsOf}, less a collection at `tmp/`,
  * whose entries the first flush would delete (`onSkip` hears why).
  */
@@ -95,7 +95,7 @@ export async function seedWorkspaceMarkers(
  * A projection over a sandbox, with `createState` threaded onto every mount.
  *
  * `createState` has always been handed the workspace-relative path rather than
- * the collection key — the bash capability's default reads a title off its
+ * the collection key — the bash mixin's default reads a title off its
  * basename — so it is rebuilt from the prefix here rather than passing the key.
  */
 export function createBashProjection(

@@ -15,8 +15,8 @@ Improvement · `workforce` · small · 1 PR · no epic (follows [FIX-1529](https
 | **reads the seat-hire source** | A comment says the engine's pinned register "is FIX-1529", still to come | The comment is gone. FIX-1529 shipped |
 
 Both copies came from FIX-1529, added 37 minutes apart (`8f4387f2e`, `14f746b65`). FIX-1500
-PR-A (`02120a2ce`) then moved one into the hire blocks. The issue names the capability module;
-the copy now lives with the blocks, and the capability re-exports it.
+PR-A (`02120a2ce`) then moved one into the hire blocks. The issue names the mixin module;
+the copy now lives with the blocks, and the mixin re-exports it.
 
 ## What changes
 

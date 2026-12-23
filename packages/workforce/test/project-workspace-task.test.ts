@@ -3,16 +3,13 @@
  * handed over, on the real engine: where the run's project comes from, in
  * order.
  *
- * 1. The workstream the task was filed from (the session's
- *    `filingWorkstreamId`; its own tests are in
- *    `project-workspace-workstream.test.ts`).
- * 2. The project the task was filed from: a project conversation's
- *    `projectId`, which the hand-over copies onto the task session as its
- *    readonly `filingProjectId`.
- * 3. The project the task names in `input.project`, by visibility and id,
+ * 1. The project the task was filed from: the project its conversation
+ *    works in (`setWorkProject`'s `workProjectId`), which the hand-over
+ *    copies onto the task session as its readonly `filingProjectId`.
+ * 2. The project the task names in `input.project`, by visibility and id,
  *    read off the row the run holds, with membership checked against the
  *    run's own user, never anything in the task.
- * 4. With none of these, `no-project`, saying to set the conversation's
+ * 3. With none of these, `no-project`, saying to set the conversation's
  *    project and file again. A flow that needs a project refuses such a task
  *    at filing first (FIX-2333); this is the backstop.
  *
@@ -27,29 +24,18 @@ import type { RunSource, RunSourceAnswer } from "@flow-state-dev/workspace";
 import { mockGenerator } from "@flow-state-dev/testing";
 import { z } from "zod";
 import { createWorkforceClient } from "../src/browser";
-import {
-  COORDINATOR_FLOW,
-  defineCoordinatorFlow,
-  defineProjectBlocks,
-  defineSessionBoard,
-  defineWorkstreamBlocks,
-  projectWorkspace,
-  projectWorkspaceCapability,
-  type ProjectCheckout,
-  workerConfigSchema,
-  workstreamOpenedEntry
-} from "../src/index";
+import { COORDINATOR_FLOW, defineCoordinatorFlow, runProjectLookup, workerConfigSchema } from "../src/index";
+import { defineProjectBlocks, projectWorkspace, projectWorkspaceMixin, type ProjectCheckout } from "@flow-state-dev/projects";
 import { claimedTask } from "../src/conversation-board/held-task";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
 import { taskInputSchema } from "../src/task-input/declaration";
 import type { WorkerManifest } from "../src/manifest";
-import { PROJECT_ENTRY_RESOURCES } from "../src/projects/project-address";
 import type { WorkerInstallation } from "../src/workers/installation";
-import { checkoutFor } from "../src/projects/project-workspace";
 import { bootProjectsHost, ORG, OTHER_ORG, type Caller } from "./projects-harness";
 
 const doorInput = z.object({ message: z.string() });
-const PROJECT_COORDINATOR = "pc";
+/** The coordinator a user sets a project on, as any conversation can be. */
+const PROJECT_LEAD = "planner";
 
 /** A plain view of an answer: the collection ref does not cross the action boundary. */
 function view(answer: RunSourceAnswer) {
@@ -64,25 +50,6 @@ function view(answer: RunSourceAnswer) {
   };
 }
 
-/** The filer's flow: it leads workstreams, links to a project as its coordinator, and files for its delegates. */
-function filerFlow(installation: WorkerInstallation) {
-  const board = defineSessionBoard({ installation, flowKind: "filer" });
-  const door = handler({
-    name: "filer-run",
-    inputSchema: doorInput,
-    resources: { ...installation.resources },
-    execute: async (_input, ctx) => (await installation.resolveWorker(ctx, "filer")).id
-  });
-  return defineFlow({
-    kind: "filer",
-    configSchema: workerConfigSchema(),
-    session: { ...installation.session(board.sessionStateShape), serverOwned: [...board.serverOwned] },
-    resources: { ...installation.resources, ...board.resources, ...PROJECT_ENTRY_RESOURCES },
-    actions: { respond: { block: door, userMessage: (i: { message: string }) => i.message }, ...board.actions },
-    internal: { actions: { ...board.entries(door), onWorkstreamOpened: workstreamOpenedEntry() } }
-  } as never);
-}
-
 /** One run of a delegate's task: its session's state, the held row's `input`, and what the source answered. */
 type Asked = { state: Record<string, unknown>; input: unknown; answer: unknown };
 
@@ -91,7 +58,7 @@ function takerFlow(installation: WorkerInstallation, asked: Asked[], source: Run
   const turn = handler({
     name: "taker-turn",
     inputSchema: doorInput,
-    uses: [projectWorkspaceCapability],
+    uses: [projectWorkspaceMixin(runProjectLookup)],
     resources: { ...installation.resources },
     execute: async (_input, ctx) => {
       await installation.resolveWorker(ctx, "taker");
@@ -109,7 +76,7 @@ function takerFlow(installation: WorkerInstallation, asked: Asked[], source: Run
     // A flow whose tasks work in a project's files says so on its work entry (FIX-2894).
     task: {
       actions: {
-        work: workerTaskEntry({
+        onTaskReceived: workerTaskEntry({
           name: "taker-task",
           turn,
           ...(project === undefined ? {} : { inputSchema: taskInputSchema(z.record(z.string(), z.unknown()), { project }) })
@@ -120,7 +87,7 @@ function takerFlow(installation: WorkerInstallation, asked: Asked[], source: Run
 }
 
 const standardWorkers: WorkerManifest[] = [
-  { id: PROJECT_COORDINATOR, declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
+  { id: PROJECT_LEAD, declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
   { id: "chief", declared: { flow: COORDINATOR_FLOW, delegates: ["eng.taker"] }, body: "", skills: [] },
   { id: "eng.taker", declared: { flow: "taker", description: "Takes tasks." }, body: "", skills: [] }
 ];
@@ -128,19 +95,13 @@ const standardWorkers: WorkerManifest[] = [
 /** Boot the host. `checkouts` is handed to `projectWorkspace()`, the source every delegate's turn asks. */
 async function boot(options: { checkouts?: readonly ProjectCheckout[]; project?: "required"; source?: RunSource } = {}) {
   const asked: Asked[] = [];
-  const source = options.source ?? (options.checkouts === undefined ? projectWorkspace() : projectWorkspace({ checkouts: options.checkouts }));
+  const source = options.source ?? (options.checkouts === undefined ? projectWorkspace(runProjectLookup) : projectWorkspace(runProjectLookup, { checkouts: options.checkouts }));
   const projects = defineProjectBlocks();
   const judgment = mockGenerator({ script: [{ when: () => true, then: { text: "Noted." } }] });
-  const filerRef = { kind: "filer", internal: { actions: { onWorkstreamOpened: {} } } };
   const h = await bootProjectsHost({
     standardWorkers,
-    projectCoordinator: PROJECT_COORDINATOR,
-    lab: (installation) => ({
-      ...projects.actions,
-      ...defineWorkstreamBlocks({ installation, leadFlows: [filerRef] }).actions
-    }),
+    lab: () => ({ ...projects.actions }),
     flows: (installation) => ({
-      filer: { flow: filerFlow(installation), roles: ["manager"] },
       taker: { roles: ["contributor"], flow: takerFlow(installation, asked, source, options.project) },
       [COORDINATOR_FLOW]: defineCoordinatorFlow({ installation, routeModel: "typesafe-ai/jev" })
     }),
@@ -158,18 +119,15 @@ async function boot(options: { checkouts?: readonly ProjectCheckout[]; project?:
   };
   const createProject = async (user: string, input: Record<string, unknown>, org: Caller = ORG) =>
     h.ok(user, "lab", await lab(user, org), "createProject", input, org);
-  /** `user`'s project conversation for `project`. */
-  const projectConversation = async (user: string, project: { visibility: "shared" | "private"; id: string }, org: Caller = ORG) =>
-    (await createWorkforceClient(createClient({ userId: user, fetcher: h.fetcherFor(user, org) })).ensureWorkerSession({ worker: PROJECT_COORDINATOR, projectId: project })).id;
+  /** A new conversation of `user`'s, set to work in `project`. */
+  const projectConversation = async (user: string, project: { visibility: "shared" | "private"; id: string }, org: Caller = ORG) => {
+    const client = createWorkforceClient(createClient({ userId: user, fetcher: h.fetcherFor(user, org) }));
+    const session = await client.startSession(PROJECT_LEAD);
+    await client.setWorkProject(PROJECT_LEAD, project, { sessionId: session.id });
+    return session.id;
+  };
   /** `user`'s conversation with no project. */
   const plainConversation = (user: string, org: Caller = ORG) => h.openSession(user, COORDINATOR_FLOW, { workerId: "chief" }, org);
-  /** `user` opens workstream `id` in `project`, led by a filer of theirs, and returns its session. */
-  const workstreamConversation = async (user: string, project: { visibility: "shared" | "private"; id: string }, id: string) => {
-    const roster = await h.openSession(user, "workforce-roster");
-    await h.ok(user, "workforce-roster", roster, "hire", { id: `${user}-filer`, flow: "filer", settings: { delegates: ["eng.taker"] } });
-    const opened = (await h.ok(user, "lab", await lab(user), "openWorkstream", { project, id, title: id, lead: `${user}-filer` })) as any;
-    return opened.workstream.sessionId as string;
-  };
   /** File a task for the taker from `session`, and wait for its run. */
   const file = async (user: string, session: string, input: Record<string, unknown> = {}, flow = COORDINATOR_FLOW, org: Caller = ORG) => {
     const filed = (await h.ok(user, flow, session, "createTask_tasks", { goal: "Look at the repo", assignee: "eng.taker", ...input }, org)) as any;
@@ -178,7 +136,7 @@ async function boot(options: { checkouts?: readonly ProjectCheckout[]; project?:
     expect(asked).toHaveLength(1);
     return asked[0]!;
   };
-  return { ...h, asked, judgment, settled, createProject, projectConversation, plainConversation, workstreamConversation, file };
+  return { ...h, asked, judgment, settled, createProject, projectConversation, plainConversation, file };
 }
 
 const storefront = { visibility: "shared" as const, id: "storefront" };
@@ -200,8 +158,8 @@ describe("the project a task is filed from", () => {
   });
 });
 
-// A workstream's lead guessed a project id because nothing named its own; the
-// task tools name it, from the session's server-written fields.
+// A filer guessed a project id because nothing named its own; the task tools
+// name it, from the session's server-written fields.
 describe("the project a filer is told", () => {
   it("is the project conversation's, in its task tools' context, and a conversation with none is told none", async () => {
     const h = await boot();
@@ -283,28 +241,6 @@ describe("projectWorkspace for a task a conversation filed", () => {
     expect(run.input).toEqual({ project: storefront });
   });
 
-  // The EM leading a Storefront workstream filed its coder's tasks
-  // naming a project it guessed (the user's id), and every run was refused
-  // `other-project`. The project comes from the workstream, never the model.
-  it("works in the workstream's project when its lead names a guessed one, and the row names the workstream's (BR-9)", async () => {
-    const h = await boot();
-    await h.createProject("alice", { id: "storefront", title: "Storefront", repository: STOREFRONT_REPO });
-    const session = await h.workstreamConversation("alice", storefront, "cart-enhancements");
-    const guessed = { issue: "save-for-later-button", phase: "implement", project: { visibility: "shared", id: "u_devforce_lab" } };
-    const run = await h.file("alice", session, { input: guessed }, "filer");
-    expect(run.answer).toEqual({ kind: "repo", repo: STOREFRONT_REPO, projectId: "storefront" });
-    expect(run.input).toEqual({ ...guessed, project: storefront });
-  });
-
-  it("works in the workstream's project when its lead names another the owner is on (BR-9)", async () => {
-    const h = await boot();
-    await h.createProject("alice", { id: "storefront", title: "Storefront", repository: STOREFRONT_REPO });
-    await h.createProject("alice", { id: "billing", title: "Billing" });
-    const session = await h.workstreamConversation("alice", storefront, "checkout");
-    const run = await h.file("alice", session, { input: { project: { visibility: "shared", id: "billing" } } }, "filer");
-    expect(run.answer).toEqual({ kind: "repo", repo: STOREFRONT_REPO, projectId: "storefront" });
-  });
-
   it("works in the one named by visibility and id when a private and a shared project share an id, and refuses an id alone (BR-9a)", async () => {
     const h = await boot();
     await h.createProject("bob", { id: "storefront", title: "The org's", repository: STOREFRONT_REPO, members: ["alice"] });
@@ -361,13 +297,6 @@ describe("a task for a flow that needs a project", () => {
     const { filed } = await fileFrom(h, await h.plainConversation("alice"), { input: { project: storefront } });
     expect(filed).toMatchObject({ ok: true });
     expect(h.asked.map((run) => run.answer)).toEqual([{ kind: "repo", repo: STOREFRONT_REPO, projectId: "storefront" }]);
-  });
-
-  it("files from a workstream's conversation, which works in the workstream's project", async () => {
-    const h = await boot({ project: "required" });
-    await h.createProject("alice", { id: "storefront", title: "Storefront", repository: STOREFRONT_REPO });
-    const run = await h.file("alice", await h.workstreamConversation("alice", storefront, "checkout"), {}, "filer");
-    expect(run.answer).toEqual({ kind: "repo", repo: STOREFRONT_REPO, projectId: "storefront" });
   });
 
   // A host whose runs always work in one fixed repository has somewhere to work for every task, so its
@@ -451,15 +380,6 @@ describe("projectWorkspace with checkouts: a shared project's runs in a checkout
     expect(run.answer).toEqual(onRemote);
   });
 
-  it("maps a run whose session names no organization to nothing (BR-21)", () => {
-    // The engine refuses a session with no verified organization at its door,
-    // so this is the match itself, on the principal the source reads.
-    const row = { id: "fsd", repository: FSD_REMOTE };
-    expect(checkoutFor(checkouts, "shared", row, { orgId: ORG })).toMatchObject({ checkout: CHECKOUT });
-    expect(checkoutFor(checkouts, "shared", row, {})).toBeUndefined();
-    expect(checkoutFor(checkouts, "shared", row, { tenantId: "t1" })).toBeUndefined();
-  });
-
   it("matches a tenant exactly: named only in that tenant, unnamed only with none (BR-1, BR-21)", async () => {
     const T1 = { org: ORG, tenant: "t1" };
     const T2 = { org: ORG, tenant: "t2" };
@@ -497,18 +417,18 @@ describe("projectWorkspace with checkouts: a shared project's runs in a checkout
 
   it("refuses a mapping it can't honour when it is built, naming the entry (BR-6)", () => {
     const entry = { remote: FSD_REMOTE, checkout: CHECKOUT, projects: [{ orgId: ORG, id: "fsd" }] };
-    expect(() => projectWorkspace({ checkouts: [{ ...entry, checkout: "fsd" }] })).toThrow(/checkouts\[0\].*absolute/);
-    expect(() => projectWorkspace({ checkouts: [{ ...entry, remote: "/srv/git/fsd" }] })).toThrow(/checkouts\[0\].*path, not a remote/);
-    expect(() => projectWorkspace({ checkouts: [{ ...entry, remote: "https://me:token@github.com/acme/fsd.git" }] })).toThrow(
+    expect(() => projectWorkspace(runProjectLookup, { checkouts: [{ ...entry, checkout: "fsd" }] })).toThrow(/checkouts\[0\].*absolute/);
+    expect(() => projectWorkspace(runProjectLookup, { checkouts: [{ ...entry, remote: "/srv/git/fsd" }] })).toThrow(/checkouts\[0\].*path, not a remote/);
+    expect(() => projectWorkspace(runProjectLookup, { checkouts: [{ ...entry, remote: "https://me:token@github.com/acme/fsd.git" }] })).toThrow(
       /checkouts\[0\].*credential/
     );
-    expect(() => projectWorkspace({ checkouts: [entry, { ...entry, checkout: "/elsewhere/fsd" }] })).toThrow(
+    expect(() => projectWorkspace(runProjectLookup, { checkouts: [entry, { ...entry, checkout: "/elsewhere/fsd" }] })).toThrow(
       /checkouts\[1\].*"fsd".*"acme".*already/
     );
-    expect(() => projectWorkspace({ checkouts: [{ ...entry, projects: [{ orgId: ORG, id: "fsd" }, { orgId: ORG, id: "fsd" }] }] })).toThrow(/already/);
+    expect(() => projectWorkspace(runProjectLookup, { checkouts: [{ ...entry, projects: [{ orgId: ORG, id: "fsd" }, { orgId: ORG, id: "fsd" }] }] })).toThrow(/already/);
     // The same id in another organization, or another tenant, is another project.
     expect(() =>
-      projectWorkspace({
+      projectWorkspace(runProjectLookup, {
         checkouts: [{ ...entry, projects: [{ orgId: ORG, id: "fsd" }, { orgId: OTHER_ORG, id: "fsd" }, { orgId: ORG, id: "fsd", tenantId: "t1" }] }]
       })
     ).not.toThrow();

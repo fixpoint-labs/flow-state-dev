@@ -29,7 +29,7 @@
  * address; it reads the page, the tree on disk, and the store through the
  * Lab's routes.
  *
- * Controls:
+ * Controls (`--list` prints them; on the goal DSL as one `.it`):
  *   GOAL_CONTROL=no-page-config   the installed `@flow-state-dev/node` writes
  *                                 nothing into the pages it serves.
  *                                 Must fail a:Open trace opens the Lab's
@@ -44,16 +44,15 @@
  * and its tree under `workforce/`, importing only installed packages.
  */
 import { freePort, startHost, type Host } from "../../lib/server.mts";
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import type { Page } from "playwright";
 import { sessionIdOfFiling } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, intentFreeEnv, readTree, repoPath } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
+import { installedNotLinked, installPackedRelease } from "../../lib/packed-install.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (!["", "no-page-config", "no-watch"].includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL=${CONTROL}`);
 
 /** The held-out Lab: the run-lab unless `GOAL_LAB` names another. */
 const LAB = resolve(process.env.GOAL_LAB ?? repoPath("packages", "shift-manager", "test", "fixtures", "run-lab"));
@@ -65,43 +64,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const sorted = (values: Iterable<string>) => [...values].sort();
 const same = (a: Iterable<string>, b: Iterable<string>) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
-function sh(cmd: string, args: string[], cwd: string): string {
-  const result = spawnSync(cmd, args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  if (result.status !== 0) throw new Error(`${cmd} ${args.join(" ")} failed (${result.status}):\n${`${result.stderr}${result.stdout}`.slice(-2000)}`);
-  return result.stdout;
-}
-
 // ---- the install ---------------------------------------------------------------
 
 /** Build what a release ships, pack every publishable package, and npm-install the tarballs into an empty project. */
 function install(): { project: string; packed: string[] } {
-  sh("pnpm", ["release:build"], REPO_ROOT);
-  const tarballs = join(SCRATCH, "tarballs");
-  const packed: string[] = [];
-  for (const dir of readdirSync(join(REPO_ROOT, "packages"))) {
-    const manifest = join(REPO_ROOT, "packages", dir, "package.json");
-    if (!existsSync(manifest) || (JSON.parse(readFileSync(manifest, "utf8")) as { private?: boolean }).private === true) continue;
-    sh("pnpm", ["--dir", join(REPO_ROOT, "packages", dir), "pack", "--pack-destination", tarballs], REPO_ROOT);
-    packed.push(dir);
-  }
-  if (!packed.includes("shift-manager")) throw new Error("there is no shift-manager package to install: packages/shift-manager is missing or private");
-  const project = join(SCRATCH, "project");
-  sh("mkdir", ["-p", project], SCRATCH);
-  writeFileSync(join(project, "package.json"), JSON.stringify({ name: "my-lab", private: true, type: "module" }, null, 2));
-  const files = readdirSync(tarballs).map((f) => join(tarballs, f));
-  sh("npm", ["install", "--no-audit", "--no-fund", "--loglevel=error", ...files, "zod@^3.25.0"], project);
-  return { project, packed };
-}
-
-/** Anti-game: every installed `@flow-state-dev/*` package is a real directory inside the project. */
-function installedNotLinked(project: string): string[] {
-  const scope = join(project, "node_modules", "@flow-state-dev");
-  const problems: string[] = [];
-  for (const name of readdirSync(scope)) {
-    const path = join(scope, name);
-    if (lstatSync(path).isSymbolicLink() || !realpathSync(path).startsWith(realpathSync(project) + sep)) problems.push(`@flow-state-dev/${name} is linked from ${realpathSync(path)}`);
-  }
-  return problems;
+  const installed = installPackedRelease(SCRATCH, ["zod@^3.25.0"]);
+  if (!installed.packed.includes("shift-manager")) throw new Error("there is no shift-manager package to install: packages/shift-manager is missing or private");
+  return installed;
 }
 
 /** Anti-game: the Lab's modules import nothing outside the Lab's folder. */
@@ -182,9 +151,12 @@ async function waitForKind(page: Page, workerId: string, kind: string, ms: numbe
 
 // ---- the check ------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it runs from an install", { model: "n/a" })
+  // TEAMS still draws: the page's reads work without the config.
+  .control("no-page-config", { mustFail: ["a:Open trace opens the Lab's session", "b:the change shows"] })
+  .control("no-watch", { mustFail: ["b:the change shows"] })
+  .it("someone outside this repository installs Shift Manager, opens their Lab with one command, and sees a saved change", async ({ control: CONTROL, fail: failed, evidence: said }) => {
   const evidence: string[] = [];
-  const failed = (assertion: string, detail: string) => failures.push(`${assertion}: ${detail}`);
 
   const { project, packed } = install();
   const antiGame = [...installedNotLinked(project), ...labStaysInside(LAB)];
@@ -281,8 +253,9 @@ await runGoal(async (failures) => {
     await Promise.race([served.exited, sleep(10_000)]);
   }
 
-  return { failures, evidence: evidence.join("; ") };
-});
+  said(evidence.join("; "));
+  })
+  .run();
 
 /** The `WORKER.md` of `workerId` (`<team>.<name>`) under a tree's `teams/<team>/workers/<name>/`. */
 function findWorkerFile(tree: string, workerId: string): string {

@@ -18,11 +18,11 @@
  *
  * Dispatch is CAS-safe: `collection.claim` scans and flips in one mutator pass.
  */
-import { handler, sequencer, defineCapability, utility } from "@flow-state-dev/core";
+import { handler, sequencer, defineMixin, utility } from "@flow-state-dev/core";
 import { z } from "zod";
 import { whenBoardClaimable } from "./predicates";
 import type { BoardQuiescenceOptions } from "./quiescence";
-import type { DefinedCapability, SequencerDefinition } from "@flow-state-dev/core";
+import type { DefinedMixin, SequencerDefinition } from "@flow-state-dev/core";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import type {
   BlockContext,
@@ -57,11 +57,11 @@ import {
   withLeaseRenewalScope,
 } from "../tasks/lease-renewal-scope";
 import {
-  createTaskBoardCapability,
+  createTaskBoardMixin,
   type TaskBoardAccessor,
-  type TaskBoardCapabilityAccessor,
+  type TaskBoardMixinAccessor,
   type TaskBoardReach,
-} from "./capability";
+} from "./mixin";
 import { resolveResourceTaskCollection } from "./resolve-resource";
 
 import {
@@ -82,7 +82,7 @@ import {
   createRecordError,
 } from "./blocks/record-result";
 import { createRaiseRecorderFailures } from "./blocks/raise-recorder-failures";
-import { createCheckBoard } from "./blocks/check-board";
+import { createCheckTaskBoard } from "./blocks/check-board";
 import {
   createBoardMetaActive,
   createBoardMetaCompleted,
@@ -156,11 +156,11 @@ export {
   type TaskBoardAcrossSessionsPage,
   type TaskBoardAcrossSessionsWhere,
   type TaskBoardCurrentTask,
-  type TaskBoardCapabilityAccessor,
+  type TaskBoardMixinAccessor,
   type TaskBoardReach,
   type TaskBoardSessionReach,
   type TaskBoardSessionTarget,
-} from "./capability";
+} from "./mixin";
 export { currentWorkerClaim, type WorkerClaimReader } from "./flow-policy-wiring";
 // The wait on a task, under `getTask({ wait })` and a plan board's drain on a row it handed
 // over, and whether this host can hold one. Node-only.
@@ -193,8 +193,8 @@ export type { MidwayAsk, TaskEndRules, TaskRequestAdmissionOptions } from "./tas
 // A durable board's task tools as flow actions, exported where a board's author looks for them.
 export {
   taskToolActions,
-  type TaskToolActionsBoard,
-} from "../skills/task-tools-capability";
+  type TaskToolActionsTaskBoard,
+} from "../skills/task-tools-mixin";
 
 // ---------------------------------------------------------------------------
 // Public config / handle
@@ -202,7 +202,7 @@ export {
 
 /**
  * Request-scoped collection spec, the default backing: tasks on `ctx.request`, so they survive
- * re-entry of `board.drain` and adds from sibling or outer steps before the drain. Its capability
+ * re-entry of `board.drain` and adds from sibling or outer steps before the drain. Its mixin
  * reaches the collection from any block in the request. `collectionId` defaults to the board name.
  */
 export interface TaskBoardRequestCollectionSpec {
@@ -287,7 +287,7 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
   concurrency?: number;
 
   /**
-   * Maximum tasks added while others are `pending` (default 100; `null` unbounded), checked at
+   * Maximum tasks added while others are `queued` (default 100; `null` unbounded), checked at
    * creation, so it bounds one fan-out burst. Only when the board builds its own collection;
    * passing it with a supplied `collection` is a construction error.
    *
@@ -305,7 +305,7 @@ export interface TaskBoardConfig<TInput = unknown, TOutput = unknown> {
 
   /**
    * Cumulative failure retries across every task (default 50; `null` unbounded; `0` never
-   * retries). At the bound a failing task settles `errored` and the board reports
+   * retries). At the bound a failing task settles `failed` and the board reports
    * `retry-budget-exhausted`. `unblock` and `reclaim` don't count. See `tasks/collection/task-caps.ts`.
    */
   maxTotalRetries?: number | null;
@@ -370,12 +370,12 @@ export interface TaskBoardHandle<
   /** Stable identifier for the collection — matches `data.collectionId` on emitted `task-change` items. */
   collectionId: string;
   /**
-   * The board's tasks at `ctx.cap.<name>` (`ctx.cap.<name>.createTask(...)`, `.tasks()` for the
+   * The board's tasks at `ctx.fns.<name>` (`ctx.fns.<name>.createTask(...)`, `.tasks()` for the
    * ref), typed by the board's `TInput` / `TOutput` and name literal. A durable session-scoped board
    * also has `.at({ session })` and `.acrossSessions()`. On the sequencer backing it throws outside
    * the board's subtree.
    */
-  capability: DefinedCapability<TName, TaskBoardAccessor<TInput, TOutput, TReach>>;
+  mixin: DefinedMixin<TName, TaskBoardAccessor<TInput, TOutput, TReach>>;
   /** The board's backing, so a consumer like `goalSeekLoop` can reject one at construction. */
   backing: TaskBoardBacking;
   /** The board's mode; a consumer needing every row ended when the drain returns refuses `"delegation"`. */
@@ -391,7 +391,7 @@ export interface TaskBoardHandle<
   hasIdlessInitialTasks: boolean;
   /**
    * The resolved creation caps (empty when the caller supplied the collection). A writer resolving
-   * this board's collection outside `collectionFactory` / `capability` must pass these, or it
+   * this board's collection outside `collectionFactory` / `mixin` must pass these, or it
    * writes past the bounds (see `maxEnqueuedTasks`).
    */
   caps: TaskCapOptions;
@@ -408,7 +408,7 @@ export function taskBoard<
   const TName extends string = string,
   TCollection extends TaskBoardConfig<TInput, TOutput>["collection"] = TaskBoardConfig<TInput, TOutput>["collection"],
 >(
-  // `& { name: TName }` captures the name literal so `capability` is keyed by it on `ctx.cap`, and
+  // `& { name: TName }` captures the name literal so `mixin` is keyed by it on `ctx.fns`, and
   // `TCollection` captures the collection's scope so only a session-scoped board gets the reach.
   // TypeScript infers no type argument once any is written explicitly.
   config: TaskBoardConfig<TInput, TOutput> & { name: TName; collection?: TCollection }
@@ -488,7 +488,7 @@ export function taskBoard<
   const {
     collectionFactory,
     collectionId,
-    capability,
+    mixin,
     backing,
     collectionDeclaration,
     collectionInSession,
@@ -713,7 +713,7 @@ export function taskBoard<
 
   // The exit question's options, one object for the exit check and the wake test.
   const quiescence: BoardQuiescenceOptions = { onIdle, shouldExit, ...(runsElsewhere !== undefined ? { runsElsewhere } : {}) };
-  const checkBoard = createCheckBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
+  const checkBoard = createCheckTaskBoard({ name: `${name}-worker-check-board`, collection: collectionFactory, ...quiescence });
 
   // Worker body: the worker block runs directly. Its own state holds `currentClaim`, stamped by
   // the leading `.tap()`, so both recorders read the same per-iteration claim.
@@ -878,11 +878,11 @@ export function taskBoard<
   }
 
   // `resolveCollectionBinding` maps the backing onto every downstream wiring, so `uses:
-  // [board.capability]` gets a typed accessor regardless of backing.
+  // [board.mixin]` gets a typed accessor regardless of backing.
   const handle: TaskBoardHandle<TInput, TOutput, TName, TaskBoardReach<TCollection>> = {
     drain,
     collectionId,
-    capability,
+    mixin,
     backing,
     mode,
     ...(boardId !== undefined ? { boardId } : {}),
@@ -966,14 +966,14 @@ function resolveBoardCaps(
 
 /**
  * Everything that depends on the backing: the collection factory, `collectionId`, the accessor
- * capability, and (durable only) the drain's extra `uses`.
+ * mixin, and (durable only) the drain's extra `uses`.
  */
 interface CollectionBinding<TInput, TOutput, TName extends string, TReach extends boolean> {
   collectionFactory: (
     ctx: BlockContext
   ) => Promise<TaskCollectionRef<TInput, TOutput>>;
   collectionId: string;
-  capability: DefinedCapability<
+  mixin: DefinedMixin<
     TName,
     TaskBoardAccessor<TInput, TOutput, TReach>
   >;
@@ -989,19 +989,19 @@ interface CollectionBinding<TInput, TOutput, TName extends string, TReach extend
     ctx: BlockContext,
     session: string
   ) => Promise<TaskCollectionRef<TInput, TOutput>>;
-  drainUses?: readonly DefinedCapability[];
+  drainUses?: readonly DefinedMixin[];
 }
 
 /**
  * Map the `collection` config onto every backing-dependent wiring:
  *
  * - omitted / request spec (default): state backing on the request; reachable from any block.
- * - `DefinedTaskCollection`: resource backing, registered by an internal capability on both
- *   `board.capability`'s and the drain's `uses`.
+ * - `DefinedTaskCollection`: resource backing, registered by an internal mixin on both
+ *   `board.mixin`'s and the drain's `uses`.
  * - sequencer spec: state backing on `ctx.getTarget(boardName)` (or `ctx.sequencer` for the seed).
  * - factory: passed through.
  *
- * `caps` apply only where the board constructs the collection, on both factory and capability.
+ * `caps` apply only where the board constructs the collection, on both factory and mixin.
  */
 function resolveCollectionBinding<
   TInput,
@@ -1021,7 +1021,7 @@ function resolveCollectionBinding<
       collectionFactory: (ctx) => Promise.resolve(userFactory(ctx)),
       collectionId,
       backing: "factory",
-      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
+      mixin: createTaskBoardMixin<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "factory",
         boardName,
         collectionId,
@@ -1035,8 +1035,8 @@ function resolveCollectionBinding<
     const definedCollection = collectionConfig;
     const resourceKey = definedCollection.__taskCollection.id;
     const collectionId = resourceKey;
-    // Named apart from the public board cap so the two never collide in `flattenCapabilities`.
-    const resourceCapability = defineCapability({
+    // Named apart from the public board cap so the two never collide in `flattenMixins`.
+    const resourceMixin = defineMixin({
       name: `${boardName}__taskCollection`,
       resources: taskLedgerResources(definedCollection),
     });
@@ -1064,15 +1064,15 @@ function resolveCollectionBinding<
               }),
           }
         : {}),
-      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
+      mixin: createTaskBoardMixin<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "resource",
         boardName,
         collectionId,
         resourceKey,
-        resourceCapability,
+        resourceMixin,
         ledger: definedCollection,
       }),
-      drainUses: [resourceCapability],
+      drainUses: [resourceMixin],
     };
   }
 
@@ -1080,7 +1080,7 @@ function resolveCollectionBinding<
   if (collectionConfig !== undefined && collectionConfig.backing === "sequencer") {
     const { collectionId, stateKey } = collectionConfig;
     // The `ctx.sequencer` fallback is the drain's only (its seed handler runs under the board
-    // sequencer). The capability accessor uses `getTarget` only, so a sibling can't write to the
+    // sequencer). The mixin accessor uses `getTarget` only, so a sibling can't write to the
     // wrong state.
     const collectionFactory = (ctx: BlockContext) => {
       const target = ctx.getTarget<Record<string, unknown>>(boardName);
@@ -1105,7 +1105,7 @@ function resolveCollectionBinding<
       collectionFactory,
       collectionId,
       backing: "sequencer",
-      capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
+      mixin: createTaskBoardMixin<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
         backing: "sequencer",
         boardName,
         collectionId,
@@ -1131,7 +1131,7 @@ function resolveCollectionBinding<
     collectionFactory,
     collectionId,
     backing: "request",
-    capability: createTaskBoardCapability<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
+    mixin: createTaskBoardMixin<TInput, TOutput, TName, TaskBoardReach<TCollection>>({
       backing: "request",
       boardName,
       collectionId,

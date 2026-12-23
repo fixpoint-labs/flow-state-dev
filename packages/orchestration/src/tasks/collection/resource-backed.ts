@@ -5,7 +5,7 @@
  *
  * Claim: list candidates, sort and filter, then `updateState` the first, re-checking eligibility
  * inside the updater on the freshest state. A version conflict re-runs the mutator, so the loser
- * sees the winner's `in_progress` row and skips it: a lost race is no task, never an error or a
+ * sees the winner's `running` row and skips it: a lost race is no task, never an error or a
  * second holder. That holds within one process (the filesystem store locks per key in-process);
  * use SQLite or Postgres when two processes share a board.
  *
@@ -15,6 +15,11 @@
  * Another concurrent request's writes are not guaranteed visible (a lazily-prefetched collection
  * may import them on first read). Removals reconcile at each resolution (`reconcileTaskSet`).
  *
+ * The mirror never holds the whole board. Construction reads the tasks in play through the
+ * ledger's phase index (`./phase`), plus each open task's dependencies by id; any other row is
+ * read by id when a write or a filing names it, and history a page at a time (`page`). So a
+ * request on a long board costs its open work, however many finished tasks the board holds.
+ *
  * This file is the storage (mirror, one conditional write per row, re-reads, the ledger's
  * delivery); every `TaskCollectionRef` method is the method table's (`./method-table`).
  */
@@ -23,6 +28,9 @@ import type { OutputItem } from "@flow-state-dev/core/items";
 import type { ResourceCollectionRef, ResourceRef } from "@flow-state-dev/core/types";
 import { readCommitted, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { Task, TaskClaimIdentity, TaskStatus } from "../schema/task";
+import { isTerminalStatus } from "../schema/task-status";
+import { assertTaskLedgerIndexes, TASK_CAUSE_INDEX, TASK_PARENT_INDEX, TASK_FOLLOW_UP_INDEX, TASK_PHASE_INDEX, TASK_RUN_SESSION_INDEX } from "./define-task-collection";
+import { PHASES_IN_PLAY } from "./phase";
 import type { TaskCollectionRef, TaskWriteDeclineReason } from "./types";
 import { leaseLapsed, readAbandonments, type FilingStamp } from "./internal";
 import type { TaskEndingRecorder } from "./ending";
@@ -79,13 +87,15 @@ export interface ResourceBackedOptions {
   /** The user stamped onto every task added (`task.createdBy`). */
   createdBy?: string;
   /**
-   * Refuse `setAssignee` on an `in_progress` task: set by a board with dispatcher assignees, whose
+   * Refuse `setAssignee` on a `running` task: set by a board with dispatcher assignees, whose
    * routing key derives from the assignee. Only this backing carries it, since a dispatched board
    * must be durable.
    */
   immutableAssignee?: boolean;
   /** The session whose board `collection` is, reported as the ref's `session`. */
   session?: string;
+  /** A task's tree across the boards its sessions filed on, for a board kept per session. */
+  readTree?: (id: string) => Promise<Task[] | undefined>;
   /** The ledger's ending recorder, run inside every write that records an ending (`./ending`). */
   recordEnding?: TaskEndingRecorder;
   /**
@@ -122,6 +132,9 @@ const taskSets = new WeakMap<
   Map<string, ResourceRef<StoredTask>>
 >();
 
+/** The task-set records whose tasks in play this request has read from the store. */
+const readInPlay = new WeakSet<Map<string, ResourceRef<StoredTask>>>();
+
 /** Get (or create) the task-set record shared across resolutions of `collection`. */
 function sharedTaskSet(
   collection: ResourceCollectionRef<StoredTask>
@@ -133,37 +146,52 @@ function sharedTaskSet(
   return created;
 }
 
+/** The rows in play on the store: every row the phase index finds `open` or `owed`. */
+async function readTasksInPlay(collection: ResourceCollectionRef<StoredTask>): Promise<ResourceRef<StoredTask>[]> {
+  const found = await Promise.all(PHASES_IN_PLAY.map((phase) => collection.findBy(TASK_PHASE_INDEX, phase)));
+  return found.flat();
+}
+
+/** Filing order: oldest first, then by id. The order a board in memory lists its rows in. */
+function byFiling(a: Task, b: Task): number {
+  return (a.createdAt ?? 0) - (b.createdAt ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+/** Whether a ref reads a usable task: a removed instance or a malformed record reads no id. */
+function hasTaskId(ref: ResourceRef<StoredTask>): boolean {
+  const id = ref.state.id;
+  return typeof id === "string" && id.length > 0;
+}
+
 /**
- * Add stored tasks the mirror doesn't hold yet (rows another process filed), for a touch's
- * sweep. Never retires; {@link reconcileTaskSet} owns that.
+ * Add stored tasks in play the mirror doesn't hold yet (rows another process filed), for a
+ * touch's sweep. Never retires; {@link reconcileTaskSet} owns that.
  */
 async function adoptUnknownRows(
   mirror: Map<string, ResourceRef<StoredTask>>,
   collection: ResourceCollectionRef<StoredTask>
 ): Promise<void> {
-  for (const ref of await collection.list()) {
-    const id = ref.state.id;
-    if (typeof id === "string" && id.length > 0 && !mirror.has(id)) mirror.set(id, ref);
+  for (const ref of await readTasksInPlay(collection)) {
+    if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
   }
 }
 
 /**
- * Bring the shared record in line with the store: adopt every listed task and drop every task the
- * store no longer has. Both halves matter:
+ * Bring the shared record in line with the store: adopt every task in play and drop every task
+ * the store no longer has. Both halves matter:
  *
  * - merge-only leaks ghosts after a `delete()` or capacity eviction;
- * - replace-all loses ids a sibling resolution inserted while `list()` was awaited;
+ * - replace-all loses ids a sibling resolution inserted while the read was awaited;
  * - retiring by id would drop a same-id replacement made during the read.
  *
  * So the cleanup retires a specific ref: each entry captured before the read is dropped only if
- * the record still points at that object. Entries that changed identity or appeared during the
- * await are newer than the snapshot and stay.
+ * the record still points at that object and that ref reads no task now. An entry the read did
+ * not find in play may have finished since; it stays, as read. Entries that changed identity or
+ * appeared during the await are newer than the snapshot and stay.
  *
  * A ref removed after the snapshot materialized reads `{}` with no id (an envelope can't be
  * defaulted); it is skipped by the id guard, as is a malformed record. Overlapping passes are
- * safe: retiring is identity-gated and refs for one key are interchangeable. A lazy collection's
- * `list()` writes into the execution context; it skips keys deleted this request
- * (`createExecutionContext.ts`), or it would reinstate them.
+ * safe: retiring is identity-gated and refs for one key are interchangeable.
  */
 async function reconcileTaskSet(
   mirror: Map<string, ResourceRef<StoredTask>>,
@@ -171,20 +199,22 @@ async function reconcileTaskSet(
 ): Promise<void> {
   // The exact entries this pass is allowed to retire, captured before the read.
   const retirable = new Map(mirror);
-  const listed = await collection.list();
+  // The store is read once per request, as a prefetched board was: a later resolution in the same
+  // request answers from what the first read, and only retires what it removed since.
+  const listed = readInPlay.has(mirror) ? [] : await readTasksInPlay(collection);
+  readInPlay.add(mirror);
 
   const stored = new Set<string>();
   for (const ref of listed) {
-    const id = ref.state.id;
     // No usable id: the instance went away mid-read, or the record is malformed. Adopting it would
     // plant an unaddressable phantom; leaving it out lets a prior entry be retired.
-    if (typeof id !== "string" || id.length === 0) continue;
-    stored.add(id);
-    mirror.set(id, ref);
+    if (!hasTaskId(ref)) continue;
+    stored.add(ref.state.id);
+    mirror.set(ref.state.id, ref);
   }
 
   for (const [id, refBeforeRead] of retirable) {
-    if (stored.has(id)) continue;
+    if (stored.has(id) || hasTaskId(refBeforeRead)) continue;
     // Identity, not key presence: only retire the object we decided to retire.
     if (mirror.get(id) === refBeforeRead) mirror.delete(id);
   }
@@ -200,26 +230,49 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   // Shared mirror of live refs (see `taskSets`); construction reconciles it against the store
   // (`reconcileTaskSet`).
   const collection = options.collection as ResourceCollectionRef<StoredTask>;
+  assertTaskLedgerIndexes(options.collectionId, collection.config);
   const mirror = sharedTaskSet(collection);
-  await reconcileTaskSet(mirror, collection);
 
-  function listAll(): Task[] {
-    return Array.from(mirror.values(), (ref) => ref.state);
+  /** Read one row by id into the mirror, when it isn't there: one row read, or none. */
+  async function readById(id: string): Promise<void> {
+    if (mirror.has(id)) return;
+    const ref = await collection.getOptional(id);
+    if (ref !== undefined && hasTaskId(ref) && !mirror.has(id)) mirror.set(id, ref);
+  }
+
+  await reconcileTaskSet(mirror, collection);
+  // An open task's dependencies are read by id: a finished one decides whether it can be claimed.
+  for (const ref of [...mirror.values()]) {
+    if (isTerminalStatus(ref.state.status)) continue;
+    for (const dep of ref.state.deps ?? []) await readById(dep);
+  }
+
+  /** Every row this request has read (the tasks in play, and rows read by id or page), in filing order. */
+  function loadedTasks(): Task[] {
+    // A row removed under the board since it was read reads no id: it is gone, not a task.
+    return Array.from(mirror.values(), (ref) => ref.state)
+      .filter((row) => typeof row.id === "string" && row.id.length > 0)
+      .sort(byFiling);
   }
 
   /** The board's committed row by id, read through the mirror. */
   function lookupRow(id: string): Task | undefined {
-    return mirror.get(id)?.state;
+    const row = mirror.get(id)?.state;
+    return row?.id === id ? row : undefined;
   }
 
-  /** The board as this process reads it: the mirror, every ref through its live getter. */
-  const board: TaskBoardView = { row: lookupRow, rows: listAll };
+  /**
+   * The board as this request reads it: the mirror, every ref through its live getter. That is
+   * the tasks in play, and every row read by id or page since.
+   */
+  const board: TaskBoardView = { row: lookupRow, rows: loadedTasks };
 
   /**
    * One row's conditional write. A decline throws {@link WriteDeclined} out of the updater and is
    * caught here into a value; a no-change write writes `current` back.
    */
   async function writeRow<R>(id: string, decide: (row: Task, view: TaskBoardView) => TaskDecision<R>): Promise<TaskWritten<R>> {
+    await readById(id);
     const ref = mirror.get(id);
     if (ref === undefined) {
       throw new Error(`[tasks] task "${id}" not found`);
@@ -241,7 +294,13 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   /** Deliver what `row` owes its filer now. Never fails the committed write. */
   async function deliverAfter(row: Task): Promise<void> {
     if (delivery === undefined) return;
-    await delivery.hooks.afterEnding(row, listAll(), async (id, patch) => {
+    // A failure's or a cancel's notice names the tasks it cancelled. A board whose session is gone
+    // can't be read: the notice goes on without them (its filer is likely gone with it, and the
+    // ending is then settled undeliverable).
+    if (row.status === "failed" || row.status === "cancelled") {
+      await readLevels(TASK_CAUSE_INDEX, row.id).catch(() => undefined);
+    }
+    await delivery.hooks.afterEnding(row, loadedTasks(), async (id, patch) => {
       await ref.patchMetadata(id, patch);
     });
   }
@@ -251,7 +310,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
    * Decided before the write without reading status, so it errs toward owing (a spare wake is cheap).
    */
   function mayEnd(target: TaskStatus): boolean {
-    return target === "completed" || target === "errored" || target === "cancelled" || target === "pending";
+    return target === "done" || target === "failed" || target === "cancelled" || target === "queued";
   }
 
   /**
@@ -292,7 +351,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     if (delivery === undefined || own === undefined) return;
     delivery.hooks.whenRequestEnds?.(async () => {
       await adoptUnknownRows(mirror, collection);
-      for (const filed of listAll()) {
+      for (const filed of loadedTasks()) {
         if (filed.filer?.requestId !== own) continue;
         await ref.refresh?.(filed.id);
         const current = lookupRow(filed.id);
@@ -347,12 +406,86 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
           filerFor,
         };
 
+  /** The tasks under `id` on this board, every level, one `parent` index read a level, kept in the mirror as read. */
+  function readTreeOnBoard(id: string): Promise<Task[]> {
+    return readLevels(TASK_PARENT_INDEX, id);
+  }
+
+  /** The rows found from `id` through `index`, one read a level, every level, kept in the mirror as read. */
+  async function readLevels(index: string, id: string): Promise<Task[]> {
+    const found: Task[] = [];
+    const seen = new Set<string>([id]);
+    for (let level = [id]; level.length > 0; ) {
+      const next: Task[] = [];
+      for (const parent of level) {
+        for (const ref of await collection.findBy(index, parent)) {
+          if (!hasTaskId(ref) || seen.has(ref.state.id)) continue;
+          seen.add(ref.state.id);
+          if (!mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+          next.push(mirror.get(ref.state.id)!.state);
+        }
+      }
+      found.push(...next);
+      level = next.map((task) => task.id);
+    }
+    return found;
+  }
+
   const storage: TaskStorage = {
     board,
+    // A tree is read through the `parent` index: on the boards its sessions filed on, or on this one.
+    readTree: options.readTree ?? readTreeOnBoard,
 
+    async readTasks(ids) {
+      for (const id of new Set(ids)) await readById(id);
+    },
+
+    async readCancelledBy(id) {
+      await readLevels(TASK_CAUSE_INDEX, id);
+    },
+
+    // The rows whose ids start with `prefix`: one prefix read, kept in the mirror as read.
+    async readIdsStartingWith(prefix) {
+      for (const ref of await collection.list(prefix)) {
+        if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+      }
+    },
+
+    // One session's rows, finished ones included: one index read, kept in the mirror as read.
+    async readRanIn(sessionId) {
+      for (const ref of await collection.findBy(TASK_RUN_SESSION_INDEX, sessionId)) {
+        if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+      }
+    },
+
+    // One task's follow-ups, finished ones included: one index read, kept in the mirror as read.
+    async readFollowUpsOf(id) {
+      for (const ref of await collection.findBy(TASK_FOLLOW_UP_INDEX, id)) {
+        if (hasTaskId(ref) && !mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+      }
+    },
+
+    // A row the mirror doesn't hold is read by id, as committed.
     async readCommitted(id) {
       const taskRef = mirror.get(id);
-      if (taskRef !== undefined) await readCommitted(taskRef, () => undefined);
+      if (taskRef === undefined) return readById(id);
+      await readCommitted(taskRef, () => undefined);
+    },
+
+    // History: one page of finished rows, newest key first, each kept in the mirror as read.
+    async page({ limit, cursor }) {
+      const found = await collection.findPage(TASK_PHASE_INDEX, "finished", {
+        limit,
+        order: "desc",
+        ...(cursor !== undefined ? { after: cursor } : {}),
+      });
+      const tasks: Task[] = [];
+      for (const ref of found.entries) {
+        if (!hasTaskId(ref)) continue;
+        if (!mirror.has(ref.state.id)) mirror.set(ref.state.id, ref);
+        tasks.push(mirror.get(ref.state.id)!.state);
+      }
+      return { tasks, ...(found.next !== undefined ? { next: found.next } : {}) };
     },
 
     // Rows another process filed after this mirror was hydrated.
@@ -425,9 +558,9 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   // A request that runs again after a park re-notes its rows and lapsed slots, so it sends what it
   // held at its end and a second park owes another wake.
   if (delivery?.ownRequest !== undefined) {
-    const own = listAll().find((row) => row.filer?.requestId === delivery.ownRequest);
+    const own = loadedTasks().find((task) => task.filer?.requestId === delivery.ownRequest);
     if (own !== undefined) noteFiled(own);
-    noteLapsed(listAll().find((row) => row.wait?.lapsed === true && row.wait.requestId === delivery.ownRequest));
+    noteLapsed(loadedTasks().find((task) => task.wait?.lapsed === true && task.wait.requestId === delivery.ownRequest));
   }
 
   return ref;

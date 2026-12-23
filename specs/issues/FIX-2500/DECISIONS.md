@@ -53,7 +53,7 @@ Then the three lines are dropped.
   FIX-2498 owns the key and its validation, and blocks this implementation.
 - **An app's own summary replaces the default:** fold, context section and all. No refusal and
   no second summary. Matched on core's `historySummaryStateSchema`, by reference, in the flow's
-  one reading of `uses` (`catalogWorkerCapabilities`). A dynamic `uses` entry, or a summary
+  one reading of `uses` (`catalogWorkerMixins`). A dynamic `uses` entry, or a summary
   not built from core's piece, is not seen and doubles; the docs say so.
 - **It runs on the worker's own model,** the one it answers with. Not `intent/utility`: some
   apps map no such intent, and a failed fold is only a warning each turn. The price is in the

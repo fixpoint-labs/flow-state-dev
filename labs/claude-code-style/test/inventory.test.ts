@@ -39,7 +39,7 @@ const code = (rel: string) => /\.(m?ts|tsx)$/.test(rel);
 const APP_CODE = [...filesUnder("src", LAB), ...filesUnder("flows", LAB), ...filesUnder("cli", LAB), "host.mts", "fsdev.config.mts"].filter(code);
 
 /** The workforce identifiers of its project concept the lab may not import once a session works in a repository. */
-const PROJECT_CONCEPT = ["parseProjectRef", "projectRef", "PROJECTS_PATTERN", "WORK_PROJECT_STATE_KEY", "CreateProjectOutput", "projectSourceCapability", "projectWorkspace", "defineProjectBlocks", "projectChecks"];
+const PROJECT_CONCEPT = ["parseProjectRef", "projectRef", "PROJECTS_PATTERN", "WORK_PROJECT_STATE_KEY", "CreateProjectOutput", "projectSourceMixin", "projectWorkspace", "defineProjectBlocks", "projectChecks"];
 
 describe("the lab's inventory", () => {
   it("keeps nothing of the app's in workforce/: only the WORKER.md tree", () => {

@@ -45,7 +45,7 @@ has no shared floor at all.**
 | `agent.ts` bodies | different lifecycles (thread/stream vs agent/send/wait) | **Spine only** |
 | `emit.ts` protocol (`buildBase`, provenance, added/done sequences, tool open+settle, error item, finalize) | near-identical | **Yes** |
 | `errors.ts` (SdkNotInstalled / VersionMismatch / ConfigError / RunError / Aborted) | identical structure, vendor strings only | **Yes** |
-| `capability.ts` | ~30 code lines, identical but for names | **Yes** |
+| `mixin.ts` | ~30 code lines, identical but for names | **Yes** |
 | Spine guards: `assertNoOwnedKeys`, `abortRace`, `assertTestedSdkVersion`, prompt/abort preflight, handle assembly | same shape | **Yes** |
 
 ### The decision, and what it costs either way
@@ -105,7 +105,7 @@ its two siblings, because nothing connects them.
 
 ### 3.2 Feature coverage has diverged
 
-| Capability | claude-code | codex | cursor |
+| Mixin | claude-code | codex | cursor |
 |---|---|---|---|
 | Usage reader (`readXUsage`) | ✅ | ✅ | ❌ |
 | Env fencing | `harnessEnv` | `harnessEnv` | own `child-runtime.ts` |
@@ -153,7 +153,7 @@ The two genuinely sibling-shaped adapters. The kit holds:
 - emit protocol: `buildBase`, `deriveProvenance`, `EmitState` core, tool
   open/settle, error item, `finalizeOpenItems` — the index rule lands once
 - error-class factory parameterised by vendor name / package / strings
-- `createHarnessAgentCapability` + `promotedResources`
+- `createHarnessAgentMixin` + `promotedResources`
 - spine helpers: `assertNoOwnedKeys`, `abortRace`, preflight, handle assembly
 - cost: the `findModelEntry`-then-estimate **guard** only; each vendor keeps
   its own token mapping

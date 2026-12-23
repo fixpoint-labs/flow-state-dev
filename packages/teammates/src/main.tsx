@@ -6,6 +6,7 @@ import { provideHostLibraries, withStartSecret } from "@flow-state-dev/app/react
 import { AppProvider } from "./app";
 import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
+import { PluginCards } from "./components/lines";
 import { DesktopPacks } from "./components/DesktopPacks";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
@@ -25,9 +26,12 @@ applyTheme(initialTheme());
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AppProvider client={client} connection={connection}>
-      <App />
-      {/* A pack opened or dropped on the desktop app; nothing outside it. */}
-      <DesktopPacks />
+      {/* Plugins' cards join Teammates' own lines, for everything that decides or draws one. */}
+      <PluginCards>
+        <App />
+        {/* A pack opened or dropped on the desktop app; nothing outside it. */}
+        <DesktopPacks />
+      </PluginCards>
     </AppProvider>
   </StrictMode>,
 );

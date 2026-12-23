@@ -23,7 +23,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import { harnessRunHandleSchema, harnessRunInputSchema } from "@flow-state-dev/core/harness";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import type { HarnessAccess, HarnessBlock, HarnessRunInput } from "@flow-state-dev/core/harness";
@@ -313,7 +313,7 @@ export function claimHost(options: HostOptions) {
     ...(options.manager ?? {}),
   } as never);
 
-  const ledgerResources = defineCapability({
+  const ledgerResources = defineMixin({
     name: "claim-host-ledgers",
     resources: { [FIXED_BOARD]: fixedLedger, ...taskLedgerResources(conversations) },
   });
@@ -337,6 +337,8 @@ export function claimHost(options: HostOptions) {
     uses: [ledgerResources],
     execute: async (input, ctx) => {
       const ref = (await ledgerAt(ctx, input.ledgerId, input.partition))!;
+      // A durable board reads a finished task by id.
+      await ref.load?.([input.id]);
       if (ref.get(input.id) === undefined) {
         await ref.createTask({
           id: input.id,
@@ -372,7 +374,8 @@ export function claimHost(options: HostOptions) {
     uses: [ledgerResources],
     execute: async (input, ctx) => {
       const ref = (await ledgerAt(ctx, input.ledgerId, input.partition))!;
-      const found = ref.get(input.id);
+      // As stored: a durable board reads a finished task by id.
+      const found = await ref.getCommitted!(input.id);
       return found === undefined ? null : (JSON.parse(JSON.stringify(found)) as unknown);
     },
   });

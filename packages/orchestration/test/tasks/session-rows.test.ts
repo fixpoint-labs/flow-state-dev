@@ -10,31 +10,31 @@ import { describe, expect, it } from "vitest";
 import type { Task, TaskCollectionRef } from "../../src/tasks";
 import { tasksInSession } from "../../src/tasks/helpers/session-rows";
 
-const row = (id: string, over: Partial<Task> = {}) => ({ id, status: "completed", ...over }) as Task;
+const row = (id: string, over: Partial<Task> = {}) => ({ id, status: "done", ...over }) as Task;
 const ledger = (rows: Task[]) => ({ list: () => rows }) as unknown as TaskCollectionRef;
 
-describe("tasksInSession", () => {
-  it("keeps a linked task and its follow-up waiting to start, and nothing else", () => {
+describe("tasksInSession", async () => {
+  it("keeps a linked task and its follow-up waiting to start, and nothing else", async () => {
     const rows = [
       row("root", { run: { sessionId: "s1" } as Task["run"] }),
-      row("next", { status: "pending", followUpOf: "root" }),
+      row("next", { status: "queued", followUpOf: "root" }),
       row("other", { run: { sessionId: "s2" } as Task["run"] }),
-      row("loose", { status: "pending" }),
+      row("loose", { status: "queued" }),
     ];
 
-    expect(tasksInSession(ledger(rows), "s1").map((task) => task.id)).toEqual(["root", "next"]);
+    expect((await tasksInSession(ledger(rows), "s1")).map((task) => task.id)).toEqual(["root", "next"]);
   });
 
-  it("finds the chain from a follow-up that ran there, as well as from its root", () => {
+  it("finds the chain from a follow-up that ran there, as well as from its root", async () => {
     const rows = [
       row("root", { run: { sessionId: "s0" } as Task["run"] }),
       row("next", { followUpOf: "root", run: { sessionId: "s1" } as Task["run"] }),
     ];
 
-    expect(tasksInSession(ledger(rows), "s1").map((task) => task.id)).toEqual(["root", "next"]);
+    expect((await tasksInSession(ledger(rows), "s1")).map((task) => task.id)).toEqual(["root", "next"]);
   });
 
-  it("is empty for a session no row ran in", () => {
-    expect(tasksInSession(ledger([row("loose", { status: "pending" })]), "s1")).toEqual([]);
+  it("is empty for a session no row ran in", async () => {
+    expect(await tasksInSession(ledger([row("loose", { status: "queued" })]), "s1")).toEqual([]);
   });
 });

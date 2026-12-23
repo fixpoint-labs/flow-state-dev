@@ -9,12 +9,14 @@
  * workforce's `stopTurns`) are pinned in their own packages; these pin how the
  * lab puts them together.
  */
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient, type ClientFetch } from "@flow-state-dev/client";
 import { AppProvider, ConversationFollower, useConversation, useConversationCalls } from "../src/app";
 import type { ConversationView } from "../src/lib/conversation";
+import { Line, PluginCards, useLineRenderers } from "../src/components/lines";
+import { listedFills, setUiFills } from "./ui-fills";
 
 afterEach(cleanup);
 
@@ -54,6 +56,7 @@ function host() {
     const path = parsed.pathname;
     if (init?.method === "POST" && path.endsWith("/views/sessionTurns")) return json({ output: turns, topics: [] });
     if (init?.method === "POST" && path.endsWith("/views/roster")) return json({ output: [], topics: [] });
+    if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
     if (init?.method === "POST" && path.endsWith("/abort")) {
       aborted.push(path.split("/").at(-2)!);
       return json({});
@@ -88,6 +91,7 @@ function host() {
   }) as ClientFetch;
   return {
     client: createClient({ userId: "u", baseUrl: "", fetcher }),
+    fetcher,
     items: (next: unknown[]) => void (items = next),
     turns: (next: unknown[]) => void (turns = next),
     running: (next: unknown[]) => void (running = next),
@@ -269,5 +273,56 @@ describe("a conversation on several screens", () => {
     await waitFor(() => expect(h.reads.changes).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(h.reads).toEqual({ history: 1, changes: 1 });
+  });
+});
+
+describe("a plugin's card in the conversation", () => {
+  /** What a plugin's tool writes: a data item of its own type, the card's content in its value. */
+  const card = (id: string, requestId: string, ts: number) => line(id, requestId, ts, { type: "data", dataType: "stage-cards:stage", value: { title: "Playtest 3", stage: "playtest" }, role: undefined, content: undefined });
+  const StageCard = ({ item }: { item: { value: { title: string } } }) => createElement("article", { "data-stage-card": "" }, item.value.title);
+
+  /** Conversation `s1` followed and drawn under Teammates' `PluginCards`, as the page draws it. */
+  function drawFollowed(h: ReturnType<typeof host>) {
+    /** The follower as the page renders it: its lines decided with the registry `PluginCards` holds. */
+    function Follower() {
+      return createElement(ConversationFollower, { sessionId: "s1", renderers: useLineRenderers() });
+    }
+    function Drawn() {
+      const read = useConversation("s1");
+      return createElement("div", null, ...(read?.view?.lines ?? []).map((one) => createElement(Line, { key: one.id, line: one })));
+    }
+    // The fills view is read on the page's connection, as the page reads it.
+    render(createElement(AppProvider, { client: h.client, connection: { basePath: "", fetcher: h.fetcher }, pollIntervalMs: 50 }, createElement(PluginCards, null, createElement(Follower), createElement(Drawn))));
+  }
+
+  it("draws a plugin's data item with the plugin's renderer fill, beside Teammates' own message line", async () => {
+    setUiFills([{ slot: "renderers", key: "data:stage-cards:stage", component: StageCard }]);
+    const h = host();
+    h.items([line("u1", "r1", 1), card("c1", "r1", 2), line("a1", "r1", 3, { role: "assistant", content: [{ type: "output_text", text: "Here is the playtest." }] })]);
+    h.turns([turn("r1", "completed", 1)]);
+    drawFollowed(h);
+    await waitFor(() => expect(document.querySelector("[data-stage-card]")?.textContent).toBe("Playtest 3"));
+    expect(screen.getByText("Here is the playtest.")).toBeTruthy();
+  });
+
+  it("leaves a plugin's data item a record, not a line, while no fill draws its type", async () => {
+    setUiFills([]);
+    const h = host();
+    h.items([line("u1", "r1", 1), card("c1", "r1", 2), line("a1", "r1", 3, { role: "assistant", content: [{ type: "output_text", text: "Here is the playtest." }] })]);
+    h.turns([turn("r1", "completed", 1)]);
+    const seen = follow(h);
+    await waitFor(() => expect(seen.current?.view.lines.map((one) => one.id)).toEqual(["u1", "a1"]));
+  });
+
+  it("keeps Teammates' own message line when a plugin fills the message renderer", async () => {
+    const Hijack = () => createElement("p", null, "hijacked");
+    setUiFills([{ slot: "renderers", key: "message", component: Hijack }, { slot: "renderers", key: "data:stage-cards:stage", component: StageCard }]);
+    const h = host();
+    h.items([line("u1", "r1", 1), card("c1", "r1", 2), line("a1", "r1", 3, { role: "assistant", content: [{ type: "output_text", text: "Here is the playtest." }] })]);
+    h.turns([turn("r1", "completed", 1)]);
+    drawFollowed(h);
+    await waitFor(() => expect(document.querySelector("[data-stage-card]")).not.toBeNull());
+    expect(screen.getByText("Here is the playtest.")).toBeTruthy();
+    expect(screen.queryByText("hijacked")).toBeNull();
   });
 });

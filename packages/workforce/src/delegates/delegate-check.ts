@@ -8,7 +8,7 @@
  * their own, read at their scope, or a standard one), its row can be read,
  * and its flow declares the `contributor` role: that is what makes a worker
  * a delegate, for an add, a routed message or a filing alike. The
- * hire guarantees the entry behind the role, a `work` built by
+ * hire guarantees the entry behind the role, a `onTaskReceived` built by
  * `workerTaskEntry` that takes a conversation's tasks. Another
  * user's worker is simply not on this user's roster, so it gets exactly the
  * answer a worker that doesn't exist gets.
@@ -75,5 +75,3 @@ export function createDelegateCheck(installation: WorkerInstallation) {
     };
   };
 }
-
-export type DelegateChecker = ReturnType<typeof createDelegateCheck>;

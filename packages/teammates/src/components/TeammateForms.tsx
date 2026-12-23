@@ -13,7 +13,7 @@
  *
  * The model is what the teammate's own replies run on: the teammate's setting,
  * saved through the roster's `settingsPatch` so the settings the page doesn't
- * show (Lead's `delegates`, its capabilities) are left as they were. A coding
+ * show (Lead's `delegates`, its mixins) are left as they were. A coding
  * task's harness is no teammate's setting: it is the lab's default.
  */
 import { isSendKey, useSubmit } from "@flow-state-dev/react";
@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import type { AppContext } from "../../flows/lab-context.mts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
+import { READY_ROLES } from "../lib/ready-roles";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 
@@ -51,7 +52,7 @@ export function TeammateDialog({ open, onOpenChange, title, description, childre
   const focus = useFocusReturn(open);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md border-border-strong bg-surface" onCloseAutoFocus={focus.onCloseAutoFocus} onEscapeKeyDown={ownEscape}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] max-w-md overflow-y-auto border-border-strong bg-surface" onCloseAutoFocus={focus.onCloseAutoFocus} onEscapeKeyDown={ownEscape}>
         <DialogTitle className="text-base">{title}</DialogTitle>
         <DialogDescription className="text-sm text-text-2">{description}</DialogDescription>
         {children}
@@ -160,19 +161,46 @@ function LookFields({ who, face, color, onChange }: { who: string; face: BotFace
 const changed = (start: Picked, now: Picked): Record<string, string> =>
   Object.fromEntries((["model", "icon", "color"] as const).filter((k) => now[k] !== undefined && now[k] !== start[k]).map((k) => [k, now[k]!]));
 
-/** Hire a teammate: its name, the one line Lead reads to know when to ask it, its instructions and model. */
+/**
+ * Hire a teammate: its name, the one line Lead reads to know when to ask it, its instructions and
+ * model. It starts from a ready role, which fills those in but the model and brings a look to
+ * pick from, or from blank; every field stays editable.
+ */
 export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { onHire: (teammate: HireWorkerInput) => Promise<void>; onCancel: () => void; choices?: SettingsChoices; defaults?: Picked }) {
   const [name, setName] = useState("");
   const [role, setRole] = useState("");
   const [instructions, setInstructions] = useState("");
   const [picked, setPicked] = useState<Picked>(defaults);
+  const [start, setStart] = useState<(typeof READY_ROLES)[number] | null>(null);
+  const startFrom = (ready: (typeof READY_ROLES)[number] | null) => {
+    setStart(ready);
+    setName(ready?.name ?? "");
+    setRole(ready?.description ?? "");
+    setInstructions(ready?.instructions ?? "");
+    setPicked({ ...picked, icon: ready?.icon ?? defaults.icon, color: ready?.color ?? defaults.color });
+  };
   const { error, busy, submit } = useSubmit(() => {
     // Only a setting picked away from the lab's default is the teammate's own; left alone, it follows the lab's.
-    const settings = changed(defaults, picked);
+    // A ready role also brings the tools its instructions use; a blank hire gets none, as before.
+    const settings = { ...changed(defaults, picked), ...(start === null ? {} : { tools: [...start.tools] }) };
     return onHire({ id: name.trim().toLowerCase(), description: role.trim(), instructions, ...(Object.keys(settings).length === 0 ? {} : { settings }) });
   });
   return (
     <Shell label="Hire a teammate" error={error} onSubmit={(e) => void submit(e)}>
+      <div role="radiogroup" aria-label="Start from" className="flex flex-wrap gap-1.5">
+        {[...READY_ROLES, null].map((ready) => (
+          <button
+            key={ready?.name ?? "blank"}
+            type="button"
+            role="radio"
+            aria-checked={start === ready}
+            onClick={() => startFrom(ready)}
+            className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs focus-visible:outline-2 focus-visible:outline-ring", start === ready ? "border-foreground bg-accent" : "border-border-strong hover:bg-accent")}
+          >
+            {ready === null ? "Start blank" : <><Avatar look={{ face: ready.icon, color: ready.color }} size="sm" />{ready.name}</>}
+          </button>
+        ))}
+      </div>
       <Field label="Name">
         <input aria-label="Teammate name" placeholder="e.g. tester" value={name} onChange={(e) => setName(e.target.value)} className={field} />
       </Field>
@@ -183,6 +211,8 @@ export function HireForm({ onHire, onCancel, choices = {}, defaults = {} }: { on
         <textarea aria-label="Teammate instructions" placeholder="Its instructions" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} onKeyDown={sendOnShortcut} className={field} />
       </Field>
       <SettingsFields who="the new teammate" choices={choices} picked={picked} onChange={setPicked} />
+      {/* A ready role brings a look to change; a blank hire gets the one its id picks, as before. */}
+      {start === null || picked.icon === undefined || picked.color === undefined ? null : <LookFields who="the new teammate" face={picked.icon} color={picked.color} onChange={(next) => setPicked({ ...picked, ...next })} />}
       <div className="flex justify-end gap-2">
         <button type="button" onClick={onCancel} className={plain}>
           Cancel

@@ -14,7 +14,9 @@
  * Chromium drives the page. What happened is read from the store, through each
  * Lab's routes with this script's own requests. Never from Shift Manager's state.
  *
- * Legs (each failure is tagged `[<lab>] <leg>`):
+ * Legs (each failure is tagged `<lab>:<leg>`, the two other Labs' as
+ * `<lab>:lands`; on the goal DSL as one `.it`, since every leg reads the
+ * same three Labs and one page):
  *
  *   landing  `/` and an unknown path draw Shift Coordinator, its entry current
  *   summary  the needs-you count equals the store's pending asks, every one is
@@ -44,7 +46,7 @@
  *                     needs you is written in at the first read. Must fail at "inline".
  *
  * Run:      PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/it-briefs-and-talks-with-the-shift-coordinator/run.mts
- * Control:  GOAL_CONTROL=optimistic-reply … (same command)
+ * Control:  GOAL_CONTROL=optimistic-reply … (same command; `--list` prints each and the tags it must turn red)
  * Before:   GOAL_PAGES=<pages built from another commit> … serves those pages instead of building.
  */
 import { randomBytes } from "node:crypto";
@@ -52,11 +54,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Page } from "playwright";
 import { WORKER_ID_STATE_KEY } from "@flow-state-dev/workforce/browser";
-import { REPO_ROOT, goalTmpDir, readTree, runGoal } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { workerOf, buildShiftManagerPages, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 /** Each control's source modules, and the module under `controls/` that stands in for all of them. */
 const SWAPS = {
   // The conversation hook, and the send path its composer calls: both, so the reply is drawn and nothing is sent.
@@ -64,14 +66,6 @@ const SWAPS = {
   "static-brief": { modules: [join("src", "lib", "tasks.ts")], with: "static-brief.ts" },
 } as const;
 type Control = keyof typeof SWAPS;
-if (CONTROL === "list") {
-  console.log(`controls: ${Object.keys(SWAPS).join(", ")}`);
-  process.exit(0);
-}
-if (CONTROL !== "" && !Object.hasOwn(SWAPS, CONTROL)) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(SWAPS).join(", ")}`);
-  process.exit(2);
-}
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const SHIFT_MANAGER = join(REPO_ROOT, "packages", "shift-manager");
@@ -212,12 +206,13 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 
 // ---- the goal ----------------------------------------------------------------
 
-await runGoal(async (failures) => {
+await goal("shift-manager › it briefs and talks with the Shift Coordinator", { model: "openai/gpt-5.4-mini" })
+  .control("optimistic-reply", { mustFail: ["desk:talk"] })
+  .control("static-brief", { mustFail: ["desk:inline"] })
+  .it("a Lab opens on Shift Coordinator, its summary agrees with the store, and its talk is the seat's session", async ({ control: CONTROL, fail: record, evidence: said }) => {
   if (!MODEL_KEYS.some((key) => (process.env[key] ?? "") !== "")) {
-    return {
-      failures: [`[desk] precondition: the Shift Coordinator runs a real model, and none of ${MODEL_KEYS.join(", ")} is set, so nothing here was checked`],
-      evidence: "",
-    };
+    record("desk:precondition", `the Shift Coordinator runs a real model, and none of ${MODEL_KEYS.join(", ")} is set, so nothing here was checked`);
+    return;
   }
   const desk = await readTree(LABS.desk.tree);
   const shiftCoordinatorSeat = desk.workers.find((w) => w.id.split(".").at(-1) === SHIFT_COORDINATOR_NAME);
@@ -244,7 +239,7 @@ await runGoal(async (failures) => {
     page.setDefaultTimeout(10_000);
 
     const leg = async (lab: LabName, run: (fail: (leg: string, why: string) => void) => Promise<void>) => {
-      const fail = (name: string, why: string) => failures.push(`[${lab}] ${name}: ${why}`);
+      const fail = (name: string, why: string) => record(`${lab}:${name}`, why);
       try {
         await run(fail);
       } catch (error) {
@@ -294,7 +289,7 @@ await runGoal(async (failures) => {
       const shownAsks = await asksOnScreen(page);
       if (!same(shownAsks, pending)) fail("summary", `the summary lists [${shownAsks.join(", ")}], the store holds [${pending.join(", ")}]`);
       const listed = (await api.sessions(userId)).filter((s) => s.parentSessionId == null).map((s) => s.id);
-      const storeRunning = (await api.conversationRows(listed)).filter((r) => r.status === "in_progress").length;
+      const storeRunning = (await api.conversationRows(listed)).filter((r) => r.status === "running").length;
       const shownRunning = await page.getByTestId("shift-coordinator-summary-running").getAttribute("data-runs");
       if (Number(shownRunning) !== storeRunning) fail("summary", `the summary says ${shownRunning} runs going, the person's conversation boards hold ${storeRunning} running`);
       evidence.push(`summary ${shownCount} need you / ${pending.length} pending, ${shownRunning} running / ${storeRunning} in the store`);
@@ -370,20 +365,20 @@ await runGoal(async (failures) => {
     for (const lab of ["no-shift-coordinator", "old-name"] as const) await leg(lab, async (fail) => {
       await open(page, served[lab].origin, "/");
       const name = lab === "old-name" ? "old name" : "no Shift Coordinator";
-      if ((await page.getByTestId("centre").getAttribute("data-level")) !== "shift-coordinator") fail(name, "/ does not draw Shift Coordinator");
-      if (!(await visible(page, "shift-coordinator-summary"))) fail(name, "the summary is not drawn");
-      if (!(await visible(page, "shift-coordinator-none"))) fail(name, "no named state says the Lab declares no Shift Coordinator");
-      if ((await page.getByTestId("shift-coordinator-composer").count()) !== 0) fail(name, "a composer is drawn with no Shift Coordinator to talk to");
+      if ((await page.getByTestId("centre").getAttribute("data-level")) !== "shift-coordinator") fail("lands", "/ does not draw Shift Coordinator");
+      if (!(await visible(page, "shift-coordinator-summary"))) fail("lands", "the summary is not drawn");
+      if (!(await visible(page, "shift-coordinator-none"))) fail("lands", "no named state says the Lab declares no Shift Coordinator");
+      if ((await page.getByTestId("shift-coordinator-composer").count()) !== 0) fail("lands", "a composer is drawn with no Shift Coordinator to talk to");
       evidence.push(`${name}: lands on Shift Coordinator, summary and "${(await page.getByTestId("shift-coordinator-none").textContent().catch(() => ""))?.slice(0, 40)}…"`);
     });
 
-    if (pageErrors.length > 0) failures.push(`[page] reach: the page threw: ${pageErrors.join(" | ")}`);
+    if (pageErrors.length > 0) record("page:reach", `the page threw: ${pageErrors.join(" | ")}`);
   } finally {
     await browser.close();
     await Promise.all(Object.values(served).map((lab) => lab.stop()));
   }
-  return {
-    failures: CONTROL === "" ? failures : failures.map((f) => `[control ${CONTROL}] ${f}`),
-    evidence: `Shift Manager built with Vite and served by its command over the desk (${shiftCoordinatorSeat.id} on the agent kind, a real model), the desk with no Shift Coordinator, and the desk under the old id; driven in Chromium and graded against the store through each Lab's routes. ${evidence.join("; ")}`,
-  };
-});
+  said(
+    `Shift Manager built with Vite and served by its command over the desk (${shiftCoordinatorSeat.id} on the agent kind, a real model), the desk with no Shift Coordinator, and the desk under the old id; driven in Chromium and graded against the store through each Lab's routes. ${evidence.join("; ")}`,
+  );
+  })
+  .run();

@@ -100,9 +100,9 @@ export type ItemQuery = {
    * `history()` only: how an earlier turn's documents ride. `"window"` (the
    * default) re-sends the newest, up to one message's limits, and names older
    * ones. `"named"` sends none: each becomes one line with its name and id,
-   * which a model with the attachments capability's `readAttachment` reads on
+   * which a model with the attachments mixin's `readAttachment` reads on
    * request. The request's own files and every image are unaffected. The
-   * attachments capability sets it.
+   * attachments mixin sets it.
    */
   earlierDocuments?: "window" | "named";
 };

@@ -7,7 +7,7 @@
 **Anti-game:** A hollow pass would be an activator that invents a confidence for adapters (leg b's absent-key assertion catches it), one that fails closed on absent confidence (the control catches it), or a check that passes because a keyword tier matched (the fixture guard and the evaluator-row assertion rule that out). The check asserts the activated skill is a catalog name and the targeted one for the two targeted messages only; it never asserts a confidence value.
 **Model:** real — `typesafe-ai/jev` via Vercel's AI Gateway, and `openai/gpt-5.4-mini` as an OpenAI evaluation model via the same gateway (`AI_GATEWAY_API_KEY`). The gateway's own evaluation ids cover Jev only, so leg (b) passes the activator an evaluation model instance.
 **Run:** `pnpm tsx goals/skill-activator/evaluator-picks-a-skill/run.mts`
-**Controls:** `GOAL_CONTROL=fail-closed` wraps both evaluation models so a pick that carries no confidence reads as "no skill": the fail-closed reading of absent confidence. Must FAIL, on leg **b**'s targeted messages only.
+**Controls:** `GOAL_CONTROL=fail-closed` wraps both evaluation models so a pick that carries no confidence reads as "no skill": the fail-closed reading of absent confidence. Must FAIL `b:targeted` (leg **b**'s targeted messages) only.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

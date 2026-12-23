@@ -2,7 +2,7 @@
  * FIX-2087 task-surface rules. `engine.mjs` reads these for the goal and for CI, so the two
  * give one answer on one commit (D2).
  *
- * {@link TOOLS_ALLOWED}: task tools the capability may declare. {@link REMOVED}: one matcher per
+ * {@link TOOLS_ALLOWED}: task tools the mixin may declare. {@link REMOVED}: one matcher per
  * name row of {@link MIGRATION_TABLE}. {@link BEHAVIOUR_ROWS}: the goal for a row with no name.
  * A row with neither fails. {@link RECORDERS} may write an ending; {@link PASS_THROUGHS} and
  * {@link FORWARDERS} are not recorders, and their callers are read instead. Each of those keys
@@ -10,7 +10,8 @@
  * purpose carries the `retired-name-refusal` marker. The lists change only with a reason a
  * reviewer can read; FIX-2131 (FIX-2058) retired `answerTask` and `parkOnQuestion` from
  * {@link TOOLS_ALLOWED}, and added the worker's `holdTaskForUser` and `suspendForUser`; FIX-2383
- * added `retryTask`, an action a turn is never offered.
+ * added `retryTask`, an action a turn is never offered; FIX-3300 replaced the worker's two with
+ * `askUser`.
  */
 import { REFUSAL_MARKER } from "../../../docs/contributing/glossary.mjs";
 
@@ -22,12 +23,11 @@ export { REFUSAL_MARKER, ROOTS };
 /** The epic's migration table, read as it stands on the swept commit. */
 export const MIGRATION_TABLE = "specs/epics/FIX-2056/migration.md";
 
-/** The task tools a turn may be offered. Anything else the capability declares fails. */
+/** The task tools a turn may be offered. Anything else the mixin declares fails. */
 export const TOOLS_ALLOWED = new Set([
   "createTask", "getTask", "listTasks", "updateTask", // FIX-2081: the filer's five
   "reportProgress", // FIX-2081: the worker's progress checkpoint, one of the five
-  "holdTaskForUser", // FIX-2131: the worker's question, which holds its task (FIX-2133's hold)
-  "suspendForUser", // FIX-2131: the model's stop for an approval, a review or (with no task row) input
+  "askUser", // FIX-3300: the worker's one ask to the user, a task's hold or a stop (FIX-2131's two, merged)
   "retryTask", // FIX-2383: a screen's Retry, built only for the board's actions (`claimless`); never offered to a turn
 ]);
 
@@ -165,7 +165,7 @@ export const REMOVED = [
   { row: "`DispatchPostForm`", kind: "text", files: SWEPT_TEXT, pattern: words("DispatchPostForm"), owner: "FIX-2083" },
   { row: "`taskLedgers({ taskTurn })`", kind: "text", files: PRODUCT.files, notFiles: PRODUCT.notFiles, pattern: /taskLedgers\(\s*\{[^}]*\btaskTurn\b/, owner: "FIX-2083" },
   { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "text", files: SWEPT_TEXT, pattern: words("delegateFlows", "postFlows"), owner: "FIX-2083" },
-  { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "declared", module: "workforce", type: "SessionBoardOptions", props: ["posts", "postFlows"], owner: "FIX-2083" },
+  { row: "`defineCoordinatorFlow`'s `delegateFlows`", kind: "declared", module: "workforce", type: "WorkerTaskBoardOptions", props: ["posts", "postFlows"], owner: "FIX-2083" },
   { row: "`TaskCollectionRef.dispatch`", kind: "member", module: "orchestration/tasks", type: "TaskCollectionRef", props: ["dispatch"], owner: "FIX-2083" },
   { row: "`TaskCollectionRef.dispatch`", kind: "text", files: SWEPT_TEXT, pattern: /\bTaskDispatchOptions\b|["'`]already-dispatched["'`]/, owner: "FIX-2083" },
   { row: "`idempotencyWindowMs`", kind: "text", files: SWEPT_TEXT, pattern: words("idempotencyWindowMs"), owner: "FIX-2085" },
@@ -313,8 +313,6 @@ export const RECORDERS = {
  */
 export const FORWARDERS = {
   "workforce:guarded": "the conversation board's ref: complete and fail bound through, deleting a finished top task's chain count",
-  "workforce:byRow": "the plan board: a write sent to the ledger holding the row (the plan's, or the board's)",
-  "workforce:notOnAStep": "the plan board: complete and fail refused on a step, else sent to the board",
 };
 
 /**

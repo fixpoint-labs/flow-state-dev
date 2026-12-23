@@ -16,7 +16,7 @@
     { "slug": "scheduled", "file": "packages/scheduled/src/createBadCronWarner.ts", "name": "createBadCronWarner", "kind": "function" },
     { "slug": "store-sqlite", "file": "packages/store-sqlite/src/schedule-index.ts", "name": "createSQLiteScheduleIndex", "kind": "function" },
     { "slug": "store-postgres", "file": "packages/store-postgres/src/schedule-index.ts", "name": "createPostgresScheduleIndex", "kind": "function" },
-    { "slug": "orchestration", "file": "packages/orchestration/src/skills/task-tools-capability.ts", "name": "createHoldTaskForUser", "kind": "function" },
+    { "slug": "orchestration", "file": "packages/orchestration/src/skills/task-tools-mixin.ts", "name": "createReportProgress", "kind": "function" },
     { "slug": "patterns", "file": "packages/patterns/src/supervisor/blocks/reviewer-check.ts", "name": "buildReviewedWorker", "kind": "function" },
     { "slug": "tools", "file": "packages/tools/src/bash/create-bash-tool.ts", "name": "createBashTool", "kind": "function" },
     { "slug": "workspace", "file": "packages/workspace/src/lock.ts", "name": "acquireLock", "kind": "function" },

@@ -1,5 +1,5 @@
 <svg viewBox="0 0 940 360" role="img" xmlns="http://www.w3.org/2000/svg"
-     aria-label="Two panels. Today a manager seat can talk but has no room tool, declared rooms open as sessions on one channel kind, and discover only shows rooms that exist in both the file tree and the inventory. After, the manager kind installs a channel-admin capability, the seat names the tools, and a new room is a session on that same kind. A declared room cannot be deleted. Whether teammates can find a room that has no file stays the open call.">
+     aria-label="Two panels. Today a manager seat can talk but has no room tool, declared rooms open as sessions on one channel kind, and discover only shows rooms that exist in both the file tree and the inventory. After, the manager kind installs a channel-admin mixin, the seat names the tools, and a new room is a session on that same kind. A declared room cannot be deleted. Whether teammates can find a room that has no file stays the open call.">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
             --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;

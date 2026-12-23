@@ -2,9 +2,9 @@
  * Worker contract types.
  *
  * Workers are plain `BlockDefinition<TaskWorkerInput<TIn>, TOut>` — there
- * is no parallel "worker" abstraction. This preserves capability
+ * is no parallel "worker" abstraction. This preserves mixin
  * composition: a worker is a generator/handler/sequencer like any
- * other, free to declare its own resources, capabilities, and tools.
+ * other, free to declare its own resources, mixins, and tools.
  *
  * Patterns accept either:
  *   - a single uniform worker (every task goes through it), or
@@ -55,7 +55,7 @@ export const taskWorkerInputSchema = z.object({
   /**
    * Dep outputs keyed by dep task id, materialized from the collection
    * at claim time. Always populated when the task declares
-   * `task.deps[]` and those deps have produced output (`completed`
+   * `task.deps[]` and those deps have produced output (`done`
    * status). Workers read upstream results from `input.deps[depId]`
    * without re-querying the collection.
    *

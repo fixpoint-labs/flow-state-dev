@@ -14,11 +14,14 @@
  * user instead when the one they picked isn't. So the lab gets a placeholder
  * `CODEX_API_KEY`, which Codex's readiness check accepts without a call.
  *
+ * A failure's tag is its signal's number (`1`, `2`, `3`).
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants its change for
  * the run and puts it back:
- *   - `no-hint`: the composer sends what you typed without the chip's line. Must FAIL signals 1 and 3.
+ *   - `no-hint`: the composer sends what you typed without the chip's line. Must FAIL signals 1 and 3
+ *     (2 goes red with them).
  *   - `no-delegates`: the new coders taken off `desk.main`'s and `desk.lead`'s delegates, the
- *     routing text kept. Must FAIL signals 1 and 3.
+ *     routing text kept. Must FAIL signals 1 and 3 (2 goes red with them).
  *
  * Run: pnpm tsx goals/claude-code-style-lab/picks-the-coder/run.mts
  */
@@ -27,15 +30,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Page } from "playwright";
-import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, runGoal, RUN_STAMP, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { goalAttempts, goalTmpDir, loadFixture, REPO_ROOT, RUN_STAMP, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { clonesUnder, git, LAB, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
+import { clonesUnder, failEach, git, LAB, labCheckout, makeRepository, sleep, startLab } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; codex: string; plan: string; threads: string }>(import.meta.url);
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const WORKERS = join(LAB, "workforce", "teams", "desk", "workers");
-const SETTLED = new Set(["completed", "errored", "cancelled"]);
+const SETTLED = new Set(["done", "failed", "cancelled"]);
 /** Makes Codex read as signed in, so a worker may file to it; a run on it fails, which no signal grades. */
 const CODEX_PLACEHOLDER = { CODEX_API_KEY: "goal-placeholder-not-a-key" };
 
@@ -82,7 +86,7 @@ async function shown(page: Page): Promise<{ cards: Shown[]; rows: Shown[]; user:
 }
 
 /** One attempt: a fresh lab and project, the session-mode legs, then the threads-mode leg. */
-async function attempt(n: number, failures: string[], notes: string[], tell: Tell): Promise<"retry" | "graded"> {
+async function attempt(n: number, failures: string[], notes: string[], over: LegContext["over"]): Promise<"retry" | "graded"> {
   const scratch = goalTmpDir(`claude-code-style-coder-${n}`);
   const before = failures.length;
   const retry = (why: string): "retry" | "graded" => {
@@ -164,7 +168,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
     const codex = await until(async () => coderTask(await rowsOf("agent", session), "desk.coder", seen), 5 * 60_000);
     if (codex === undefined) return retry("1: no coding task was filed in session mode");
     seen.add(codex.id);
-    tell.over("session-mode coding tasks", [codex.assignee]);
+    over("session-mode coding tasks", [codex.assignee]);
     if (codex.assignee !== "desk.coder-codex") failures.push(`1: the chip on Codex filed the change to ${codex.assignee}, not desk.coder-codex`);
     else notes.push("1: filed to desk.coder-codex");
     const line = (await shown(page)).user.at(-1) ?? "";
@@ -188,7 +192,7 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       if (ended === undefined) failures.push("2: the plan task never settled");
       else {
         const output = JSON.stringify(ended.output ?? "");
-        if (ended.status !== "completed") failures.push(`2: the plan task ended ${ended.status}: ${ended.statusNote ?? ""}`);
+        if (ended.status !== "done") failures.push(`2: the plan task ended ${ended.status}: ${ended.statusNote ?? ""}`);
         else if (output.length < 120 || !/readme/i.test(output)) failures.push(`2: the plan task's result holds no plan: ${output.slice(0, 200)}`);
         else notes.push(`2: ${ended.assignee} answered a ${output.length}-character plan`);
         if (history().includes(planMarker)) failures.push("2: a commit holds the line Plan first was asked to plan, not make");
@@ -220,9 +224,9 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
       else notes.push(`3: ${thread.assignee}, tagged Codex`);
     }
 
-    if (git(repo, "rev-parse", "HEAD") !== repoHead || git(repo, "status", "--porcelain") !== "") failures.push("the project's own checkout changed");
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-    if (errors.length > 0) failures.push(`page errors: ${errors.join(" | ")}`);
+    if (git(repo, "rev-parse", "HEAD") !== repoHead || git(repo, "status", "--porcelain") !== "") failures.push("project: the project's own checkout changed");
+    if (labCheckout() !== labBefore) failures.push("lab: the lab's own checkout changed");
+    if (errors.length > 0) failures.push(`page-errors: ${errors.join(" | ")}`);
     return "graded";
   } finally {
     await browser?.close();
@@ -230,27 +234,32 @@ async function attempt(n: number, failures: string[], notes: string[], tell: Tel
   }
 }
 
-await runGoal(async (failures, tell) => {
-  const unplant = plant(CONTROL);
-  try {
+await goal("claude-code-style-lab › it picks the coder", { model: "the lab's default" })
+  .control("no-hint", { mustFail: ["1", "3"], alsoRed: ["2"] })
+  .control("no-delegates", { mustFail: ["1", "3"], alsoRed: ["2"] })
+  .it("the Coder chip picks who makes a code change", async ({ control, fail, over, evidence, defer }) => {
+    const build = () => execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    const unplant = plant(control);
+    defer(() => {
+      unplant();
+      // A control's pages are rebuilt from the restored source, so the next run serves the real ones.
+      if (control === "no-hint") build();
+    });
     // The pages `--app` serves are the lab's built ones, built after a control's plant.
-    execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
+    build();
     const notes: string[] = [];
     const attempts = goalAttempts(3);
     for (let n = 1; n <= attempts; n += 1) {
-      const before = failures.length;
-      const outcome = await attempt(n, failures, notes, tell);
+      const failures: string[] = [];
+      const outcome = await attempt(n, failures, notes, over);
       if (outcome === "graded") {
-        tell.over("attempts graded", [n]);
-        return { failures, evidence: `attempt ${n} of ${attempts}: ${notes.join("; ")}` };
+        over("attempts graded", [n]);
+        failEach(failures, fail);
+        evidence(`attempt ${n} of ${attempts}: ${notes.join("; ")}`);
+        return;
       }
-      notes.push(...failures.splice(before).map((failure) => `attempt ${n}: ${failure}`));
+      notes.push(...failures.map((failure) => `attempt ${n}: ${failure}`));
     }
-    failures.push(`the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
-    return { failures, evidence: "" };
-  } finally {
-    unplant();
-    // A control's pages are rebuilt from the restored source, so the next run serves the real ones.
-    if (CONTROL === "no-hint") execFileSync("pnpm", ["--filter", "@flow-state-dev/claude-code-style", "build"], { cwd: REPO_ROOT, stdio: "ignore" });
-  }
-});
+    fail("attempts", `the model never gave a gradable run in ${attempts} attempts: ${notes.join("; ")}`);
+  })
+  .run();

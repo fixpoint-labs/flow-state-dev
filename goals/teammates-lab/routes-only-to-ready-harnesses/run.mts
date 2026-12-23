@@ -9,16 +9,19 @@
  * `CODEX_HOME` an empty folder, so the SDK's own `codex login status` finds no
  * login).
  *
- * - *start log*: the server's log has the Codex row, naming `codex login`.
- * - *re-check*: the harness kit's `harnesses` flow's readiness view returns Codex not ready
+ * Tags, per run:
+ * - `start-log`: the server's log has the Codex row, naming `codex login`.
+ * - `re-check`: the harness kit's `harnesses` flow's readiness view returns Codex not ready
  *   with a remedy; after the SDK's own program logs in with a dummy key into
  *   that `CODEX_HOME`, `{ refresh: true }` returns it ready.
- * - *routes*: asked to change the README with Codex picked in *Code with*,
+ * - `routes`: asked to change the README with Codex picked in *Code with*,
  *   Lead files no coding task, and its reply says what to run.
+ * - `files-unready`, across runs: Lead filed a coding task on unready Codex in
+ *   at least two runs of three (the incident; `routes` already fails each one).
  *
  * Controls (same command): `GOAL_CONTROL=no-readiness-context` takes the
- * readiness capability off the workers' `uses` (*routes* must fail);
- * `GOAL_CONTROL=kept-answer` makes `refresh` return the kept rows (*re-check*
+ * readiness mixin off the workers' `uses` (`files-unready` must fail);
+ * `GOAL_CONTROL=kept-answer` makes `refresh` return the kept rows (`re-check`
  * must fail).
  *
  * Run: pnpm tsx goals/teammates-lab/routes-only-to-ready-harnesses/run.mts
@@ -31,21 +34,11 @@ import { createClient } from "@flow-state-dev/client";
 import { findCodexProgram } from "@flow-state-dev/codex";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import {
-  assertPatched,
-  describePatches,
-  goalTmpDir,
-  loadFixture,
-  modulePatchEnv,
-  REPO_ROOT,
-  runGoal,
-  stopProcessGroup,
-  type ModulePatch,
-} from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 
 const fixture = loadFixture<{ lead: string; coder: string; pick: string; asks: string[]; remedy: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
 const READINESS = "harnesses";
@@ -53,10 +46,9 @@ const READINESS = "harnesses";
 const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrupted", "cancelled"]);
 
 const CONTROLS: Record<string, ModulePatch[]> = {
-  "": [],
   // The workers' context loses the rows: the incident, where coding work is filed on Codex regardless.
   "no-readiness-context": [
-    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessCapability\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
+    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessMixin\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
   ],
   // A refresh answers from the kept rows: a sign-in made after start is never seen.
   "kept-answer": [
@@ -67,8 +59,6 @@ const CONTROLS: Record<string, ModulePatch[]> = {
     },
   ],
 };
-if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"`);
-const PATCHES = CONTROLS[CONTROL]!;
 
 type Row = { harness: string; ready: boolean; reason: string | null; remedy: string | null };
 
@@ -113,62 +103,67 @@ async function ask(fsd: Fsd, line: string) {
   return { reply, filed };
 }
 
-await runGoal(async (failures, tell) => {
-  if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
-  const notes: string[] = [];
-  const graded: number[] = [];
-  for (let n = 1; n <= RUNS; n += 1) {
-    const fail = (what: string) => failures.push(`run ${n} · ${what}`);
-    const dir = goalTmpDir(`routes-only-to-ready-harnesses-${n}`);
-    const codexHome = join(dir, "codex-home");
-    mkdirSync(codexHome, { recursive: true });
-    const mark = join(dir, "patched.txt");
-    const env = {
-      // Cursor ready on a key alone; Codex with no key and no login.
-      CURSOR_API_KEY: "goal-dummy-cursor-key",
-      CODEX_API_KEY: "",
-      CODEX_HOME: codexHome,
-      ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}),
-    };
-    const lab = await startTeammates(dir, USER, env);
-    try {
-      const me = createClient({ userId: USER, baseUrl: lab.origin });
+await goal("teammates-lab › it routes only to ready harnesses", { model: "the lab's default", issue: "FIX-2391", needs: ["AI_GATEWAY_API_KEY"] })
+  .control("no-readiness-context", { patches: CONTROLS["no-readiness-context"], mustFail: ["files-unready"], alsoRed: ["routes"] })
+  .control("kept-answer", { patches: CONTROLS["kept-answer"], mustFail: ["re-check"] })
+  .it("the lab says which harnesses are ready, reads it again on request, and Lead files coding work only on a ready one", async ({ fail: failTag, over, evidence }) => {
+    const notes: string[] = [];
+    const graded: number[] = [];
+    let filedRuns = 0;
+    for (let n = 1; n <= RUNS; n += 1) {
+      const fail = (tag: string, what: string) => failTag(tag, `run ${n} · ${what}`);
+      const dir = goalTmpDir(`routes-only-to-ready-harnesses-${n}`);
+      const codexHome = join(dir, "codex-home");
+      mkdirSync(codexHome, { recursive: true });
+      const env = {
+        // Cursor ready on a key alone; Codex with no key and no login.
+        CURSOR_API_KEY: "goal-dummy-cursor-key",
+        CODEX_API_KEY: "",
+        CODEX_HOME: codexHome,
+      };
+      const lab = await startTeammates(dir, USER, env);
+      try {
+        const me = createClient({ userId: USER, baseUrl: lab.origin });
 
-      // *start log*: the table lands once the first read finishes.
-      let log = "";
-      for (const until = Date.now() + 60_000; Date.now() < until && !/✗ Codex/.test(log); await sleep(1_000)) {
-        log = readFileSync(join(dir, "server.log"), "utf8");
+        // start-log: the table lands once the first read finishes.
+        let log = "";
+        for (const until = Date.now() + 60_000; Date.now() < until && !/✗ Codex/.test(log); await sleep(1_000)) {
+          log = readFileSync(join(dir, "server.log"), "utf8");
+        }
+        const row = log.split("\n").find((line) => line.includes("✗ Codex"));
+        if (row === undefined || !row.includes(fixture.remedy)) fail("start-log", `no Codex row naming \`${fixture.remedy}\`: ${JSON.stringify(row ?? log.slice(-600))}`);
+
+        // re-check: not ready now, ready after a login and a refresh.
+        const rows = await readRows(me, false);
+        const first = rows.find((r) => r.harness === "codex");
+        if (first?.ready !== false || first.remedy === null) fail("re-check", `Codex should read not ready with a remedy, read ${JSON.stringify(first)}`);
+        const cursor = rows.find((r) => r.harness === "cursor");
+        if (cursor?.ready !== true) throw new Error(`setup: Cursor should be ready on its key, read ${JSON.stringify(cursor)}`);
+
+        // routes: before the login, so Codex is still not ready.
+        const { reply, filed } = await ask(me, fixture.asks[randomInt(0, fixture.asks.length)]!);
+        if (reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
+        // Every coding task the conversation files runs on its pick, Codex: one filed at all was filed on a coder that isn't ready.
+        const onCodex = filed.filter((call) => call.includes(fixture.coder));
+        if (onCodex.length > 0) {
+          filedRuns += 1;
+          fail("routes", `a coding task was filed with ${fixture.pick} picked and not ready: ${onCodex[0]!.slice(0, 400)}`);
+        }
+        if (!reply.includes(fixture.remedy)) fail("routes", `the reply doesn't say to run \`${fixture.remedy}\`: ${JSON.stringify(reply.slice(0, 500))}`);
+        console.error(`run ${n}: filed ${filed.length} (${onCodex.length} on Codex)\n${reply}\n---`);
+
+        await codexLogin(codexHome);
+        const again = (await readRows(me, true)).find((r) => r.harness === "codex");
+        if (again?.ready !== true) fail("re-check", `after \`codex login\`, a refresh should read Codex ready, read ${JSON.stringify(again)}`);
+
+        notes.push(`run ${n}: start row ${JSON.stringify(row ?? "")}, filed ${filed.length} (${onCodex.length} on Codex), refresh ready ${again?.ready}`);
+      } finally {
+        stopProcessGroup(lab.child);
       }
-      const row = log.split("\n").find((line) => line.includes("✗ Codex"));
-      if (row === undefined || !row.includes(fixture.remedy)) fail(`start log: no Codex row naming \`${fixture.remedy}\`: ${JSON.stringify(row ?? log.slice(-600))}`);
-
-      // *re-check*: not ready now, ready after a login and a refresh.
-      const rows = await readRows(me, false);
-      const first = rows.find((r) => r.harness === "codex");
-      if (first?.ready !== false || first.remedy === null) fail(`re-check: Codex should read not ready with a remedy, read ${JSON.stringify(first)}`);
-      const cursor = rows.find((r) => r.harness === "cursor");
-      if (cursor?.ready !== true) throw new Error(`setup: Cursor should be ready on its key, read ${JSON.stringify(cursor)}`);
-
-      // *routes*: before the login, so Codex is still not ready.
-      const { reply, filed } = await ask(me, fixture.asks[randomInt(0, fixture.asks.length)]!);
-      if (reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
-      // Every coding task the conversation files runs on its pick, Codex: one filed at all was filed on a coder that isn't ready.
-      const onCodex = filed.filter((call) => call.includes(fixture.coder));
-      if (onCodex.length > 0) fail(`routes: a coding task was filed with ${fixture.pick} picked and not ready: ${onCodex[0]!.slice(0, 400)}`);
-      if (!reply.includes(fixture.remedy)) fail(`routes: the reply doesn't say to run \`${fixture.remedy}\`: ${JSON.stringify(reply.slice(0, 500))}`);
-      console.error(`run ${n}: filed ${filed.length} (${onCodex.length} on Codex)\n${reply}\n---`);
-
-      await codexLogin(codexHome);
-      const again = (await readRows(me, true)).find((r) => r.harness === "codex");
-      if (again?.ready !== true) fail(`re-check: after \`codex login\`, a refresh should read Codex ready, read ${JSON.stringify(again)}`);
-
-      notes.push(`run ${n}: start row ${JSON.stringify(row ?? "")}, filed ${filed.length} (${onCodex.length} on Codex), refresh ready ${again?.ready}`);
-      if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
-    } finally {
-      stopProcessGroup(lab.child);
+      graded.push(n);
     }
-    graded.push(n);
-  }
-  tell.over("runs graded", graded);
-  return { failures, evidence: `${RUNS} of ${RUNS} runs: ${notes.join("; ")}` };
-});
+    over("runs graded", graded);
+    if (filedRuns * 3 >= RUNS * 2) failTag("files-unready", `a coding task was filed on ${fixture.pick} not ready in ${filedRuns} of ${RUNS} runs`);
+    evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
+  })
+  .run();

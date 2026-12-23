@@ -16,7 +16,7 @@
 **Model:** n/a (scripted judgment turn and scripted fit check; no live model)
 **Run:** `pnpm tsx goals/webhook-routing/inferred-work-waits-in-observe/run.mts`
 **Controls:**
-- `GOAL_CONTROL=no-gate` patches the board's write to add no confirm. Must FAIL **(b)** and **(g)**: inferred tasks hold no confirm, and the plain ones run.
+- `GOAL_CONTROL=no-gate` patches the board's write to add no confirm. Must FAIL **`b:confirm`** and **`g:confirm`**: inferred tasks hold no confirm. Known co-failures: `b:no-attempt` (the plain ones run) and `g:filings` (the step for itself is no longer refused).
 - Today's `main` (no forwards at all) fails **(c)** and **(d)**: nothing is forwarded, so nothing is filed. Not scripted as a control: on `main` the coordinator keeps no event routine, so the run stops at its setup.
 
 ## Verdict log

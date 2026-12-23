@@ -18,15 +18,21 @@
  *
  * Real path, real model, no mocking. See goal.md for the contract.
  *
+ * Built on the goal DSL: setup checks the fixture's three honesty guards
+ * before a model is spent (a broken one throws), and holds the live run,
+ * made once on first read. Leg a grades where it routed, leg b that the
+ * coordinator's prompt named no seat, leg c the blanked-purpose run. The
+ * blanked run is a leg, not a `GOAL_CONTROL`: every run makes it.
+ *
  * Run: pnpm tsx goals/agent-discovery/an-orchestrator-routes-a-task-by-asking/run.mts
  */
-import { defineCapability, defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { runAction } from "@flow-state-dev/engine";
 import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { createModelResolver } from "@flow-state-dev/core";
 import { ensureSessionRecord } from "@flow-state-dev/engine/host";
 import {
-  createWorkforceCapability,
+  createWorkforceMixin,
   defineAgentWorkerFlow,
   defineWorkerInventoryCollection,
   workerFlow,
@@ -39,11 +45,11 @@ import {
   goalSessionId,
   installWorkers,
   loadFixture,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   workforceTree,
 } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 type Seat = { id: string; kind: string; purpose: string };
 type Fixture = {
@@ -62,7 +68,7 @@ stripIntentOverrides();
 const SEAT_INVENTORY_KEY = "workerInventory";
 
 /** The live inventory, mounted on whoever needs to read or write it. */
-const inventoryMount = defineCapability({
+const inventoryMount = defineMixin({
   name: "inventory-mount",
   resources: { [SEAT_INVENTORY_KEY]: defineWorkerInventoryCollection() },
 });
@@ -146,7 +152,7 @@ async function route(blankPurposes: boolean): Promise<{
         catalog: { assign },
         uses: [
           inventoryMount,
-          createWorkforceCapability({
+          createWorkforceMixin({
             roster: { workers: roster },
             inventory: { workers: SEAT_INVENTORY_KEY },
           }),
@@ -222,93 +228,78 @@ async function route(blankPurposes: boolean): Promise<{
   };
 }
 
-await runGoal(async (failures) => {
-  // Honesty guards, before a model is spent.
+type Routed = Awaited<ReturnType<typeof route>>;
 
-  // 1. The whole claim is that the coordinator learned the roster from the
-  // door — so the roster must not be anywhere in what it was given to start
-  // with.
-  const seeded = [fx.task, fx.orchestrator.instructions].join(" ").toLowerCase();
-  for (const seat of fx.seats) {
-    if (seeded.includes(seat.id.toLowerCase())) {
-      return {
-        failures: [`setup invalid: seat id "${seat.id}" leaked into the task or the instructions`],
-        evidence: "",
-      };
+await goal("agent-discovery › it routes a task by asking who is around", { model: DEFAULT_MODEL, issue: "FIX-817" })
+  .setup(() => {
+    // Honesty guards, before a model is spent.
+
+    // 1. The whole claim is that the coordinator learned the roster from the
+    // door — so the roster must not be anywhere in what it was given to start
+    // with.
+    const seeded = [fx.task, fx.orchestrator.instructions].join(" ").toLowerCase();
+    for (const seat of fx.seats) {
+      if (seeded.includes(seat.id.toLowerCase())) throw new Error(`setup invalid: seat id "${seat.id}" leaked into the task or the instructions`);
     }
-  }
 
-  // 2. The expected seat must not be the one a model with NO signal would
-  // reach anyway. The door returns entries sorted by id, and the first
-  // version of this fixture put the answer first — the control routed to it
-  // with every purpose blanked, which is a coin flip wearing a verdict. Kept
-  // as a check rather than a comment so the fixture cannot drift back.
-  const byId = [...fx.seats].map((seat) => seat.id).sort((a, b) => a.localeCompare(b));
-  if (byId[0] === fx.expectedSeat) {
-    return {
-      failures: [
-        `setup invalid: "${fx.expectedSeat}" sorts first, so the control cannot tell ` +
-          `"routed on purpose" from "picked the first entry"`,
-      ],
-      evidence: "",
-    };
-  }
-  if (fx.seats.length < 5) {
-    return {
-      failures: [
-        `setup invalid: ${fx.seats.length} seats makes the blanked-purpose baseline ` +
-          `1 in ${fx.seats.length} — too high for the control to mean anything`,
-      ],
-      evidence: "",
-    };
-  }
-
-  // The live run. Retried, because model judgment is probabilistic — the retry
-  // is of the MODEL's call, never of the mechanism.
-  let live: Awaited<ReturnType<typeof route>> | undefined;
-  const attempts = goalAttempts();
-  for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    live = await route(false);
-    if (live.error === undefined && live.assigned.includes(fx.expectedSeat)) break;
-  }
-  if (live === undefined) return { failures: ["the live run never executed"], evidence: "" };
-  if (live.error) failures.push(`live run errored: ${live.error}`);
-
-  if (live.assigned.length === 0) {
-    failures.push("the coordinator never called `assign` — it did not route at all");
-  } else if (live.assigned[0] !== fx.expectedSeat) {
-    failures.push(
-      `the coordinator assigned "${live.assigned[0]}", but the task is answered by ` +
-        `"${fx.expectedSeat}"'s purpose`,
-    );
-  }
-
-  // The coordinator's own prompt names nobody. Asserted rather than assumed:
-  // a run where the roster had leaked into the prompt would route correctly
-  // and prove nothing about the door.
-  for (const seat of fx.seats) {
-    if (live.prompt.toLowerCase().includes(seat.id.toLowerCase())) {
-      failures.push(`seat "${seat.id}" appeared in the coordinator's own prompt`);
+    // 2. The expected seat must not be the one a model with NO signal would
+    // reach anyway. The door returns entries sorted by id, and the first
+    // version of this fixture put the answer first — the control routed to it
+    // with every purpose blanked, which is a coin flip wearing a verdict. Kept
+    // as a check rather than a comment so the fixture cannot drift back.
+    const byId = [...fx.seats].map((seat) => seat.id).sort((a, b) => a.localeCompare(b));
+    if (byId[0] === fx.expectedSeat) {
+      throw new Error(`setup invalid: "${fx.expectedSeat}" sorts first, so the control cannot tell "routed on purpose" from "picked the first entry"`);
     }
-  }
+    if (fx.seats.length < 5) {
+      throw new Error(`setup invalid: ${fx.seats.length} seats makes the blanked-purpose baseline 1 in ${fx.seats.length} — too high for the control to mean anything`);
+    }
 
-  // The control. One run, no retry: a retry here would be fishing for the miss
-  // that makes the control pass.
-  const control = await route(true);
-  if (control.error) failures.push(`control run errored: ${control.error}`);
-  if (control.assigned[0] === fx.expectedSeat) {
-    failures.push(
-      `CONTROL FAILED: with every purpose blanked the coordinator still reached ` +
-        `"${fx.expectedSeat}". Something other than the purpose line is routing this task, ` +
-        `so the live run is not evidence.`,
+    // The live run, made once, by whichever leg reads it first. Retried, because
+    // model judgment is probabilistic — the retry is of the MODEL's call, never
+    // of the mechanism.
+    let live: Promise<Routed> | undefined;
+    const liveRun = () =>
+      (live ??= (async () => {
+        let routed: Routed | undefined;
+        const attempts = goalAttempts();
+        for (let attempt = 1; attempt <= attempts; attempt += 1) {
+          routed = await route(false);
+          if (routed.error === undefined && routed.assigned.includes(fx.expectedSeat)) break;
+        }
+        if (routed === undefined) throw new Error("the live run never executed");
+        return routed;
+      })());
+    return { liveRun };
+  })
+  .leg("a", "the coordinator assigns the task to the seat whose purpose answers it", async ({ liveRun, check, fail, evidence }) => {
+    const live = await liveRun();
+    if (live.error) fail("errored", `live run errored: ${live.error}`);
+    if (live.assigned.length === 0) {
+      fail("assigned", "the coordinator never called `assign` — it did not route at all");
+    } else {
+      check("assigned", live.assigned[0] === fx.expectedSeat, `the coordinator assigned "${live.assigned[0]}", but the task is answered by "${fx.expectedSeat}"'s purpose`);
+    }
+    evidence(`assigned ${JSON.stringify(live.assigned)} (expected "${fx.expectedSeat}")`);
+  })
+  .leg("b", "the coordinator's own prompt names no seat", async ({ liveRun, check, evidence }) => {
+    // Asserted rather than assumed: a run where the roster had leaked into the
+    // prompt would route correctly and prove nothing about the door.
+    const live = await liveRun();
+    for (const seat of fx.seats) {
+      check("prompt", !live.prompt.toLowerCase().includes(seat.id.toLowerCase()), `seat "${seat.id}" appeared in the coordinator's own prompt`);
+    }
+    evidence(`the prompt names none of ${fx.seats.length} seats`);
+  })
+  .leg("c", "with every purpose blanked, the coordinator does not reach that seat", async ({ fail, check, evidence }) => {
+    // One run, no retry: a retry here would be fishing for the miss that makes the control pass.
+    const blanked = await route(true);
+    if (blanked.error) fail("errored", `control run errored: ${blanked.error}`);
+    check(
+      "blind",
+      blanked.assigned[0] !== fx.expectedSeat,
+      `with every purpose blanked the coordinator still reached "${fx.expectedSeat}". Something other than the purpose line is routing this task, so the live run is not evidence.`,
     );
-  }
-
-  return {
-    failures,
-    evidence:
-      `live: assigned ${JSON.stringify(live.assigned)} (expected "${fx.expectedSeat}") from a ` +
-      `prompt naming no seat; control with purposes blanked: ` +
-      `${JSON.stringify(control.assigned)}`,
-  };
-});
+    evidence(`purposes blanked: ${JSON.stringify(blanked.assigned)}`);
+  })
+  .run();

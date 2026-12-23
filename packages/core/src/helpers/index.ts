@@ -80,6 +80,10 @@ export {
   type VersionConflict,
 } from "@flow-state-dev/contracts/helpers/write-version";
 
+export { collectionAt, type MissingCollection } from "./declared-collection";
+export { retryOnConflict } from "./cas-retry";
+export { isAlreadyExists, isConcurrentModification, isResourceDeleted } from "./store-errors";
+
 // Deterministic JSON (object keys sorted at any depth): what a stable hash of a value is taken
 // over. One declaration, exported from the core root as `canonicalizeToolArgs` for the tool cache.
 export { canonicalize as canonicalJson } from "../blocks/internal/cache-tool-call";

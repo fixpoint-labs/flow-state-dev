@@ -9,7 +9,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { rosterEntry } from "./scripted-server";
-import { POPUP_READ, stubServer, TestProvider } from "./stub-server";
+import { POPUP_READ, stubServer, TestProvider, lookById } from "./stub-server";
 import { TeammatePanel } from "../src/components/TeammatePanel";
 
 afterEach(() => {
@@ -48,7 +48,7 @@ describe("a teammate's routines in its panel", () => {
     const { client } = stubServer({ routines: ROUTINES });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
       </TestProvider>,
     );
     fireEvent.click(screen.getByRole("tab", { name: /^Routines/ }));
@@ -67,7 +67,7 @@ describe("a teammate's routines in its panel", () => {
     const { client } = stubServer({ routines: ROUTINES.slice(2) });
     render(
       <TestProvider client={client}>
-        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} isCoding={() => false} onOpen={() => {}} />
+        <TeammatePanel worker={rosterEntry({ id: "chief", name: "Lead", description: "Routes work" })} sessionId="s1" openTask={undefined} nameOf={(id) => id} lookOf={lookById} isCoding={() => false} onOpen={() => {}} />
       </TestProvider>,
     );
     fireEvent.click(screen.getByRole("tab", { name: /^Routines/ }));

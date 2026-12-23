@@ -57,7 +57,7 @@ unchanged rebuild is a near-instant cache hit.
 
 Three layers, picked by the kind of change you made:
 
-- **Flow logic changes** (blocks, sequencers, routers, capabilities, tool loops): `pnpm fsdev run chat-agent run -i '{"message":"hi","mode":"ask"}'` from the repo root. The command is `fsdev run <flowKind> <action>` — here the flow kind is `chat-agent` and the action is `run` (not `kitchen-sink chat-agent`, which would parse `kitchen-sink` as a non-existent flow kind). Use `--session <id>` to test multi-turn behavior, `--model <id>` to swap models, and `--capture <path>` to dump the full stream + result to a file. Stderr carries `[flow-state] *` runtime logs by default; pass `--quiet` to suppress.
+- **Flow logic changes** (blocks, sequencers, routers, mixins, tool loops): `pnpm fsdev run chat-agent run -i '{"message":"hi","mode":"ask"}'` from the repo root. The command is `fsdev run <flowKind> <action>` — here the flow kind is `chat-agent` and the action is `run` (not `kitchen-sink chat-agent`, which would parse `kitchen-sink` as a non-existent flow kind). Use `--session <id>` to test multi-turn behavior, `--model <id>` to swap models, and `--capture <path>` to dump the full stream + result to a file. Stderr carries `[flow-state] *` runtime logs by default; pass `--quiet` to suppress.
 
   Kitchen-sink now ships an `fsdev.config.ts` (FIX-784), and `lib/flowstate.ts` re-exports it. The same command works both from the repo root (via directory discovery, with default stores and resolver) and from the app directory, where the config applies the app's real wiring — its intent ladder and gateway, its store profiles — instead of CLI defaults: `cd apps/kitchen-sink && pnpm fsdev run chat-agent run -i '{"message":"hi","mode":"ask"}'`. Config search is cwd-only.
 - **Unit-level changes** (helpers, types, schemas): `pnpm --filter kitchen-sink test`.
@@ -67,8 +67,8 @@ Don't mix these — the CLI is faster than the browser for everything below the 
 
 ## Layout
 
-- `flows/chat-agent/` — flow-specific code, organized by-action: `flow.ts` (defineFlow only), `shared/` (schemas, capabilities, prompt loader), `run/` (the chat turn — assistant, thinking styles, cognition, bias check), and single-file root actions (`approval-gate.ts`, `task-queue-demo.ts`, `settings.ts`). The `saveArtifact` action is owned by the artifacts concern (`shared/artifacts/`) rather than a root file — artifacts is fundamentally a capability, so its resource, tools, context, and `saveArtifact` action live together as a concern folder with a thin `capability.ts` adapter. Prompts are co-located `*.prompt.md` templates. Exports `chatAgentFlow` (`kind: "chat-agent"`).
-- `flows/rich-text-component/` — flow-specific code (flow.ts, generators, schemas, prompts, memory). Exports `richTextComponentFlow` (`kind: "rich-text-component"`). Non-agentic: 8 discrete text-transform actions. The `personalize` action reads user-scoped episodic + semantic memories captured by chat-agent. It only consumes memory, so it wires in `createMemoryCapability` (read-side) configured with the same tiers — not `system()` (no flow-isolation, so storage is shared by `userId`).
+- `flows/chat-agent/` — flow-specific code, organized by-action: `flow.ts` (defineFlow only), `shared/` (schemas, mixins, prompt loader), `run/` (the chat turn — assistant, thinking styles, cognition, bias check), and single-file root actions (`approval-gate.ts`, `task-queue-demo.ts`, `settings.ts`). The `saveArtifact` action is owned by the artifacts concern (`shared/artifacts/`) rather than a root file — artifacts is fundamentally a mixin, so its resource, tools, context, and `saveArtifact` action live together as a concern folder with a thin `mixin.ts` adapter. Prompts are co-located `*.prompt.md` templates. Exports `chatAgentFlow` (`kind: "chat-agent"`).
+- `flows/rich-text-component/` — flow-specific code (flow.ts, generators, schemas, prompts, memory). Exports `richTextComponentFlow` (`kind: "rich-text-component"`). Non-agentic: 8 discrete text-transform actions. The `personalize` action reads user-scoped episodic + semantic memories captured by chat-agent. It only consumes memory, so it wires in `createMemoryMixin` (read-side) configured with the same tiers — not `system()` (no flow-isolation, so storage is shared by `userId`).
 - `flows/weekly-digest/` — reference wiring for scheduled actions. One static schedule (`monday-summary`) plus a dynamic resource-collection resolver backed by `defineScheduleCollection` + `createPostgresScheduleIndex`. The `scheduleDigest` action lets a caller add per-user dynamic schedules at runtime.
 - `components/flow-state/` — shared item-renderer UI (installed from `@flow-state-dev/ui`).
 - `components/background-work-panel.tsx` — the child-session panel (see "Background work" below).
@@ -87,15 +87,15 @@ Don't mix these — the CLI is faster than the browser for everything below the 
 
 To add a new flow: drop it under `flows/<name>/`, register it in `fsdev.config.ts`, and mount it from `app/<name>/page.tsx`.
 
-## Capabilities
+## Mixins
 
-This app uses `defineCapability()` to bundle related resources, context formatters, and tools into reusable units.
+This app uses `defineMixin()` to bundle related resources, context formatters, and tools into reusable units.
 
-- **`artifactsCapability`** (`flows/chat-agent/shared/artifacts/`) — artifact resources + inventory context + read/write tools. Artifacts is a **concern folder**, not a single file: `resource.ts` → `tools.ts` / `context.ts` → `capability.ts` (a thin adapter), with one-way deps and `index.ts` as the public surface. The `saveArtifact` action sequencer (`updateArtifact`) that `flow.ts` wires lives in `tools.ts`.
-- **`featuresCapability`** (`flows/chat-agent/shared/capabilities/features.ts`) — feature-flag-gated tool selection. Conditionally includes `bashCapability` (from `@flow-state-dev/tools/bash`) when the bash feature is enabled. When bash is available, it replaces `readArtifact`/`updateArtifact` as the single artifact creation path.
-- **`bashCapability`** (framework: `createBashCapability()` from `@flow-state-dev/tools/bash`) — bash tool blocks + environment-aware context guidance. Adapts prompt based on provider config (network access, python, just-bash vs local).
+- **`artifactsMixin`** (`flows/chat-agent/shared/artifacts/`) — artifact resources + inventory context + read/write tools. Artifacts is a **concern folder**, not a single file: `resource.ts` → `tools.ts` / `context.ts` → `mixin.ts` (a thin adapter), with one-way deps and `index.ts` as the public surface. The `saveArtifact` action sequencer (`updateArtifact`) that `flow.ts` wires lives in `tools.ts`.
+- **`featuresMixin`** (`flows/chat-agent/shared/mixins/features.ts`) — feature-flag-gated tool selection. Conditionally includes `bashMixin` (from `@flow-state-dev/tools/bash`) when the bash feature is enabled. When bash is available, it replaces `readArtifact`/`updateArtifact` as the single artifact creation path.
+- **`bashMixin`** (framework: `createBashMixin()` from `@flow-state-dev/tools/bash`) — bash tool blocks + environment-aware context guidance. Adapts prompt based on provider config (network access, python, just-bash vs local).
 
-Generators and pattern factories declare `uses: [featuresCapability]` — one line replaces manual tools/context/resources plumbing.
+Generators and pattern factories declare `uses: [featuresMixin]` — one line replaces manual tools/context/resources plumbing.
 
 ## Prompt templates: data prep stays in TS
 

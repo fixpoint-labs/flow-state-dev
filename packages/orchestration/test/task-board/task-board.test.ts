@@ -268,9 +268,9 @@ describe("taskBoard - basic drain", () => {
       "uniform:gamma",
     ]);
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
-    expect(final.get("c")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
+    expect(final.get("c")).toBe("done");
   });
 
   it("packs title and context onto the worker input (FIX-827)", async () => {
@@ -448,7 +448,7 @@ describe("taskBoard - default claim order (fifo)", () => {
     expect(claim).toHaveBeenCalled();
     expect(ran).toEqual(["u"]);
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     expect(final.get("d")).toBe("cancelled");
   });
 
@@ -532,8 +532,8 @@ describe("taskBoard - worker registry routing", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("x")).toBe("errored");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("x")).toBe("failed");
+    expect(final.get("y")).toBe("done");
     expect(trace).toEqual(["only:y"]);
   });
 });
@@ -564,7 +564,7 @@ describe("taskBoard - default worker (the floor)", () => {
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
     // Before FIX-940 this task would error out of the registry router.
-    expect(final.get("u")).toBe("completed");
+    expect(final.get("u")).toBe("done");
     expect(trace).toEqual(["floor:u"]);
   });
 
@@ -583,7 +583,7 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
+    expect(final.get("a")).toBe("done");
     expect(trace).toEqual(["floor:a"]);
   });
 
@@ -602,7 +602,7 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("d")).toBe("completed");
+    expect(final.get("d")).toBe("done");
     // The declared worker ran; the floor was never invoked.
     expect(trace).toEqual(["only:d"]);
   });
@@ -628,8 +628,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
     expect(trace.sort()).toEqual(["floor:a", "floor:b"]);
   });
 
@@ -658,7 +658,7 @@ describe("taskBoard - default worker (the floor)", () => {
       const result = await testBlock(board.drain, { input: undefined });
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("p")).toBe("completed");
+      expect(final.get("p")).toBe("done");
       expect(trace).toEqual(["floor:p"]);
     },
   );
@@ -684,8 +684,8 @@ describe("taskBoard - default worker (the floor)", () => {
       const result = await testBlock(board.drain, { input: undefined });
       expect(result.error).toBeNull();
       const final = lastTaskState(result.items);
-      expect(final.get("p")).toBe("errored");
-      expect(final.get("y")).toBe("completed");
+      expect(final.get("p")).toBe("failed");
+      expect(final.get("y")).toBe("done");
       expect(trace).toEqual(["only:y"]);
     },
   );
@@ -715,9 +715,9 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("d")).toBe("completed");
-    expect(final.get("u")).toBe("completed");
-    expect(final.get("a")).toBe("completed");
+    expect(final.get("d")).toBe("done");
+    expect(final.get("u")).toBe("done");
+    expect(final.get("a")).toBe("done");
     expect(trace.sort()).toEqual(["generalist:a", "generalist:d", "generalist:u"]);
   });
 
@@ -741,8 +741,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("x")).toBe("completed");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("x")).toBe("done");
+    expect(final.get("y")).toBe("done");
     expect(trace.sort()).toEqual(["shared:x", "shared:y"]);
   });
 
@@ -765,8 +765,8 @@ describe("taskBoard - default worker (the floor)", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("errored");
-    expect(final.get("y")).toBe("completed");
+    expect(final.get("a")).toBe("failed");
+    expect(final.get("y")).toBe("done");
     expect(trace).toEqual(["only:y"]);
   });
 });
@@ -896,9 +896,9 @@ describe("taskBoard - failure handling", () => {
     expect(result.error).toBeNull();
     expect(processed.sort()).toEqual(["good-1", "good-2"]);
     const final = lastTaskState(result.items);
-    expect(final.get("bad")).toBe("errored");
-    expect(final.get("good-1")).toBe("completed");
-    expect(final.get("good-2")).toBe("completed");
+    expect(final.get("bad")).toBe("failed");
+    expect(final.get("good-1")).toBe("done");
+    expect(final.get("good-2")).toBe("done");
   });
 
   it('onError: "fail" propagates the error to the parent', async () => {
@@ -977,7 +977,7 @@ describe("taskBoard - failure handling", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     expect(final.get("d")).toBe("cancelled");
   });
 });
@@ -1078,7 +1078,7 @@ describe("taskBoard - onIdle modes", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     const final = lastTaskState(result.items);
-    expect(final.get("u")).toBe("errored");
+    expect(final.get("u")).toBe("failed");
     // `d` is cancelled by the board on `u`'s ending (FIX-2080): nothing is
     // left waiting on work that will never finish, with no step to wire.
     expect(final.get("d")).toBe("cancelled");
@@ -1143,7 +1143,7 @@ describe("taskBoard - onIdle modes", () => {
       idlePollMs: 20,
       shouldExit: (collection) => {
         const total = collection.count();
-        const done = collection.count({ status: "completed" });
+        const done = collection.count({ status: "done" });
         return total >= 2 && done === total;
       },
       maxIterations: 500,
@@ -1264,20 +1264,20 @@ describe("taskBoard - remix blocks", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Capability — board.capability exposes the collection at ctx.cap
+// Mixin — board.mixin exposes the collection at ctx.fns
 // ---------------------------------------------------------------------------
 
-describe("taskBoard - capability", () => {
-  it("names the capability the board name verbatim (bare accessor key)", () => {
+describe("taskBoard - mixin", () => {
+  it("names the mixin the board name verbatim (bare accessor key)", () => {
     const board = taskBoard({
       name: "research",
       collection: { collectionId: "research" },
       workers: makeGoalWorker("noop", () => null),
     });
-    expect(board.capability).toBeDefined();
-    // Bare `<name>` — consumers reach it at `ctx.cap.research`, not
-    // `ctx.cap.taskBoard_research`.
-    expect(board.capability!.name).toBe("research");
+    expect(board.mixin).toBeDefined();
+    // Bare `<name>` — consumers reach it at `ctx.fns.research`, not
+    // `ctx.fns.taskBoard_research`.
+    expect(board.mixin!.name).toBe("research");
   });
 
   it("keeps a hyphenated board name verbatim (bracket-accessible)", () => {
@@ -1285,7 +1285,7 @@ describe("taskBoard - capability", () => {
       name: "research-board",
       workers: makeGoalWorker("noop", () => null),
     });
-    expect(board.capability!.name).toBe("research-board");
+    expect(board.mixin!.name).toBe("research-board");
   });
 
   it("throws when the board name would poison the accessor prototype", () => {
@@ -1309,10 +1309,10 @@ describe("taskBoard - capability", () => {
       collection: { backing: "sequencer", collectionId: "x" },
       workers: makeGoalWorker("noop", () => null),
     });
-    // The sequencer-backed capability declares the board's `tasks` slot so
-    // blocks that consume the capability transitively contribute the state
+    // The sequencer-backed mixin declares the board's `tasks` slot so
+    // blocks that consume the mixin transitively contribute the state
     // schema without manual flow-level wiring.
-    const targetSchemas = board.capability!.targetStateSchemas;
+    const targetSchemas = board.mixin!.targetStateSchemas;
     expect(targetSchemas).toBeDefined();
     expect(targetSchemas?.["schemas-board"]).toBeDefined();
   });
@@ -1323,11 +1323,11 @@ describe("taskBoard - capability", () => {
       workers: makeGoalWorker("noop", () => null),
     });
     // Request-backed tasks live on ctx.request, not a parent sequencer slot.
-    expect(board.capability!.targetStateSchemas).toBeUndefined();
+    expect(board.mixin!.targetStateSchemas).toBeUndefined();
   });
 
-  it("returns a factory-backed capability when a caller-supplied factory is used", () => {
-    // Factory-backed boards still get a capability — the accessor delegates to
+  it("returns a factory-backed mixin when a caller-supplied factory is used", () => {
+    // Factory-backed boards still get a mixin — the accessor delegates to
     // the user's factory. No state schema is declared because the storage is
     // opaque (typically a ResourceCollection that already declares its own).
     const board = taskBoard({
@@ -1337,14 +1337,14 @@ describe("taskBoard - capability", () => {
       },
       workers: makeGoalWorker("noop", () => null),
     });
-    expect(board.capability).toBeDefined();
-    expect(board.capability!.name).toBe("factory-board");
+    expect(board.mixin).toBeDefined();
+    expect(board.mixin!.name).toBe("factory-board");
     // Factory mode does NOT declare targetStateSchemas — storage is the
     // caller's responsibility.
-    expect(board.capability!.targetStateSchemas).toBeUndefined();
+    expect(board.mixin!.targetStateSchemas).toBeUndefined();
   });
 
-  it("multiple boards in one flow get distinct capability namespaces", () => {
+  it("multiple boards in one flow get distinct mixin namespaces", () => {
     const research = taskBoard({
       name: "research",
       collection: { collectionId: "research" },
@@ -1355,16 +1355,16 @@ describe("taskBoard - capability", () => {
       collection: { collectionId: "financials" },
       workers: makeGoalWorker("noop", () => null),
     });
-    expect(research.capability!.name).toBe("research");
-    expect(financials.capability!.name).toBe("financials");
-    expect(research.capability!.name).not.toBe(financials.capability!.name);
+    expect(research.mixin!.name).toBe("research");
+    expect(financials.mixin!.name).toBe("financials");
+    expect(research.mixin!.name).not.toBe(financials.mixin!.name);
   });
 
-  it("the board's own pipeline emits task-change items the capability subscribers consume", async () => {
+  it("the board's own pipeline emits task-change items the mixin subscribers consume", async () => {
     // End-to-end smoke: the board's drain produces `task-change`
     // data items keyed by `${collectionId}/${taskId}`. Any future
-    // consumer that wires the capability into a generator's `uses` and
-    // calls `ctx.cap.<name>.tasks()` reads the same collection that emits
+    // consumer that wires the mixin into a generator's `uses` and
+    // calls `ctx.fns.<name>.tasks()` reads the same collection that emits
     // these items.
     const trace: string[] = [];
     const board = taskBoard({
@@ -1419,14 +1419,14 @@ describe("taskBoard - request default + accessor sugar", () => {
     const seedFromSibling = handler({
       name: "seed-from-sibling",
       inputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        await ctx.cap.preboard.createTask({
+        await ctx.fns.preboard.createTask({
           id: "s1",
           goal: "s1",
           input: { topic: "s1" },
         });
-        await ctx.cap.preboard.createTasks([
+        await ctx.fns.preboard.createTasks([
           { id: "s2", goal: "s2", input: { topic: "s2" } },
         ]);
       },
@@ -1457,16 +1457,16 @@ describe("taskBoard - request default + accessor sugar", () => {
         first: z.string().optional(),
         completed: z.number(),
       }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        const acc = ctx.cap.sugar;
+        const acc = ctx.fns.sugar;
         await acc.createTask({ id: "t1", goal: "g1", input: { topic: "t1" } });
         await acc.createTasks([{ id: "t2", goal: "g2", input: { topic: "t2" } }]);
         const t1 = await acc.getTask("t1");
         return {
           count: await acc.countTasks(),
           first: t1?.goal,
-          completed: (await acc.listTasks({ status: "completed" })).length,
+          completed: (await acc.listTasks({ status: "done" })).length,
         };
       },
     });
@@ -1489,7 +1489,7 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     stateSchema: z.object({ topic: z.string() }),
   });
 
-  it("drains a resource-backed board and a sibling using board.capability resolves the collection", async () => {
+  it("drains a resource-backed board and a sibling using board.mixin resolves the collection", async () => {
     const processed: string[] = [];
     const board = taskBoard({
       name: "todo-board",
@@ -1500,15 +1500,15 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     });
 
     // A sibling action that does NOT run under board.drain — it lists
-    // board.capability in `uses`, which installs the durable collection on its
+    // board.mixin in `uses`, which installs the durable collection on its
     // own action tree, so the resource resolves. It seeds a task before the
     // drain (durable + request-default composability).
     const seed = handler({
       name: "todo-seed",
       inputSchema: z.unknown(),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        await ctx.cap["todo-board"].createTask({
+        await ctx.fns["todo-board"].createTask({
           id: "d1",
           goal: "d1",
           input: { topic: "d1" },
@@ -1524,7 +1524,7 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     expect(result.error).toBeNull();
     expect(processed).toEqual(["uniform:d1"]);
     const final = lastTaskState(result.items);
-    expect(final.get("d1")).toBe("completed");
+    expect(final.get("d1")).toBe("done");
   });
 
   it("drains a durable board whose task id contains a slash", async () => {
@@ -1544,7 +1544,7 @@ describe("taskBoard - durable (resource-backed) collection", () => {
     const result = await testBlock(board.drain, { input: undefined });
     expect(result.error).toBeNull();
     expect(processed).toEqual(["uniform:pc"]);
-    expect(lastTaskState(result.items).get("parent/child")).toBe("completed");
+    expect(lastTaskState(result.items).get("parent/child")).toBe("done");
   });
 
   it("re-resolves per call so a read after a mid-run add sees fresh state", async () => {
@@ -1565,9 +1565,9 @@ describe("taskBoard - durable (resource-backed) collection", () => {
       name: "fresh-probe",
       inputSchema: z.unknown(),
       outputSchema: z.object({ afterFirst: z.number(), afterSecond: z.number() }),
-      uses: [board.capability],
+      uses: [board.mixin],
       execute: async (_input, ctx) => {
-        const acc = ctx.cap["fresh-board"];
+        const acc = ctx.fns["fresh-board"];
         await acc.createTask({ id: "f1", goal: "f1" });
         const afterFirst = await acc.countTasks();
         await acc.createTask({ id: "f2", goal: "f2" });
@@ -1651,9 +1651,9 @@ describe("taskBoard - re-entry (request-scoped collection)", () => {
     ]);
 
     const final = lastTaskState(result.items);
-    expect(final.get("a")).toBe("completed");
-    expect(final.get("b")).toBe("completed");
-    expect(final.get("c")).toBe("completed");
+    expect(final.get("a")).toBe("done");
+    expect(final.get("b")).toBe("done");
+    expect(final.get("c")).toBe("done");
   });
 
   it("three sequential drains separated by enqueues sum across rounds", async () => {
@@ -1816,8 +1816,8 @@ describe("taskBoard - board-meta emission", () => {
     // Counts on the final snapshot reflect the final state.
     const final = metaItems[0]?.value?.counts;
     expect(final?.total).toBe(2);
-    expect(final?.completed).toBe(2);
-    expect(final?.errored).toBe(0);
+    expect(final?.done).toBe(2);
+    expect(final?.failed).toBe(0);
 
     // FIX-626: terminationReason on a fully-succeeded drain.
     expect(
@@ -1871,9 +1871,9 @@ describe("taskBoard - board-meta emission", () => {
         i.value?.status === "completed"
     );
     expect(completed?.value?.terminationReason).toBe("blocked-by-failures");
-    expect(completed?.value?.counts?.completed).toBe(0);
-    expect(completed?.value?.counts?.errored).toBe(1);
-    expect(completed?.value?.counts?.pending).toBe(0);
+    expect(completed?.value?.counts?.done).toBe(0);
+    expect(completed?.value?.counts?.failed).toBe(1);
+    expect(completed?.value?.counts?.queued).toBe(0);
     expect(completed?.value?.counts?.cancelled).toBe(1);
   });
 
@@ -1916,8 +1916,8 @@ describe("taskBoard - board-meta emission", () => {
     );
     expect(completed).toBeDefined();
     expect(completed?.value?.counts?.total).toBe(2);
-    expect(completed?.value?.counts?.errored).toBe(2);
-    expect(completed?.value?.counts?.completed).toBe(0);
+    expect(completed?.value?.counts?.failed).toBe(2);
+    expect(completed?.value?.counts?.done).toBe(0);
     expect(
       (completed?.value as { terminationReason?: string } | undefined)
         ?.terminationReason

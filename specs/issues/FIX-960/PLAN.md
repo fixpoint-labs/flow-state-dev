@@ -13,7 +13,7 @@ mechanical rename verified by the existing suite. One PR.
 | S1 | `orchestration` · the collection factory's option union | Replace the sequencer and request arms with one `state` arm: `backing: "state"`, optional `state` ref, optional `stateKey`, caps. Branch on `state` presence for the ref and the default slot (D1). Add the loud rejection of the removed literals. **Remove** the two old interfaces and the comment paragraph justifying caps on two of three arms | BR-1–BR-4 BR-6 BR-7 |
 | S2 | `orchestration` · the state-backed constructor | File and export renamed; its options' `sequencer` field becomes `state`. Header comment reworded: durability follows the ref you pass, and only a sequencer's checkpoints | BR-1 BR-3 |
 | S3 | `orchestration` · the `tasks` barrel | Export the new names; **remove** the four old ones. No alias | BR-4 |
-| S4 | `orchestration` · internal callers | Delegation surface, own-state resolver, board capability, board resolver, apply-replan, cascade-skip: 8 sites. Board-layer literals untouched (D2) | BR-5 BR-10 |
+| S4 | `orchestration` · internal callers | Delegation surface, own-state resolver, board mixin, board resolver, apply-replan, cascade-skip: 8 sites. Board-layer literals untouched (D2) | BR-5 BR-10 |
 | S5 | `patterns`, kitchen-sink, `examples/guides`, `goals/task-board` · callers | 14 + 1 + 4 + 1 sites, spelling only. Comments that name the backing kind reworded | BR-9 |
 | S6 | Tests | 40 collection-factory test sites and the direct-constructor call sites in `packages/orchestration/test` (census `references`), plus the type-test rewritten to the `state` arm | BR-7 |
 | S7 | Docs + changeset | Publish [DOCS.md](DOCS.md); one `minor` changeset for `@flow-state-dev/orchestration` | — |

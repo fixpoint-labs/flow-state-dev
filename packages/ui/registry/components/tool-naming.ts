@@ -200,20 +200,25 @@ const WORK_TOOLS: Record<string, (args: Fields, output: Fields | undefined) => s
   },
   updateTask: () => "Update a task",
   listTasks: () => "Look over the tasks",
-  holdTaskForUser: () => "Ask you a question",
-  suspendForUser: (args) => {
-    const kind = textOf(args, "kind");
-    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : "Ask for your answer";
-    const title = textOf(args, "title");
+  askUser: (args) => {
+    const questions = Array.isArray(args.questions) ? args.questions : [];
+    const first = asFields(questions[0]);
+    const kind = textOf(first, "kind");
+    const asks = kind === "approval" ? "Ask for your approval" : kind === "review" ? "Ask for your review" : questions.length > 1 ? `Ask you ${questions.length} questions` : "Ask you a question";
+    const title = textOf(first, "title");
     return title === undefined ? asks : `${asks}: ${title}`;
   },
-  sendMessage: (args) => {
+  tell: (args) => {
     const to = args.to;
     if (typeof to === "string" && to.trim() !== "") return `Message ${to.trim()}`;
     const target = asFields(to);
     if (typeof target.task === "string") return "Message the worker on a task";
     if (typeof target.session === "string") return "Message a conversation";
     return "Send a message";
+  },
+  askSession: (args) => {
+    const to = textOf(args, "to");
+    return to === undefined ? "Ask a teammate" : `Ask ${to}`;
   },
   reportProgress: (args) => {
     const note = textOf(args, "statusNote");
@@ -312,6 +317,12 @@ export function toolSubject(toolName: string, args: unknown, output?: unknown): 
     if (line === undefined) return undefined;
     // A here-document's first line names only the program it feeds (`python3 - <<'EOF'`): say what it does.
     return heredocSubject(line) ?? { text: clip(line), code: true };
+  }
+
+  // A harness's skill call carries the skill it opened: the step names the skill, not the tool.
+  if (lower === "skill") {
+    const skill = typeof record.skill === "string" ? record.skill.trim() : "";
+    return skill === "" ? undefined : { text: clip(`Used skill ${skill}`), code: false };
   }
 
   // Codex reports a file change as the list of files it touched: an edit, as the other harnesses name theirs.

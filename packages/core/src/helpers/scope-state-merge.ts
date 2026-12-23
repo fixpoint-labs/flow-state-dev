@@ -2,7 +2,7 @@
  * The merge of a scope's state declarations into the one schema its reads fill
  * defaults from and read its readonly fields off.
  *
- * A flow, each block it reaches and each capability those blocks use can
+ * A flow, each block it reaches and each mixin those blocks use can
  * declare a `session`, `user` or `org` state schema. `defineFlow` hands every
  * declaration of one scope to {@link mergeScopeStateSchemas}, and the engine
  * fills a stored record's missing defaults from the result. The engine's
@@ -50,7 +50,7 @@ import {
 /** One scope state schema, as one declarer stated it. */
 export type ScopeStateDeclaration = {
   readonly schema: ZodTypeAny;
-  /** Who declared it, as a refusal names it: `flow "x"`, `block "y"`, `capability "c" (used by block "y")`. */
+  /** Who declared it, as a refusal names it: `flow "x"`, `block "y"`, `mixin "c" (used by block "y")`. */
   readonly source: string;
 };
 
@@ -109,9 +109,9 @@ export function isMergeableScopeStateSchema(schema: ZodTypeAny): boolean {
  * new session's birth, which parses the flow's own session schema. So:
  *
  * - a factory on the flow's own session schema keeps that meaning;
- * - a block or capability may restate one of the flow's own session
+ * - a block or mixin may restate one of the flow's own session
  *   factories (the same function), which changes nothing;
- * - any other factory a block or capability declares would never run, so it
+ * - any other factory a block or mixin declares would never run, so it
  *   is refused rather than left to do nothing silently;
  * - in user and org scope nothing ever runs a factory, the flow's own
  *   included, so every one is refused.

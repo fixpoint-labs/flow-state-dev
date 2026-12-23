@@ -125,7 +125,7 @@ describe("a dispatched child under a key its parent already holds", () => {
     expect(parent.error).toBeUndefined();
     expect(dispatched).toHaveLength(1);
     expect(await durableRow(stores, "sharedkey-allow", "t1")).toMatchObject({
-      status: "in_progress",
+      status: "running",
     });
   });
 

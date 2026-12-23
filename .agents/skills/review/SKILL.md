@@ -85,7 +85,7 @@ approving adds a way to do a job". A bug-route change has no spec, so everything
      on **Sonnet** — they check decided work. **Coherence**, **Restraint** and **Reuse** keep
      the judgment tier (Opus); **Depth** inherits its skill's tier. In **OMP**, use the native dispatch below
      instead; the lens selection and criteria are unchanged.
-2. **Dedupe across lenses.** They overlap at the edges (a redundant capability is both a
+2. **Dedupe across lenses.** They overlap at the edges (a redundant mixin is both a
    coherence conflict and bloat). Merge duplicate findings into one, attributed to the
    sharpest framing. Never double-count. Note which lens(es) raised each merged finding.
 3. **Different-family judge (when more than one lens ran).** After the first-pass lenses

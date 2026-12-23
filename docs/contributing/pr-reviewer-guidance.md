@@ -127,7 +127,7 @@ The writing rules that apply to a PR body:
 - **Use vertical lists** for a sequence of steps or for more than two items.
 
 **Technical names stay as they are.** A code identifier, a file path, a package name, a
-product name, and a term this repository defines (*generator*, *sequencer*, *capability*)
+product name, and a term this repository defines (*generator*, *sequencer*, *mixin*)
 are STE *technical names*. Use them without change. Define a term of art at first use, as
 [`writing-for-humans.md`](writing-for-humans.md) → "Density" says.
 

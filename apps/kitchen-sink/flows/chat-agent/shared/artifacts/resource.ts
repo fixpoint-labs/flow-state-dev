@@ -5,7 +5,7 @@
  * Each artifact is a session-scoped resource instance keyed by its id (e.g.
  * `"artifacts/my-doc"`): metadata lives in state, the document body lives in
  * resource content. This is the base of the artifacts concern — the tools,
- * context formatter, and capability all build over it (one-way dependency).
+ * context formatter, and mixin all build over it (one-way dependency).
  *
  * Summarization is declarative: the collection binds `reactTo.contentUpdated`,
  * so whenever an artifact's body is written (by any server-side path) the
@@ -48,7 +48,7 @@ const artifactSummarizer = utility.summarizer({
 
 /**
  * Reads the freshly-written body for the changed artifact. Accesses the
- * collection through `ctx.resources` (installed by the capability) rather than a
+ * collection through `ctx.resources` (installed by the mixin) rather than a
  * block-level `resources` declaration — declaring it here would form a
  * definition cycle with the collection's own `reactTo` binding below.
  */

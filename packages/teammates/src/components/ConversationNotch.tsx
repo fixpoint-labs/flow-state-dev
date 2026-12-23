@@ -5,13 +5,14 @@
  * the sidebar's avatar in its {@link WorkingRing}, the name, a short status,
  * and how many coding harnesses can run here. A click (or a hover) opens it
  * to the rest: the whole status, the description, the settings line, the
- * harness list, and the teammate's actions (Edit, and ⋯ for one you hired).
+ * harness list, and the teammate's actions (Edit, and ⋯ for one you hired). Pin / Unpin sits on the
+ * notch's own row, so pinning a teammate to the rail is one click.
  * Escape or a click outside closes it. What would make a coding task fail
  * here stays on it, open or closed. What waits on you never shows here, open
  * or closed, and never turns it yellow: the conversation's cards, the
  * sidebar's chip and the task panel's dots say it.
  */
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
@@ -71,6 +72,7 @@ export function ConversationNotch({
   onRecheck,
   model,
   actions,
+  pin,
   toggleRef,
 }: {
   name: string;
@@ -90,6 +92,8 @@ export function ConversationNotch({
   model?: string;
   /** The teammate's actions, shown open. */
   actions: ReactNode;
+  /** Pin / Unpin to the rail, on the notch's own row; none without it. */
+  pin?: { readonly pinned: boolean; readonly onToggle: () => void };
   /** The button that opens and closes it. */
   toggleRef?: Ref<HTMLButtonElement>;
 }) {
@@ -127,7 +131,8 @@ export function ConversationNotch({
   };
 
   const ready = harnesses?.filter((r) => r.ready).length;
-  const entry = context?.harness === undefined ? undefined : harnesses?.find((r) => r.harness === context.harness);
+  // The agent marked chosen: the conversation's pick, else the harness setting's; none while nothing is chosen.
+  const entry = harnesses?.find((r) => r.chosen === true);
   const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
   // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.
   const line = status.needsYou ? "" : status.text;
@@ -193,6 +198,22 @@ export function ConversationNotch({
               </span>
             )}
             <ChevronDownIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform motion-reduce:transition-none", onRecheck === undefined && "ml-auto", expanded && "rotate-180")} />
+            {pin === undefined ? null : (
+              // Over the row's own button, so it pins rather than opening the notch.
+              <button
+                type="button"
+                onClick={pin.onToggle}
+                aria-pressed={pin.pinned}
+                aria-label={pin.pinned ? "Unpin from the rail" : "Pin to the rail"}
+                title={pin.pinned ? "Unpin from the rail" : "Pin to the rail"}
+                className={cn(
+                  "relative z-20 -my-1 grid size-7 shrink-0 place-items-center rounded-full hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring",
+                  pin.pinned ? "text-foreground" : "text-text-3",
+                )}
+              >
+                {pin.pinned ? <PinOffIcon aria-hidden className="size-3.5" /> : <PinIcon aria-hidden className="size-3.5" />}
+              </button>
+            )}
           </motion.div>
           <ContextProblems context={context} />
           {expanded ? (
@@ -214,9 +235,9 @@ export function ConversationNotch({
                     context={context}
                     harnesses={harnesses}
                     // Its harness's How to fix in the list below, which says what to do.
-                    onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${context?.harness}"] button`)?.focus()}
+                    onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${entry?.harness}"] button`)?.focus()}
                     model={model}
-                    harness={context?.harness}
+                    harness={context?.coding.on === false ? undefined : entry?.harness}
                   />
                   <div ref={harnessList} className="-mx-2">
                     <HarnessesPill rows={harnesses} recheck={onRecheck} />

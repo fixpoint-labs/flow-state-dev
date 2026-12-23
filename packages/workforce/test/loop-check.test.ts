@@ -10,6 +10,7 @@
  * never from the tool's return alone.
  */
 import { describe, expect, it } from "vitest";
+import { pairBoardId } from "../src/messages/message-board";
 import { mockGenerator, type MockGeneratorInstance, type MockGeneratorScriptEntry } from "@flow-state-dev/testing";
 import type { WorkerManifest } from "../src";
 import { boardWorkers, bootBoardHost, ORG, type BoardHost, type BoardHostOptions } from "./conversation-board-harness";
@@ -36,8 +37,6 @@ function checkSays(progress: boolean): MockGeneratorInstance {
 interface RingOptions {
   /** The ring stops passing on after this many messages. */
   stopAt?: number;
-  /** The send at this place waits for its reply (`wait: true`). */
-  waitAt?: number;
   /** A turn whose send was paused tries once more in its next step. */
   retryPaused?: boolean;
 }
@@ -59,7 +58,7 @@ function ringScript(options: RingOptions = {}): MockGeneratorScriptEntry[] {
         // The step after send 7, in the same turn: the scripted model's input doesn't change between steps.
         if (options.retryPaused !== true || retried || !seventhSent) return false;
         retried = true;
-        step.toolCalls = [{ toolCallId: "retry", toolName: "sendMessage", args: { to: "helper-a", text: "Step again <b>after</b> the pause." } }];
+        step.toolCalls = [{ toolCallId: "retry", toolName: "tell", args: { to: "helper-a", text: "Step again <b>after</b> the pause." } }];
         return true;
       },
       then: step
@@ -81,8 +80,8 @@ function ringScript(options: RingOptions = {}): MockGeneratorScriptEntry[] {
         step.toolCalls = [
           {
             toolCallId: `pass-${key}`,
-            toolName: "sendMessage",
-            args: { to: next[me]!, text: `Step ${place}: here is something <b>new</b>.`, ...(place === options.waitAt ? { wait: true } : {}) }
+            toolName: "tell",
+            args: { to: next[me]!, text: `Step ${place}: here is something <b>new</b>.` }
           }
         ];
         return true;
@@ -158,7 +157,9 @@ describe("the loop check", () => {
       expect(chain).toMatchObject({ checks: [{ window: 1, verdict: "no_progress", reason: "Both only say thanks." }] });
 
       // Send 7, and the retry after it: two quiet lines, the text kept, the reason for the model only.
-      const paused = (await sentLines(h, otto)).filter((line) => line.paused !== undefined);
+      // Sent by otto on its board with helper-b, where helper-b's message woke it (FIX-3318).
+      const ottoOnBoard = (await h.client("alice").findWorkerSession({ worker: "otto", messageBoardId: pairBoardId("otto", "helper-b") }))!;
+      const paused = (await sentLines(h, ottoOnBoard.id)).filter((line) => line.paused !== undefined);
       expect(paused).toHaveLength(2);
       for (const line of paused) {
         expect(line.paused).toBe("no_progress");
@@ -171,20 +172,6 @@ describe("the loop check", () => {
       await h.settled();
       expect(await loggedMessages(h)).toHaveLength(12);
       expect(await chainRecords(h)).toHaveLength(2);
-    } finally {
-      await h.dispose();
-    }
-  });
-
-  it("checks a waited send before it pays", async () => {
-    const check = checkSays(false);
-    const h = boot(ringScript({ waitAt: 7 }), check, { durable: true });
-    try {
-      const otto = await startRing(h);
-      expect(await loggedMessages(h)).toHaveLength(6);
-      expect(check.calls).toHaveLength(1);
-      const [line] = (await sentLines(h, otto)).filter((value) => value.paused !== undefined);
-      expect(line).toMatchObject({ paused: "no_progress", text: "Step 7: here is something <b>new</b>." });
     } finally {
       await h.dispose();
     }
@@ -223,8 +210,8 @@ describe("the loop check", () => {
       await startRing(h);
       expect(await loggedMessages(h)).toHaveLength(8);
       expect(check.calls).toHaveLength(1);
-      // Send 9 is helper-b's.
-      const helperB = await h.client("alice").findWorkerSession({ worker: "helper-b" });
+      // Send 9 is helper-b's, on its board with helper-a, where helper-a's message woke it (FIX-3318).
+      const helperB = await h.client("alice").findWorkerSession({ worker: "helper-b", messageBoardId: pairBoardId("helper-b", "helper-a") });
       const [line] = (await sentLines(h, helperB!.id)).filter((value) => value.paused !== undefined);
       expect(line).toMatchObject({ paused: "limit", text: "Step 9: here is something <b>new</b>." });
       expect(line!.refused).toMatch(/^budget: .*don't repeat it\. End your turn\.$/);

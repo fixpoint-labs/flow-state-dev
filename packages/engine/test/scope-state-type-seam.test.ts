@@ -1,9 +1,9 @@
 /**
  * The session state a block's `ctx` is typed with is the state a run reads.
  *
- * Two statements describe how block- and capability-declared session state
+ * Two statements describe how block- and mixin-declared session state
  * merge: the type a block's `ctx.session.state` carries (its own schema
- * intersected with each capability's in `uses`), and the runtime merge
+ * intersected with each mixin's in `uses`), and the runtime merge
  * `defineFlow` fills a fresh session's defaults from
  * (`mergeScopeStateSchemas`). Each case reads a fresh session's whole state in
  * a handler and asserts both: the value a run reads, and the type the block
@@ -13,21 +13,21 @@
  * The type assertions are checked by this package's `typecheck` (it compiles
  * `test/**`); the value assertions by `vitest`.
  */
-import { defineCapability, defineFlow, handler } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, handler } from "@flow-state-dev/core";
 import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { describe, expect, expectTypeOf, it } from "vitest";
 import { z } from "zod";
 import { runAction } from "../src";
 import { createInMemoryStores, createResponseEmitter } from "../src/host";
 
-/** A capability that declares session state with a default. */
-const tags = defineCapability({
+/** A mixin that declares session state with a default. */
+const tags = defineMixin({
   name: "seam-tags",
   sessionStateSchema: z.object({ tags: z.array(z.string()).default(["new"]) })
 });
 
-/** A capability that declares no session state: it contributes none. */
-const plain = defineCapability({ name: "seam-plain" });
+/** A mixin that declares no session state: it contributes none. */
+const plain = defineMixin({ name: "seam-plain" });
 
 /** Run `block` once on a fresh session and return its output. */
 async function readFresh(kind: string, block: BlockDefinition<any, any>): Promise<unknown> {
@@ -48,9 +48,9 @@ async function readFresh(kind: string, block: BlockDefinition<any, any>): Promis
 }
 
 describe("a block's session state type is the state a run reads", () => {
-  it("a block's own fields and a capability's, and nothing else", async () => {
+  it("a block's own fields and a mixin's, and nothing else", async () => {
     const block = handler({
-      name: "own-and-capability",
+      name: "own-and-mixin",
       inputSchema: z.object({}),
       sessionStateSchema: z.object({ count: z.number().default(0) }),
       uses: [tags, plain],
@@ -59,12 +59,12 @@ describe("a block's session state type is the state a run reads", () => {
         return { ...ctx.session.state };
       }
     });
-    expect(await readFresh("seam-own-and-capability", block)).toEqual({ count: 0, tags: ["new"] });
+    expect(await readFresh("seam-own-and-mixin", block)).toEqual({ count: 0, tags: ["new"] });
   });
 
-  it("a capability's fields alone, when the block declares none", async () => {
+  it("a mixin's fields alone, when the block declares none", async () => {
     const block = handler({
-      name: "capability-only",
+      name: "mixin-only",
       inputSchema: z.object({}),
       uses: [tags],
       execute: (_input, ctx) => {
@@ -72,10 +72,10 @@ describe("a block's session state type is the state a run reads", () => {
         return { ...ctx.session.state };
       }
     });
-    expect(await readFresh("seam-capability-only", block)).toEqual({ tags: ["new"] });
+    expect(await readFresh("seam-mixin-only", block)).toEqual({ tags: ["new"] });
   });
 
-  it("one field declared identically by the block and its capability reads once, with one type", async () => {
+  it("one field declared identically by the block and its mixin reads once, with one type", async () => {
     const block = handler({
       name: "identical",
       inputSchema: z.object({}),
@@ -89,8 +89,8 @@ describe("a block's session state type is the state a run reads", () => {
     expect(await readFresh("seam-identical", block)).toEqual({ tags: ["new"] });
   });
 
-  it("one field the block and its capability type differently: no type reads it, and the flow refuses it", () => {
-    const modeAsNumber = defineCapability({
+  it("one field the block and its mixin type differently: no type reads it, and the flow refuses it", () => {
+    const modeAsNumber = defineMixin({
       name: "seam-mode",
       sessionStateSchema: z.object({ mode: z.number().default(1) })
     });

@@ -14,7 +14,7 @@
  *           GOAL_CONTROL=post-map-off  (must FAIL e:legacy)
  * Before:   GOAL_COMMIT=<sha> serves that commit, from its own tree and install
  *           (`main` before FIX-2083 must FAIL c:after and the sweep; `main`
- *           before its one fit check must FAIL d:lead-refused and d:one-check)
+ *           before its one fit check must FAIL d:one-check)
  */
 import { onClosed } from "../../lib/server.mts";
 import { spawn } from "node:child_process";
@@ -181,7 +181,7 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   const busy = heard.filter((h) => h.worker === third && h.message.includes(w.busy));
   const [ha, hb] = [busy.find((h) => h.message.endsWith(`${w.busy} first`)), busy.find((h) => h.message.endsWith(`${w.busy} second`))];
   const listedB = (one.listedWaiting as Array<{ id: string; status: string }>).find((t) => t.id.includes(one.b.requestId));
-  if (one.waiting?.b !== "pending" || listedB?.status !== "pending" || ha === undefined || hb === undefined || hb.at < ha.at + o.slowMs * 0.9 || hb.sessionId !== ha.sessionId) {
+  if (one.waiting?.b !== "queued" || listedB?.status !== "queued" || ha === undefined || hb === undefined || hb.at < ha.at + o.slowMs * 0.9 || hb.sessionId !== ha.sessionId) {
     fail("a:waits", `a second message to ${third}, busy on the first for ${o.slowMs} ms, should wait pending in Alice's list and start after the first ends, in the same session; waiting ${show(one.waiting)}, listed ${show(listedB)}, heard ${show(busy.map((h) => [h.message.slice(-14), h.sessionId.slice(-6), h.at - (ha?.at ?? 0)]))}`);
   } else notes.push(`a busy delegate: the second message waited pending in Alice's list and started ${hb.at - ha.at} ms after the first, in the same session`);
   const cRow = rows(one.sessionId).find((r) => r.messageRequestId === one.c.requestId);
@@ -220,9 +220,9 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   // Each failed task says, once, that it couldn't answer and why (FIX-1872 BR-9 as amended), never an
   // answer carrying the word. Round 1 hands it the other's answer, which carries its fail mark, so it fails twice.
   const failedLines = (o.read.fails.lines as Line[]).filter((l) => l.agentName === third).map((l) => l.text);
-  const failedTasks = rows(fails.sessionId).filter((r) => r.messageRequestId === fails.post.requestId && r.delegate.worker === third && r.rowStatus === "errored").length;
+  const failedTasks = rows(fails.sessionId).filter((r) => r.messageRequestId === fails.post.requestId && r.delegate.worker === third && r.rowStatus === "failed").length;
   const failedSays = `${third} couldn't answer: ${third} fails on this message`;
-  if (failedRow?.rowStatus !== "errored" || failedLines.length !== failedTasks || failedLines.some((text: string) => text !== failedSays)) {
+  if (failedRow?.rowStatus !== "failed" || failedLines.length !== failedTasks || failedLines.some((text: string) => text !== failedSays)) {
     fail("b:failed", `${third} fails the message; wanted its task errored and one line by it per failed task (${failedTasks}), "${failedSays}"; task ${show(failedRow?.rowStatus)}, lines ${show(failedLines)}`);
   }
   if (fails.closedAt === null || fails.deadlineAt === null || fails.closedAt >= fails.deadlineAt) {
@@ -232,7 +232,7 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   // ---- b: a late delegate -------------------------------------------------------
   const late = o.b.late;
   const atClose = late.atDeadline as { closedAt: number | null; lateRowStatus: string | null };
-  if (late.deadlineAt === null || atClose.closedAt === null || atClose.closedAt - late.deadlineAt > CLOSE_WITHIN_MS || atClose.closedAt < late.deadlineAt || !["in_progress", "pending"].includes(atClose.lateRowStatus ?? "")) {
+  if (late.deadlineAt === null || atClose.closedAt === null || atClose.closedAt - late.deadlineAt > CLOSE_WITHIN_MS || atClose.closedAt < late.deadlineAt || !["running", "waiting", "queued"].includes(atClose.lateRowStatus ?? "")) {
     fail("b:late", `wanted round 0 closed at its deadline (within ${CLOSE_WITHIN_MS} ms) while ${second} still worked; deadline ${show(late.deadlineAt)}, closed ${show(atClose.closedAt)}, ${second}'s task then ${show(atClose.lateRowStatus)}`);
   }
   // Its answer to the person's message, not to the other delegate's answer in round 1.
@@ -249,8 +249,8 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   const piece = stored.find((r) => r.assignee === first && typeof r.goal === "string" && r.goal.includes(w.write));
   if (writerLines.length !== 1 || !writerLines[0]!.text.includes(`${first} answers:`) || !writerLines[0]!.text.includes(w.write)) {
     fail("c:after", `wanted one line under ${o.writer}'s name, carrying the result of the task it filed; its lines ${show(writerLines.map((l) => l.text))}`);
-  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "completed" || routedToWriter.completedAt < piece.completedAt || (piece.filedByTask !== undefined && piece.filedByTask !== routedToWriter.id)) {
-    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.filedByTask])}`);
+  } else if (piece === undefined || routedToWriter === undefined || piece.status !== "done" || routedToWriter.completedAt < piece.completedAt || (piece.parent !== undefined && piece.parent !== routedToWriter.id)) {
+    fail("c:after", `wanted ${o.writer}'s task to end after the task it filed; its task ${show(routedToWriter && [routedToWriter.status, routedToWriter.completedAt])}, the filed one ${show(piece && [piece.status, piece.completedAt, piece.parent])}`);
   } else notes.push(`${o.writer} filed a piece and ended its turn; its one line, "${writerLines[0]!.text.slice(0, 80)}", landed after the piece ended, ${routedToWriter.completedAt - piece.completedAt} ms later`);
 
   // ---- d: the judgment delegate reads the message as written ------------------
@@ -259,7 +259,7 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
     fail("d:word", `wanted ${first} handed Alice's message as she wrote it, held-out word and all, beside the judgment turn's own goal; it heard ${show(judgedHeard.map((h) => h.message))}`);
   } else notes.push(`the judgment delegate heard "${judgedHeard[0]!.message.replace(/\n/g, " ").slice(0, 120)}"`);
 
-  // ---- d: one fit check, for best fit and the lead vet -----------------------------
+  // ---- d: one fit check, for best fit -----------------------------
   const d = o.d;
   type FitCall = { about: unknown; questions: string[]; choices: string[] };
   const fitCalls = d.fitCalls as FitCall[];
@@ -277,19 +277,6 @@ function grade(o: any, restart: { kill: any; restart: any }): { failures: string
   if (checked(w.fallback).length !== 1 || fallbackRoute?.by !== "fallback" || fallbackRoute.fit?.reason !== "failed" || fallbackHeard.join(",") !== third) {
     fail("d:fit-fallback", `wanted best fit's unmarked message judged by one fit check call, which fails, and taken by the fallback ${third}; calls ${show(checked(w.fallback))}, record ${show(fallbackRoute)}, heard by ${show(fallbackHeard)}`);
   } else notes.push(`best fit's fallback: the fit check's call failed, and the fallback ${third} took the message`);
-  const vetTools = o.read.vet.tools as Array<{ name: string | null; output: any; error?: unknown }>;
-  // What each open answered: its output, or the refusal it threw.
-  const opens = vetTools.filter((t) => t.name === "openWorkstream").map((t) => JSON.stringify({ output: t.output ?? null, error: t.error ?? null }));
-  const misfitCalls = checked(w.misfit);
-  const misfitOpen = opens.find((out) => out.includes(`misfit-${w.misfit}`) || out.includes("lead-doesnt-fit"));
-  if (d.vet.created?.status !== "completed") fail("d:lead-refused", `setup: Alice's project was not created: ${show(d.vet.created)}`);
-  else if (misfitCalls.length !== 1 || misfitCalls[0]!.choices.length !== 3 || !misfitCalls[0]!.choices.includes(d.lead) || misfitOpen === undefined || !misfitOpen.includes("lead-doesnt-fit") || d.vet.opened.includes(`misfit-${w.misfit}`)) {
-    fail("d:lead-refused", `wanted the open of research under ${d.lead} judged by one fit check call, asked about the lead with two more choices, refused lead-doesnt-fit on its none fits, and nothing opened; calls ${show(misfitCalls)}, the open answered ${show(misfitOpen)}, opened ${show(d.vet.opened)}`);
-  } else notes.push(`a misfit lead: one fit check call over ${show(misfitCalls[0]!.choices)}, and the open refused lead-doesnt-fit`);
-  const bareOpen = opens.find((out) => out.includes(`bare-${w.bare}`));
-  if (checked(w.bare).length !== 1 || bareOpen === undefined || !bareOpen.includes('"leadFit":{"checked":true}') || !d.vet.opened.includes(`bare-${w.bare}`)) {
-    fail("d:lead-bare", `wanted the open of a bare name under ${d.lead} judged by one fit check call and opened, checked; calls ${show(checked(w.bare))}, the open answered ${show(bareOpen)}, opened ${show(d.vet.opened)}`);
-  } else notes.push(`a bare-name workstream: one fit check call, and it opened, checked`);
   // No second fit call: the only language model asked on the fit model is the check's own ask again, after a failed evaluation.
   const secondCalls = (d.askedModels as Array<{ block: string | null; id: string }>).filter((m) => m.id === "scripted/fit" && !(m.block ?? "").endsWith("-ask"));
   if (secondCalls.length > 0) fail("d:one-check", `a language model was asked to judge fit outside the one check: ${show(secondCalls)}`);

@@ -19,6 +19,10 @@
  * `awaitPullRequests`, a scratch patch applied as the server loads. Must FAIL
  * a:open (the accept completes the task).
  *
+ * Setup files the task and waits for its review; legs a to c follow it, each
+ * reading what the leg before left (`b:reached` and `c:reached` say when it
+ * left nothing to follow).
+ *
  * Run: pnpm tsx goals/teammates-lab/a-pr-task-waits-for-its-merge/run.mts
  */
 import { join } from "node:path";
@@ -27,12 +31,12 @@ import { createClient } from "@flow-state-dev/client";
 import { reviewDetail } from "@flow-state-dev/harness-manager/browser";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxHold, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { assertPatched, describePatches, goalTmpDir, loadFixture, modulePatchEnv, REPO_ROOT, runGoal, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { githubStub, stubPullRequestUrl } from "../../lib/github-stub.mts";
 import { itemsOf, sleep, startTeammates } from "../lab.mts";
 
 const fixture = loadFixture<{ filer: string; coder: string; task: { title: string; goal: string }; steer: string; merged: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 const BOARD = "tasks";
 const CREATE_TASK = taskActionName("createTask", BOARD);
@@ -45,38 +49,36 @@ const SETTLE_MS = 120_000;
 /** The scripted coder's first step: one per harness run, in the run session's items. */
 const FIRST_STEP = "Reading the worker's instructions, brief and conventions.";
 
-const CONTROLS: Record<string, ModulePatch[]> = {
-  "": [],
-  "no-wait": [{ module: "packages/harness-manager/src/kit/coder-flow.ts", from: "awaitPullRequests: options.pullRequests !== false,", to: "awaitPullRequests: false," }],
-};
-if (!(CONTROL in CONTROLS)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).filter(Boolean).join(", ")}`);
-const PATCHES = CONTROLS[CONTROL]!;
-
 type Row = InboxTaskInput & { attempts?: number; output?: Record<string, any> | null; error?: string | null; run?: { sessionId: string } | null };
 
-await runGoal(async (failures, tell) => {
-  if (PATCHES.length > 0) console.error(describePatches(PATCHES, REPO_ROOT));
-  const scratch = goalTmpDir("teammates-pr-wait");
-  const mark = join(scratch, "patched.txt");
-  const github = githubStub(scratch);
-  const workdir = github.checkout(join(scratch, "workdir"), { "NOTES.md": "# Notes\n" });
-  const notes: string[] = [];
-  const lab = await startTeammates(
-    scratch,
-    USER,
-    {
-      GOAL_HARNESS: "stub",
-      GOAL_HARNESS_STEP_MS: String(STEP_MS),
-      ...github.env,
-      AI_GATEWAY_API_KEY: "",
-      OPENAI_API_KEY: "",
-      ANTHROPIC_API_KEY: "",
-      OPENROUTER_API_KEY: "",
-      ...(PATCHES.length > 0 ? modulePatchEnv(PATCHES, REPO_ROOT, mark) : {}),
-    },
-    workdir,
-  );
-  try {
+const externalOf = (row: Row | undefined) => (row?.holds ?? []).find((h: any) => h.actor === "system" && h.ask?.kind === "external") as any;
+const reviewOf = (row: Row | undefined) => (row?.holds ?? []).find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
+
+await goal("teammates-lab › a PR task waits for its merge", { model: "n/a", issue: "FIX-2578" })
+  // The accept completes the task, so b and c have no wait to follow.
+  .control("no-wait", {
+    patches: [{ module: "packages/harness-manager/src/kit/coder-flow.ts", from: "awaitPullRequests: options.pullRequests !== false,", to: "awaitPullRequests: false," }],
+    mustFail: ["a:open"],
+    alsoRed: ["b:reached", "c:reached"],
+  })
+  .setup(async ({ scratch, defer }) => {
+    const github = githubStub(scratch);
+    const workdir = github.checkout(join(scratch, "workdir"), { "NOTES.md": "# Notes\n" });
+    const lab = await startTeammates(
+      scratch,
+      USER,
+      {
+        GOAL_HARNESS: "stub",
+        GOAL_HARNESS_STEP_MS: String(STEP_MS),
+        ...github.env,
+        AI_GATEWAY_API_KEY: "",
+        OPENAI_API_KEY: "",
+        ANTHROPIC_API_KEY: "",
+        OPENROUTER_API_KEY: "",
+      },
+      workdir,
+    );
+    defer(() => stopProcessGroup(lab.child));
     const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: fixture.filer });
     const flow = session.flowId ?? session.flowKind;
@@ -98,17 +100,14 @@ await runGoal(async (failures, tell) => {
       }
       return row;
     };
-    const externalOf = (row: Row | undefined) => (row?.holds ?? []).find((h: any) => h.actor === "system" && h.ask?.kind === "external") as any;
-    const reviewOf = (row: Row | undefined) => (row?.holds ?? []).find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
-    const runsIn = async (runSession: string) => (await itemsOf(fsd, runSession)).filter((item) => JSON.stringify(item).includes(FIRST_STEP)).length;
     const inbox = createInboxClient(fsd);
     const board = inbox.board({ flowId: flow, sessionId: session.id, board: BOARD });
 
-    // ── setup: file the task; its scripted run commits and waits for your review.
+    // File the task; its scripted run commits and waits for your review.
     const filed = await act(CREATE_TASK, { assignee: fixture.coder, ...fixture.task });
     if (filed?.ok !== true || typeof filed.taskId !== "string") throw new Error(`setup: createTask refused: ${JSON.stringify(filed)}`);
     const id: string = filed.taskId;
-    const held = await until(id, (r) => reviewOf(r) !== undefined || !["pending", "in_progress"].includes(r.status));
+    const held = await until(id, (r) => reviewOf(r) !== undefined || !["queued", "running", "waiting"].includes(r.status));
     if (held === undefined || reviewOf(held) === undefined) throw new Error(`setup: the task never waited for its review: ${JSON.stringify({ status: held?.status, error: held?.error })}`);
     const runSession = held.run!.sessionId;
     const stops = (await itemsOf(fsd, runSession)).filter((item) => item.type === "suspension" && (item as { kind?: string }).kind === "review");
@@ -116,6 +115,7 @@ await runGoal(async (failures, tell) => {
     const offered: string[] = review?.lands ?? [];
     // A precondition, not a leg: without it the accept below can't open a pull request.
     if (!offered.includes("pull-request")) throw new Error(`setup: the review offers ${JSON.stringify(offered)}, not Open a PR; the GitHub-shaped origin wasn't pinned`);
+    const runFlow = (await fsd.sessions.get(runSession)).flowId ?? (await fsd.sessions.get(runSession)).flowKind ?? null;
 
     /** Accept the row's open review with Open a PR, as the popup's button answers it, and read the row once it moved on. */
     const openAPr = async (row: Row) => {
@@ -123,81 +123,80 @@ await runGoal(async (failures, tell) => {
       const hold = item?.holds.find((h) => h.ask.kind === "review") as InboxHold | undefined;
       if (hold === undefined) throw new Error(`the Inbox reads no review on ${row.id}`);
       await inbox.answerOne(hold, { value: { verdict: "accepted", land: "pull-request" } });
-      return await until(id, (r) => externalOf(r) !== undefined || !["pending", "in_progress"].includes(r.status) || (reviewOf(r) !== undefined && reviewOf(r)!.id !== hold.id));
+      return await until(id, (r) => externalOf(r) !== undefined || !["queued", "running", "waiting"].includes(r.status) || (reviewOf(r) !== undefined && reviewOf(r)!.id !== hold.id));
     };
-    const runFlow = (await fsd.sessions.get(runSession)).flowId ?? (await fsd.sessions.get(runSession)).flowKind ?? null;
-
-    // ── a: Accept with Open a PR: the branch is pushed, PR 7 opened, and the task waits on it.
+    const runsIn = async (s: string) => (await itemsOf(fsd, s)).filter((item) => JSON.stringify(item).includes(FIRST_STEP)).length;
+    /** What leg a leaves for b and c: whether the task waits on PR 7, the hold it waits on, and the row then. */
+    const state: { waiting: boolean; wait?: any; accepted?: Row } = { waiting: false };
+    return { github, workdir, act, until, board, id, held, runSession, openAPr, runsIn, state };
+  })
+  .leg("a", "Accept with Open a PR: the branch is pushed, PR 7 opened, and the task waits on it", async ({ github, act, held, id, openAPr, state, fail, over, evidence }) => {
     const accepted = await openAPr(held);
+    state.accepted = accepted;
     const pr = github.pullRequest(7);
     const pushed = execFileSync("git", ["branch", "--list"], { cwd: github.bare }).toString();
-    tell.over("a:ssh · the stub ssh's calls", github.sshCalls());
-    if (pr === undefined || !pushed.includes(pr.branch ?? "\0")) failures.push(`a:pushed: no pull request 7 opened from a branch pushed to the remote (stub: ${JSON.stringify(github.pullRequests())}; remote branches: ${pushed.trim()})`);
+    over("ssh · the stub ssh's calls", github.sshCalls());
+    if (pr === undefined || !pushed.includes(pr.branch ?? "\0")) fail("pushed", `no pull request 7 opened from a branch pushed to the remote (stub: ${JSON.stringify(github.pullRequests())}; remote branches: ${pushed.trim()})`);
     const wait = externalOf(accepted);
-    let waiting = false;
-    if (accepted?.status !== "in_progress" || wait === undefined) {
-      failures.push(`a:open: after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
+    if (accepted?.status !== "waiting" || wait === undefined) {
+      fail("open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
-      failures.push(`a:open: the wait names no pull request 7: ${JSON.stringify(wait.source)}`);
+      fail("open", `the wait names no pull request 7: ${JSON.stringify(wait.source)}`);
     } else {
-      waiting = true;
-      notes.push(`a: Open a PR pushed ${pr?.branch} and opened #7; in_progress on attempt ${accepted.attempts}, hold ${wait.id}`);
+      state.waiting = true;
+      state.wait = wait;
+      evidence(`Open a PR pushed ${pr?.branch} and opened #7; in_progress on attempt ${accepted.attempts}, hold ${wait.id}`);
     }
     const landed = (await act(GET_TASK, { id }))?.task?.output?.landed;
-    if (waiting && landed !== undefined && landed !== null) notes.push(`a: output.landed ${JSON.stringify(landed)}`);
-
-    // ── b: a steer, as the popup's Steer box sends it: one run on the same attempt and session, whose
-    //    commit is pushed to PR 7 with no review asked (FIX-2781), and the task waits on it again.
-    if (waiting) {
-      const runsBefore = await runsIn(runSession);
-      const branch = github.pullRequest(7)?.branch ?? "";
-      const tipBefore = github.remoteTip(branch);
-      await board.steer(id, fixture.steer);
-      const again = await until(id, (r) => r.status !== "in_progress" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
-      const runs = (await runsIn(runSession)) - runsBefore;
-      const hold = externalOf(again);
-      const opened = Object.keys(github.pullRequests());
-      if (reviewOf(again) !== undefined) {
-        failures.push(`b:no-review: after the steer the run's commit came back for a review, though it is on open PR 7`);
-        waiting = false;
-      } else if (again?.status !== "in_progress" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
-        failures.push(`b:waits-again: after the steer the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
-        waiting = false;
-      } else {
-        if (runs !== 1) failures.push(`b:one-run: ${runs} harness runs in the run session, not 1`);
-        if (again.attempts !== accepted?.attempts) failures.push(`b:same-attempt: attempt ${again.attempts}, was ${accepted?.attempts}`);
-        if (again.run?.sessionId !== runSession) failures.push(`b:same-session: the run moved to session ${again.run?.sessionId}`);
-        const tipAfter = github.remoteTip(branch);
-        const runTip = execFileSync("git", ["rev-parse", `refs/heads/${branch}`], { cwd: workdir, encoding: "utf8" }).trim();
-        if (tipAfter !== runTip) {
-          failures.push(`b:on-pr: PR 7's branch ${branch} on the remote is at ${tipAfter}, not the run's tip ${runTip} (was ${tipBefore})`);
-        }
-        if (opened.length !== 1) failures.push(`b:one-pr: the stub holds pull requests ${opened.join(", ")}, not PR 7 alone`);
-        notes.push(`b: ${runs} run, attempt ${again.attempts}, session kept, no review; pushed ${branch} ${tipBefore.slice(0, 8)} → ${tipAfter.slice(0, 8)}, waiting on #7 (${hold.id}), ${opened.length} PR`);
+    if (state.waiting && landed !== undefined && landed !== null) evidence(`output.landed ${JSON.stringify(landed)}`);
+  })
+  // A steer, as the popup's Steer box sends it: one run on the same attempt and session, whose
+  // commit is pushed to PR 7 with no review asked (FIX-2781), and the task waits on it again.
+  .leg("b", "a steer runs once more on the same attempt and session, pushes to PR 7 with no review, and waits again", async ({ github, workdir, until, board, id, runSession, runsIn, state, fail, evidence }) => {
+    if (!state.waiting) return void fail("reached", "not reached, the task never waited");
+    const { wait, accepted } = state;
+    const runsBefore = await runsIn(runSession);
+    const branch = github.pullRequest(7)?.branch ?? "";
+    const tipBefore = github.remoteTip(branch);
+    await board.steer(id, fixture.steer);
+    const again = await until(id, (r) => r.status !== "waiting" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
+    const runs = (await runsIn(runSession)) - runsBefore;
+    const hold = externalOf(again);
+    const opened = Object.keys(github.pullRequests());
+    if (reviewOf(again) !== undefined) {
+      fail("no-review", `after the steer the run's commit came back for a review, though it is on open PR 7`);
+      state.waiting = false;
+    } else if (again?.status !== "waiting" || hold === undefined || !(hold.source?.closedBy ?? []).some((r: any) => String(r.key).endsWith("/7"))) {
+      fail("waits-again", `after the steer the row reads ${again?.status}${hold === undefined ? " with no external hold" : ""}, not waiting on PR 7`);
+      state.waiting = false;
+    } else {
+      if (runs !== 1) fail("one-run", `${runs} harness runs in the run session, not 1`);
+      if (again.attempts !== accepted?.attempts) fail("same-attempt", `attempt ${again.attempts}, was ${accepted?.attempts}`);
+      if (again.run?.sessionId !== runSession) fail("same-session", `the run moved to session ${again.run?.sessionId}`);
+      const tipAfter = github.remoteTip(branch);
+      const runTip = execFileSync("git", ["rev-parse", `refs/heads/${branch}`], { cwd: workdir, encoding: "utf8" }).trim();
+      if (tipAfter !== runTip) {
+        fail("on-pr", `PR 7's branch ${branch} on the remote is at ${tipAfter}, not the run's tip ${runTip} (was ${tipBefore})`);
       }
-    } else failures.push("b: not reached, the task never waited");
-
-    // ── c: GitHub says merged; a steer completes the task with PR 7 on its output, and runs nothing.
-    if (waiting) {
-      github.set(7, "merged");
-      const runsBefore = await runsIn(runSession);
-      await board.steer(id, fixture.merged);
-      await until(id, (r) => r.status !== "in_progress");
-      await sleep(2_000);
-      const task = (await act(GET_TASK, { id }))?.task as Row | undefined;
-      const runs = (await runsIn(runSession)) - runsBefore;
-      if (task?.status !== "completed") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
-      else if (!((task.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
-        failures.push(`c:completed: the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
-      }
-      if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
-      if (task?.status === "completed" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output?.pullRequests)}, no run`);
-    } else failures.push("c: not reached, the task was not waiting");
-
-    notes.push(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);
-    if (PATCHES.length > 0) assertPatched(PATCHES, REPO_ROOT, mark);
-    return { failures, evidence: notes.join("; ") };
-  } finally {
-    stopProcessGroup(lab.child);
-  }
-});
+      if (opened.length !== 1) fail("one-pr", `the stub holds pull requests ${opened.join(", ")}, not PR 7 alone`);
+      evidence(`${runs} run, attempt ${again.attempts}, session kept, no review; pushed ${branch} ${tipBefore.slice(0, 8)} → ${tipAfter.slice(0, 8)}, waiting on #7 (${hold.id}), ${opened.length} PR`);
+    }
+  })
+  .leg("c", "once GitHub says merged, a steer completes the task with PR 7 on its output, and runs nothing", async ({ github, act, until, board, id, runSession, runsIn, state, fail, evidence }) => {
+    if (!state.waiting) return void fail("reached", "not reached, the task was not waiting");
+    github.set(7, "merged");
+    const runsBefore = await runsIn(runSession);
+    await board.steer(id, fixture.merged);
+    await until(id, (r) => !["running", "waiting"].includes(r.status));
+    await sleep(2_000);
+    const task = (await act(GET_TASK, { id }))?.task as Row | undefined;
+    const runs = (await runsIn(runSession)) - runsBefore;
+    if (task?.status !== "done") fail("completed", `the row reads ${task?.status}, not completed`);
+    else if (!((task.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
+      fail("completed", `the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
+    }
+    if (runs !== 0) fail("no-run", `${runs} harness runs after the merge, not 0`);
+    if (task?.status === "done" && runs === 0) evidence(`completed with ${JSON.stringify(task.output?.pullRequests)}, no run`);
+    evidence(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);
+  })
+  .run();

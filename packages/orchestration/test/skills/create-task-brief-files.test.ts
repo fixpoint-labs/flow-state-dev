@@ -18,7 +18,7 @@ import { USER_ATTACHMENT_SEAM } from "@flow-state-dev/core/internal";
 import type { FileContent } from "@flow-state-dev/core/items";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { getOrCreateTaskCollection, lockedFields, TASK_FIELD_RULES, type TaskCollectionRef } from "../../src/tasks";
-import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-capability";
+import { taskToolsForTurn, type AssigneeRoster } from "../../src/skills/task-tools-mixin";
 import { packWorkerInput } from "../../src/task-board/blocks/worker-step";
 import { createFakeSequencerState } from "../helpers";
 
@@ -186,7 +186,7 @@ describe("the brief's files are fixed when the task starts", () => {
   it("take context's rule, and no edit sets them", () => {
     expect(TASK_FIELD_RULES.attachments).toBe(TASK_FIELD_RULES.context);
     const base = { id: "t", goal: "g", createdAt: 1, updatedAt: 1 } as const;
-    expect(lockedFields({ ...base, status: "pending", attempts: 0 }, ["attachments"])).toEqual([]);
-    expect(lockedFields({ ...base, status: "pending", attempts: 1 }, ["attachments"])).toEqual(["attachments"]);
+    expect(lockedFields({ ...base, status: "queued", attempts: 0 }, ["attachments"])).toEqual([]);
+    expect(lockedFields({ ...base, status: "queued", attempts: 1 }, ["attachments"])).toEqual(["attachments"]);
   });
 });

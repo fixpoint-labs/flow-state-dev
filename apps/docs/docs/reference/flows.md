@@ -302,7 +302,7 @@ Who owns each stored part, who can see it, where it is stored and how many exist
 
 ## State a block declares
 
-A block can declare session, user and org state fields (`sessionStateSchema`, `userStateSchema`, `orgStateSchema`). `defineFlow` merges every declaration of each scope, from the flow, each block it reaches and each capability they use, and throws when two disagree on a field. A capability counts by its top-level schemas when the block lists it statically, and so do the capabilities it depends on; a preset, a config resolver, a dynamic entry and `requestStateSchema` contribute none ([Capabilities](./capabilities.md#what-a-preset-can-declare)). A read of the scope's state fills in the merged schema's defaults. The merged schema does not check writes.
+A block can declare session, user and org state fields (`sessionStateSchema`, `userStateSchema`, `orgStateSchema`). `defineFlow` merges every declaration of each scope, from the flow, each block it reaches and each mixin they use, and throws when two disagree on a field. A mixin counts by its top-level schemas when the block lists it statically, and so do the mixins it depends on; a preset, a config resolver, a dynamic entry and `requestStateSchema` contribute none ([Mixins](./mixins.md#what-a-preset-can-declare)). A read of the scope's state fills in the merged schema's defaults. The merged schema does not check writes.
 
 The error is `ScopeStateSchemaConflictError`, exported from `@flow-state-dev/core/helpers`.
 
@@ -328,7 +328,7 @@ Two declarations agree, and do not conflict, when:
 
 They are refused when they give two different types (`.nullable()` is part of the type), two different static defaults, or wrappers that differ any other way. Two declarations agree on a default factory only when it is the same function.
 
-A block or capability may declare a default factory only when it restates the flow's own session factory. In user and org scope, use a static default.
+A block or mixin may declare a default factory only when it restates the flow's own session factory. In user and org scope, use a static default.
 
 ## Running several copies of one flow
 

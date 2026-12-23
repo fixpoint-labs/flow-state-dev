@@ -25,9 +25,9 @@ Prompt each sub-agent with a separate technical brief (file paths, coupling deta
 - Agent 1: "Minimize the interface — aim for 1–3 entry points max. Maximise leverage per entry point."
 - Agent 2: "Maximise flexibility — support many use cases and extension."
 - Agent 3: "Optimise for the most common caller — make the default case trivial."
-- Agent 4 (if the candidate is reusable framework infrastructure): "Design as a capability + pattern pair — the capability owns resources/context/tools wiring, the pattern owns block composition. Define what each surfaces."
+- Agent 4 (if the candidate is reusable framework infrastructure): "Design as a mixin + pattern pair — the mixin owns resources/context/tools wiring, the pattern owns block composition. Define what each surfaces."
 
-Include [LANGUAGE.md](LANGUAGE.md) vocabulary (module / interface / seam / adapter) **and FSD-native vocabulary** (block / generator / sequencer / pattern / capability / scope / item — see the "FSD vocabulary mapping" section of [LANGUAGE.md](LANGUAGE.md)) in the brief so each sub-agent names things consistently. Briefs should also reference the relevant `docs/architecture/<area>.md` so designs don't conflict with documented contracts.
+Include [LANGUAGE.md](LANGUAGE.md) vocabulary (module / interface / seam / adapter) **and FSD-native vocabulary** (block / generator / sequencer / pattern / mixin / scope / item — see the "FSD vocabulary mapping" section of [LANGUAGE.md](LANGUAGE.md)) in the brief so each sub-agent names things consistently. Briefs should also reference the relevant `docs/architecture/<area>.md` so designs don't conflict with documented contracts.
 
 Each sub-agent outputs:
 

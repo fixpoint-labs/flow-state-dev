@@ -35,11 +35,10 @@
  * - `desk.restart`, the same as `desk.late` (leg b: the restart);
  * - `desk.write`, `everyone`, over the writer (leg c);
  * - `desk.legacy`, `everyone`, over the fourth (leg e);
- * - `desk.fit`, `best-fit` over the second and third, the third its fallback (leg d: the one fit check);
- * - `desk.vet`, `judgment` over the first, with `openWorkstream`, whose lead `desk.lead` is checked (leg d).
+ * - `desk.fit`, `best-fit` over the second and third, the third its fallback (leg d: the one fit check).
  *
- * One scripted evaluation answers every fit judgment, best fit's and the lead
- * vet's, and records each call: leg d grades that record.
+ * One scripted evaluation answers every fit judgment, and records each call:
+ * leg d grades that record.
  *
  * Scripts, by marks in the message, so they follow it wherever it goes: a
  * delegate answers `<worker> answers: <what it was handed>`, holds that answer
@@ -121,10 +120,6 @@ const names = JSON.parse(readFileSync(namesFile, "utf8")) as string[];
 const delegates = names.map((name) => `desk.${name}`);
 const [first, second, third, fourth] = delegates as [string, string, string, string];
 const WRITER = "desk.writer";
-/** Leg d's lead: on the built-in `agent` flow, which can lead a workstream, its one delegate the first. */
-const LEAD = "desk.lead";
-/** Leg d's project, which Alice creates and opens workstreams in. */
-const PROJECT = { visibility: "shared", id: "goal-project" };
 const coordinators: Record<string, { routing: string; rounds?: number; delegates: string[]; fallback?: string; tools?: string[] }> = {
   all: { routing: "everyone", delegates },
   judge: { routing: "judgment", delegates: [first, second] },
@@ -136,7 +131,6 @@ const coordinators: Record<string, { routing: string; rounds?: number; delegates
   write: { routing: "everyone", delegates: [WRITER] },
   legacy: { routing: "everyone", delegates: [fourth] },
   fit: { routing: "best-fit", delegates: [second, third], fallback: third },
-  vet: { routing: "judgment", delegates: [first], tools: ["openWorkstream"] },
 };
 const treeDir = join(SCRATCH, "workforce");
 const workerFile = (name: string, body: string) => {
@@ -148,7 +142,6 @@ for (const name of names) {
   workerFile(name, `---\ndescription: Answers what it is handed.\nflow: helper\n---\n\nYou answer what you are handed.\n`);
 }
 workerFile("writer", `---\ndescription: Writes pieces, with help.\nflow: agent\nmodel: scripted/writer\ndelegates: [${first}]\n---\n\nHave each piece drafted, then answer with the draft.\n`);
-workerFile("lead", `---\ndescription: Leads code review and release work.\nflow: agent\nmodel: scripted/writer\ndelegates: [${first}]\n---\n\nRun the workstream through your delegate.\n`);
 for (const [name, c] of Object.entries(coordinators)) {
   workerFile(
     name,
@@ -193,15 +186,6 @@ const judgment = {
   async generateStep(options: StepOptions) {
     for (const tool of options.tools ?? []) offered.set(tool.name, tool.parameters);
     const { asked, after } = turnOf(options);
-    // Leg d: open a workstream under the lead, for research it doesn't lead, or for work that is only a name.
-    const vet = /\[vet-(misfit|bare)\] ([a-z]+-[0-9a-f]+)/.exec(asked);
-    if (vet !== null) {
-      if (after.length > 0) return { text: "Done.", finishReason: "stop" };
-      const [, kind, w] = vet;
-      const title = kind === "misfit" ? `Research what to build next, ${w}` : w!;
-      const args = { project: PROJECT, id: `${kind}-${w}`, title, lead: LEAD, ...(kind === "misfit" ? { objectives: ["Rank three ideas"] } : {}) };
-      return { toolCalls: [{ toolCallId: `vet-${kind}`, toolName: "openWorkstream", args }], finishReason: "tool-calls" };
-    }
     if (asked.includes("[judge-3]") && after.length < 1) {
       return { toolCalls: [{ toolCallId: "hand-3", ...handTo(first, { maxAttempts: 3 }) }], finishReason: "tool-calls" };
     }
@@ -235,25 +219,16 @@ const writer = {
   },
 };
 
-/** The model leg d's fit judgments run on, best fit's and the lead vet's alike. */
+/** The model leg d's fit judgments run on. */
 const FIT_MODEL = "scripted/fit";
 
 /**
  * Leg d's one scripted evaluation, which records every call it answers. Asked
- * about a lead (its choices hold a none-fits one), it answers none fits for
- * research and that the work doesn't say its sort for a bare name. Asked
  * best fit's question, it picks the worker a `[fit:<worker>]` mark names, and
  * fails a message with no mark.
  */
 const fit = mockEvaluationModel({
   answers: ({ state, questions }) => {
-    const choices = Object.keys((questions as { worker?: { criteria?: Record<string, string> } }).worker?.criteria ?? {});
-    const none = choices.find((choice) => choice.includes("none"));
-    if (none !== undefined) {
-      const title = String((state as { work?: { title?: string } }).work?.title ?? "");
-      const pick = title.startsWith("Research") ? none : !title.includes(" ") ? choices.find((choice) => choice.includes("sort"))! : LEAD;
-      return { worker: { type: "choice", choice: pick, confidence: 0.9 } };
-    }
     const mark = /\[fit:([^\]]+)\]/.exec(String((state as { post?: { text?: string } }).post?.text ?? ""))?.[1];
     if (mark === undefined) throw new Error("the scripted fit check has no answer for this message");
     return { worker: { type: "choice", choice: mark, confidence: 0.9 } };
@@ -308,25 +283,21 @@ function buildOn(installation: any) {
     resources: { ...installation.resources },
     actions: { respond: { inputSchema: doorInput, block: door, userMessage: (i: { message: string }) => i.message } },
     // A delegate is a worker whose flow takes tasks (FIX-2083). Before it, a post had an entry of its own.
-    task: { actions: { work, ...(POST_ERA ? { onDelegatedPost: wf.delegatedPostEntry(door) } : {}) } },
+    // The task entry is named `onTaskReceived` from the release that exports the entry-point list on.
+    task: { actions: { [Array.isArray(wf.WORKER_ENTRY_POINTS) ? "onTaskReceived" : "work"]: work, ...(POST_ERA ? { onDelegatedPost: wf.delegatedPostEntry(door) } : {}) } },
     // Every worker flow hears a worker's message from FIX-2238 on; hire refuses one that can't.
     ...(typeof wf.messageReceivedEntry === "function"
       ? { internal: { actions: { onMessageReceived: wf.messageReceivedEntry({ installation, flowKind: "helper" }) } } }
       : {}),
   } as never);
   const agent = wf.defineAgentWorkerFlow({ installation });
-  // Leg d: a worker's open checks its lead with the fit check, on the same model as best fit.
-  const workstreams = wf.defineWorkstreamBlocks({ installation, leadFlows: [agent], leadFit: { model: FIT_MODEL } });
   const coordinator = wf.defineCoordinatorFlow({
     installation,
     ...(POST_ERA ? { delegateFlows: [helper, agent] } : {}),
     routeModel: FIT_MODEL,
     roundDeadlineMs: DEADLINE_MS,
-    agent: { catalog: { openWorkstream: workstreams.openWorkstreamTool.as({ name: "openWorkstream", description: "Open a workstream." }) } },
   });
-  /** The app's own flow, where Alice creates leg d's project and reads its workstreams. */
-  const lab = core.defineFlow({ kind: "lab", actions: { ...wf.defineProjectBlocks().actions, ...workstreams.actions } } as never);
-  return { helper, agent, coordinator, lab: (lab as () => unknown)() };
+  return { helper, agent, coordinator };
 }
 let built: ReturnType<typeof buildOn> | undefined;
 const on = (installation: any) => (built ??= buildOn(installation));
@@ -341,7 +312,6 @@ const state = engine.createFlowState({
       agent: wf.workerFlow((installation: any) => on(installation).agent),
       coordinator: wf.workerFlow((installation: any) => on(installation).coordinator),
     },
-    [workforceKit.slots.flows]: { lab: (installation: any) => [on(installation).lab] },
   },
   stores: { default: { primary: sqliteStores({ filename: storeFile }) } },
   modelResolver,
@@ -449,18 +419,6 @@ async function conversation(worker: string) {
   return sessionOf(session as { id: string; flowKind: string });
 }
 
-/** A session of the app's own `lab` flow, created as Alice. */
-async function labSession() {
-  const res = await fetcher("http://goal.local/api/flows/lab/sessions", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ userId: ALICE }),
-  });
-  const body = (await res.json()) as { session?: { id: string } };
-  if (body.session === undefined) throw new Error(`creating a lab session: ${res.status} ${JSON.stringify(body).slice(0, 300)}`);
-  return sessionOf({ id: body.session.id, flowKind: "lab" });
-}
-
 /** Send actions to one session as Alice, and read their answers back as an app does. */
 function sessionOf(session: { id: string; flowKind: string }) {
   const client = fsd.flow(session.flowKind);
@@ -513,7 +471,7 @@ if (PHASE === "kill") {
       const secondRow = rows.find((r) => r.sealed.messageRequestId === sent.requestId && r.sealed.round === 0 && r.assignee === second);
       const owed = Object.entries((secondRow?.metadata ?? {}) as Record<string, unknown>).some(([key, value]) => key.startsWith("noticeOwed") && value != null);
       const landed = (await itemsOf(restart.id)).lines.some((l) => l.agentName === second && l.text.includes(w));
-      return firstRow?.status === "in_progress" && secondRow?.status === "completed" && !owed && landed ? firstRow : undefined;
+      return (firstRow?.status === "running" || firstRow?.status === "waiting") && secondRow?.status === "done" && !owed && landed ? firstRow : undefined;
     }, 15_000);
     await report({
       phase: "kill",
@@ -571,15 +529,13 @@ try {
     legacy: word(),
     pick: word(),
     fallback: word(),
-    misfit: word(),
-    bare: word(),
   };
 
   // Leg a. One message to everyone: a task per delegate. As soon as the first
   // ending is written, touch the board while the rest are owed.
   const all = await conversation("desk.all");
   const rowsPost = await all.send("respond", { message: `${words.rows} what does everyone think?` });
-  const firstEnded = await until(async () => ((await rowsNow(all.id)).some((r) => r.status === "completed") ? true : undefined), 15_000);
+  const firstEnded = await until(async () => ((await rowsNow(all.id)).some((r) => r.status === "done") ? true : undefined), 15_000);
   const touches = await Promise.all(Array.from({ length: TOUCHES }, () => all.act("listTasks_tasks", {})));
   await quiet();
   await sleep(GRACE_MS);
@@ -601,7 +557,7 @@ try {
   // Leg a. A busy delegate: a second message waits in Alice's list, then starts in the same session; a third is cancelled while it waits.
   const one = await conversation("desk.one");
   const busyA = await one.send("respond", { message: `[slow:${third}] ${words.busy} first` });
-  const aWorking = await until(async () => (await rowsNow(one.id)).find((r) => r.sealed.messageRequestId === busyA.requestId && r.status === "in_progress"), 10_000);
+  const aWorking = await until(async () => (await rowsNow(one.id)).find((r) => r.sealed.messageRequestId === busyA.requestId && r.status === "running"), 10_000);
   const busyB = await one.send("respond", { message: `${words.busy} second` });
   const busyC = await one.send("respond", { message: `${words.busy} third` });
   const waiting = await until(async () => {
@@ -620,7 +576,7 @@ try {
   const rounds = await conversation("desk.rounds");
   // The first delegate holds its answer past the cancel, so it still finishes, and its late settle is refused.
   const cancelPost = await rounds.send("respond", { message: `[slow:${first}] ${words.cancel} what do you both say?` });
-  const hung = await until(async () => (await rowsNow(rounds.id)).find((r) => r.sealed.messageRequestId === cancelPost.requestId && r.assignee === first && r.status === "in_progress"), 10_000);
+  const hung = await until(async () => (await rowsNow(rounds.id)).find((r) => r.sealed.messageRequestId === cancelPost.requestId && r.assignee === first && r.status === "running"), 10_000);
   const otherLanded = await until(async () => ((await itemsOf(rounds.id)).lines.some((l) => l.agentName === second && l.text.includes(words.cancel)) ? true : undefined), 10_000);
   const cancelDeadline = await deadlineOf(rounds.id, cancelPost.requestId);
   const cancelled = hung === undefined ? undefined : await rounds.act("updateTask_tasks", { id: hung.id, status: "cancelled" });
@@ -684,7 +640,7 @@ try {
       id: legacyId,
       title: `Post for ${fourth}`,
       goal: `${ALICE}, through desk.legacy: ${words.legacy} an old post`,
-      status: "pending",
+      status: "queued",
       assignee: fourth,
       attempts: 0,
       maxAttempts: 1,
@@ -714,22 +670,12 @@ try {
   await sleep(GRACE_MS);
   await quiet();
 
-  // Leg d. Best fit's pick and its fallback, and the lead vet on a misfit and on a bare name, each judged by the one fit check.
+  // Leg d. Best fit's pick and its fallback, each judged by the one fit check.
   const fitDesk = await conversation("desk.fit");
   const pickPost = await fitDesk.act("respond", { message: `[fit:${second}] ${words.pick} who takes this?` });
   await quiet();
   const fallbackPost = await fitDesk.act("respond", { message: `${words.fallback} who takes this?` });
   await quiet();
-  const projectLab = await labSession();
-  const created = await projectLab.act("createProject", { id: PROJECT.id, title: "Goal project" });
-  const vet = await conversation("desk.vet");
-  const misfitPost = await vet.act("respond", { message: `[vet-misfit] ${words.misfit}` });
-  await quiet();
-  const barePost = await vet.act("respond", { message: `[vet-bare] ${words.bare}` });
-  await quiet();
-  const project = await projectLab.act("readProject", { project: PROJECT });
-  const opened = ((project.output?.workstreams ?? []) as Array<{ id: string }>).map((workstream) => workstream.id);
-
   // The sweep: what every flow declares, and the tool fields the judgment turn was offered.
   const copies = (await state.getRuntime()).registry.list() as Array<{ id: string; task?: { actions?: object }; internal?: { actions?: object } }>;
   const declared = copies.map((copy) => ({
@@ -751,7 +697,6 @@ try {
     write: await itemsOf(write.id),
     legacy: await itemsOf(legacy.id),
     fit: await itemsOf(fitDesk.id),
-    vet: await itemsOf(vet.id),
   };
 
   await report({
@@ -781,9 +726,7 @@ try {
     },
     c: { sessionId: write.id, post: writePost },
     d: {
-      lead: LEAD,
       fit: { sessionId: fitDesk.id, pick: pickPost, fallback: fallbackPost },
-      vet: { sessionId: vet.id, created, misfit: misfitPost, bare: barePost, opened },
       // The one evaluation's own record: what each call was asked about, and its choices.
       fitCalls: fit.calls.map((call) => ({
         about: (call.state as { post?: unknown; work?: unknown }).post ?? (call.state as { work?: unknown }).work ?? call.state,

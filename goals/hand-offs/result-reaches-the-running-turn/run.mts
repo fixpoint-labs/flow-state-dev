@@ -50,7 +50,6 @@ import {
   hearsMessages,
   keysServing,
   loadFixture,
-  runGoal,
   silentLogger,
   stripIntentOverrides,
   untilIdle,
@@ -59,13 +58,11 @@ import {
 } from "../../lib/index.mts";
 import { sleep } from "../../lib/time.mts";
 import { sessionBoardRows } from "../../lib/session-boards.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 
 // A container's FSDEV_DEFAULT_MODEL / FSDEV_INTENT_* would swap the model under the resolver.
 stripIntentOverrides();
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-const CONTROLS = ["read-only", "no-source"];
-if (CONTROL !== "" && !CONTROLS.includes(CONTROL)) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${CONTROLS.join(", ")}`);
 const REVERSED = process.env.GOAL_ORDER === "reversed";
 
 const fixture = loadFixture<{ instructions: string; ask: string }>(import.meta.url);
@@ -134,7 +131,7 @@ function lookupFlow(installation: WorkerInstallation, timing: Timing) {
     resources: { ...installation.resources, ...workerMessagesResources },
     actions: { respond: { inputSchema: z.object({ message: z.string() }), block: turn, userMessage: (input: { message: string }) => input.message } },
     internal: { actions: hearsMessages(installation, "lookup") },
-    task: { actions: { work: workerTaskEntry({ name: "lookup-task", turn }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "lookup-task", turn }) } }
   });
 }
 
@@ -157,7 +154,7 @@ const readOnlySource = handler({
     for (const seen of ref.list()) {
       if (said.has(seen.id)) continue;
       const row = await readCommittedTask(ref, seen.id);
-      if (row === undefined || row.status !== "completed") continue;
+      if (row === undefined || row.status !== "done") continue;
       const line = noticeText({ boardId: "tasks", taskId: row.id, attempt: row.attempts, ending: "completed", output: row.output }, row);
       ctx.emit.message(line, row.assignee !== undefined ? { agentName: row.assignee } : {});
       lines.push(line);
@@ -170,12 +167,12 @@ const readOnlySource = handler({
 });
 
 /** The app: the main worker on the built-in `agent` flow, its delegate on `lookup`, on fresh in-memory stores. */
-async function startApp(resolver: ModelResolver, timing: Timing) {
+async function startApp(resolver: ModelResolver, timing: Timing, control: string) {
   const workers: WorkerManifest[] = [
     { id: MAIN, declared: { description: "Coordinates lookups.", delegates: [DELEGATE] }, body: fixture.instructions, skills: [] },
     { id: DELEGATE, declared: { description: "Looks up release codes.", flow: "lookup" }, body: "", skills: [] }
   ];
-  const answerAgain = CONTROL === "no-source" ? {} : { answerAgain: CONTROL === "read-only" ? readOnlySource : (true as const) };
+  const answerAgain = control === "no-source" ? {} : { answerAgain: control === "read-only" ? readOnlySource : (true as const) };
   // The main worker's `agent` flow as this goal configures it, in place of the kit's own.
   const workerFlows = {
     agent: workerFlow((installation) => defineAgentWorkerFlow({ installation, model: gatewayModel(process.env.GOAL_MODEL), ...answerAgain })),
@@ -279,10 +276,10 @@ async function itemsOf(app: Awaited<ReturnType<typeof startApp>>, sessionId: str
     );
 }
 
-/** One attempt on fresh stores. Pushes what failed; returns the evidence, or `undefined` when the model didn't file two tasks (retried). */
-async function attempt(resolver: ModelResolver, failures: string[], tell: { over<T>(name: string, values: readonly T[]): T[] }) {
+/** One attempt on fresh stores. Records what failed; returns the evidence, or `undefined` when the model didn't file two tasks (retried, having graded nothing). */
+async function attempt(resolver: ModelResolver, control: string, { fail, over }: Pick<LegContext, "fail" | "over">) {
   const timing = new Timing();
-  const app = await startApp(resolver, timing);
+  const app = await startApp(resolver, timing, control);
   try {
     const http = actingAs(app.router as never, OWNER);
     const session = await http.open("agent", { workerId: MAIN });
@@ -306,17 +303,17 @@ async function attempt(resolver: ModelResolver, failures: string[], tell: { over
     const items = await itemsOf(app, session);
     const evidence: string[] = [];
     for (const [taskId, code] of timing.answered) {
-      const lines = tell.over(`${code} · lines under ${DELEGATE}`, items.filter((item) => item.agentName === DELEGATE && item.text.includes(code)));
-      if (lines.length !== 1) failures.push(`once: ${code} (task ${taskId}) was said ${lines.length} times under ${DELEGATE}, in requests ${lines.map((l) => (l.requestId === respond ? "respond" : l.requestId)).join(", ")}`);
+      const lines = over(`${code} · lines under ${DELEGATE}`, items.filter((item) => item.agentName === DELEGATE && item.text.includes(code)));
+      if (lines.length !== 1) fail("once", `${code} (task ${taskId}) was said ${lines.length} times under ${DELEGATE}, in requests ${lines.map((l) => (l.requestId === respond ? "respond" : l.requestId)).join(", ")}`);
       const line = lines[0]!;
       if (line.requestId !== respond) {
-        failures.push(`request-id: ${code} (task ${taskId}) landed in request ${line.requestId}, not the person's request ${respond}`);
+        fail("request-id", `${code} (task ${taskId}) landed in request ${line.requestId}, not the person's request ${respond}`);
         continue;
       }
       const inRespond = items.filter((item) => item.requestId === respond);
       const after = inRespond.slice(inRespond.indexOf(line) + 1).filter((item) => item.agentName !== DELEGATE && item.role !== "user");
       const used = after.find((item) => item.text.includes(code));
-      if (used === undefined) failures.push(`uses-it: no text after ${code}'s line in the person's request names it`);
+      if (used === undefined) fail("uses-it", `no text after ${code}'s line in the person's request names it`);
       else evidence.push(`${code}: one line in the person's request, then "${used.text.slice(0, 120).replaceAll("\n", " ")}"`);
     }
     console.log(`  the person's request ${respond}; endings in order: ${[...timing.answered.values()].join(", ")}${REVERSED ? " (second-filed first)" : ""}`);
@@ -326,19 +323,28 @@ async function attempt(resolver: ModelResolver, failures: string[], tell: { over
   }
 }
 
-await runGoal(async (failures, tell) => {
-  const model = gatewayModel(process.env.GOAL_MODEL);
-  const key = keysServing(model).find((name) => (process.env[name] ?? "") !== "");
-  if (key === undefined || key !== "AI_GATEWAY_API_KEY") {
-    return { failures: [`blocked: no AI_GATEWAY_API_KEY to serve ${model}`], evidence: "" };
-  }
-  const resolver = await gatewayResolver(process.env[key]!);
-  const attempts = CONTROL === "" ? goalAttempts() : 1;
-  for (let i = 1; i <= attempts; i += 1) {
-    console.log(`attempt ${i} of ${attempts}${CONTROL !== "" ? ` (control ${CONTROL})` : ""} on ${model}`);
-    const evidence = await attempt(resolver, failures, tell);
-    if (evidence !== undefined) return { failures, evidence: `attempt ${i}: ${evidence}` };
-  }
-  failures.push(`setup: the model never filed two tasks for ${DELEGATE} in ${attempts} attempts`);
-  return { failures, evidence: "" };
-});
+await goal("hand-offs › it result reaches the running turn", { model: gatewayModel(process.env.GOAL_MODEL), issue: "FIX-2159" })
+  // The app's block reads the finished rows and says their lines itself, without the take.
+  .control("read-only", { mustFail: ["once"] })
+  // No `answerAgain`: the flow as it is before FIX-2159.
+  .control("no-source", { mustFail: ["request-id"] })
+  .it("each delegated result shows once in the person's own request, and the worker's text after it uses it", async ({ control, fail, over, evidence }) => {
+    const model = gatewayModel(process.env.GOAL_MODEL);
+    const key = keysServing(model).find((name) => (process.env[name] ?? "") !== "");
+    if (key === undefined || key !== "AI_GATEWAY_API_KEY") {
+      fail("blocked", `no AI_GATEWAY_API_KEY to serve ${model}`);
+      return;
+    }
+    const resolver = await gatewayResolver(process.env[key]!);
+    const attempts = control === "" ? goalAttempts() : 1;
+    for (let i = 1; i <= attempts; i += 1) {
+      console.log(`attempt ${i} of ${attempts}${control !== "" ? ` (control ${control})` : ""} on ${model}`);
+      const graded = await attempt(resolver, control, { fail, over });
+      if (graded !== undefined) {
+        evidence(`attempt ${i}: ${graded}`);
+        return;
+      }
+    }
+    fail("setup", `the model never filed two tasks for ${DELEGATE} in ${attempts} attempts`);
+  })
+  .run();

@@ -12,7 +12,7 @@ All paths from the repo root. `O` = `packages/orchestration/src/`. `T` = `packag
 
 - Tasks: `ts` = `O`tasks/schema/task-status.ts; `tk` = `O`tasks/schema/task.ts; `hd` = `O`tasks/schema/hold.ts; `st` = `O`tasks/schema/steer.ts; `ti` = `O`tasks/schema/task-init.ts; `wt` = `O`tasks/workers/types.ts; `fp` = `O`tasks/flow-policy/index.ts; `idx` = `O`tasks/index.ts.
 - Collection: `ty` = `O`tasks/collection/types.ts; `int` = `O`tasks/collection/internal.ts; `mt` = `O`tasks/collection/method-table.ts; `casc` = `O`tasks/collection/cascade.ts; `fil` = `O`tasks/collection/filing.ts; `hol` = `O`tasks/collection/holds.ts; `ev` = `O`tasks/collection/change-event.ts; `goc` = `O`tasks/collection/get-or-create.ts; `dtc` = `O`tasks/collection/define-task-collection.ts; `caps` = `O`tasks/collection/task-caps.ts; `part` = `O`tasks/collection/partition.ts; `fr` = `O`tasks/collection/field-rules.ts; `end` = `O`tasks/collection/ending.ts; `sb` = `O`tasks/collection/state-backed.ts; `rb` = `O`tasks/collection/resource-backed.ts.
-- Board and tools: `tb` = `O`task-board/index.ts; `ws` = `O`task-board/blocks/worker-step.ts; `fpw` = `O`task-board/flow-policy-wiring.ts; `te` = `O`task-board/task-entry.ts; `rf` = `O`task-board/blocks/recorder-failure.ts; `ar` = `O`task-board/apply-replan.ts; `tt` = `O`skills/task-tools-capability.ts; `tl` = `O`skills/task-listing.ts.
+- Board and tools: `tb` = `O`task-board/index.ts; `ws` = `O`task-board/blocks/worker-step.ts; `fpw` = `O`task-board/flow-policy-wiring.ts; `te` = `O`task-board/task-entry.ts; `rf` = `O`task-board/blocks/recorder-failure.ts; `ar` = `O`task-board/apply-replan.ts; `tt` = `O`skills/task-tools-mixin.ts; `tl` = `O`skills/task-listing.ts.
 - Tests: `collt` = `T`collection/collection.test.ts; `rec` = `T`collection/recovery.test.ts; `lf` = `T`collection/lease-fence.test.ts; `fst` = `T`collection/filing-settings.test.ts; `sts` = `T`collection/shared-task-set.test.ts; `pwd` = `T`task-board/task-board-prior-work-delivery.test.ts; `cd` = `T`task-board/task-board-concurrent-drains.test.ts; `tlt` = `T`task-board/task-ledgers.test.ts; `ohp` = `T`one-home-per-name.spec.ts.
 - Other packages: `core` = `packages/core/src/`; `wf` = `packages/workforce/src/`; `wft` = `packages/workforce/test/`.
 
@@ -44,7 +44,7 @@ The code disagrees with `SUB`, `FP` or `DW` in these places. Code wins. Each is 
 - 1.2 `MAX_STEERS`, `MAX_QUESTION_PROMPT`, `DEFAULT_LEASE_DURATION_MS`, `MIN_LEASE_DURATION_MS`, `DEFAULT_MAX_TOTAL_RETRIES`, `SKIPPED_LABEL`, `NO_ANSWER_CAME` are **not** exported from `./tasks`. The page may state their values and must not tell a reader to import them. `idx:15-236` (absent), `st:10`, `hd:36`, `int:1120,1130`, `caps:243`, `casc:31`, `hol:27`. [source for the values]
 - 1.3 `taskWorkerInputSchema` is exported from `@flow-state-dev/orchestration/task-board`, `TaskWorkerInput` from `./tasks`. `wt:23-39`.
 - 1.4 `taskLedgers`, `UnknownTaskLedgerError` come from `@flow-state-dev/orchestration/task-board` (see 14). `te:262,588`.
-- 1.5 Task tools (`createTaskToolsCapability`, `taskToolActions`) and the filer's tools are the skills side; names in 13.
+- 1.5 Task tools (`createTaskToolsMixin`, `taskToolActions`) and the filer's tools are the skills side; names in 13.
 
 ## 2. The task record
 
@@ -288,8 +288,8 @@ A filed task's `status` is `pending`, or `held` when `held: true`, or the `statu
 | `maxTotalRetries` | See 5.4.2 | 50 | `caps:243` |
 
 - 5.5.1 Values must be positive integers, or `null` for unbounded (`maxTotalRetries` may be `0`). An explicit `maxEnqueuedTasks` above the resolved `maxTotalTasks` throws. `caps:254-271`, `caps:322-365`.
-- 5.5.2 Defaults apply on the defaulting surfaces (`taskBoard`, the board capability, `eventActors`). A direct `getOrCreateTaskCollection({ backing: "state" })` applies none: an omitted axis is unbounded. `caps:180-204`.
-- 5.5.3 No cap is a stored counter; each is derived from the ledger at check time. They last as long as the ledger. A ref built without the options enforces nothing and can insert past the bounds: every writer for a bounded board must resolve through the board's own factory or capability, or be handed `board.caps`. `caps:37-132`.
+- 5.5.2 Defaults apply on the defaulting surfaces (`taskBoard`, the board mixin, `eventActors`). A direct `getOrCreateTaskCollection({ backing: "state" })` applies none: an omitted axis is unbounded. `caps:180-204`.
+- 5.5.3 No cap is a stored counter; each is derived from the ledger at check time. They last as long as the ledger. A ref built without the options enforces nothing and can insert past the bounds: every writer for a bounded board must resolve through the board's own factory or mixin, or be handed `board.caps`. `caps:37-132`.
 - 5.5.4 `eventActors` opts its retry budget out with `null`. `P`eventActors/index.ts:242-264.
 
 ## 6. Claim rules a user can observe

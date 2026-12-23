@@ -26,6 +26,7 @@ import { z } from "zod";
 import { taskSettledEntry, type TaskSettledInput } from "../../src";
 import { defineTaskCollection, getOrCreateTaskCollection, resolveResourceCollection, type Task, type TaskCollectionRef } from "../../src/tasks";
 import { withCascadeNamed } from "../../src/tasks/notice/task-settled-entry";
+import { everyTask } from "../helpers";
 
 const USER = "u_filer";
 /** The session that files both tasks: the one that must hear the failure. */
@@ -104,7 +105,7 @@ function cascadeFlow(heard: TaskSettledInput[], gate: { wait: Promise<void>; cla
     inputSchema: z.object({}).passthrough(),
     outputSchema: z.any(),
     execute: async (_input, ctx) =>
-      (await boardOf(ctx as unknown as BlockContext)).list().map((t) => ({ id: t.id, status: t.status, causedBy: t.causedBy }))
+      (await everyTask(await boardOf(ctx as unknown as BlockContext))).map((t) => ({ id: t.id, status: t.status, causedBy: t.causedBy }))
   });
   return defineFlow({
     kind: "cascade-board",
@@ -137,10 +138,10 @@ function cascadeFlow(heard: TaskSettledInput[], gate: { wait: Promise<void>; cla
 describe("a touch that fails part way", () => {
   it("still names the dependent it cancelled before failing, read off the board, not the notice as sent", async () => {
     const filer = { sessionId: FILER };
-    const research = { id: "t_research", status: "errored", filer } as unknown as Task;
+    const research = { id: "t_research", status: "failed", filer } as unknown as Task;
     const rows: Task[] = [
       research,
-      { id: "t_post", status: "pending", deps: [research.id], filer } as unknown as Task
+      { id: "t_post", status: "queued", deps: [research.id], filer } as unknown as Task
     ];
     const ref = {
       list: () => rows,

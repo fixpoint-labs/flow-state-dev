@@ -159,7 +159,7 @@ describe("workforce and task tools in a run", () => {
 
   it("names the task tools by what they did, a board-qualified one as its base", () => {
     expect(composeToolGroupLabel(["createTask_tasks", "createTask", "getTask"])).toBe("Started 2 tasks and checked on a task");
-    expect(composeToolGroupLabel(["sendMessage", "reportProgress"])).toBe("Sent a message and noted progress");
+    expect(composeToolGroupLabel(["tell", "reportProgress"])).toBe("Sent a message and noted progress");
   });
 });
 
@@ -171,7 +171,7 @@ describe("a run's state", () => {
     expect(toolStepState("done", "grepProjectSource", { kind: "grep", matches: [], cut: null })).toBe("completed");
     // Running and waiting are the call's status; no result is read yet.
     expect(toolStepState("running", "createTask", { ok: false, error: "x" })).toBe("running");
-    expect(toolStepState("waiting", "suspendForUser")).toBe("waiting");
+    expect(toolStepState("waiting", "askUser")).toBe("waiting");
   });
 
   it("is failed over waiting over running over done", () => {
@@ -221,5 +221,12 @@ describe("a run's state", () => {
       ];
       expect(withRedone(steps).map((s) => [s.state, s.redone])).toEqual([["error", false], ["completed", false], ["error", false]]);
     });
+  });
+});
+
+describe("composeToolGroupLabel, skills", () => {
+  it("counts a group's skills as skills", () => {
+    expect(composeToolGroupLabel(["Skill"])).toBe("Used a skill");
+    expect(composeToolGroupLabel(["Skill", "Skill", "Read"])).toBe("Used 2 skills and read a file");
   });
 });

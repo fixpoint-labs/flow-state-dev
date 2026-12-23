@@ -155,7 +155,7 @@ It comes down to the schema refusing an unsigned write: a convention can't, and 
 | Alternative | Why not |
 |---|---|
 | Both: the wrapper as sugar over the list, now | Two ways to declare one thing on day one. It stays additive later |
-| Reading block code for `ctx.org` writes | It can't see through tools, capabilities or helpers, and after Q2 nothing asks it to |
+| Reading block code for `ctx.org` writes | It can't see through tools, mixins or helpers, and after Q2 nothing asks it to |
 | A run-time gate inside Workforce | Workforce can't intercept the org record a block writes; only the engine sees the write. Q2 declined the engine rule too |
 | Isolating the org record per flow | It keys the record by flow, which every user of a singleton still shares |
 | Engine-stamped attribution, or an engine seam every shared write passes | A Layer 1 change Q2 doesn't take. The promise is narrowed instead: the helper stamps from the session, and flow code is trusted as registered ([K3](poc/two-shapes/README.md#after-the-gate-2026-10-06)) |

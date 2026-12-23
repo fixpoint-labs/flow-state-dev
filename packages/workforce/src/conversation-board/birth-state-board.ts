@@ -3,14 +3,14 @@
  * The session whose board a worker session's tasks are on, read from the
  * session's birth state: for a turn that holds no claim.
  *
- * A claimed turn names its task's board through the board's own capability
- * (`ctx.cap.<name>.task()`), from the row the claim gate verified. A turn that
+ * A claimed turn names its task's board through the board's own mixin
+ * (`ctx.fns.<name>.task()`), from the row the claim gate verified. A turn that
  * holds no claim (a notice of a piece's ending, a steer, a message to a
  * waiting task) has no claim to read, so it reads what the session was born
  * with: a task session and a delegate's ongoing session name the conversation
  * they were opened for in their readonly `filingSessionId`; a session a routed
- * task targets by id (a workstream's) names the routing conversation in its
- * server-owned `routedFrom`, which the `work` entry writes when it starts such
+ * task targets by id names the routing conversation in its
+ * server-owned `routedFrom`, which the `onTaskReceived` entry writes when it starts such
  * a task. Server-set state only, either way, and a caller still reaches only
  * rows whose run link names this session. The state this reads, and this
  * helper with it, go when those birth records do.

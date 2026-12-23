@@ -5,8 +5,10 @@
  * legs, the controls and what each must fail are in goal.md.
  *
  * Run: pnpm tsx goals/workforce/split-to-roster/run.mts
- * Controls: GOAL_CONTROL=first-answer | hold-session | wake-coordinator
+ * Controls: GOAL_CONTROL=first-answer | hold-session | wake-coordinator (`--list` names their tags)
  * Legs: GOAL_LEGS=1,2,3,4 (default: all; leg 4 grades what 1 to 3 left)
+ *
+ * Setup starts one host on a fresh store; leg 3 restarts it, and later legs use the new one.
  */
 import { randomInt } from "node:crypto";
 import { join } from "node:path";
@@ -18,7 +20,6 @@ import { createModelResolver } from "@flow-state-dev/core";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
 import {
-  defineSessionBoard,
   messageReceivedEntry,
   workerConfigSchema,
   workerFlow,
@@ -27,15 +28,14 @@ import {
   type WorkerInstallation
 } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
+import { goal } from "../../lib/goal.mts";
 import {
   RUN_STAMP,
-  runPatchedGoal,
   gatewayModel,
   goalModel,
   goalTmpDir,
   actingAs,
   keysServing,
-  runGoal,
   silentLogger,
   type ModulePatch,
   workforceFolders,
@@ -47,7 +47,6 @@ const TREE = fileURLToPath(new URL("./fixtures/workforce", import.meta.url));
 const USER_ID = "u_split_to_roster";
 const ORG_ID = "org_split_to_roster";
 const SCRATCH = goalTmpDir("split-to-roster");
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const MODEL = gatewayModel(goalModel());
 /** How long B holds its answer: the window leg 1 reads A's waiting task in. */
 const KEEPER_HOLD_MS = 4_000;
@@ -63,10 +62,12 @@ const DESK = "crew.desk";
 
 // ---- controls ---------------------------------------------------------------------
 
-const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; assertions: string[] }> = {
+const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; mustFail: string[]; alsoRed?: string[] }> = {
   "first-answer": {
     legs: ["1"],
-    assertions: ["1:report-is-output"],
+    mustFail: ["1:report-is-output"],
+    // The read while B works can note it too.
+    alsoRed: ["1:waiting-while-b-works"],
     patches: [
       {
         // Only an answer given before the task first waited is noted: a turn
@@ -83,7 +84,7 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; asserti
   },
   "hold-session": {
     legs: ["1"],
-    assertions: ["1:waiting-while-b-works"],
+    mustFail: ["1:waiting-while-b-works"],
     patches: [
       {
         // A `getTask` wait holds its request open past B's hold before it takes
@@ -97,7 +98,9 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; asserti
   },
   "wake-coordinator": {
     legs: ["1", "4"],
-    assertions: ["4:desk-hears-tasks-only"],
+    mustFail: ["4:desk-hears-tasks-only"],
+    // Leg 1 goes red with it: A's piece fails at the desk's hand-over, and A's task completes from its first turn.
+    alsoRed: ["1:piece-to-delegate", "1:waiting-while-b-works", "1:report-is-output"],
     patches: [
       {
         // A task session reaches the desk's board as its own, so A's pieces
@@ -120,24 +123,6 @@ const CONTROLS: Record<string, { patches: ModulePatch[]; legs: string[]; asserti
   }
 };
 
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-const control = CONTROL === "" ? undefined : CONTROLS[CONTROL]!;
-
-// A control runs this same file again with its patch applied as it loads, and
-// checks the patch reached the code it names.
-if (control !== undefined && process.env.GOAL_MODULE_PATCH === undefined) {
-  process.exit(runPatchedGoal({
-    patches: control.patches,
-    scratch: SCRATCH,
-    label: `control ${CONTROL}:`,
-    env: { GOAL_LEGS: process.env.GOAL_LEGS ?? control.legs.join(",") }
-  }).status);
-}
-
-const legs = new Set((process.env.GOAL_LEGS ?? "1,2,3,4").split(",").map((s) => s.trim()).filter(Boolean));
 const say = (s: string) => console.error(`[split-to-roster ${new Date().toISOString().slice(11, 19)}] ${s}`);
 const show = (value: unknown) => JSON.stringify(value)?.slice(0, 600);
 
@@ -167,7 +152,6 @@ function startHost(db: string) {
 
   /** The desk flow, on the installation the workforce kit hires. */
   const deskFlow = (installation: WorkerInstallation) => {
-    const deskBoard = defineSessionBoard({ installation, flowKind: "desk" });
     const deskTurn = handler({
       name: "split-to-roster-desk-turn",
       inputSchema: doorInput,
@@ -176,18 +160,17 @@ function startHost(db: string) {
         return "Noted.";
       }
     });
-    const desk = defineFlow({
+    return {
       kind: "desk",
       configSchema: workerConfigSchema(),
-      session: { ...installation.session(deskBoard.sessionStateShape), serverOwned: [...deskBoard.serverOwned] },
-      resources: { ...installation.resources, ...deskBoard.resources },
+      session: installation.session(),
+      resources: { ...installation.resources },
       actions: {
-        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message },
-        ...deskBoard.actions
+        respond: { inputSchema: doorInput.strict(), block: deskTurn, userMessage: (input: { message: string }) => input.message }
       },
-      internal: { actions: deskBoard.entries(deskTurn) }
-    } as never);
-    return desk;
+      onMessageReceived: deskTurn,
+      onTaskSettled: deskTurn
+    };
   };
 
   /** The taker flow, on the installation the workforce kit hires. */
@@ -229,7 +212,7 @@ function startHost(db: string) {
       resources: { ...installation.resources, ...workerMessagesResources },
       actions: { respond: { inputSchema: doorInput, block: takerTurn, userMessage: (input: { message: string }) => input.message } },
       internal: { actions: { onMessageReceived: messageReceivedEntry({ installation, flowKind: "taker", turn: takerMessageTurn }) } },
-      task: { actions: { work: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
+      task: { actions: { onTaskReceived: workerTaskEntry({ name: "split-to-roster-taker-task", turn: takerTurn }) } }
     } as never);
     return taker;
   };
@@ -244,7 +227,7 @@ function startHost(db: string) {
     kits: [workforce({ agent: {} })], folders: workforceFolders(TREE),
     fill: {
       [workforce.slots.workerFlows]: {
-        desk: workerFlow(deskFlow, { roles: ["manager"] }),
+        desk: workerFlow(deskFlow),
         taker: workerFlow(takerFlow, { roles: ["contributor"] })
       }
     },
@@ -295,10 +278,7 @@ async function quiet(host: Host, budgetMs = QUIET_BUDGET_MS): Promise<boolean> {
   return false;
 }
 
-const pieceOf = (row: Row): string | undefined => {
-  const value = (row.metadata as Record<string, unknown> | undefined)?.pieceOf;
-  return typeof value === "string" ? value : undefined;
-};
+const pieceOf = (row: Row): string | undefined => (row as { parent?: string }).parent;
 /** A task's output as text: its worker's answer (FIX-2077 D3). */
 const answerText = (output: unknown): string | undefined => {
   if (output === undefined) return undefined;
@@ -307,23 +287,25 @@ const answerText = (output: unknown): string | undefined => {
 
 // ---- the run ----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
-  if (key === undefined) return { failures: [`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`], evidence: "" };
+let goalRun = goal("workforce › a worker splits to its roster", { model: MODEL, issue: "FIX-1997" });
+for (const [name, spec] of Object.entries(CONTROLS)) goalRun = goalRun.control(name, spec);
+await goalRun
+  .setup(async ({ control, defer }) => {
+    const key = keysServing(MODEL).find((k) => (process.env[k] ?? "") !== "");
+    if (key === undefined) throw new Error(`blocked: no key here serves ${MODEL}; none of ${keysServing(MODEL).join(", ")} is set`);
 
-  const db = join(SCRATCH, `${RUN_STAMP}-${CONTROL || "plain"}.sqlite`);
-  say(`store ${db}; model ${MODEL}; legs ${[...legs].join(", ")}${control === undefined ? "" : `; control ${CONTROL}`}`);
-  let host = startHost(db);
-  const filed: string[] = [];
-  const notes: string[] = [];
-
-  try {
-    let http = actingAs((await host.getRouter()) as any, USER_ID);
-    const conv = await http.open("desk", { workerId: DESK });
+    const db = join(SCRATCH, `${RUN_STAMP}-${control || "plain"}.sqlite`);
+    say(`store ${db}; model ${MODEL}${control === "" ? "" : `; control ${control}`}`);
+    // The host and its client: leg 3 restarts them, so every leg reads them from here.
+    const host = startHost(db);
+    const lab = { host, http: actingAs((await host.getRouter()) as any, USER_ID) };
+    defer(() => lab.host.dispose());
+    const filed: string[] = [];
+    const conv = await lab.http.open("desk", { workerId: DESK });
 
     /** File `goal` for A from the desk, as the person does. Its task id. */
     const fileForA = async (goal: string): Promise<string> => {
-      const out = await http.act("desk", conv, "createTask_tasks", { goal, assignee: A });
+      const out = await lab.http.act("desk", conv, "createTask_tasks", { goal, assignee: A });
       if (out?.ok !== true) throw new Error(`filing for ${A} was refused: ${show(out)}`);
       filed.push(out.taskId);
       return out.taskId as string;
@@ -333,227 +315,206 @@ await runGoal(async (failures) => {
       `Find out this ${what}'s codename and write me a one-sentence report that states it. ${holder}, one of your delegates, keeps it.`;
     /** A's task session for `taskId`: the session its row's run names. */
     const sessionOf = (row: Row | undefined): string | undefined => (row as { run?: { sessionId?: string } } | undefined)?.run?.sessionId;
-
-    // ---- leg 1 --------------------------------------------------------------------
-    if (legs.has("1")) {
+    return { db, lab, filed, conv, fileForA, ask, sessionOf };
+  })
+  .leg("1", "A files a piece for its delegate B, waits with nothing running while B works, and completes with its own report", async ({ lab, fileForA, ask, sessionOf, fail, evidence }) => {
+    seen.codename = codename();
+    say(`leg 1: the codename is ${seen.codename}`);
+    const taskId = await fileForA(ask("release", B));
+    // While B works: A's task running, waiting on its piece, and nothing
+    // running in A's task session. Read the moment A's own turn has ended
+    // while B's piece is still running: an event, not a fixed delay. A turn
+    // ends one of two ways, each after its end-of-request check has run:
+    // its request finalized (the task waits on `filed`), or its request
+    // parked on the wait gate of B's piece, a `getTask` wait (`suspended`,
+    // and the piece's wait slot names it; the task waits on `wait`). A
+    // request still `in_progress` holds the session. Once the turn has
+    // ended, the read waits for nothing to run in the session (the board's
+    // own short pass may follow a park), still while B works. B finishing
+    // first, or while something still runs there, is a failure of its own.
+    const store = await storeOf(lab.host);
+    let during: {
+      ended?: "finished" | "parked";
+      status?: string;
+      waitsOn?: string[];
+      lease?: unknown;
+      running?: number;
+      at?: number;
+      bEndedFirst?: boolean;
+      /** What still ran in A's task session when B ended, after A's turn had. */
+      busy?: string[];
+    } = {};
+    let busy: string[] | undefined;
+    for (const deadline = Date.now() + 240_000; Date.now() < deadline; await sleep(25)) {
+      const rows = await store.rows();
+      const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
+      const top = rows.find((r) => r.id === taskId);
+      if (piece !== undefined && seen.takerRuns.some((r) => r.taskId === piece.id)) {
+        const own = sessionOf(top);
+        const runId = (top as { run?: { requestId?: string } } | undefined)?.run?.requestId;
+        const turn = own === undefined || runId === undefined ? undefined : (await store.requests(own)).find((r) => r.id === runId);
+        const slot = (piece as { wait?: { requestId?: string; lapsed?: true } }).wait;
+        const ended =
+          turn?.finalizedAtMs != null
+            ? "finished"
+            : turn?.status === "suspended" && slot?.requestId === runId && slot?.lapsed !== true
+              ? "parked"
+              : undefined;
+        if (ended === undefined) {
+          if (["done", "failed", "cancelled"].includes(piece.status)) {
+            during = { bEndedFirst: true, at: Date.now() };
+            break;
+          }
+          continue;
+        }
+        const inSession = (await store.requests(own!)).filter((r) => r.status === "in_progress");
+        const now = (await store.rows()).find((r) => r.id === taskId);
+        const stillWorking = !["done", "failed", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
+        if (!stillWorking) {
+          during = { bEndedFirst: true, busy, at: Date.now() };
+          break;
+        }
+        if (inSession.length > 0) {
+          busy = inSession.map((r) => `${r.actionName}:${r.id}`);
+          continue;
+        }
+        during = { ended, status: now?.status, waitsOn: ((now as { holds?: Array<{ source: { kind: string }; ask: { kind: string } }> } | undefined)?.holds ?? []).map((h) => `${h.source.kind}:${h.ask.kind}`), lease: now?.leaseUntil, running: 0, at: Date.now() };
+        break;
+      }
+      if (top !== undefined && ["done", "failed", "cancelled"].includes(top.status)) break;
+    }
+    await quiet(lab.host);
+    const rows = await store.rows();
+    const top = rows.find((r) => r.id === taskId);
+    const pieces = rows.filter((r) => pieceOf(r) === taskId);
+    const toB = pieces.filter((r) => r.assignee === B);
+    const own = sessionOf(top);
+    const tried = own === undefined ? [] : (await store.requests(own)).flatMap((r) => (r.items ?? []) as any[]).filter((i) => i.type === "tool_output" && i.toolCall?.name === "createTask");
+    if (toB.length === 0) {
+      fail("piece-to-delegate",
+        `wanted A's task session to file a piece for its delegate ${B}; its pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, its createTask calls answered ${show(tried.map((i) => i.output ?? i.result ?? i))}`
+      );
+    }
+    if (during.bEndedFirst === true) {
+      fail("waiting-while-b-works",
+        during.busy === undefined
+          ? `wanted A's turn to end while ${B} still worked; ${B}'s piece ended before A's turn did, so the wait was never observed`
+          : `wanted nothing running in A's task session while ${B} still worked; A's turn ended, but ${show(during.busy)} still ran there until ${B}'s piece ended`
+      );
+    } else if (
+      during.status !== "waiting" ||
+      !(during.waitsOn ?? []).some((w) => (during.ended === "parked" ? w === "board:suspended" || w.startsWith("suspension:") : w === "board:children")) ||
+      during.lease != null ||
+      during.running !== 0
+    ) {
+      fail("waiting-while-b-works",
+        `wanted A's task running, waiting on its piece (its children for a finished turn, its stopped request for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
+      );
+    }
+    const answer = answerText(top?.output);
+    if (top?.status !== "done" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "done")) {
+      fail("report-is-output", `wanted A's task completed with its woken turn's report as its output, holding ${seen.codename}, after ${B}'s piece completed; it is ${top?.status ?? "missing"}, output ${show(top?.output)}`);
+    }
+    evidence(`${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; during B ${show(during)}; answer ${show(answer)}`);
+  })
+  .leg("2", "a piece that fails for good is read by A's woken turn, which ends A's task", async ({ lab, fileForA, ask, sessionOf, fail, evidence }) => {
+    const taskId = await fileForA(ask("launch", BROKEN));
+    await quiet(lab.host);
+    const store = await storeOf(lab.host);
+    const rows = await store.rows();
+    const top = rows.find((r) => r.id === taskId);
+    const pieces = rows.filter((r) => pieceOf(r) === taskId);
+    const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "failed");
+    const own = sessionOf(top);
+    // The turns a piece's failure for good woke in A's task session.
+    const woken =
+      own === undefined
+        ? []
+        : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled" && r.status === "completed" && (r.input as { ending?: string } | undefined)?.ending === "errored");
+    // Filed again in a turn after the failure: more pieces than the first.
+    const refiled = pieces.length > 1;
+    // The woken turn decides (D3): the task completes with its answer, or fails when that turn throws.
+    const ended = top !== undefined && (top.status === "failed" || top.status === "done");
+    if (failed.length === 0 || woken.length === 0 || !ended) {
+      fail("reads-the-failure",
+        `wanted ${BROKEN}'s piece to fail for good, A's woken turn to read it, and A's task to end through that turn; pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, woken turns ${woken.length}, A's task ${top?.status ?? "missing"} ${show(top?.error ?? top?.output)}`
+      );
+    }
+    evidence(`${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; woken ${woken.length}; refiled ${refiled}`);
+  })
+  .leg("3", "a host stopped between B's ending and A acting on it settles the task once after the start", async ({ db, lab, conv, fileForA, ask, sessionOf, fail, evidence }) => {
+    // The stop must land after B's piece ended and before A's task session
+    // acted on its notice: no notice request there has ended or started the
+    // turn it wakes. The notice request itself is filed with the piece's
+    // ending, so a poll never sees the piece ended without it. Polling can
+    // miss that window, so an attempt that stopped late is set aside and the
+    // leg is tried again.
+    let taskId = "";
+    let atStop: { top?: string; piece?: string; noticesEnded?: number; wokenTurns?: number } = {};
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
       seen.codename = codename();
-      say(`leg 1: the codename is ${seen.codename}`);
-      const taskId = await fileForA(ask("release", B));
-      // While B works: A's task running, waiting on its piece, and nothing
-      // running in A's task session. Read the moment A's own turn has ended
-      // while B's piece is still running: an event, not a fixed delay. A turn
-      // ends one of two ways, each after its end-of-request check has run:
-      // its request finalized (the task waits on `filed`), or its request
-      // parked on the wait gate of B's piece, a `getTask` wait (`suspended`,
-      // and the piece's wait slot names it; the task waits on `wait`). A
-      // request still `in_progress` holds the session. Once the turn has
-      // ended, the read waits for nothing to run in the session (the board's
-      // own short pass may follow a park), still while B works. B finishing
-      // first, or while something still runs there, is a failure of its own.
-      const store = await storeOf(host);
-      let during: {
-        ended?: "finished" | "parked";
-        status?: string;
-        keptOpenBy?: unknown;
-        lease?: unknown;
-        running?: number;
-        at?: number;
-        bEndedFirst?: boolean;
-        /** What still ran in A's task session when B ended, after A's turn had. */
-        busy?: string[];
-      } = {};
-      let busy: string[] | undefined;
-      for (const deadline = Date.now() + 240_000; Date.now() < deadline; await sleep(25)) {
+      taskId = await fileForA(ask("patch", B));
+      const store = await storeOf(lab.host);
+      atStop = {};
+      for (const deadline = Date.now() + 240_000; Date.now() < deadline; await sleep(5)) {
         const rows = await store.rows();
         const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
         const top = rows.find((r) => r.id === taskId);
-        if (piece !== undefined && seen.takerRuns.some((r) => r.taskId === piece.id)) {
+        if (piece?.status === "done" || (top !== undefined && ["done", "failed", "cancelled"].includes(top.status))) {
           const own = sessionOf(top);
-          const runId = (top as { run?: { requestId?: string } } | undefined)?.run?.requestId;
-          const turn = own === undefined || runId === undefined ? undefined : (await store.requests(own)).find((r) => r.id === runId);
-          const slot = (piece as { wait?: { requestId?: string; lapsed?: true } }).wait;
-          const ended =
-            turn?.finalizedAtMs != null
-              ? "finished"
-              : turn?.status === "suspended" && slot?.requestId === runId && slot?.lapsed !== true
-                ? "parked"
-                : undefined;
-          if (ended === undefined) {
-            if (["completed", "errored", "cancelled"].includes(piece.status)) {
-              during = { bEndedFirst: true, at: Date.now() };
-              break;
-            }
-            continue;
-          }
-          const inSession = (await store.requests(own!)).filter((r) => r.status === "in_progress");
-          const now = (await store.rows()).find((r) => r.id === taskId);
-          const stillWorking = !["completed", "errored", "cancelled"].includes((await store.rows()).find((r) => r.id === piece.id)?.status ?? "");
-          if (!stillWorking) {
-            during = { bEndedFirst: true, busy, at: Date.now() };
-            break;
-          }
-          if (inSession.length > 0) {
-            busy = inSession.map((r) => `${r.actionName}:${r.id}`);
-            continue;
-          }
-          during = { ended, status: now?.status, keptOpenBy: (now as { keptOpenBy?: unknown } | undefined)?.keptOpenBy, lease: now?.leaseUntil, running: 0, at: Date.now() };
+          const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
+          const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;
+          const wokenTurns = notices === undefined ? -1 : notices.flatMap((r) => (r.items ?? []) as any[]).filter((i) => i.type === "block_trace" && i.blockName === "conversation-woken-turn" && i.status !== "planned").length;
+          atStop = { top: top?.status, piece: piece?.status, noticesEnded, wokenTurns };
           break;
         }
-        if (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status)) break;
       }
-      await quiet(host);
-      const rows = await store.rows();
-      const top = rows.find((r) => r.id === taskId);
-      const pieces = rows.filter((r) => pieceOf(r) === taskId);
-      const toB = pieces.filter((r) => r.assignee === B);
-      const own = sessionOf(top);
-      const tried = own === undefined ? [] : (await store.requests(own)).flatMap((r) => (r.items ?? []) as any[]).filter((i) => i.type === "tool_output" && i.toolCall?.name === "createTask");
-      if (toB.length === 0) {
-        failures.push(
-          `1:piece-to-delegate — wanted A's task session to file a piece for its delegate ${B}; its pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, its createTask calls answered ${show(tried.map((i) => i.output ?? i.result ?? i))}`
-        );
-      }
-      if (during.bEndedFirst === true) {
-        failures.push(
-          during.busy === undefined
-            ? `1:waiting-while-b-works — wanted A's turn to end while ${B} still worked; ${B}'s piece ended before A's turn did, so the wait was never observed`
-            : `1:waiting-while-b-works — wanted nothing running in A's task session while ${B} still worked; A's turn ended, but ${show(during.busy)} still ran there until ${B}'s piece ended`
-        );
-      } else if (
-        during.status !== "in_progress" ||
-        during.keptOpenBy !== (during.ended === "parked" ? "wait" : "filed") ||
-        during.lease != null ||
-        during.running !== 0
-      ) {
-        failures.push(
-          `1:waiting-while-b-works — wanted A's task running, waiting on its piece (\`filed\` for a finished turn, \`wait\` for one parked on the piece) with no lease, and no request running in its session once A's turn ended while ${B} worked; read ${show(during)}`
-        );
-      }
-      const answer = answerText(top?.output);
-      if (top?.status !== "completed" || answer === undefined || !answer.includes(seen.codename) || toB.some((p) => p.status !== "completed")) {
-        failures.push(`1:report-is-output — wanted A's task completed with its woken turn's report as its output, holding ${seen.codename}, after ${B}'s piece completed; it is ${top?.status ?? "missing"}, output ${show(top?.output)}`);
-      }
-      notes.push(`leg 1: ${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; during B ${show(during)}; answer ${show(answer)}`);
+      say(`leg 3 attempt ${attempt}: stopping the host at ${show(atStop)}`);
+      await lab.host.dispose();
+      lab.host = startHost(db);
+      lab.http = actingAs((await lab.host.getRouter()) as any, USER_ID);
+      if (atStop.top === "in_progress" && atStop.piece === "completed" && atStop.noticesEnded === 0 && atStop.wokenTurns === 0) break;
+      // Stopped late: let that task finish before the next attempt.
+      await lab.http.act("desk", conv, "listTasks_tasks", {});
+      await quiet(lab.host);
     }
-
-    // ---- leg 2 --------------------------------------------------------------------
-    if (legs.has("2")) {
-      const taskId = await fileForA(ask("launch", BROKEN));
-      await quiet(host);
-      const store = await storeOf(host);
-      const rows = await store.rows();
-      const top = rows.find((r) => r.id === taskId);
-      const pieces = rows.filter((r) => pieceOf(r) === taskId);
-      const failed = pieces.filter((r) => r.assignee === BROKEN && r.status === "errored");
-      const own = sessionOf(top);
-      // The turns a piece's failure for good woke in A's task session.
-      const woken =
-        own === undefined
-          ? []
-          : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled" && r.status === "completed" && (r.input as { ending?: string } | undefined)?.ending === "errored");
-      // Filed again in a turn after the failure: more pieces than the first.
-      const refiled = pieces.length > 1;
-      // The woken turn decides (D3): the task completes with its answer, or fails when that turn throws.
-      const ended = top !== undefined && (top.status === "errored" || top.status === "completed");
-      if (failed.length === 0 || woken.length === 0 || !ended) {
-        failures.push(
-          `2:reads-the-failure — wanted ${BROKEN}'s piece to fail for good, A's woken turn to read it, and A's task to end through that turn; pieces ${show(pieces.map((p) => [p.assignee, p.status]))}, woken turns ${woken.length}, A's task ${top?.status ?? "missing"} ${show(top?.error ?? top?.output)}`
-        );
-      }
-      notes.push(`leg 2: ${taskId} ${top?.status}; pieces ${show(pieces.map((p) => `${p.assignee}:${p.status}`))}; woken ${woken.length}; refiled ${refiled}`);
-    }
-
-    // ---- leg 3 --------------------------------------------------------------------
-    if (legs.has("3")) {
-      // The stop must land after B's piece ended and before A's task session
-      // acted on its notice: no notice request there has ended or started the
-      // turn it wakes. The notice request itself is filed with the piece's
-      // ending, so a poll never sees the piece ended without it. Polling can
-      // miss that window, so an attempt that stopped late is set aside and the
-      // leg is tried again.
-      let taskId = "";
-      let atStop: { top?: string; piece?: string; noticesEnded?: number; wokenTurns?: number } = {};
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        seen.codename = codename();
-        taskId = await fileForA(ask("patch", B));
-        const store = await storeOf(host);
-        atStop = {};
-        for (const deadline = Date.now() + 240_000; Date.now() < deadline; await sleep(5)) {
-          const rows = await store.rows();
-          const piece = rows.find((r) => r.assignee === B && pieceOf(r) === taskId);
-          const top = rows.find((r) => r.id === taskId);
-          if (piece?.status === "completed" || (top !== undefined && ["completed", "errored", "cancelled"].includes(top.status))) {
-            const own = sessionOf(top);
-            const notices = own === undefined ? undefined : (await store.requests(own)).filter((r) => r.actionName === "onTaskSettled");
-            const noticesEnded = notices === undefined ? -1 : notices.filter((r) => r.status !== "pending" && r.status !== "in_progress").length;
-            const wokenTurns = notices === undefined ? -1 : notices.flatMap((r) => (r.items ?? []) as any[]).filter((i) => i.type === "block_trace" && i.blockName === "conversation-woken-turn" && i.status !== "planned").length;
-            atStop = { top: top?.status, piece: piece?.status, noticesEnded, wokenTurns };
-            break;
-          }
-        }
-        say(`leg 3 attempt ${attempt}: stopping the host at ${show(atStop)}`);
-        await host.dispose();
-        host = startHost(db);
-        http = actingAs((await host.getRouter()) as any, USER_ID);
-        if (atStop.top === "in_progress" && atStop.piece === "completed" && atStop.noticesEnded === 0 && atStop.wokenTurns === 0) break;
-        // Stopped late: let that task finish before the next attempt.
-        await http.act("desk", conv, "listTasks_tasks", {});
-        await quiet(host);
-      }
-      const store = await storeOf(host);
-      // The person looks at the board again; then everything it starts ends.
-      await http.act("desk", conv, "listTasks_tasks", {});
-      await quiet(host);
-      await http.act("desk", conv, "listTasks_tasks", {});
-      await quiet(host);
-      const top = (await store.rows()).find((r) => r.id === taskId);
-      const deskState = (await store.session(conv))?.state as { taskNotices?: string[] } | undefined;
-      const heard = (deskState?.taskNotices ?? []).filter((k) => k.startsWith(`${taskId}:`) && k.endsWith(":completed"));
-      const told = seen.deskTurns.filter((t) => t.message.includes(`(${taskId}) completed`));
-      if (atStop.top !== "in_progress" || atStop.piece !== "completed" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "completed" || heard.length !== 1 || told.length !== 1) {
-        failures.push(
-          `3:settles-once — wanted the host stopped after B's piece ended and before A's task session acted on its notice, and after the start the task completed and the desk heard it once; at the stop ${show(atStop)}, now ${top?.status ?? "missing"}, heard ${show(heard)}, desk turns on it ${told.length}`
-        );
-      }
-      notes.push(`leg 3: at the stop ${show(atStop)}; now ${top?.status}; output ${show(top?.output)}; heard ${heard.length}`);
-    }
-
-    // ---- leg 4 --------------------------------------------------------------------
-    if (legs.has("4")) {
-      // The person reads the board once more, so anything waiting on it runs.
-      await http.act("desk", conv, "listTasks_tasks", {});
-      await quiet(host);
-      const store = await storeOf(host);
-      const rows = await store.rows();
-      const deskNotices = (await store.requests(conv)).filter((r) => r.actionName === "onTaskSettled");
-      const named = deskNotices.map((r) => (r.input as { taskId?: string } | undefined)?.taskId).filter((id): id is string => id !== undefined);
-      const strangers = [...new Set(named.filter((id) => !filed.includes(id)))];
-      // A notice turn names its task first: `Task "<goal>" (<id>) ...`. A task's
-      // own ending may go on to name its pieces; that is the task's, not theirs.
-      const pieceTurns = seen.deskTurns.filter((t) => {
-        const id = /^Task "[\s\S]*?" \((task_[A-Za-z0-9]+)\)/.exec(t.message)?.[1];
-        return id !== undefined && rows.some((r) => r.id === id) && !filed.includes(id);
-      });
-      if (strangers.length > 0 || pieceTurns.length > 0) {
-        failures.push(
-          `4:desk-hears-tasks-only — wanted every ending the desk heard to be a task the person filed, never a piece's; notices for ${show(strangers)}, turns on a piece ${show(pieceTurns.map((t) => t.message.slice(0, 160)))}`
-        );
-      }
-      notes.push(`leg 4: the desk acted on notices for ${show([...new Set(named)])}; it filed ${show(filed)}; ${seen.deskTurns.length} desk turns`);
-    }
-  } finally {
-    await host.dispose();
-  }
-
-  for (const note of notes) say(note);
-  if (control !== undefined) {
-    for (const assertion of control.assertions) {
-      if (!legs.has(assertion.split(":")[0]!)) continue;
-      const named = failures.some((f) => f.startsWith(`${assertion} `));
-      failures.unshift(
-        named ? `control ${CONTROL}: ${assertion} failed, as it must` : `control ${CONTROL}: ${assertion} did NOT fail, so the check can't see what the control removes`
+    const store = await storeOf(lab.host);
+    // The person looks at the board again; then everything it starts ends.
+    await lab.http.act("desk", conv, "listTasks_tasks", {});
+    await quiet(lab.host);
+    await lab.http.act("desk", conv, "listTasks_tasks", {});
+    await quiet(lab.host);
+    const top = (await store.rows()).find((r) => r.id === taskId);
+    const deskState = (await store.session(conv))?.state as { taskNotices?: string[] } | undefined;
+    const heard = (deskState?.taskNotices ?? []).filter((k) => k.startsWith(`${taskId}:`) && k.endsWith(":completed"));
+    const told = seen.deskTurns.filter((t) => t.message.includes(`(${taskId}) completed`));
+    if (atStop.top !== "in_progress" || atStop.piece !== "done" || atStop.noticesEnded !== 0 || atStop.wokenTurns !== 0 || top?.status !== "done" || heard.length !== 1 || told.length !== 1) {
+      fail("settles-once",
+        `wanted the host stopped after B's piece ended and before A's task session acted on its notice, and after the start the task completed and the desk heard it once; at the stop ${show(atStop)}, now ${top?.status ?? "missing"}, heard ${show(heard)}, desk turns on it ${told.length}`
       );
     }
-  }
-  return { failures, evidence: `legs ${[...legs].join(", ")} on ${MODEL}; ${notes.join(" | ")}` };
-});
+    evidence(`at the stop ${show(atStop)}; now ${top?.status}; output ${show(top?.output)}; heard ${heard.length}`);
+  })
+  .leg("4", "the desk hears only the tasks the person filed, never a piece", async ({ lab, conv, filed, fail, evidence }) => {
+    // The person reads the board once more, so anything waiting on it runs.
+    await lab.http.act("desk", conv, "listTasks_tasks", {});
+    await quiet(lab.host);
+    const store = await storeOf(lab.host);
+    const rows = await store.rows();
+    const deskNotices = (await store.requests(conv)).filter((r) => r.actionName === "onTaskSettled");
+    const named = deskNotices.map((r) => (r.input as { taskId?: string } | undefined)?.taskId).filter((id): id is string => id !== undefined);
+    const strangers = [...new Set(named.filter((id) => !filed.includes(id)))];
+    // A notice turn names its task first: `Task "<goal>" (<id>) ...`. A task's
+    // own ending may go on to name its pieces; that is the task's, not theirs.
+    const pieceTurns = seen.deskTurns.filter((t) => {
+      const id = /^Task "[\s\S]*?" \((task_[A-Za-z0-9]+)\)/.exec(t.message)?.[1];
+      return id !== undefined && rows.some((r) => r.id === id) && !filed.includes(id);
+    });
+    if (strangers.length > 0 || pieceTurns.length > 0) {
+      fail("desk-hears-tasks-only",
+        `wanted every ending the desk heard to be a task the person filed, never a piece's; notices for ${show(strangers)}, turns on a piece ${show(pieceTurns.map((t) => t.message.slice(0, 160)))}`
+      );
+    }
+    evidence(`the desk acted on notices for ${show([...new Set(named)])}; it filed ${show(filed)}; ${seen.deskTurns.length} desk turns`);
+  })
+  .run();

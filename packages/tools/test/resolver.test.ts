@@ -159,7 +159,7 @@ describe("resolveProvider", () => {
     });
   });
 
-  describe("capability-aware tier selection", () => {
+  describe("mixin-aware tier selection", () => {
     it("prefers a deep-capable provider over a higher-priority one that is not", () => {
       // serper outranks perplexity-sonar in priority, but serper does not
       // support the 'deep' tier — so a deep request must route to sonar.

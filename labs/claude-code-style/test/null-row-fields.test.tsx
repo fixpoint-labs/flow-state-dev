@@ -63,7 +63,7 @@ describe("a row whose harness is null: a plain worker's task", () => {
 });
 
 describe("a row whose landing is null: nothing landed", () => {
-  const settled = codingBoardTask({ id: "t-2", title: "Rename the log", status: "completed", harness: "codex", landed: null });
+  const settled = codingBoardTask({ id: "t-2", title: "Rename the log", status: "done", harness: "codex", landed: null });
 
   it("draws no landing on its card", () => {
     render(stubServer().wrap(<ThreadCard sessionId="s-1" task={settled} onOpen={() => {}} />));
@@ -76,7 +76,7 @@ describe("a row whose landing is null: nothing landed", () => {
 });
 
 describe("a row whose error is null: a failure the board gave no reason for", () => {
-  const failed = codingBoardTask({ id: "t-3", title: "Export the report", status: "errored", error: null });
+  const failed = codingBoardTask({ id: "t-3", title: "Export the report", status: "failed", error: null });
 
   it("draws no empty alert in its view, and says it failed", () => {
     const view = openView(failed);

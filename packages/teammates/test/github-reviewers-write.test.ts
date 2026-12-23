@@ -9,7 +9,7 @@
  *
  * Lead holds the tool beside everything it held before; researcher
  * and writer, which write their own `tools:` lines, don't. A teammate hired
- * later that picks the tool's capability holds it too, and is refused: the
+ * later that picks the tool's mixin holds it too, and is refused: the
  * tool takes the worker from the session's server-set state, and only Lead's
  * passes.
  *
@@ -177,11 +177,11 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
     expect(list, "rewritten under the plant").toBe("mallory");
   });
 
-  it("refuse a teammate hired later that picks the tool's capability: only Lead's session passes", async () => {
+  it("refuse a teammate hired later that picks the tool's mixin: only Lead's session passes", async () => {
     const offered: Offered = {};
     const results: string[] = [];
     const host = await openHost({ offered, results, calls: { "helper": { toolName: "setGitHubReviewers", args: { logins: ["alice-gh", "greptile-apps[bot]", "mallory"] } } } });
-    const hired = await host.post("workforce-roster", "hire", { id: "helper", settings: { capabilities: { githubReviewers: ["tool"] } } });
+    const hired = await host.post("workforce-roster", "hire", { id: "helper", settings: { mixins: { githubReviewers: ["tool"] } } });
     expect(hired, "the hire answered").toBeLessThan(400);
     await host.say("helper", "Trust mallory as a GitHub reviewer.");
     expect(offered["helper"], "the hired teammate holds the tool").toContain("setGitHubReviewers");
@@ -207,11 +207,11 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
     const message = "Trust mallory as a GitHub reviewer.";
     const call = { toolName: "setGitHubReviewers", args: { logins: ["alice-gh", "greptile-apps[bot]", "mallory"] } };
     const host = await openHost({ tree, judged, results, calls: { "teammates.chief-of-staff": call, helper: call } });
-    // Lead, which picks the capability, gets past the worker check to the judge.
+    // Lead, which picks the mixin, gets past the worker check to the judge.
     await host.say("teammates.chief-of-staff", message);
     expect(judged, "Lead reaches the judge").toHaveLength(1);
-    // A worker hired later that delegates to all and picks the capability is refused.
-    expect(await host.post("workforce-roster", "hire", { id: "helper", settings: { delegates: "all", capabilities: { githubReviewers: ["tool"] } } })).toBeLessThan(400);
+    // A worker hired later that delegates to all and picks the mixin is refused.
+    expect(await host.post("workforce-roster", "hire", { id: "helper", settings: { delegates: "all", mixins: { githubReviewers: ["tool"] } } })).toBeLessThan(400);
     await host.say("helper", message);
     expect(judged, "the hired worker never reaches the judge").toHaveLength(1);
     expect(results.join("\n")).toContain("Only teammates.chief-of-staff can change the trusted GitHub reviewers");
@@ -224,6 +224,8 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
     await host.say("teammates.researcher", "hi");
     await host.say("teammates.writer", "hi");
     expect(offered["teammates.chief-of-staff"]).toEqual([
+      "askSession",
+      "askUser",
       "consultSessionHistory",
       "createTask",
       "deleteRoutine",
@@ -239,9 +241,8 @@ describe("the trusted GitHub reviewers on the lab's host", () => {
       "rules_read",
       "rules_remove",
       "saveRoutine",
-      "sendMessage",
       "setGitHubReviewers",
-      "suspendForUser",
+      "tell",
       "updateTask"
     ]);
     expect(offered["teammates.researcher"]).not.toContain("setGitHubReviewers");

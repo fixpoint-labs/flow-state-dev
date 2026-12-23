@@ -12,8 +12,12 @@
  * sets, logging every call. A delivered message goes through this folder's
  * `mail.mts`, a stand-in for the service that will deliver one.
  *
+ * One goal-DSL leg; its tags carry the legs' letters (`a:open`,
+ * `b:line:waits-again`, `c:completed`, …), and a leg not reached is its letter.
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command), each a scratch patch applied
- * as the server loads (`goals/lib/module-patch`), never written to the checkout:
+ * as the run and the server it starts load (`goals/lib/module-patch`), never
+ * written to the checkout:
  *   - `no-wait`: the lab's managers built without `awaitPullRequests`. Must FAIL a:open.
  *   - `ignore-pr-state`: every wake reads its pull requests as merged. Must FAIL
  *     b:waits-again and d:cancelled.
@@ -27,15 +31,15 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient } from "@flow-state-dev/client";
-import { goalTmpDir, loadFixture, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { loadFixture, REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import { crashAndRestart } from "../../lib/server.mts";
-import { assertPatched, describePatches, modulePatchEnv, type ModulePatch } from "../../lib/module-patch.mts";
+import type { ModulePatch } from "../../lib/module-patch.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boardOf, buildPages, labCheckout, makeRepository, openSessionOn, sleep, startLab, until } from "../lab.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const fixture = loadFixture<{ project: string; title: string; goal: string; closedTitle: string; closedGoal: string; line: string; message: { from: string; text: string }; unreadableLine: string; mergedLine: string; closedLine: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 /** The scripted coder's pause before each of its five steps. */
 const STEP_MS = 300;
@@ -57,53 +61,50 @@ const PATCHES: Record<string, ModulePatch[]> = {
   "plain-steer": [
     {
       module: "packages/orchestration/src/tasks/steers.ts",
-      from: String.raw`const wait = task.status === "in_progress" \? externalHoldOf\(task\) : undefined;`,
+      from: String.raw`const wait = task.status === "waiting" \? externalHoldOf\(task\) : undefined;`,
       to: `const wait = undefined as ReturnType<typeof externalHoldOf>;`,
     },
   ],
 };
-if (CONTROL !== "" && PATCHES[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL ${CONTROL}; known: ${Object.keys(PATCHES).join(", ")}`);
 
 type GhPr = { match: string; state: "open" | "merged" | "closed" };
 
-await runGoal(async (failures, tell) => {
-  const labBefore = labCheckout();
-  const scratch = goalTmpDir("claude-code-style-pr-wait");
-  const data = join(scratch, "data");
-  const ghState = join(scratch, "gh-state.json");
-  const ghLog = join(scratch, "gh-calls.log");
-  writeFileSync(ghLog, "");
-  const prs: Record<number, GhPr> = {};
-  let ghFails = false;
-  const setGh = () => writeFileSync(ghState, JSON.stringify({ prs, fail: ghFails }));
-  setGh();
-  const ghCalls = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as { args: string[]; code: number });
-  const reads = (n: number) => ghCalls().filter((c) => c.args.at(-1)?.endsWith(`/pulls/${n}`)).length;
+await goal("claude-code-style-lab › a PR task waits for its merge", { model: "n/a" })
+  .control("no-wait", { patches: PATCHES["no-wait"]!, mustFail: ["a:open"], alsoRed: ["b", "c", "d:waits"] })
+  .control("ignore-pr-state", { patches: PATCHES["ignore-pr-state"]!, mustFail: ["b:line:waits-again", "d:cancelled"], alsoRed: ["c"] })
+  .control("plain-steer", { patches: PATCHES["plain-steer"]!, mustFail: ["b:line:waits-again"] })
+  .it("a task whose run opened a pull request waits on it, takes lines as runs, and settles on what GitHub says", async ({ scratch, defer, check, fail, over, evidence }) => {
+    const labBefore = labCheckout();
+    defer(() => check("lab", labCheckout() === labBefore, "the lab's own checkout changed"));
+    const data = join(scratch, "data");
+    const ghState = join(scratch, "gh-state.json");
+    const ghLog = join(scratch, "gh-calls.log");
+    writeFileSync(ghLog, "");
+    const prs: Record<number, GhPr> = {};
+    let ghFails = false;
+    const setGh = () => writeFileSync(ghState, JSON.stringify({ prs, fail: ghFails }));
+    setGh();
+    const ghCalls = () => readFileSync(ghLog, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as { args: string[]; code: number });
+    const reads = (n: number) => ghCalls().filter((c) => c.args.at(-1)?.endsWith(`/pulls/${n}`)).length;
 
-  const mark = join(scratch, "patched.log");
-  const patches = PATCHES[CONTROL] ?? [];
-  if (patches.length > 0) console.error(`control ${CONTROL}:\n${describePatches(patches, REPO_ROOT)}`);
-  const env = {
-    CLAUDE_CODE_STYLE_HARNESS: "stub",
-    CLAUDE_CODE_STYLE_HARNESS_STEP_MS: String(STEP_MS),
-    PATH: `${join(REPO_ROOT, "goals", "lib", "github-stub", "bin")}:${process.env.PATH ?? ""}`,
-    GOAL_GH_STATE: ghState,
-    GOAL_GH_LOG: ghLog,
-    GOAL_FLOWS: join(HERE, "mail.mts"),
-    AI_GATEWAY_API_KEY: "",
-    OPENAI_API_KEY: "",
-    ANTHROPIC_API_KEY: "",
-    OPENROUTER_API_KEY: "",
-    ...(patches.length > 0 ? modulePatchEnv(patches, REPO_ROOT, mark) : {}),
-  };
-  const notes: string[] = [];
-  let lab: Awaited<ReturnType<typeof startLab>> | undefined;
-  let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
-  try {
+    const env = {
+      CLAUDE_CODE_STYLE_HARNESS: "stub",
+      CLAUDE_CODE_STYLE_HARNESS_STEP_MS: String(STEP_MS),
+      PATH: `${join(REPO_ROOT, "goals", "lib", "github-stub", "bin")}:${process.env.PATH ?? ""}`,
+      GOAL_GH_STATE: ghState,
+      GOAL_GH_LOG: ghLog,
+      GOAL_FLOWS: join(HERE, "mail.mts"),
+      AI_GATEWAY_API_KEY: "",
+      OPENAI_API_KEY: "",
+      ANTHROPIC_API_KEY: "",
+      OPENROUTER_API_KEY: "",
+    };
+    const notes: string[] = [];
     buildPages();
     const repo = makeRepository(join(scratch, "repo"), { "NOTES.md": "# Notes\n" });
     const port = 45_000 + Math.floor(Math.random() * 10_000);
-    lab = await startLab(data, USER, { ...env, CLAUDE_CODE_STYLE_REPOSITORIES: repo }, undefined, port);
+    let lab = await startLab(data, USER, { ...env, CLAUDE_CODE_STYLE_REPOSITORIES: repo }, undefined, port);
+    defer(() => stopProcessGroup(lab.child));
     const fsd = createClient({ userId: USER, baseUrl: lab.origin });
     const { row: rowOf, task: taskOf, file } = boardOf(fsd);
 
@@ -131,7 +132,7 @@ await runGoal(async (failures, tell) => {
       until(async () => {
         const row = await rowOf(session, id);
         if (row === undefined) return undefined;
-        if (row.status !== "in_progress") return row;
+        if ((row.status !== "running" && row.status !== "waiting")) return row;
         const hold = externalOf(row);
         return hold !== undefined && hold.id !== before ? row : undefined;
       }, SETTLE_MS);
@@ -148,7 +149,8 @@ await runGoal(async (failures, tell) => {
      */
     const runOf = (title: string) => `/${title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")}-`;
 
-    browser = await launchChromium();
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
@@ -165,27 +167,27 @@ await runGoal(async (failures, tell) => {
     const waiting = first.value;
     const hold = externalOf(waiting);
     const runSession: string = waiting.run?.sessionId;
-    const t1Waits = waiting.status === "in_progress" && hold !== undefined;
-    if (!t1Waits) failures.push(`a:open: the row reads ${waiting.status}${hold === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
+    const t1Waits = waiting.status === "waiting" && hold !== undefined;
+    if (!t1Waits) fail("a:open", `the row reads ${waiting.status}${hold === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
     else if (!(hold.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
-      failures.push(`a:open: the external hold names no pull request 7: ${JSON.stringify(hold.source)}`);
+      fail("a:open", `the external hold names no pull request 7: ${JSON.stringify(hold.source)}`);
     } else notes.push(`a: in_progress on attempt ${waiting.attempts}, hold ${hold.id} on ${hold.source.closedBy.map((r: any) => r.key).join(", ")}`);
-    const record = tell.over("a:record · the run session's pull-request rows", await recordIn(runSession));
-    if (!record.some((pr) => pr.number === 7 && pr.url === prUrl(7))) failures.push(`a:record: the run session's record has no PR 7 at ${prUrl(7)}: ${JSON.stringify(record)}`);
+    const record = over("a:record · the run session's pull-request rows", await recordIn(runSession));
+    if (!record.some((pr) => pr.number === 7 && pr.url === prUrl(7))) fail("a:record", `the run session's record has no PR 7 at ${prUrl(7)}: ${JSON.stringify(record)}`);
 
     const pane = () => page.getByRole("complementary", { name: "Background tasks" });
     const sheet = page.getByRole("dialog", { name: `Work: ${fixture.title}` });
     if (t1Waits) {
       const card = pane().getByRole("button", { name: new RegExp(fixture.title) });
       const cardLine = await card.getByTestId("pull-request-wait").textContent({ timeout: 15_000 }).catch(() => null);
-      if (cardLine !== "PR open · #7") failures.push(`a:card: the task's card reads ${JSON.stringify(cardLine)}, not "PR open · #7"`);
+      if (cardLine !== "PR open · #7") fail("a:card", `the task's card reads ${JSON.stringify(cardLine)}, not "PR open · #7"`);
       await card.click();
       const link = await sheet.getByRole("link", { name: "#7" }).getAttribute("href", { timeout: 15_000 }).catch(() => null);
-      if (link !== prUrl(7)) failures.push(`a:link: the task's view links #7 to ${JSON.stringify(link)}, not the stub's ${prUrl(7)}`);
+      if (link !== prUrl(7)) fail("a:link", `the task's view links #7 to ${JSON.stringify(link)}, not the stub's ${prUrl(7)}`);
       const composer = await sheet.getByTestId("task-action-steer-input").isVisible().catch(() => false);
       const hint = await sheet.getByTestId("pull-request-hint").textContent().catch(() => null);
-      if (!composer) failures.push("a:composer: the task's view draws no box to type in");
-      if (hint !== "Merged? Say so here and I'll check.") failures.push(`a:composer: the view's hint reads ${JSON.stringify(hint)}`);
+      if (!composer) fail("a:composer", "the task's view draws no box to type in");
+      if (hint !== "Merged? Say so here and I'll check.") fail("a:composer", `the view's hint reads ${JSON.stringify(hint)}`);
       if (link === prUrl(7) && composer) notes.push(`a: card "${cardLine}", view links #7 and keeps its box`);
     }
 
@@ -200,15 +202,15 @@ await runGoal(async (failures, tell) => {
       await sleep(2_000); // a second run would show by now
       const row = await rowOf(session, t1);
       const runs = (await runsIn(runSession)) - runsBefore;
-      if (after === undefined || row?.status !== "in_progress" || externalOf(row) === undefined) {
-        failures.push(`${leg}:waits-again: the row reads ${row?.status}${externalOf(row) === undefined ? " with no open external hold" : ""}, not waiting on its pull request again`);
-        t1Open = row?.status === "in_progress";
+      if (after === undefined || (row?.status !== "running" && row?.status !== "waiting") || externalOf(row) === undefined) {
+        fail(`${leg}:waits-again`, `the row reads ${row?.status}${externalOf(row) === undefined ? " with no open external hold" : ""}, not waiting on its pull request again`);
+        t1Open = (row?.status === "running" || row?.status === "waiting");
         return;
       }
       holdNow = externalOf(row).id;
-      if (runs !== 1) failures.push(`${leg}:one-run: ${runs} harness runs in the run session, not 1`);
-      if (row.attempts !== before?.attempts) failures.push(`${leg}:same-attempt: attempt ${row.attempts}, was ${before?.attempts}`);
-      if (row.run?.sessionId !== runSession) failures.push(`${leg}:same-session: the run moved to session ${row.run?.sessionId}`);
+      if (runs !== 1) fail(`${leg}:one-run`, `${runs} harness runs in the run session, not 1`);
+      if (row.attempts !== before?.attempts) fail(`${leg}:same-attempt`, `attempt ${row.attempts}, was ${before?.attempts}`);
+      if (row.run?.sessionId !== runSession) fail(`${leg}:same-session`, `the run moved to session ${row.run?.sessionId}`);
       notes.push(`${leg}: ${runs} run, attempt ${row.attempts}, session kept, waiting again (${holdNow})`);
     };
     if (t1Open) {
@@ -216,16 +218,16 @@ await runGoal(async (failures, tell) => {
         await sheet.getByTestId("task-action-steer-input").fill(fixture.line);
         await sheet.getByTestId("task-action-steer").click();
       });
-    } else failures.push("b: not reached, the task never waited");
+    } else fail("b", "not reached, the task never waited");
     if (t1Open) {
       const mailSession = (await fsd.flow("goal-mail").createSession()).id;
       await oneRun("b:message", async () => {
         const sent = await fsd.flow("goal-mail").send("deliver", { toSession: runSession, toFlow: (await fsd.sessions.get(runSession)).flowKind, ...fixture.message }, { sessionId: mailSession });
         await sent.wait();
       });
-      const steers = tell.over("b:message · the row's steers", ((await taskOf(session, t1))?.steers ?? []) as any[]);
+      const steers = over("b:message · the row's steers", ((await taskOf(session, t1))?.steers ?? []) as any[]);
       if (!steers.some((s) => s.from === "service" && s.by === fixture.message.from && s.message === fixture.message.text)) {
-        failures.push(`b:message: no steer on the row from "service" by ${fixture.message.from} with the message's words`);
+        fail("b:message", `no steer on the row from "service" by ${fixture.message.from} with the message's words`);
       }
     }
 
@@ -243,10 +245,10 @@ await runGoal(async (failures, tell) => {
       const holdBefore = holdNow;
       lab = await crashAndRestart(lab.child, () => startLab(data, USER, { ...env, CLAUDE_CODE_STYLE_REPOSITORIES: repo }, undefined, port));
       const row = await rowOf(session, t1);
-      if (row?.status !== "in_progress" || externalOf(row)?.id !== holdBefore) {
-        failures.push(`f:survives: after the crash the row reads ${row?.status} with hold ${externalOf(row)?.id}, not in_progress on ${holdBefore}`);
+      if ((row?.status !== "running" && row?.status !== "waiting") || externalOf(row)?.id !== holdBefore) {
+        fail("f:survives", `after the crash the row reads ${row?.status} with hold ${externalOf(row)?.id}, not in_progress on ${holdBefore}`);
         t1Open = false;
-      } else if (!(await recordIn(runSession)).some((pr) => pr.number === 7)) failures.push("f:survives: the run session's record lost PR 7");
+      } else if (!(await recordIn(runSession)).some((pr) => pr.number === 7)) fail("f:survives", "the run session's record lost PR 7");
       else notes.push(`f: after the crash still waiting on ${holdBefore}`);
     }
 
@@ -257,18 +259,18 @@ await runGoal(async (failures, tell) => {
       const runsBefore = await runsIn(runSession);
       const readsBefore = reads(7);
       await door(runSession, fixture.mergedLine);
-      const settled = await until(async () => ((await rowOf(session, t1))?.status !== "in_progress" ? true : undefined), SETTLE_MS);
+      const settled = await until(async () => (!["running", "waiting"].includes((await rowOf(session, t1))?.status) ? true : undefined), SETTLE_MS);
       await sleep(2_000);
       const task = await taskOf(session, t1);
       const runs = (await runsIn(runSession)) - runsBefore;
-      if (settled === undefined || task?.status !== "completed") failures.push(`c:completed: the row reads ${task?.status}, not completed`);
+      if (settled === undefined || task?.status !== "done") fail("c:completed", `the row reads ${task?.status}, not completed`);
       else if (!((task.output?.pullRequests ?? []) as any[]).some((pr) => pr.number === 7 && pr.state === "merged" && pr.url === prUrl(7))) {
-        failures.push(`c:completed: the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
+        fail("c:completed", `the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
       }
-      if (runs !== 0) failures.push(`c:no-run: ${runs} harness runs after the merge, not 0`);
-      if (reads(7) <= readsBefore) failures.push("c:read: the wake never read PR 7 from gh");
-      if (task?.status === "completed" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output.pullRequests)}, no run`);
-    } else failures.push("c: not reached, the task was not waiting");
+      if (runs !== 0) fail("c:no-run", `${runs} harness runs after the merge, not 0`);
+      if (reads(7) <= readsBefore) fail("c:read", "the wake never read PR 7 from gh");
+      if (task?.status === "done" && runs === 0) notes.push(`c: completed with ${JSON.stringify(task.output.pullRequests)}, no run`);
+    } else fail("c", "not reached, the task was not waiting");
 
     // ── d: a second task's PR closes unmerged; a line cancels it with the reason.
     const t2 = await file(session, fixture.closedTitle, fixture.closedGoal);
@@ -276,32 +278,21 @@ await runGoal(async (failures, tell) => {
     setGh();
     const second = await waitOrSettle(session, t2);
     const t2Row = second?.value;
-    if (t2Row?.status !== "in_progress" || externalOf(t2Row) === undefined) failures.push(`d:waits: the second task reads ${t2Row?.status}, not waiting on its pull request`);
+    if (t2Row?.status !== "waiting" || externalOf(t2Row) === undefined) fail("d:waits", `the second task reads ${t2Row?.status}, not waiting on its pull request`);
     else {
       prs[8] = { ...prs[8]!, state: "closed" };
       setGh();
       await door(t2Row.run.sessionId, fixture.closedLine);
-      await until(async () => ((await rowOf(session, t2))?.status !== "in_progress" ? true : undefined), SETTLE_MS);
+      await until(async () => (!["running", "waiting"].includes((await rowOf(session, t2))?.status) ? true : undefined), SETTLE_MS);
       const task = await taskOf(session, t2);
       if (task?.status !== "cancelled" || task.error !== "its pull request was closed without merging") {
-        failures.push(`d:cancelled: the row reads ${task?.status} (${JSON.stringify(task?.error ?? null)}), not cancelled because its pull request was closed without merging`);
+        fail("d:cancelled", `the row reads ${task?.status} (${JSON.stringify(task?.error ?? null)}), not cancelled because its pull request was closed without merging`);
       } else notes.push(`d: cancelled, "${task.error}"`);
     }
 
-    if (pageErrors.length > 0) failures.push(`page errors: ${pageErrors.join(" | ")}`);
+    check("page-errors", pageErrors.length === 0, pageErrors.join(" | "));
     notes.push(`gh: ${ghCalls().length} calls`);
     appendFileSync(join(scratch, "notes.log"), notes.join("\n") + "\n");
-    return { failures, evidence: notes.join("; ") };
-  } finally {
-    await browser?.close();
-    if (lab !== undefined) stopProcessGroup(lab.child);
-    if (patches.length > 0) {
-      try {
-        assertPatched(patches, REPO_ROOT, mark);
-      } catch (error) {
-        failures.push(`control ${CONTROL}: ${(error as Error).message}`);
-      }
-    }
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-  }
-});
+    evidence(notes.join("; "));
+  })
+  .run();

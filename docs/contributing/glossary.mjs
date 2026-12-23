@@ -159,8 +159,8 @@ export const ENTRIES = [
   {
     term: "State",
     means:
-      "Scope state or resource state, and one other sense: a task's display state, what the user sees it as (orchestration's `TaskView.state`, `TaskViewStatus`, and harness-manager's coding board row's `state`, the same value). Nothing else.",
-    decision: "Owner, 2026-11-06; FIX-2766 D1 (the task's display state, kept under the name `TaskView` already gave it)",
+      "Scope state or resource state. Nothing else: a task has one stored status, in the words apps show, and no display state beside it.",
+    decision: "Owner, 2026-11-06; FIX-2766 D1; FIX-3301 (the task's display state went: the view reads the stored status)",
     retires: [],
   },
   {
@@ -232,8 +232,9 @@ export const ENTRIES = [
   },
   {
     term: "Ask",
-    means: "Only a question to a person (an approval, a clarifying question). Never delivering work.",
-    decision: "FIX-1876 D3",
+    means:
+      "A blocking question, with two tools: `askUser` to a person (an approval, a review, a clarifying question) and `askSession` to a worker's session. Never delivering work.",
+    decision: "FIX-1876 D3; FIX-3300 (owner, 2026-12-17: one ask, two tools)",
     retires: [
       {
         id: "ask-symbol",
@@ -242,15 +243,17 @@ export const ENTRIES = [
         // Any identifier built on "ask": parkOnAsk, AskEndedError, hasAskSweeper, ASK_GATE_REASON,
         // askGateId, parkTaskOnAsk, asked_task, gate_ask_1. Each alternative needs a capital A, a
         // word start or an underscore before "ask", so "task" never matches. A person's ask is kept.
-        pattern: /\b(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+|\w+_ASK\w*|asked?_\w+|\w+_ask(ed)?(_\w+)?)\b/,
+        // FIX-3300 admits exactly the two tools' names, `askUser` and `askSession`, as identifiers
+        // and tool names; every other name built on ask, one built on those two included, stays refused.
+        pattern: /\b(?!(?:askUser|askSession)\b)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+|\w+_ASK\w*|asked?_\w+|\w+_ask(ed)?(_\w+)?)\b/,
         pathName: /(^|\/)(ask-|[^/]*-ask[-.])[^/]*$/,
       },
       {
         id: "ask-symbol-in-docs",
         check: "sweep",
         files: PUBLISHED,
-        // The same identifiers where a page or README names them in backticks.
-        pattern: /`[^`]*\b(?!\w*[Tt]ask)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+)\b[^`]*`/,
+        // The same identifiers where a page or README names them in backticks; the two tools' names are kept.
+        pattern: /`[^`]*\b(?!\w*[Tt]ask)(?!(?:askUser|askSession)\b)(ask[A-Z]\w*|\w*Ask\w*|ASK_\w+)\b[^`]*`/,
       },
       {
         id: "ask-mark",
@@ -427,10 +430,10 @@ export const ENTRIES = [
     retires: [],
   },
   {
-    term: "A session's board",
+    term: "A session's task board",
     means:
-      "The tasks one session holds on a session-scoped task board: `ctx.cap.<name>` is this session's, `ctx.cap.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.cap.<name>.task()` names the board a claimed task sits on.",
-    decision: "Owner, 2026-11-28 (FIX-2946)",
+      "The tasks one session holds on a session-scoped task board: `ctx.fns.<name>` is this session's, `ctx.fns.<name>.at({ session })` another session's, `.acrossSessions()` every session's the caller may reach, and `ctx.fns.<name>.task()` names the board a claimed task sits on. A worker flow's is installed by `workerFlow` and goes by `WORKER_TASK_BOARD_ID`.",
+    decision: "Owner, 2026-11-28 (FIX-2946); FIX-3303 names it a task board, and `workerFlow` installs a worker flow's",
     // A board is kept per session, never per partition of one user's ledger. `partitionBy` itself stays
     // until the skills library's goes (FIX-2948).
     retires: [
@@ -440,15 +443,74 @@ export const ENTRIES = [
         files: CODE_OR_PUBLISHED,
         pattern: /\b(boardAboveOf|findTaskPartitions|TaskPartitionContext|TaskPartitionFn|filerResolver|legacyFiler|filingPartitionOf)\b/,
       },
+      {
+        id: "session-board-builder",
+        check: "sweep",
+        // Code only: the published pages change at release (`release-docs`).
+        files: CODE,
+        // FIX-3303: a worker flow declares its entry points and `workerFlow` installs its task board; the
+        // bare-board names it and its neighbours had are renamed with `Task` or `Message` in them.
+        pattern: /\b(defineSessionBoard|SessionBoard|SessionBoardOptions|filingConversationBoard|SessionDoorBoard|runBoardSegment|defineConversationBoard|createCheckBoard|TaskToolActionsBoard|openPairBoard)\b/,
+      },
     ],
+  },
+
+  {
+    term: "Board",
+    means:
+      "A record workers share, of two kinds: a task board (the tasks a session or a ledger holds) and a message board (the messages between workers). A public name always says which, `taskBoard` or `messageBoard`, never a bare board.",
+    decision: "Owner, 2026-12-17 (FIX-3318): boards are resources that track things, so the concept isn't the task board's alone; FIX-3303 renames the bare-board names and adds the sweep",
+    retires: [
+      {
+        id: "bare-board-export",
+        check: "sweep",
+        // A published package's own source: what it can export. A lab's or an example's names, and a
+        // page's prose, are not swept (prose has too many fair uses; pages change at release).
+        files: /^packages\/[^/]+\/src\/.*\.(ts|tsx|mts|cts)$/,
+        // An exported name ending in `Board` says which: `…TaskBoard` or `…MessageBoard`. A name about a
+        // board (`tasksUnderOnBoard`, `collectionOfBoard`, `postToBoard`) is not a board, and is kept.
+        // The declared name only: a string a declaration holds (a view's id) is not a name.
+        pattern: /^\s*export\s+(?:(?:declare|default|async|abstract)\s+)*(?:(?:const|let|var|function\*?|class|interface|type|enum)\s+\w*|(?:type\s*)?\{[^}]*?\b\w*)(?<![Tt]ask|[Mm]essage|Of|On|To|Under)Board\b(?![\w$])/,
+      },
+    ],
+  },
+  {
+    term: "Message board",
+    means:
+      "A user-scoped record of attributed messages between workers: two members for a pair (`pair:<a>:<b>`, the ids sorted), N for a workgroup. Its messages are the message log's rows, each carrying its `messageBoardId`; the board keeps its members and a window of its latest row ids. Each member reads it from its own side, in a session of its own on the board: its own messages as the assistant's, everyone else's as the user's, named. Who sent a message is the server's, never a tool's input. Not a channel (the DOM's `MessageChannel`), a thread (a routine's) or a shared conversation (a person's worker conversation).",
+    decision: "Owner, 2026-12-17 (FIX-3318 D1 and its name)",
+    retires: [],
+  },
+  {
+    term: "Workgroup",
+    means:
+      "A message board a workstream opens for the owner's workers it names, fixed when it opens: `workgroup:<the workstream's session id>`, one per workstream. Each member works in a session of its own on it; a tell or `askSession` to another member there goes on its board, and a task for a member names it as `target`, so it runs in the member's session there. Not a team (a group of workers in files) and not a project.",
+    decision: "FIX-3311 (epic FIX-3307): the owner's answer to teammates' sessions filling up",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "A session's message board",
+    means:
+      "The message board a worker's session is on: its readonly `messageBoardId`, set when a message's dispatch opens the session. A turn there reads the board's window as its history; no tool names the board, and the person's list of conversations leaves the session out. The sibling of a session's task board.",
+    decision: "FIX-3318 D3",
+    retires: [],
   },
 
   // Tasks and holds ---------------------------------------------------------------------------
   {
     term: "Hold",
-    means: "What keeps a task open for a person; a question is one kind of hold (`holds`, `holdTaskForUser`, `suspendForUser`).",
-    decision: "FIX-2183; FIX-2317",
+    means:
+      "What a task that isn't moving waits on. Its status is `waiting`, and its holds say on what: a person (a question, `askUser`, `ctx.suspendForUser`), an outside event, or the board itself (its release, the work its turn filed, its request's stop). A task about to run is `queued`, not waiting.",
+    decision: "FIX-2183; FIX-2317; FIX-3301 (one waiting status beside the holds that say why)",
     retires: [
+      {
+        id: "not-moving-marks",
+        check: "sweep",
+        files: CODE,
+        // FIX-3301: "not moving" is the `waiting` status and its holds; the mark beside it and the view's own status word went.
+        pattern: /\b(keptOpenBy|setKeptOpenBy|taskKeptOpenBySchema|TaskKeptOpenBy|TaskViewStatus)\b/,
+      },
       {
         id: "hold-names",
         check: "sweep",
@@ -469,8 +531,8 @@ export const ENTRIES = [
         id: "question-hold-names",
         check: "sweep",
         files: CODE_OR_PUBLISHED,
-        // FIX-2317: the task's list is `holds`, a request's stop for a person is `suspendForUser`, and a
-        // worker's question is `holdTaskForUser`.
+        // FIX-2317: the task's list is `holds`, and a request's stop for a person is `suspendForUser`;
+        // FIX-3300: a worker's question is `askUser`.
         pattern: /\b(TaskQuestion|taskQuestionSchema|RowQuestion|rowQuestionSchema|SuspensionQuestion|suspensionQuestionSchema|RowQuestionSource|SuspensionQuestionSource|InboxQuestion|QuestionCloser|QuestionChange|QuestionWriteResult|openQuestions|hasOpenQuestion|openRowQuestions|isRowQuestion|isSuspensionQuestion|suspensionQuestionOf|questionsDue|nextQuestionDue|newRowQuestions|questionWrite|payQuestionDeadlines|questionDueMs|questionOfSuspension|openUserQuestions|whileQuestionOpen|refuseWithOpenQuestion|createAskQuestion|createWaitForUserTool|waitForUser\w*|WaitForUser\w*|askQuestion)\b|wait-for-user/,
       },
     ],
@@ -492,7 +554,7 @@ export const ENTRIES = [
   {
     term: "Task input schema",
     means:
-      "What a worker flow's tasks take, declared on its `work` entry (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })`): checked at every write that files a task for one of its workers or moves one onto it, parsed again at claim, and shown to a filer by `listDelegates` as `inputSchema` (JSON Schema, without its server-owned fields). Called an input schema, never an input: a task's `input` is the value it is checked against. A server-owned field is dropped from what a filer sends and written by the flow's `fill`, never refused. A flow that declares none takes any object.",
+      "What a worker flow's tasks take, declared on its `onTaskReceived` entry (`workerTaskEntry({ inputSchema: taskInputSchema(schema, { serverOwned, fill, refuse, check, project }) })`): checked at every write that files a task for one of its workers or moves one onto it, parsed again at claim, and shown to a filer by `listDelegates` as `inputSchema` (JSON Schema, without its server-owned fields). Called an input schema, never an input: a task's `input` is the value it is checked against. A server-owned field is dropped from what a filer sends and written by the flow's `fill`, never refused. A flow that declares none takes any object.",
     decision: "FIX-2894 (epic FIX-2876 ER-9); its `project` replaces the removed `needsProject` hire option",
     retires: [],
   },
@@ -547,7 +609,7 @@ export const ENTRIES = [
   },
   {
     term: "Session factory",
-    means: "What `defineSessionBoard` builds. Never a kit: a kit is the installable unit (see Kit).",
+    means: "What `workerFlow` installs on a worker flow: its session's task board and entries. Never a kit: a kit is the installable unit (see Kit).",
     decision: "FIX-2246; narrowed by FIX-2619 (epic FIX-2618 O5)",
     retires: [
       {
@@ -595,6 +657,30 @@ export const ENTRIES = [
         // Core's dispatcher keeps the word for its own fields, so only Workforce, Shift Manager and the pages.
         files: new RegExp(`^packages\\/(workforce|shift-manager)\\/.*\\.(ts|tsx|mts)$|${PUBLISHED.source}`),
         pattern: /\breplyTo\b/,
+      },
+    ],
+  },
+  {
+    term: "Tell",
+    means: "A message that lets another session know something: news, wanting no reply and never carrying work. Work a teammate can do is a task; a question only the user can answer is an ask.",
+    decision: "FIX-3299",
+    retires: [
+      {
+        id: "tell-names",
+        check: "sweep",
+        files: new RegExp(`${CODE.source}|^docs\\/architecture\\/.*\\.md$`),
+        // The tool's old name and its reply-owed pass. A tell that names an option a message
+        // once took is refused by name, on a line that carries the marker.
+        pattern:
+          /\b(SEND_MESSAGE_TOOL|sendMessageInputSchema|defineSendMessageMixin|replyRequested|payReplyDebts|owedRepliesOf|WORKER_REPLIES_OWED_STATE|RECEIVED_REPLY_OWED_STATE)\b/,
+      },
+      {
+        id: "tell-tool-name",
+        check: "sweep",
+        // The tool's name as a string, where it names the tool. Elsewhere `sendMessage` is the
+        // delivery function, which keeps its name, or an unrelated action.
+        files: /^(packages\/(workforce|teammates|ui|shift-manager|react)|apps\/kitchen-sink|labs)\/.*\.(ts|tsx|mts|md)$/,
+        pattern: /["'`]sendMessage["'`]/,
       },
     ],
   },
@@ -720,8 +806,36 @@ export const ENTRIES = [
       },
     ],
   },
-  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Workforce vocabulary", published: true, retires: [] },
-  { term: "Workstream", means: "One area of a shared project, with one owner.", decision: "Workforce vocabulary", published: true, retires: [] },
+  { term: "Project", means: "A body of work, private to you or shared with your org.", decision: "Projects vocabulary (`@flow-state-dev/projects`; FIX-3312 moved it out of Workforce)", published: true, retires: [] },
+  {
+    term: "Workstream",
+    means:
+      "Work that runs in milestones to a checked done: one session of the workstreams kit's flow, opened by key from an app's own event, with a progress entry anyone in the organization reads and only its owner writes. Not a task, and not an area of a project.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): rewritten for the workstreams kit; Workforce's project workstreams are gone (FIX-3310)",
+    published: true,
+    retires: [],
+  },
+  {
+    term: "Milestone",
+    means: "One step of a workstream, named for what it achieves: an `act` block that does its work and a `judge` block that says what came of it. A workstream's milestones run in key order. Not Linear's or GitHub's milestone.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9): milestone, not phase (the owner, 2026-12-16)",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Verdict",
+    means: "What a judge returns: a name the milestone's `verdicts` maps to where the workstream goes next (`next`, `done`, `end`, or another milestone), or the built-in `wait` and `ask`. `end` ends it not done. The same word as `goalSeekLoop`'s judge returns.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9); `end`, FIX-3315",
+    published: false,
+    retires: [],
+  },
+  {
+    term: "Judge",
+    means: "The block that reads a milestone's work, and the event that started the turn, and returns a verdict. A workstream is done only on a judge's verdict or the person's answer. The same word as `goalSeekLoop`'s.",
+    decision: "FIX-3309 (epic FIX-3307 ER-9)",
+    published: false,
+    retires: [],
+  },
   {
     term: "Session field",
     means:
@@ -734,8 +848,8 @@ export const ENTRIES = [
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {
     term: "Project coordinator",
-    means: "Your coordinator for one project: one session per user per project. Never a room or a talk session.",
-    decision: "Workforce vocabulary",
+    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. Published pages name it until the release's docs drop it; new code and prose don't. Never a room or a talk session.",
+    decision: "FIX-3312 amendment (2026-12-21) cut it; the retired words stay retired",
     published: true,
     retires: [
       {
@@ -744,9 +858,9 @@ export const ENTRIES = [
         // An English word too ("room to grow"): read in code and published pages only (FIX-2354 D1).
         reach: "meaning",
         re: /\b[Rr]ooms?\b|room-(?:lines|seq|answers|deliveries)|Room[A-Z]\w*|\broom[A-Z]\w*|\bROOM_\w*/g,
-        say: "the project coordinator",
+        say: "a coordinator's conversation",
       },
-      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "the project coordinator" },
+      { id: "talk-session", check: "guard", re: /talk[ _-]?sessions?|talk-?template|talkFor\b|\bTALK_\w+/gi, say: "a coordinator's conversation" },
     ],
   },
   {
@@ -810,8 +924,31 @@ export const ENTRIES = [
     ],
   },
   {
+    term: "Mixin",
+    means: "A named unit a block lists in `uses` (`defineMixin`, from `@flow-state-dev/core`), which merges its tools, context, resources, state, fns and hook fills into that block; its fns are read at `ctx.fns.<name>`. Configured with `.with()`. Our mixins refuse key collisions and trace every fill, so the classic mixin problems (silent collisions, unclear origin) do not apply.",
+    decision: "Owner, 2026-12-15 (FIX-3256): capabilities renamed to mixins, `ctx.cap` to `ctx.fns`, so Capability is free for the product level",
+    retires: [
+      {
+        // "Capability" in this sense only: the framework unit's old names. Identifiers, never the
+        // English word, so the product-level Capability, a store adapter's capability slots,
+        // `GET /capabilities` and `PushCapability` pass.
+        id: "capability-unit",
+        check: "sweep",
+        files: CODE,
+        pattern: /\bdefineCapability\b|\bctx\.cap\b|\b(Defined|Configured)Capability\b|\bCapabilityRef\b/,
+      },
+    ],
+  },
+  {
+    term: "Capability",
+    means: "TBD by Jake — product-level meaning.",
+    decision: "Owner, 2026-12-15 (FIX-3256): the word is kept for the product level; its meaning is not yet written",
+    // Placeholder: do not invent the product meaning. The framework unit it once named is a Mixin.
+    retires: [],
+  },
+  {
     term: "Hook",
-    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the capabilities in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
+    means: "A named point, placed in a flow as a block (`h.block`, or `h.handler()` for a placement that decides). It declares the value it is raised with and, when its fills answer, the value they return (`outputSchema`). The block that places it fills it from its `hooks` config and the mixins in its `uses`, then kits fill it; each fill runs as a traced child of the hook block. A block on a hook is a *fill*, and a tap only on a hook with no `outputSchema`. A hook is not a React hook, a view, a kit's `onStarted`, or the request-end list's type.",
     decision: "Owner, 2026-12-07 (epic FIX-3130 D4, ER-1 to ER-3); FIX-3133 D1, D2; owner, 2026-12-11 (FIX-3196 D1 to D3, O1, O2)",
     // The observers it replaces retire in the PRs that delete them.
     retires: [
@@ -845,15 +982,15 @@ export const ENTRIES = [
   },
   {
     term: "Kit",
-    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and capabilities). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
+    means: "FSD's own installable unit above a flow: a config, the kits it requires, slots other kits, the app and files fill, and an install that returns flows (which carry the resources, views and mixins). A kit owns no folder: a slot names the files that fill it, read from every folder the app names as a scope. Screens use a kit through its package's ordinary exports; a kit has no client half.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, O5); FIX-2619; FIX-2626 D1 (no kit client runtime); FIX-3166 ER-8, FIX-3172 (no folder a kit owns)",
     // Never a session factory (that entry). A third-party ecosystem stays a non-goal (docs/objectives.md).
     retires: [],
   },
   {
     term: "Plugin",
-    means: "A folder that fills an app's slots: a `plugin.json`, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
-    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173",
+    means: "A folder that fills an app's slots: a `package.json` with a `flowState` key, convention folders such as `workforce/`, and an optional bundled `kit/`. Added with `add`, which shows the tree and enables that exact tree. Not a kit; it may carry one.",
+    decision: "Owner, 2026-12-10 (epic FIX-3166 ER-6, ER-8); FIX-3173; FIX-3337 D1 (package.json is the one manifest)",
     // Retires no word: kit and plugin are two nouns (FIX-2837, renaming kits to plugins, stays canceled).
     retires: [],
   },
@@ -861,6 +998,12 @@ export const ENTRIES = [
     term: "Slot",
     means: "A typed, named place in a kit that only its owning kit declares, with a schema and a merge policy, and other kits fill at install. The same idea as a block's slot (`ToolsSlot`, `UsesSlot`, the context slot), one level up.",
     decision: "Owner, 2026-11-10 (epic FIX-2618 O1, ER-5); FIX-2619",
+    retires: [],
+  },
+  {
+    term: "Instruction slot",
+    means: "A named place a worker's `WORKER.md` declares (`instructionSlots:`, name to a one-line title) where kits and plugins add lines of at most 250 characters, each shown to the worker after its own instructions under the slot's title with who gave it. Filled through workforce's `instructionFills` slot, or a plugin's `<worker folder>/slots/<slot>.md`. Not a kit slot: the worker declares it, as a kit declares its own.",
+    decision: "Owner, 2026-12-18 (FIX-3329)",
     retires: [],
   },
   {
@@ -886,7 +1029,7 @@ export const ENTRIES = [
   {
     term: "Mode",
     means: "A name for how a coding run is told what to do and when it counts as done (`ModeSpec`: `name`, `instructions`, `doneWhen`). A harness manager runs one; a run's key, branch and checkout end in its name. A coding task names the mode it runs (`mode`, one the app registered, the app's `defaultMode` when it names none), checked at filing. Not a stage of a task on a board.",
-    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays free for a later task-board idea; FIX-2878 (a task names its mode)",
+    decision: "Owner, 2026-11-23 (FIX-2877 D1): the public word is mode, never phase, which stays unused (a workstream's step is a milestone, FIX-3307 ER-9); FIX-2878 (a task names its mode)",
     // Code and goals only: the published pages and READMEs that still name the old type are rewritten at
     // release (`/release-docs`), and a changeset names the old names to say what replaced them.
     retires: [
@@ -1082,7 +1225,7 @@ export const ENTRIES = [
     term: "Routine",
     means: "A standing instruction that fires on its own as its owner, with exactly one trigger: a clock (recurring work) or an event (a subscription, pushed, polled or published).",
     decision: "Owner, 2026-11-08; FIX-2471 D12; FIX-2614",
-    // FIX-2614 renamed the shipped surface: the four routine verbs and the routines capability replace the schedule
+    // FIX-2614 renamed the shipped surface: the four routine verbs and the routines mixin replace the schedule
     // actions and the subscription tools, with no aliases. "Schedule" and "subscription" stay, as the words
     // for a clock trigger's stored resource and an event trigger's.
     retires: [
@@ -1113,14 +1256,28 @@ export const ENTRIES = [
     decision: "FIX-2630 D1",
     retires: [],
   },
+  {
+    term: "Compact",
+    means:
+      "Fold every settled turn of a conversation into its history summary now, rather than when a trigger is due: core's `historySummary(...).compact`, optionally with `instructions` for the summarize block. It moves the mark the model reads from and deletes no stored item. The turn trigger, the token budget (`foldAt`) and a compact all write through the one fold; `answering(answer)` compacts once when the answer's first model call overflows the model's window. Conversation compaction, not orchestration's `flowPolicy.compact` over a task ledger.",
+    decision: "FIX-2174 (D3: compact on request; one fold, three triggers)",
+    retires: [],
+  },
+  {
+    term: "Sidebar and section (Teammates)",
+    means:
+      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. Neither is a tab; tabs are the right panel's.",
+    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias",
+    retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
+  },
 ];
 
 // ---------------------------------------------------------------------------------------------
 // 2. The exemptions
 // ---------------------------------------------------------------------------------------------
 
-/** The projects surface, where "member" is a project's: its modules, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
-const PROJECT_MODULES = /^packages\/workforce\/src\/projects\/|^packages\/workforce\/test\/(?:projects?|workstreams?)[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
+/** The projects surface, where "member" is a project's: its package, the Workforce modules that run a project's work, their tests, the Projects page and figure, and the revamp's Projects page with its sheets. */
+const PROJECT_MODULES = /^packages\/projects\/|^packages\/workforce\/src\/project-work\/|^packages\/workforce\/test\/projects?[\w-]*\.test\.ts$|^apps\/docs\/docs\/workforce\/(?:projects\.md|project-overview\.svg)$|^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/catalog\/workforce\/(?:projects(?:\.facts|\.record)?\.md|figures\/a-shared-project\.svg)$/;
 
 /**
  * Every place a retired word is kept on purpose. Each names the retirements it keeps and why.
@@ -1419,8 +1576,8 @@ const EXEMPTIONS = [
   {
     path: /^(packages|apps|labs|examples|docs\/architecture|\.agents)\//,
     // A capitalized English verb ("Ask the team anything.", "Asked of the host here", "Self-Ask"),
-    // on a line naming no identifier built on ask: the symbol rules' pattern can't tell them apart.
-    line: /^(?!.*\b\w+Ask)(?!.*\bask[A-Z])(?!.*\bASK_)(?!.*\bAsk[A-Z]).*\b(Ask|Asks|Asked|Asking)\b/,
+    // on a line naming no identifier built on ask but the two tools the Ask entry admits.
+    line: /^(?!.*\b\w+Ask)(?!.*\b(?!(?:askUser|askSession)\b)ask[A-Z])(?!.*\bASK_)(?!.*\bAsk[A-Z]).*\b(Ask|Asks|Asked|Asking)\b/,
     rules: ["ask-symbol", "ask-symbol-in-docs"],
     why: "WR-5: the English verb, not a name; the line names no identifier built on ask",
   },
@@ -1474,7 +1631,7 @@ const EXEMPTIONS = [
     why: "WR-3: a task parked on its worker's question to a person",
   },
   {
-    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-workstream|project-workspace-task)\.test\.ts)$/,
+    path: /^packages\/workforce\/(src\/coordinator\/(coordinator-flow|coordinator-keys)\.ts|test\/(worker-discovery|project-workspace-task)\.test\.ts)$/,
     line: /COORDINATOR_ROUTE_ASK|routeAsked|askRoute|askDoor|askThroughHiredWorker|askSource|\bAsked\b/,
     rules: ["ask-symbol"],
     why: "WR-5: asking a model to route, or asking a door or a source a question; not a wait",
@@ -1516,7 +1673,7 @@ const EXEMPTIONS = [
     why: "FIX-2243: a side chain's promise added to the request's side-chain pool, not a task",
   },
   {
-    path: /^packages\/orchestration\/src\/skills\/task-tools-capability\.ts$/,
+    path: /^packages\/orchestration\/src\/skills\/task-tools-mixin\.ts$/,
     line: /\banswerQuestion\(/,
     rules: ["task-tool-names"],
     why: "FIX-2243: updateTask's live helper that answers a task's open question; the harness manager's removed answerQuestion() was another thing",

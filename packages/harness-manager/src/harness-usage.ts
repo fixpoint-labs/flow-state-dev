@@ -35,7 +35,7 @@
  * **A named limit:** `user` scope is the bare user id, so one user id reachable
  * from two tenants sees one row (a plan and percents, no email).
  */
-import { defineCapability, defineFlow, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
+import { defineMixin, defineFlow, defineResourceCollection, defineView, handler, type ViewDefinition } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext, BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import type {
@@ -125,7 +125,7 @@ export const harnessUsageCollection = defineResourceCollection({
  * The collection, installed on the usage flow that reads and re-checks it and
  * on the manager, session flow and session door whose runs write it.
  */
-const harnessUsageCapability = defineCapability({
+const harnessUsageMixin = defineMixin({
   name: "harness-manager:usage",
   resources: { [HARNESS_USAGE]: harnessUsageCollection },
 });
@@ -402,7 +402,7 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
       name: "harness-usage",
       inputSchema: usageViewInputSchema,
       outputSchema: usageViewOutputSchema,
-      uses: [harnessUsageCapability],
+      uses: [harnessUsageMixin],
       execute: async (_input, ctx: BlockContext) => ({ harnesses: await readHarnessUsage(ctx, Date.now(), Object.keys(readers)) }),
     }),
   }) as HarnessUsageViewDefinition;
@@ -412,7 +412,7 @@ export function harnessUsageFlow(options: HarnessUsageFlowOptions) {
     description: "Ask each coding harness how much of its subscription is used, at most once a minute, and store the reading.",
     inputSchema: z.object({}),
     outputSchema: z.object({ asked: z.array(z.string()) }),
-    uses: [harnessUsageCapability],
+    uses: [harnessUsageMixin],
     execute: async (_input, ctx: BlockContext) => {
       const entries = Object.entries(readers);
       const asked = await Promise.all(entries.map(([harness, reader]) => recheckOne(ctx, harness, reader)));

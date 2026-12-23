@@ -8,7 +8,8 @@
  * repository's own `node check.mjs`: red, printing the fixture's marker, until
  * `state.txt` holds the fixture's good state.
  *
- * Legs (`GOAL_LEGS=a,b,c,d,e`; unset runs all):
+ * Built on the goal DSL. Legs (`GOAL_LEGS=a,b,c,d,e`; unset runs all; a and b
+ * share one host, which either opens):
  *
  *   a   run 1 commits code the check rejects: the task is not done after
  *       attempt 1, and the run record holds the command, exit 3 and a tail
@@ -25,7 +26,7 @@
  * unchanged) must FAIL `a:not-done`; `drop-reason` (the manager ignores the
  * verdict's reason) must FAIL `b:brief-has-tail`. Each is a scratch patch
  * applied as the code loads, printed by the run, and refused when it never
- * reached the code.
+ * reached the code. `--list` prints them.
  *
  * Run: pnpm tsx goals/harness-manager/checks-gate-done/run.mts
  */
@@ -57,7 +58,8 @@ import {
   type ModeSpec,
 } from "@flow-state-dev/harness-manager";
 import { harnessTaskId } from "@flow-state-dev/harness-manager/checkout";
-import { RUN_STAMP, runPatchedGoal, goalTmpDir, loadFixture, runGoal, type ModulePatch } from "../../lib/index.mts";
+import { RUN_STAMP, goalTmpDir, loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 
 interface Fixture {
   marker: string;
@@ -66,47 +68,9 @@ interface Fixture {
 }
 const fixture = loadFixture<Fixture>(import.meta.url);
 
-const ALL_LEGS = ["a", "b", "c", "d", "e"] as const;
-const LEGS = new Set((process.env.GOAL_LEGS ?? ALL_LEGS.join(",")).split(",").map((leg) => leg.trim()).filter(Boolean));
 const SCRATCH = goalTmpDir("checks-gate-done");
 const MANAGER = "packages/harness-manager/src/manager.ts";
 const COMMAND_CHECK = "packages/harness-manager/src/command-check.ts";
-
-// ---- controls: scratch patches, applied in a child that loads them ----------------
-
-const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[]; legs: string }> = {
-  "no-checks": {
-    must: ["a:not-done"],
-    legs: "a",
-    patches: [{ module: COMMAND_CHECK, from: String.raw`  const own = mode\.doneWhen\.timeoutMs \?\? NETWORK_CALL_TIMEOUT_MS;`, to: "  return mode;\n  const own = 0;" }],
-  },
-  "drop-reason": {
-    must: ["b:brief-has-tail"],
-    legs: "b",
-    patches: [{ module: MANAGER, from: String.raw`notDoneReason = verdict\.done \? undefined : verdict\.reason;`, to: "notDoneReason = undefined;" }],
-  },
-};
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) {
-  console.error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-  process.exit(2);
-}
-if (CONTROL !== "" && process.env.GOAL_MODULE_PATCH === undefined) {
-  const { patches, must, legs } = CONTROLS[CONTROL]!;
-  const { output: out } = runPatchedGoal({
-    patches,
-    scratch: SCRATCH,
-    env: { GOAL_LEGS: process.env.GOAL_LEGS ?? legs },
-    capture: {}
-  });
-  const failedOn = must.filter((assertion) => /^FAIL/m.test(out) && out.includes(`${assertion} —`));
-  console.log(
-    failedOn.length > 0
-      ? `control ${CONTROL}: failed on ${failedOn.join(", ")}, as it must`
-      : `control ${CONTROL}: did NOT fail on any of ${must.join(", ")}, so the check can't see what the control removes`,
-  );
-  process.exit(failedOn.length > 0 ? 0 : 1);
-}
 
 const show = (value: unknown) => JSON.stringify(value);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
@@ -207,9 +171,9 @@ async function open(options: { label: string; script: Step[]; commands: string[]
     name: "goal-seed",
     inputSchema: z.object({}),
     outputSchema: z.object({ id: z.string() }),
-    uses: [board.capability],
+    uses: [board.mixin],
     execute: async (_input, ctx) => {
-      const tasks = (ctx as { cap: Record<string, any> }).cap["goal-board"];
+      const tasks = (ctx as { fns: Record<string, any> }).fns["goal-board"];
       if ((await tasks.getTask(TASK)) === undefined) {
         await tasks.createTask({ id: TASK, goal: "the feature", input: { issue: ISSUE, phase: PHASE }, assignee: "coder", maxAttempts: 2 });
       }
@@ -257,7 +221,7 @@ async function open(options: { label: string; script: Step[]; commands: string[]
 }
 
 /** Wait for the first try to come back to the board. */
-const backOnBoard = (t: Task) => t.status === "pending" && t.attempts === 1;
+const backOnBoard = (t: Task) => t.status === "queued" && t.attempts === 1;
 
 // ---- the session leg: `verify` on a turn ------------------------------------------
 
@@ -300,71 +264,81 @@ async function sessionTurn(): Promise<{ error: unknown; turn: any }> {
 
 // ---- the legs ----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  const evidence: string[] = [];
-  const fail = (tag: string, what: string) => failures.push(`${tag} — ${what}`);
-  try {
-    if (LEGS.has("a") || LEGS.has("b")) {
-      const host = await open({ label: "ab", script: ["breaks", "fixes"], commands: ["node check.mjs"], timeoutMs: 20_000, reviewChanges: true });
-      try {
-        // a: the run's code fails the check, so attempt 1 is not done.
-        const after = await host.until((t) => backOnBoard(t) || t.status === "completed" || t.status === "in_progress" && host.review(t) !== undefined, "attempt 1 to settle");
-        if (!backOnBoard(after)) fail("a:not-done", `attempt 1 settled as ${after.status} (attempts ${after.attempts}), not back on the board`);
-        const red = (await host.record())?.checks;
-        if (!(Array.isArray(red) && red[0]?.command === "node check.mjs" && red[0]?.exitCode === 3)) fail("a:recorded", `the run record's checks are ${show(red)}`);
-        else if (!String(red[0].tail).includes(fixture.marker)) fail("a:tail", `the recorded tail lacks the marker: ${show(red[0].tail)}`);
-        else evidence.push(`a: attempt 1 not done; run record: \`node check.mjs\` exit 3, tail has the marker`);
-
-        if (LEGS.has("b") && backOnBoard(after)) {
-          await host.act("drain");
-          const held = await host.until((t) => t.attempts === 2 && host.review(t) !== undefined, "attempt 2's review");
-          const brief = host.prompts[1] ?? "";
-          if (!(brief.includes("`node check.mjs` exited 3") && brief.includes(fixture.marker))) fail("b:brief-has-tail", `attempt 2's brief lacks the command or its output: ${show(brief.slice(0, 400))}`);
-          const data = (await host.suspension(host.review(held)!))?.data;
-          const checks = data?.checks;
-          if (!(Array.isArray(checks) && checks.length === 1 && checks[0]?.exitCode === 0)) fail("b:review-checks", `the review's data.checks is ${show(checks)}`);
-          if (!host.review(held)!.ask.prompt.includes("Checks 1/1 passed.")) fail("b:review-prompt", `the review's prompt: ${show(host.review(held)!.ask.prompt)}`);
-          evidence.push(`b: attempt 2's brief named the command and carried the marker; review data.checks 1/1 passed`);
-        }
-      } finally {
-        await host.dispose();
-      }
+await goal("harness-manager › a run is done only when its checks pass", { model: "n/a" })
+  // `commandCheck` hands the phase back unchanged.
+  .control("no-checks", {
+    legs: ["a"],
+    mustFail: ["a:not-done"],
+    // With no check the run records none.
+    alsoRed: ["a:recorded"],
+    patches: [{ module: COMMAND_CHECK, from: String.raw`  const own = mode\.doneWhen\.timeoutMs \?\? NETWORK_CALL_TIMEOUT_MS;`, to: "  return mode;\n  const own = 0;" }],
+  })
+  // The manager ignores the verdict's reason.
+  .control("drop-reason", {
+    legs: ["b"],
+    mustFail: ["b:brief-has-tail"],
+    patches: [{ module: MANAGER, from: String.raw`notDoneReason = verdict\.done \? undefined : verdict\.reason;`, to: "notDoneReason = undefined;" }],
+  })
+  .setup(({ defer }) => {
+    defer(() => rmSync(SCRATCH, { recursive: true, force: true }));
+    // Legs a and b read one host: run 1 breaks the check, run 2 fixes it.
+    let ab: Promise<{ host: Awaited<ReturnType<typeof open>>; after: Task }> | undefined;
+    const attempted = () =>
+      (ab ??= (async () => {
+        const host = await open({ label: "ab", script: ["breaks", "fixes"], commands: ["node check.mjs"], timeoutMs: 20_000, reviewChanges: true });
+        defer(() => host.dispose());
+        const after = await host.until((t) => backOnBoard(t) || t.status === "done" || t.status === "waiting" && host.review(t) !== undefined, "attempt 1 to settle");
+        return { host, after };
+      })());
+    return { attempted };
+  })
+  .leg("a", "run 1 commits code the check rejects: not done after attempt 1, and the run record holds the command, exit 3 and the tail", async ({ attempted, check, fail, evidence }) => {
+    const { host, after } = await attempted();
+    // a: the run's code fails the check, so attempt 1 is not done.
+    check("not-done", backOnBoard(after), `attempt 1 settled as ${after.status} (attempts ${after.attempts}), not back on the board`);
+    const red = (await host.record())?.checks;
+    if (!(Array.isArray(red) && red[0]?.command === "node check.mjs" && red[0]?.exitCode === 3)) fail("recorded", `the run record's checks are ${show(red)}`);
+    else if (check("tail", String(red[0].tail).includes(fixture.marker), `the recorded tail lacks the marker: ${show(red[0].tail)}`)) {
+      evidence("attempt 1 not done; run record: `node check.mjs` exit 3, tail has the marker");
     }
-
-    if (LEGS.has("c")) {
-      const host = await open({ label: "c", script: ["stops-at-limit"], commands: ["node check.mjs"], timeoutMs: 20_000 });
-      try {
-        await host.until(backOnBoard, "attempt 1 back on the board");
-        const checks = (await host.record())?.checks;
-        if (checks != null) fail("c:no-command", `a run stopped at its limit ran checks: ${show(checks)}`);
-        else evidence.push("c: a run stopped at its limit ran no command");
-      } finally {
-        await host.dispose();
-      }
+  })
+  .leg("b", "attempt 2's brief carries that tail; run 2 commits the fix and waits on review with checks 1 of 1 passed", async ({ attempted, check, evidence }) => {
+    const { host, after } = await attempted();
+    // Attempt 1 never came back to the board: leg a names why.
+    if (!backOnBoard(after)) return;
+    await host.act("drain");
+    const held = await host.until((t) => t.attempts === 2 && host.review(t) !== undefined, "attempt 2's review");
+    const brief = host.prompts[1] ?? "";
+    check("brief-has-tail", brief.includes("`node check.mjs` exited 3") && brief.includes(fixture.marker), `attempt 2's brief lacks the command or its output: ${show(brief.slice(0, 400))}`);
+    const data = (await host.suspension(host.review(held)!))?.data;
+    const checks = data?.checks;
+    check("review-checks", Array.isArray(checks) && checks.length === 1 && checks[0]?.exitCode === 0, `the review's data.checks is ${show(checks)}`);
+    check("review-prompt", host.review(held)!.ask.prompt.includes("Checks 1/1 passed."), `the review's prompt: ${show(host.review(held)!.ask.prompt)}`);
+    evidence("attempt 2's brief named the command and carried the marker; review data.checks 1/1 passed");
+  })
+  .leg("c", "a run that stopped at its limit runs no command", async ({ check, evidence, defer }) => {
+    const host = await open({ label: "c", script: ["stops-at-limit"], commands: ["node check.mjs"], timeoutMs: 20_000 });
+    defer(() => host.dispose());
+    await host.until(backOnBoard, "attempt 1 back on the board");
+    const checks = (await host.record())?.checks;
+    if (check("no-command", checks == null, `a run stopped at its limit ran checks: ${show(checks)}`)) evidence("a run stopped at its limit ran no command");
+  })
+  .leg("d", "a command past timeoutMs is stopped, recorded as timed out, and the attempt is not done", async ({ check, evidence, defer }) => {
+    const host = await open({ label: "d", script: ["fixes"], commands: ["node hang.mjs", "node check.mjs"], timeoutMs: 1_500 });
+    defer(() => host.dispose());
+    const after = await host.until((t) => backOnBoard(t) || t.status === "done", "attempt 1 to settle");
+    const checks = (await host.record())?.checks;
+    check("not-done", backOnBoard(after), `a check past its budget settled the task ${after.status}`);
+    if (check("timed-out", checks?.[0]?.timedOut === true && checks?.[1]?.skipped === true, `the run record's checks are ${show(checks)}`)) {
+      evidence("`node hang.mjs` stopped at 1.5 s and recorded timed out, the next skipped; not done");
     }
-
-    if (LEGS.has("d")) {
-      const host = await open({ label: "d", script: ["fixes"], commands: ["node hang.mjs", "node check.mjs"], timeoutMs: 1_500 });
-      try {
-        const after = await host.until((t) => backOnBoard(t) || t.status === "completed", "attempt 1 to settle");
-        const checks = (await host.record())?.checks;
-        if (!backOnBoard(after)) fail("d:not-done", `a check past its budget settled the task ${after.status}`);
-        if (!(checks?.[0]?.timedOut === true && checks?.[1]?.skipped === true)) fail("d:timed-out", `the run record's checks are ${show(checks)}`);
-        else evidence.push("d: `node hang.mjs` stopped at 1.5 s and recorded timed out, the next skipped; not done");
-      } finally {
-        await host.dispose();
-      }
+  })
+  .leg("e", "harnessSessionFlow with verify: a red check is on the turn's record, and the turn is not failed", async ({ check, evidence }) => {
+    const { error, turn } = await sessionTurn();
+    check("turn-stands", error === undefined, `a red check failed the turn: ${show(error)}`);
+    const checks = turn?.checks;
+    if (check("on-the-turn", checks?.[0]?.exitCode === 1 && String(checks[0].tail).includes(fixture.verifyMarker), `the turn's checks are ${show(checks)}`)) {
+      evidence("a red verify check is on the turn's record, and the turn stands");
     }
-
-    if (LEGS.has("e")) {
-      const { error, turn } = await sessionTurn();
-      if (error !== undefined) fail("e:turn-stands", `a red check failed the turn: ${show(error)}`);
-      const checks = turn?.checks;
-      if (!(checks?.[0]?.exitCode === 1 && String(checks[0].tail).includes(fixture.verifyMarker))) fail("e:on-the-turn", `the turn's checks are ${show(checks)}`);
-      else evidence.push("e: a red verify check is on the turn's record, and the turn stands");
-    }
-  } finally {
-    rmSync(SCRATCH, { recursive: true, force: true });
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  })
+  .run();

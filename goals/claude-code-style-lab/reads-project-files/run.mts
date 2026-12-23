@@ -17,14 +17,18 @@
  * items): each of leg 1's reads names what it read (a read its file, a search
  * its pattern, a listing its pattern); leg 2's refused read reads "(failed)".
  *
+ * `GOAL_RUNS` runs (default 3) in one goal-DSL leg; a failure's tag names the
+ * leg and assertion (`1:value-named`), its detail the run.
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command):
- *   - `no-read`: `desk.main`'s file names no `projectSource` preset. Leg 1 must
- *     FAIL on `value named` or `0 tasks`.
+ *   - `no-read`: `desk.main`'s file names no `projectSource` preset. Must FAIL
+ *     `1:value-named` (also red: no clone, and no read to name or refuse).
  *   - `first-repository`: the lab's run source answers the first repository it
- *     lists, whatever the session's (`fsdev.config.mts` reads it). Leg 2 must
- *     FAIL on `read refused`.
+ *     lists, whatever the session's (`fsdev.config.mts` reads it). Must FAIL
+ *     `2:read-refused` (also red: `2:refusal-reads-failed`, and leg 1's reads
+ *     of the wrong repository).
  *   - `old-lines`: the lab's lines are graded as its old `lib/tool-line.ts`
- *     drew them. `lines name what was read` and `refusal reads failed` must FAIL.
+ *     drew them. `1:lines-name-what-was-read` and `2:refusal-reads-failed` must FAIL.
  *
  * Run: pnpm tsx goals/claude-code-style-lab/reads-project-files/run.mts
  */
@@ -33,7 +37,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import { SET_SESSION_FIELDS_ACTION } from "@flow-state-dev/workforce/browser";
-import { goalTmpDir, loadFixture, REPO_ROOT, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { goalTmpDir, loadFixture, REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { conversationLines } from "@flow-state-dev/react";
 import { stepRun, stepsOf } from "../../../packages/ui/registry/components/conversation-lines.tsx";
 import { git, LAB, labCheckout, startLab } from "../lab.mts";
@@ -46,6 +51,7 @@ const fixture = loadFixture<{
   question: string;
   follow: string;
 }>(import.meta.url);
+/** The control this run is under; `.run()` checks the name before any leg reads it. */
 const CONTROL = process.env.GOAL_CONTROL ?? "";
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
@@ -187,15 +193,15 @@ function underRoot(root: string) {
   };
 }
 
-/** One run: a fresh lab, a fresh repository, the two legs. Failures are pushed with the leg and assertion that failed. */
-async function oneRun(n: number, failures: string[], notes: string[]): Promise<void> {
+/** One run: a fresh lab, a fresh repository, the two legs. Each failure is tagged with the leg and assertion that failed, and names the run. */
+async function oneRun(n: number, { fail: record }: Pick<LegContext, "fail">, notes: string[]): Promise<void> {
   const scratch = goalTmpDir(`reads-project-files-${n}`);
   const data = join(scratch, "data");
   const root = join(data, "runs");
   const value = `LC-${randomInt(100_000, 999_999)}-${randomInt(100, 999)}`;
   const repo = makeProjectRepository(join(scratch, "repo"), value);
   const labBefore = labCheckout();
-  const fail = (what: string) => failures.push(`run ${n} · ${what}`);
+  const fail = (tag: string, what: string) => record(tag, `run ${n} · ${what}`);
 
   const lab = await startLab(data, USER, { GOAL_CONTROL: CONTROL === "first-repository" ? CONTROL : "" });
   try {
@@ -206,25 +212,25 @@ async function oneRun(n: number, failures: string[], notes: string[]): Promise<v
     await act(me.fsd, "agent", mine, SET_SESSION_FIELDS_ACTION, { worker: MAIN, fields: { repository: `file://${repo}` } });
     const first = await ask(me.fsd, mine, fixture.question);
     const second = await ask(me.fsd, mine, fixture.follow);
-    if (!first.reply.includes(value)) fail(`leg 1 · value named: the reply doesn't name ${value}: ${JSON.stringify(first.reply.slice(0, 300))}`);
+    if (!first.reply.includes(value)) fail("1:value-named", `the reply doesn't name ${value}: ${JSON.stringify(first.reply.slice(0, 300))}`);
     // Every project read's line names what it read: the file, the search's pattern, the listing's.
     const readLines = [...first.lines, ...second.lines].filter((line) => READ_TOOLS.has(line.tool));
     const unnamed = readLines.filter((line) => !namesWhatItRead(line));
-    if (readLines.length === 0) fail("leg 1 · lines name what was read: the turns made no read call");
-    else if (unnamed.length > 0) fail(`leg 1 · lines name what was read: ${unnamed.length} of ${readLines.length} don't: ${JSON.stringify(unnamed.map((l) => l.line)).slice(0, 300)}`);
+    if (readLines.length === 0) fail("1:lines-name-what-was-read", "the turns made no read call");
+    else if (unnamed.length > 0) fail("1:lines-name-what-was-read", `${unnamed.length} of ${readLines.length} don't: ${JSON.stringify(unnamed.map((l) => l.line)).slice(0, 300)}`);
     const fileNamed = readLines.some((line) => line.tool === "readProjectSource" && namesFile(line.line, fixture.path));
     const filed = await tasksOf(me.fsd, mine);
-    if (filed.length !== 0) fail(`leg 1 · 0 tasks: the session filed ${filed.length} (${filed.map((t) => t.assignee).join(", ")})`);
+    if (filed.length !== 0) fail("1:0-tasks", `the session filed ${filed.length} (${filed.map((t) => t.assignee).join(", ")})`);
     const harness = await me.fsd.sessions.list({ flowKind: "coder", userId: USER });
-    if (harness.length !== 0) fail(`leg 1 · no harness: ${harness.length} harness session(s) started`);
+    if (harness.length !== 0) fail("1:no-harness", `${harness.length} harness session(s) started`);
     const others = (await me.fsd.sessions.list({ flowKind: "agent", userId: USER })).filter((s) => s.id !== mine);
     for (const session of others) {
       const theirs = await tasksOf(me.fsd, session.id);
-      if (theirs.length !== 0) fail(`leg 1 · 0 tasks: session ${session.id} holds ${theirs.length} task(s)`);
+      if (theirs.length !== 0) fail("1:0-tasks", `session ${session.id} holds ${theirs.length} task(s)`);
     }
     const disk = underRoot(root);
     if (disk.clones.length !== 1 || disk.places.length !== 0) {
-      fail(`leg 1 · one clone, no place: ${disk.clones.length} clone(s), place(s) [${disk.places.join(", ")}] under ${root}`);
+      fail("1:one-clone-no-place", `${disk.clones.length} clone(s), place(s) [${disk.places.join(", ")}] under ${root}`);
     }
     notes.push(
       `run ${n} leg 1: ${first.reads.length + second.reads.length} read call(s)${fileNamed ? " (one names the value's file)" : ""}, ${filed.length} task(s), ${disk.clones.length} clone, ${disk.places.length} place(s)`,
@@ -233,39 +239,45 @@ async function oneRun(n: number, failures: string[], notes: string[]): Promise<v
     // ── Leg 2: a session with no repository asks the same.
     const none = (await me.fsd.flow("agent").createSession({ state: { workerId: MAIN } })).id;
     const noRepository = await ask(me.fsd, none, fixture.question);
-    if (noRepository.reply.includes(value)) fail("leg 2 · no value: a session with no repository was told the value");
-    if (noRepository.reads.length === 0) fail("leg 2 · read refused: the turn made no read call");
+    if (noRepository.reply.includes(value)) fail("2:no-value", "a session with no repository was told the value");
+    if (noRepository.reads.length === 0) fail("2:read-refused", "the turn made no read call");
     else if (!noRepository.reads.some((read) => read.output?.kind === "refused" && read.output.reason === "no-repository")) {
-      fail(`leg 2 · read refused: no read was refused no-repository: ${JSON.stringify(noRepository.reads).slice(0, 300)}`);
+      fail("2:read-refused", `no read was refused no-repository: ${JSON.stringify(noRepository.reads).slice(0, 300)}`);
     }
     if (!noRepository.lines.some((line) => line.failed && line.line.endsWith("(failed)"))) {
-      fail(`leg 2 · refusal reads failed: no tool line says failed: ${JSON.stringify(noRepository.lines.map((l) => l.line)).slice(0, 300)}`);
+      fail("2:refusal-reads-failed", `no tool line says failed: ${JSON.stringify(noRepository.lines.map((l) => l.line)).slice(0, 300)}`);
     }
     notes.push(`run ${n} leg 2: ${noRepository.reads.length} read call(s)`);
 
-    if (labCheckout() !== labBefore) fail("the lab's own checkout changed");
+    if (labCheckout() !== labBefore) fail("lab", "the lab's own checkout changed");
   } finally {
     stopProcessGroup(lab.child);
   }
 }
 
-await runGoal(async (failures, tell) => {
-  const original = readFileSync(MAIN_FILE, "utf8");
-  if (CONTROL === "no-read") {
-    const stripped = original.replace(/\ncapabilities:\n  projectSource: \[read\]\n/, "\n");
-    if (stripped === original) throw new Error("setup: desk.main's file names no projectSource preset to drop");
-    writeFileSync(MAIN_FILE, stripped);
-  }
-  const notes: string[] = [];
-  const graded: number[] = [];
-  try {
-    for (let n = 1; n <= RUNS; n += 1) {
-      await oneRun(n, failures, notes);
-      graded.push(n);
+await goal("claude-code-style-lab › it reads project files", { model: "the lab's default" })
+  // With no read, and with reads of the wrong repository, the turns read no clone and refuse nothing (the verdict log).
+  .control("no-read", { mustFail: ["1:value-named"], alsoRed: ["1:one-clone-no-place", "1:lines-name-what-was-read", "2:read-refused", "2:refusal-reads-failed"] })
+  .control("first-repository", { mustFail: ["2:read-refused"], alsoRed: ["2:refusal-reads-failed", "1:value-named", "1:one-clone-no-place", "1:lines-name-what-was-read"] })
+  .control("old-lines", { mustFail: ["1:lines-name-what-was-read", "2:refusal-reads-failed"] })
+  .it("the main session answers from its repository's files, and a session with none is refused", async (ctx) => {
+    const original = readFileSync(MAIN_FILE, "utf8");
+    if (CONTROL === "no-read") {
+      const stripped = original.replace(/\nmixins:\n  projectSource: \[read\]\n/, "\n");
+      if (stripped === original) throw new Error("setup: desk.main's file names no projectSource preset to drop");
+      writeFileSync(MAIN_FILE, stripped);
     }
-  } finally {
-    if (CONTROL === "no-read") writeFileSync(MAIN_FILE, original);
-  }
-  tell.over("runs graded", graded);
-  return { failures, evidence: `${RUNS} of ${RUNS} runs: ${notes.join("; ")}` };
-});
+    const notes: string[] = [];
+    const graded: number[] = [];
+    try {
+      for (let n = 1; n <= RUNS; n += 1) {
+        await oneRun(n, ctx, notes);
+        graded.push(n);
+      }
+    } finally {
+      if (CONTROL === "no-read") writeFileSync(MAIN_FILE, original);
+    }
+    ctx.over("runs graded", graded);
+    ctx.evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
+  })
+  .run();

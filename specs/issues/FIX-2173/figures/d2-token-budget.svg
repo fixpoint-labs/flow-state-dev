@@ -56,7 +56,7 @@
     <text class="t-s" x="248" y="179">the window&#x27;s own turn packing</text>
     <text class="mark minus" x="592" y="162">−</text>
     <text class="t-b" x="612" y="161">A cross-session resource read</text>
-    <text class="t-s" x="612" y="179">the summary is a capability&#x27;s resource</text>
+    <text class="t-s" x="612" y="179">the summary is a mixin&#x27;s resource</text>
   </g>
 
   <g id="row-1">

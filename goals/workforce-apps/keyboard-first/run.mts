@@ -8,7 +8,7 @@
  *      Alt+↑/↓, `/`, `?`, the view switch's one Tab stop, and `/ ? [` typed as text
  *   b  the Teammates lab: ⌘K a teammate, Alt+↓, hire by keys, fire by keys
  *   c  Shift Manager's Jump to on DevTeam: its combobox, every sidebar screen,
- *      a project, a workstream, a worker by id, a task by its board ref, Tab
+ *      a project, a worker by id, a task by its board ref, Tab
  *      kept inside, focus put back on Esc
  *
  * Every app's pages are built from a scratch copy of its source (a control's
@@ -18,7 +18,10 @@
  *
  * Run:     PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/keyboard-first/run.mts
  * Control: GOAL_CONTROL=<name>, same command (goal.md → Controls). A control run
- *          FAILs at its own steps; any other red, or one of its steps green, is WRONG.
+ *          must FAIL exactly at its own steps (`--list` names them).
+ *
+ * Step a1 is leg a's tag `a:1`, and so on. A leg whose setup throws fails each of
+ * its steps that never ran, and the next leg still runs.
  */
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
@@ -29,7 +32,8 @@ import { LAB_TREE, LAB_USERS, labCoderWorkerId, PROJECTS_FLOW } from "../../../p
 import { EM_FLOW } from "../../../packages/shift-manager/teams/devteam/workforce/flows/workers/em.mts";
 import { LAB as CLAUDE_CODE_STYLE, startLab } from "../../claude-code-style-lab/lab.mts";
 import { startTeammates } from "../../teammates-lab/lab.mts";
-import { REPO_ROOT, goalTmpDir, readTree, repoPath, runGoal, stopProcessGroup } from "../../lib/index.mts";
+import { REPO_ROOT, goalTmpDir, readTree, repoPath, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { buildShiftManagerCopy, labRoutes, openShiftManager, personPage, startShiftManager, type Patch } from "../../lib/shift-manager.mts";
 
@@ -56,7 +60,6 @@ const STEPS = {
   c1: "c: ⌘K's input is a combobox, and ↓ moves its aria-activedescendant",
   c2: "c: each sidebar screen by name opens that screen",
   c3: "c: the project's name opens it",
-  c4: "c: the workstream's name opens it",
   c5: "c: the coder's id opens Roster on its team with its row focused and in view",
   c6: "c: a task's board ref opens that task",
   c7: "c: eight Tabs and eight Shift+Tabs stay inside the open palette",
@@ -115,9 +118,9 @@ const CONTROLS: Record<string, { patches: AppPatch[]; fails: StepId[] }> = {
   },
 };
 
-const CONTROL = process.env.GOAL_CONTROL ?? "";
-if (CONTROL !== "" && CONTROLS[CONTROL] === undefined) throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(CONTROLS).join(", ")}`);
-const patchesFor = (app: AppPatch["app"]) => (CONTROLS[CONTROL]?.patches ?? []).filter((p) => p.app === app);
+const patchesFor = (control: string, app: AppPatch["app"]) => (CONTROLS[control]?.patches ?? []).filter((p) => p.app === app);
+/** A step's tag under its leg: step a1 is leg a's `1`, so `a:1`. */
+const tagOf = (id: StepId) => `${id[0]}:${id.slice(1)}`;
 
 // ---- the record ----------------------------------------------------------------
 
@@ -523,7 +526,7 @@ const SCREENS: Array<[string, string]> = [
 async function legC(browser: Browser, pages: string) {
   const served = await startShiftManager({ scratch: SCRATCH, label: "devteam", config: DEVTEAM_CONFIG, pages, env: { DEVTEAM_STORE: join(SCRATCH, "c", "devteam.sqlite") }, timeoutMs: 180_000 });
   try {
-    // What the run creates, through the Lab's routes as its owner: a project, a workstream in it, a task on its board.
+    // What the run creates, through the Lab's routes as its owner: a project, and a task on the board of a conversation with the EM.
     const roster = await readTree(LAB_TREE);
     const em = roster.workers.find((w) => w.declared.flow === EM_FLOW);
     if (em === undefined) throw new Error("setup: the DevTeam tree declares no EM");
@@ -535,12 +538,10 @@ async function legC(browser: Browser, pages: string) {
     const project = { id: "keys-orchard", title: "Keys Orchard" };
     const made = await api.act(PROJECTS_FLOW, projectsSession, "createProject", { ...project, brief: "A project the keyboard goal opens.", visibility: "private" });
     if (made.status !== "completed") throw new Error(`setup: createProject ended ${made.status} ${made.error ?? ""}`);
-    const workstream = { id: "lantern", title: "Lantern Sweep" };
-    const ws = await api.act(PROJECTS_FLOW, projectsSession, "openWorkstream", { project: { visibility: "private", id: project.id }, ...workstream, lead: em.id });
-    if (ws.status !== "completed") throw new Error(`setup: openWorkstream ended ${ws.status} ${ws.error ?? ""}`);
-    const wsSession = (await api.get(`/sessions?userId=${encodeURIComponent(LAB_USERS.owner.userId)}&include=dispatch-runs&flowKind=${EM_FLOW}&state.workstreamId=${encodeURIComponent(`private/${project.id}/${workstream.id}`)}`)).sessions?.[0]?.id;
-    if (typeof wsSession !== "string") throw new Error("setup: the workstream made no session");
-    const filed = await api.act(EM_FLOW, wsSession, "file", { issue: "keys-quartz", goal: "Write the quartz page" });
+    const opened = await api.call("POST", `/${EM_FLOW}/sessions`, { userId: LAB_USERS.owner.userId, state: { workerId: em.id } });
+    const emSession = opened.body?.session?.id;
+    if (typeof emSession !== "string") throw new Error(`setup: opening a conversation with the EM answered ${opened.status}`);
+    const filed = await api.act(EM_FLOW, emSession, "file", { issue: "keys-quartz", goal: "Write the quartz page", project: { visibility: "private", id: project.id } });
     const task = (filed.output as { taskId?: unknown } | undefined)?.taskId;
     if (filed.status !== "completed" || typeof task !== "string") throw new Error(`setup: filing the task ended ${filed.status} ${filed.error ?? JSON.stringify(filed.output)}`);
 
@@ -553,7 +554,7 @@ async function legC(browser: Browser, pages: string) {
       const jump = async (query: string) => {
         await sidebarEntry.focus();
         await palette(page, query);
-        // Workstreams are read when the palette opens; on a slow run they land after the typing.
+        // Some results are read when the palette opens; on a slow run they land after the typing.
         await page
           .waitForFunction((q) => [...document.querySelectorAll('[data-testid="jump-result"]')].some((r) => r.textContent?.includes(q)), query, { timeout: 5_000 })
           .catch(() => undefined);
@@ -600,13 +601,6 @@ async function legC(browser: Browser, pages: string) {
         expect((await at()) === want, `"${project.title}" opened ${await at()}, not ${want}`);
       });
 
-      await step("c4", async () => {
-        await jump(workstream.title);
-        await page.waitForTimeout(200);
-        const now = await at();
-        expect(now.startsWith(`/p/private/${project.id}/workstreams`) && now.includes(`ws=${workstream.id}`), `"${workstream.title}" opened ${now}, not ${project.id}'s ${workstream.id} workstream`);
-      });
-
       await step("c5", async () => {
         await jump(coder);
         await page.waitForTimeout(200);
@@ -618,8 +612,8 @@ async function legC(browser: Browser, pages: string) {
       });
 
       await step("c6", async () => {
-        // A conversation's board is `<session>.tasks`: the workstream session's, where the EM's door filed it.
-        const boardRef = `${wsSession}.tasks`;
+        // A conversation's board is `<session>.tasks`: the EM conversation's, where its door filed it.
+        const boardRef = `${emSession}.tasks`;
         await jump(boardRef);
         await page.waitForTimeout(200);
         const now = await at();
@@ -670,37 +664,46 @@ async function legC(browser: Browser, pages: string) {
 
 // ---- the run -----------------------------------------------------------------------
 
-await runGoal(async (failures) => {
-  say(`scratch ${SCRATCH}${CONTROL === "" ? "" : `; control ${CONTROL}`}`);
-  const diff: string[] = [];
-  const cc = buildLabCopy(CLAUDE_CODE_STYLE, "claude-code-style", patchesFor("claude-code-style"));
-  const tm = buildLabCopy(TEAMMATES, "teammates", patchesFor("teammates"));
-  const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor("shift-manager"));
-  restoreNodeEnv();
-  diff.push(...cc.diff, ...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`));
-  if (diff.length > 0) say(`patched:\n  ${diff.join("\n  ")}`);
-  const browser = await launchChromium();
-  try {
-    for (const [leg, run] of [["a", () => legA(browser, cc.pages)], ["b", () => legB(browser, tm.pages)], ["c", () => legC(browser, sm.pages)]] as const) {
-      try {
-        await run();
-      } catch (error) {
-        failures.push(`leg ${leg} setup: ${(error as Error).message.slice(0, 600)}`);
-      }
-    }
-  } finally {
-    await browser.close();
+/** Grades leg `leg`'s steps from the record: a step with a FAIL note, or one that never ran, is red. */
+function grade(ctx: LegContext, leg: string, setupError?: string) {
+  for (const id of Object.keys(STEPS) as StepId[]) {
+    if (!id.startsWith(leg)) continue;
+    const notes = record.get(id) ?? [`FAIL never ran${setupError === undefined ? "" : ` (leg ${leg} setup: ${setupError})`}`];
+    if (notes.some((n) => n.startsWith("FAIL"))) ctx.fail(id.slice(1), `${STEPS[id]}: ${notes.join(" / ")}`);
+    else ctx.evidence(`${id.slice(1)} ${notes.join(" / ")}`);
   }
+}
 
-  const lines = (Object.keys(STEPS) as StepId[]).map((id) => {
-    const notes = record.get(id) ?? ["FAIL never ran"];
-    return { id, red: notes.some((n) => n.startsWith("FAIL")), line: `${id} ${notes.join(" / ")}` };
-  });
-  const expected = new Set(CONTROLS[CONTROL]?.fails ?? []);
-  for (const l of lines) {
-    if (l.red && expected.has(l.id)) failures.push(`(expected under ${CONTROL}) ${l.line}`);
-    else if (l.red) failures.push(`${CONTROL === "" ? "" : "WRONG: "}${l.line}`);
-    else if (expected.has(l.id)) failures.push(`WRONG: ${l.id} stayed green under ${CONTROL}: ${l.line}`);
-  }
-  return { failures, evidence: [...lines.map((l) => l.line), ...(diff.length > 0 ? ["patched:", ...diff] : [])].join("\n") };
-});
+let goalRun = goal("workforce-apps › the workforce apps are keyboard-first", { model: "none", issue: "FIX-2401" });
+// Each patches an app's scratch copy before its build: switches this file reads.
+for (const [name, spec] of Object.entries(CONTROLS)) goalRun = goalRun.control(name, { mustFail: spec.fails.map(tagOf) });
+await goalRun
+  .setup(async ({ control, evidence, defer }) => {
+    say(`scratch ${SCRATCH}${control === "" ? "" : `; control ${control}`}`);
+    const diff: string[] = [];
+    const cc = buildLabCopy(CLAUDE_CODE_STYLE, "claude-code-style", patchesFor(control, "claude-code-style"));
+    const tm = buildLabCopy(TEAMMATES, "teammates", patchesFor(control, "teammates"));
+    const sm = await buildShiftManagerCopy(SCRATCH, "shift-manager", patchesFor(control, "shift-manager"));
+    restoreNodeEnv();
+    diff.push(...cc.diff, ...tm.diff, ...sm.diff.map((d) => `shift-manager ${d}`));
+    if (diff.length > 0) {
+      say(`patched:\n  ${diff.join("\n  ")}`);
+      evidence(`patched: ${diff.join("; ")}`);
+    }
+    const browser = await launchChromium();
+    defer(() => browser.close());
+    return { browser, cc, tm, sm };
+  })
+  .leg("a", "the Claude Code-style lab, by keys", async (ctx) => {
+    const error = await legA(ctx.browser, ctx.cc.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "a", error);
+  })
+  .leg("b", "the Teammates lab, by keys", async (ctx) => {
+    const error = await legB(ctx.browser, ctx.tm.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "b", error);
+  })
+  .leg("c", "Shift Manager's Jump to on DevTeam, by keys", async (ctx) => {
+    const error = await legC(ctx.browser, ctx.sm.pages).then(() => undefined, (e: Error) => e.message.slice(0, 600));
+    grade(ctx, "c", error);
+  })
+  .run();

@@ -31,9 +31,13 @@
  * Controls (`GOAL_CONTROL=<name>`), planted in the lab's copy of `taskSignal`
  * for the run and put back; each re-runs only the leg it must fail:
  *   - `task-clock`: the clock reads the task's own `startedAt` (the first
- *     attempt's start, absent from rows until FIX-2395). Must FAIL clock.
- *   - `quiet-from-age`: quiet once `updatedAt` is 10 s old. Must FAIL alive.
- *   - `never-quiet`: quiet is never shown. Must FAIL quiet.
+ *     attempt's start, absent from rows until FIX-2395). Must FAIL `clock:attempt`.
+ *   - `quiet-from-age`: quiet once `updatedAt` is 10 s old. Must FAIL `alive:quiet`.
+ *   - `never-quiet`: quiet is never shown. Must FAIL `quiet:quiet`.
+ *
+ * Built on the goal DSL: each lab's `run.mts` declares its goal and hands it
+ * here with the lab; this module adds the controls, the setup (build, serve,
+ * open the page) and the legs `clock`, `alive` and `quiet`, and runs it.
  */
 import type { ChildProcess } from "node:child_process";
 import type { Page } from "playwright";
@@ -44,7 +48,7 @@ import { crashAndRestart, stopProcessGroup } from "./server.mts";
 import { goalTmpDir } from "./paths.mts";
 import { launchChromium } from "./playwright.mts";
 import { sleep } from "./time.mts";
-import { runGoal } from "./verdict.mts";
+import type { goal } from "./goal.mts";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The pause before each of the scripted coder's steps: one step is the four minutes the alive leg watches. */
@@ -114,8 +118,12 @@ export const NO_MODEL = { AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_
 
 type Leg = "clock" | "alive" | "quiet";
 
-/** The leg each control must fail, and the only one it runs. */
-const LEG_OF: Record<string, Leg> = { "task-clock": "clock", "quiet-from-age": "alive", "never-quiet": "quiet" };
+/** The leg each control runs, alone, and the tag in it that must fail. */
+const LEG_OF: Record<string, { leg: Leg; tag: string }> = {
+  "task-clock": { leg: "clock", tag: "attempt" },
+  "quiet-from-age": { leg: "alive", tag: "quiet" },
+  "never-quiet": { leg: "quiet", tag: "quiet" },
+};
 
 /** The item's lines each control replaces. */
 const RUN_CLOCK = "return run?.startedAt == null ? null : { kind: \"working\", text: `working · ${durationText(now - run.startedAt)}` };";
@@ -186,203 +194,200 @@ async function until<T>(check: () => Promise<T | undefined>, forMs: number, ever
   return undefined;
 }
 
-/** Run the goal on `lab`, with the control `GOAL_CONTROL` names, if any. */
-export async function runTaskSignals(lab: SignalsLab): Promise<void> {
-  const control = process.env.GOAL_CONTROL ?? "";
+/** Add the legs, controls and setup to `declared`, the lab's goal, and run it on `lab`. */
+export async function runTaskSignals(declared: ReturnType<typeof goal>, lab: SignalsLab): Promise<never> {
   const plants = controls(lab.itemFile);
-  if (control !== "" && plants[control] === undefined) throw new Error(`unknown GOAL_CONTROL "${control}"; known: ${Object.keys(plants).join(", ")}`);
-  const legs: Leg[] = control === "" ? ["clock", "alive", "quiet"] : [LEG_OF[control]!];
   const say = (s: string) => console.error(`[${lab.name} task-signals ${new Date().toISOString().slice(11, 19)}] ${s}`);
+  for (const [name, { leg, tag }] of Object.entries(LEG_OF)) declared = declared.control(name, { legs: [leg], mustFail: [`${leg}:${tag}`] });
 
-  await runGoal(async (failures, tell) => {
-    const notes: string[] = [];
+  const built = declared.setup(async ({ control, defer }) => {
     const scratch = goalTmpDir(`${lab.name}-task-signals${control === "" ? "" : `-${control}`}`);
     const data = `${scratch}/data`;
     // The browser starts before the control is planted, so a browser that won't start leaves the checkout as it was.
     const browser = await launchChromium();
+    /** The server, and the restarted one while it starts, so each is stopped however the run ends. */
+    const host: { served?: { origin: string; child: ChildProcess }; serving?: Promise<{ origin: string; child: ChildProcess }> } = {};
+    defer(async () => {
+      await browser.close().catch(() => {});
+      if (host.served !== undefined) stopProcessGroup(host.served.child, "SIGKILL");
+      const restarted = await host.serving?.catch(() => undefined);
+      if (restarted !== undefined) stopProcessGroup(restarted.child, "SIGKILL");
+      // A control's pages go: the lab's built pages are its source's again.
+      if (control !== "") lab.build();
+    });
     const unplant = plant(plants, control);
-    let served: { origin: string; child: ChildProcess } | undefined;
-    /** The restarted server while it starts, so it is stopped however the run ends. */
-    let serving: Promise<{ origin: string; child: ChildProcess }> | undefined;
     try {
-      try {
-        lab.build();
-      } finally {
-        // The pages are built: the checkout goes back as it was, and the built pages keep the control.
-        unplant();
-      }
-      served = await lab.serve(data);
-      const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
-      page.setDefaultTimeout(30_000);
-      const board = await lab.open(page, served.origin);
-      const row = async (id: string) => (await board.rows()).find((t) => t.id === id);
-      const runningRow = (id: string, after?: number) =>
-        until(async () => {
-          const r = await row(id);
-          return r?.status === "in_progress" && typeof r.run?.startedAt === "number" && (after === undefined || r.run.startedAt > after) ? r : undefined;
-        }, START_BOUND_MS);
-
-      // ── clock: a retried task's clock counts this attempt only, and moves on.
-      if (legs.includes("clock")) {
-        const title = "Clock: a retried task";
-        const id = await board.file(title, "Write SCRIPTED-RUN.md in the checkout and commit it.");
-        const first = await runningRow(id);
-        if (first === undefined) throw new Error(`setup: the clock task never ran: ${JSON.stringify(await row(id))}`);
-        await sleep(Math.max(0, first.run.startedAt + FIRST_ATTEMPT_MS - Date.now()));
-        await board.act("updateTask", { id, status: "cancelled" });
-        if ((await until(async () => ((await row(id))?.status === "cancelled" ? true : undefined), 30_000)) === undefined) throw new Error("setup: the clock task never read cancelled");
-        await board.act("retryTask", { id });
-        const again = await runningRow(id, first.run.startedAt);
-        if (again === undefined) throw new Error(`setup: the retried task never ran again: ${JSON.stringify(await row(id))}`);
-        say(`clock: first attempt started ${new Date(first.run.startedAt).toISOString()}, retry ${new Date(again.run.startedAt).toISOString()}`);
-        // Keep reading until the page's clock agrees with this attempt: a page whose task read
-        // lags the board's can still show the first attempt's clock for a moment. The last
-        // reading that disagreed is the one graded if the page never catches up.
-        let last: string | undefined;
-        let shownLast: { shown: number; expected: number } | undefined;
-        const agreed = await until(async () => {
-          last = await board.words(title);
-          const shown = clockOf(last);
-          if (shown === undefined) return undefined;
-          shownLast = { shown, expected: Date.now() - again.run.startedAt };
-          return Math.abs(shownLast.shown - shownLast.expected) <= CLOCK_SLACK_MS ? shownLast : undefined;
-        }, PAGE_BOUND_MS);
-        const read = agreed ?? shownLast;
-        tell.over("clock · the retried row's clock on the page", read === undefined ? [] : [read]);
-        if (read === undefined) failures.push(`clock: the retried task's row shows no working clock within ${PAGE_BOUND_MS / 1000}s; it reads ${JSON.stringify(last)}`);
-        else if (Math.abs(read.shown - read.expected) > CLOCK_SLACK_MS) {
-          failures.push(`clock: the row reads ${read.shown / 1000}s, but this attempt's run started ${Math.round(read.expected / 1000)}s ago (the task first started ${Math.round((Date.now() - first.run.startedAt) / 1000)}s ago)`);
-        } else {
-          await sleep(4_000);
-          const later = clockOf(await board.words(title));
-          if (later === undefined || later <= read.shown) failures.push(`clock: the clock didn't move on: ${read.shown / 1000}s, then ${later === undefined ? "none" : `${later / 1000}s`} 4s later`);
-          else notes.push(`clock: ${read.shown / 1000}s against ${Math.round(read.expected / 1000)}s since the retry's run started, then ${later / 1000}s`);
-        }
-        // Free the coder for the next leg.
-        await board.act("updateTask", { id, status: "cancelled" });
-      }
-
-      // ── alive: a live run in one four-minute step never reads quiet.
-      let aliveTask: { id: string; title: string; attempts: number } | undefined;
-      if (legs.includes("alive") || legs.includes("quiet")) {
+      lab.build();
+    } finally {
+      // The pages are built: the checkout goes back as it was, and the built pages keep the control.
+      unplant();
+    }
+    host.served = await lab.serve(data);
+    const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
+    page.setDefaultTimeout(30_000);
+    const board = await lab.open(page, host.served.origin);
+    const row = async (id: string) => (await board.rows()).find((t) => t.id === id);
+    const runningRow = (id: string, after?: number) =>
+      until(async () => {
+        const r = await row(id);
+        return r?.status === "running" && typeof r.run?.startedAt === "number" && (after === undefined || r.run.startedAt > after) ? r : undefined;
+      }, START_BOUND_MS);
+    /** The long-step task the alive and quiet legs both read: filed once, by whichever runs first. */
+    let filed: Promise<{ id: string; title: string; attempts: number; running: any }> | undefined;
+    const longStep = () =>
+      (filed ??= (async () => {
         const title = "Alive: one long step";
         const id = await board.file(title, "Write SCRIPTED-RUN.md in the checkout and commit it.");
         const running = await runningRow(id);
         if (running === undefined) throw new Error(`setup: the long-step task never ran: ${JSON.stringify(await row(id))}`);
-        aliveTask = { id, title, attempts: running.attempts };
-        // The page follows the board on its own notices, so it can trail the direct read that saw the run start:
-        // wait for the row's first working clock before grading the step.
-        const shown = legs.includes("alive")
-          ? await until(async () => {
-              const words = await board.words(title);
-              return words !== undefined && clockOf(words) !== undefined ? words : undefined;
-            }, PAGE_BOUND_MS)
-          : undefined;
-        if (legs.includes("alive") && shown === undefined) {
-          failures.push(`alive: the running row showed no working clock within ${PAGE_BOUND_MS / 1000}s; it reads ${JSON.stringify(await board.words(title))}`);
-        } else if (legs.includes("alive")) {
-          const reads: { at: number; words: string }[] = [];
-          const watchUntil = running.run.startedAt + STEP_MS;
-          say(`alive: watching ${title} until ${new Date(watchUntil).toISOString()}`);
-          let renewals = new Set<number>();
-          while (Date.now() < watchUntil) {
-            const words = await board.words(title);
-            const r = await row(id);
-            if (r?.status !== "in_progress" || r.attempts !== running.attempts) throw new Error(`setup: the long-step run didn't stay in one attempt: ${JSON.stringify(r)}`);
-            if (typeof r.leaseUntil === "number") renewals.add(r.leaseUntil);
-            if (words !== undefined) reads.push({ at: Date.now() - running.run.startedAt, words });
-            await sleep(3_000);
-          }
-          tell.over("alive · reads of the row over its one step", reads);
-          const quiet = reads.find((r) => /quiet/.test(r.words));
-          const notWorking = reads.filter((r) => clockOf(r.words) === undefined);
-          if (quiet !== undefined) failures.push(`alive: a live run read quiet ${Math.round(quiet.at / 1000)}s into its one step: ${JSON.stringify(quiet.words)} (its lease was renewed ${renewals.size} times)`);
-          else if (notWorking.length > 0) failures.push(`alive: ${notWorking.length} of ${reads.length} reads showed no working clock, first ${JSON.stringify(notWorking[0]!.words)}`);
-          else notes.push(`alive: ${reads.length} reads over ${Math.round((reads.at(-1)?.at ?? 0) / 1000)}s of one step, all working, ${renewals.size} lease deadlines seen`);
-        }
-      }
-
-      // ── quiet: a run whose host died reads quiet once the server is back, until the board takes the row back.
-      if (legs.includes("quiet") && aliveTask !== undefined) {
-        const { id, title, attempts } = aliveTask;
-        const before = await row(id);
-        say(`quiet: killing the host mid-run (${title}, attempt ${attempts}), down ${DOWN_MS / 1000}s`);
-        const killedAt = Date.now();
-        const port = Number(new URL(served.origin).port);
-        await crashAndRestart(served.child, async () => {
-          await sleep(DOWN_MS);
-          const held = await holdWakes(lab.store(data), Date.now() + RECLAIM_HOLD_MS);
-          say(`quiet: held ${held} wake(s) ${RECLAIM_HOLD_MS / 1000}s past the restart`);
-          // The killed server's port can take a moment to free: one more try on it, a little later.
-          serving = lab.serve(data, port).catch(async (cause) => {
-            say(`quiet: the restart on port ${port} failed (${String(cause).split("\n")[0]}); trying again`);
-            await sleep(5_000);
-            return lab.serve(data, port);
-          });
-        });
-        // The server is starting: read from the moment it answers, while `serving` waits for it to settle.
-        const reads: { words: string; lapsedForS: number }[] = [];
-        let verdict: "quiet" | "taken" | undefined;
-        let lastWords: string | undefined;
-        let reloaded = false;
-        let staleReads = 0;
-        let answeredAt: number | undefined;
-        for (const end = Date.now() + 150_000; Date.now() < end && verdict === undefined; await sleep(250)) {
-          const r = await row(id).catch(() => null);
-          if (r === null) continue; // not answering yet
-          if (answeredAt === undefined) {
-            answeredAt = Date.now();
-            say(`quiet: the server answers ${Math.round((answeredAt - killedAt) / 1000)}s after the kill`);
-          }
-          const words = await board.words(title);
-          const stale = await board.stale(title);
-          const now = Date.now();
-          // Read the page only against a row the board still holds as this attempt's, with its lease lapsed.
-          if (r === undefined || r.status !== "in_progress" || r.attempts !== attempts || !leaseLapsed(r, now)) {
-            verdict = "taken";
-            const taken = `the board took the row back ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered (${r?.status}, attempt ${r?.attempts}, lease ${r?.leaseUntil === undefined ? "none" : new Date(r.leaseUntil).toISOString()}), after ${reads.length} fresh read(s) and ${staleReads} stale`;
-            say(`quiet: ${taken}`);
-            notes.push(`quiet: ${taken}`);
-            break;
-          }
-          // A page that doesn't show the row yet, or shows it stale, has read nothing of the run.
-          if (words === undefined) continue;
-          if (stale) {
-            staleReads += 1;
-            // A feed that gave up while the server was down: reload once, as a person would.
-            if (!reloaded) {
-              reloaded = true;
-              say(`quiet: the page marks the row stale ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered; reloading`);
-              await page.reload().catch(() => undefined);
-            }
-            continue;
-          }
-          lastWords = words;
-          reads.push({ words, lapsedForS: Math.round((now - r.leaseUntil) / 1000) });
-          say(`quiet: fresh read ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered: ${JSON.stringify(words)}`);
-          const minutes = quietMinutesOf(words);
-          if (minutes !== undefined) {
-            verdict = "quiet";
-            if (minutes < DOWN_MS / 60_000) failures.push(`quiet: the row reads ${JSON.stringify(words)}, under the ${DOWN_MS / 60_000}m the host was down`);
-            else notes.push(`quiet: ${JSON.stringify(words)} ${Math.round((now - killedAt) / 1000)}s after the kill, the board's lease lapsed ${reads.at(-1)!.lapsedForS}s before`);
-          }
-        }
-        served = await serving!;
-        tell.over("quiet · fresh reads of the row while the board still held it lapsed", reads);
-        if (verdict !== "quiet" && reads.length > 0) failures.push(`quiet: over ${reads.length} read(s) of a row whose lease had lapsed (by ${reads.at(-1)!.lapsedForS}s), the page never read quiet; last ${JSON.stringify(lastWords)} (before the kill: updatedAt ${before?.updatedAt}, leaseUntil ${before?.leaseUntil})`);
-      }
-
-      return {
-        failures: control === "" ? failures : failures.map((f) => `[control ${control}] ${f}`),
-        evidence: notes.join("; "),
-      };
-    } finally {
-      await browser.close().catch(() => {});
-      if (served !== undefined) stopProcessGroup(served.child, "SIGKILL");
-      const restarted = await serving?.catch(() => undefined);
-      if (restarted !== undefined) stopProcessGroup(restarted.child, "SIGKILL");
-      // A control's pages go: the lab's built pages are its source's again.
-      if (control !== "") lab.build();
-    }
+        return { id, title, attempts: running.attempts as number, running };
+      })());
+    return { data, page, board, row, runningRow, longStep, host };
   });
+
+  return built
+    // ── clock: a retried task's clock counts this attempt only, and moves on.
+    .leg("clock", "a retried task's row clocks this attempt only, and the clock moves on", async ({ board, row, runningRow, fail, over, evidence }) => {
+      const title = "Clock: a retried task";
+      const id = await board.file(title, "Write SCRIPTED-RUN.md in the checkout and commit it.");
+      const first = await runningRow(id);
+      if (first === undefined) throw new Error(`setup: the clock task never ran: ${JSON.stringify(await row(id))}`);
+      await sleep(Math.max(0, first.run.startedAt + FIRST_ATTEMPT_MS - Date.now()));
+      await board.act("updateTask", { id, status: "cancelled" });
+      if ((await until(async () => ((await row(id))?.status === "cancelled" ? true : undefined), 30_000)) === undefined) throw new Error("setup: the clock task never read cancelled");
+      await board.act("retryTask", { id });
+      const again = await runningRow(id, first.run.startedAt);
+      if (again === undefined) throw new Error(`setup: the retried task never ran again: ${JSON.stringify(await row(id))}`);
+      say(`clock: first attempt started ${new Date(first.run.startedAt).toISOString()}, retry ${new Date(again.run.startedAt).toISOString()}`);
+      // Keep reading until the page's clock agrees with this attempt: a page whose task read
+      // lags the board's can still show the first attempt's clock for a moment. The last
+      // reading that disagreed is the one graded if the page never catches up.
+      let last: string | undefined;
+      let shownLast: { shown: number; expected: number } | undefined;
+      const agreed = await until(async () => {
+        last = await board.words(title);
+        const shown = clockOf(last);
+        if (shown === undefined) return undefined;
+        shownLast = { shown, expected: Date.now() - again.run.startedAt };
+        return Math.abs(shownLast.shown - shownLast.expected) <= CLOCK_SLACK_MS ? shownLast : undefined;
+      }, PAGE_BOUND_MS);
+      const read = agreed ?? shownLast;
+      over("the retried row's clock on the page", read === undefined ? [] : [read]);
+      if (read === undefined) fail("shown", `the retried task's row shows no working clock within ${PAGE_BOUND_MS / 1000}s; it reads ${JSON.stringify(last)}`);
+      else if (Math.abs(read.shown - read.expected) > CLOCK_SLACK_MS) {
+        fail("attempt", `the row reads ${read.shown / 1000}s, but this attempt's run started ${Math.round(read.expected / 1000)}s ago (the task first started ${Math.round((Date.now() - first.run.startedAt) / 1000)}s ago)`);
+      } else {
+        await sleep(4_000);
+        const later = clockOf(await board.words(title));
+        if (later === undefined || later <= read.shown) fail("moves", `the clock didn't move on: ${read.shown / 1000}s, then ${later === undefined ? "none" : `${later / 1000}s`} 4s later`);
+        else evidence(`${read.shown / 1000}s against ${Math.round(read.expected / 1000)}s since the retry's run started, then ${later / 1000}s`);
+      }
+      // Free the coder for the next leg.
+      await board.act("updateTask", { id, status: "cancelled" });
+    })
+    // ── alive: a live run in one four-minute step never reads quiet.
+    .leg("alive", "a live run in one four-minute step reads working on every read, and never quiet", async ({ board, row, longStep, fail, over, evidence }) => {
+      const { id, title, running } = await longStep();
+      // The page follows the board on its own notices, so it can trail the direct read that saw the run start:
+      // wait for the row's first working clock before grading the step.
+      const shown = await until(async () => {
+        const words = await board.words(title);
+        return words !== undefined && clockOf(words) !== undefined ? words : undefined;
+      }, PAGE_BOUND_MS);
+      if (shown === undefined) {
+        fail("shown", `the running row showed no working clock within ${PAGE_BOUND_MS / 1000}s; it reads ${JSON.stringify(await board.words(title))}`);
+        return;
+      }
+      const reads: { at: number; words: string }[] = [];
+      const watchUntil = running.run.startedAt + STEP_MS;
+      say(`alive: watching ${title} until ${new Date(watchUntil).toISOString()}`);
+      let renewals = new Set<number>();
+      while (Date.now() < watchUntil) {
+        const words = await board.words(title);
+        const r = await row(id);
+        if (r?.status !== "running" || r.attempts !== running.attempts) throw new Error(`setup: the long-step run didn't stay in one attempt: ${JSON.stringify(r)}`);
+        if (typeof r.leaseUntil === "number") renewals.add(r.leaseUntil);
+        if (words !== undefined) reads.push({ at: Date.now() - running.run.startedAt, words });
+        await sleep(3_000);
+      }
+      over("reads of the row over its one step", reads);
+      const quiet = reads.find((r) => /quiet/.test(r.words));
+      const notWorking = reads.filter((r) => clockOf(r.words) === undefined);
+      if (quiet !== undefined) fail("quiet", `a live run read quiet ${Math.round(quiet.at / 1000)}s into its one step: ${JSON.stringify(quiet.words)} (its lease was renewed ${renewals.size} times)`);
+      else if (notWorking.length > 0) fail("working", `${notWorking.length} of ${reads.length} reads showed no working clock, first ${JSON.stringify(notWorking[0]!.words)}`);
+      else evidence(`${reads.length} reads over ${Math.round((reads.at(-1)?.at ?? 0) / 1000)}s of one step, all working, ${renewals.size} lease deadlines seen`);
+    })
+    // ── quiet: a run whose host died reads quiet once the server is back, until the board takes the row back.
+    .leg("quiet", "a run whose host died reads quiet once the server is back, until the board takes the row back", async (ctx) => {
+      const { data, page, board, row, longStep, host, fail, over, evidence } = ctx;
+      const { id, title, attempts } = await longStep();
+      const served = host.served!;
+      const before = await row(id);
+      say(`quiet: killing the host mid-run (${title}, attempt ${attempts}), down ${DOWN_MS / 1000}s`);
+      const killedAt = Date.now();
+      const port = Number(new URL(served.origin).port);
+      await crashAndRestart(served.child, async () => {
+        await sleep(DOWN_MS);
+        const held = await holdWakes(lab.store(data), Date.now() + RECLAIM_HOLD_MS);
+        say(`quiet: held ${held} wake(s) ${RECLAIM_HOLD_MS / 1000}s past the restart`);
+        // The killed server's port can take a moment to free: one more try on it, a little later.
+        host.serving = lab.serve(data, port).catch(async (cause) => {
+          say(`quiet: the restart on port ${port} failed (${String(cause).split("\n")[0]}); trying again`);
+          await sleep(5_000);
+          return lab.serve(data, port);
+        });
+      });
+      // The server is starting: read from the moment it answers, while `serving` waits for it to settle.
+      const reads: { words: string; lapsedForS: number }[] = [];
+      let verdict: "quiet" | "taken" | undefined;
+      let lastWords: string | undefined;
+      let reloaded = false;
+      let staleReads = 0;
+      let answeredAt: number | undefined;
+      for (const end = Date.now() + 150_000; Date.now() < end && verdict === undefined; await sleep(250)) {
+        const r = await row(id).catch(() => null);
+        if (r === null) continue; // not answering yet
+        if (answeredAt === undefined) {
+          answeredAt = Date.now();
+          say(`quiet: the server answers ${Math.round((answeredAt - killedAt) / 1000)}s after the kill`);
+        }
+        const words = await board.words(title);
+        const stale = await board.stale(title);
+        const now = Date.now();
+        // Read the page only against a row the board still holds as this attempt's, with its lease lapsed.
+        if (r === undefined || r.status !== "running" || r.attempts !== attempts || !leaseLapsed(r, now)) {
+          verdict = "taken";
+          const taken = `the board took the row back ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered (${r?.status}, attempt ${r?.attempts}, lease ${r?.leaseUntil === undefined ? "none" : new Date(r.leaseUntil).toISOString()}), after ${reads.length} fresh read(s) and ${staleReads} stale`;
+          say(`quiet: ${taken}`);
+          evidence(taken);
+          break;
+        }
+        // A page that doesn't show the row yet, or shows it stale, has read nothing of the run.
+        if (words === undefined) continue;
+        if (stale) {
+          staleReads += 1;
+          // A feed that gave up while the server was down: reload once, as a person would.
+          if (!reloaded) {
+            reloaded = true;
+            say(`quiet: the page marks the row stale ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered; reloading`);
+            await page.reload().catch(() => undefined);
+          }
+          continue;
+        }
+        lastWords = words;
+        reads.push({ words, lapsedForS: Math.round((now - r.leaseUntil) / 1000) });
+        say(`quiet: fresh read ${((now - answeredAt) / 1000).toFixed(1)}s after the server answered: ${JSON.stringify(words)}`);
+        const minutes = quietMinutesOf(words);
+        if (minutes !== undefined) {
+          verdict = "quiet";
+          if (minutes < DOWN_MS / 60_000) fail("quiet", `the row reads ${JSON.stringify(words)}, under the ${DOWN_MS / 60_000}m the host was down`);
+          else evidence(`${JSON.stringify(words)} ${Math.round((now - killedAt) / 1000)}s after the kill, the board's lease lapsed ${reads.at(-1)!.lapsedForS}s before`);
+        }
+      }
+      host.served = await host.serving!;
+      host.serving = undefined;
+      over("fresh reads of the row while the board still held it lapsed", reads);
+      if (verdict !== "quiet" && reads.length > 0) fail("quiet", `over ${reads.length} read(s) of a row whose lease had lapsed (by ${reads.at(-1)!.lapsedForS}s), the page never read quiet; last ${JSON.stringify(lastWords)} (before the kill: updatedAt ${before?.updatedAt}, leaseUntil ${before?.leaseUntil})`);
+    })
+    .run();
 }

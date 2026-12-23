@@ -283,20 +283,20 @@ describe("Roster", () => {
 describe("BoardColumns", () => {
   it("groups rows by the existing task statuses, minting none (BR-21)", async () => {
     const source = fakeSource([
-      card("t1", "pending", { title: "first" }),
-      card("t2", "in_progress", { title: "second" }),
-      card("t3", "pending", { title: "third" })
+      card("t1", "queued", { title: "first" }),
+      card("t2", "running", { title: "second" }),
+      card("t3", "queued", { title: "third" })
     ]);
     render(createElement(BoardColumns, { sessionId: "s1", boardRef: "eng.feature.triage", client: { resources: source } }));
 
-    await waitFor(() => expect(document.querySelector('[data-column="pending"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-column="queued"]')).toBeTruthy());
     // Every column the substrate has, in its order — and no extra.
     for (const status of BOARD_STATUS_COLUMNS) {
       expect(document.querySelector(`[data-column="${status}"]`), status).toBeTruthy();
     }
     expect(document.querySelectorAll("[data-column]").length).toBe(BOARD_STATUS_COLUMNS.length);
     expect(
-      document.querySelectorAll('[data-column="pending"] [data-task-id]').length
+      document.querySelectorAll('[data-column="queued"] [data-task-id]').length
     ).toBe(2);
   });
 
@@ -305,7 +305,7 @@ describe("BoardColumns", () => {
     // a DOM assertion would pass against a component that rendered the right
     // number of columns while silently discarding the row.
     const columns = groupIntoColumns([
-      { topic: "t1", card: { id: "t1", status: "pending" } },
+      { topic: "t1", card: { id: "t1", status: "queued" } },
       { topic: "t2", card: { id: "t2", status: "escalated" } }
     ]);
     const unknown = columns.find((column) => column.isUnknown);
@@ -342,7 +342,7 @@ describe("BoardColumns", () => {
     // custom one did not, so a host's card silently lost `data-task-id` and
     // had no way to put it back. Asserting the ROW rather than the body is
     // what makes that visible: a content-only test passes either way.
-    const rows = [card("t1", "pending", { title: "first" })];
+    const rows = [card("t1", "queued", { title: "first" })];
 
     const { unmount } = render(
       createElement(BoardColumns, {
@@ -388,7 +388,7 @@ describe("BoardColumns", () => {
       // rendering the whole envelope instead of the projection would show up
       // here too.
       const rows = Array.from({ length: 51 }, (_, i) =>
-        card(`t-${String(i).padStart(3, "0")}`, "pending", {
+        card(`t-${String(i).padStart(3, "0")}`, "queued", {
           title: `task ${i}`,
           claimedBy: "worker-9",
           lease: { expiresAt: "2026-01-01T00:00:00Z" },
@@ -400,7 +400,7 @@ describe("BoardColumns", () => {
       render(createElement(BoardColumns, { sessionId: "s1", boardRef: "b", client: { resources: source } }));
 
       await waitFor(() => expect(screen.getByText("task 50")).toBeTruthy());
-      expect(document.querySelectorAll('[data-column="pending"] [data-task-id]').length).toBe(51);
+      expect(document.querySelectorAll('[data-column="queued"] [data-task-id]').length).toBe(51);
       expect(source.listCollectionResources).toHaveBeenCalledTimes(2);
 
       // None of the withheld envelope fields ever reach the DOM — only what
@@ -411,7 +411,7 @@ describe("BoardColumns", () => {
   );
 
   it("errors rather than render a partial board when the cursor never runs out", async () => {
-    const source = endlessSource((n) => card(`t-${n}`, "pending", { title: `task ${n}` }));
+    const source = endlessSource((n) => card(`t-${n}`, "queued", { title: `task ${n}` }));
     render(createElement(BoardColumns, { sessionId: "s1", boardRef: "b", client: { resources: source } }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());

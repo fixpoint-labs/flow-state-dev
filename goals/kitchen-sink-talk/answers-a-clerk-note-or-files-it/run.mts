@@ -25,10 +25,14 @@
  * Controls: GOAL_CONTROL=no-landing  (must FAIL at answer, and nothing else)
  * Held-out: GOAL_SEAT=<another specialist>
  * Live:     GOAL_LIVE=1 with AI_GATEWAY_API_KEY
+ *
+ * Built on the goal DSL as one `.it`: the legs above are its tags, since they read one conversation in turn; each control must redden exactly its own.
+ * `--list` prints the controls.
  */
 import { randomUUID } from "node:crypto";
 import type { Page } from "playwright";
-import { loadFixture, runGoal } from "../../lib/index.mts";
+import { loadFixture } from "../../lib/index.mts";
+import { goal } from "../../lib/goal.mts";
 import {
   buildKitchenSink,
   coordinatorConversation,
@@ -60,7 +64,8 @@ interface Fixture {
 
 const fixture = loadFixture<Fixture>(import.meta.url);
 const SEAT = process.env.GOAL_SEAT ?? fixture.seat;
-const CONTROL = process.env.GOAL_CONTROL ?? "";
+/** The active control, set from the run's own before anything reads it. */
+let CONTROL = "";
 const LIVE = process.env.GOAL_LIVE === "1";
 const COORDINATOR = fixture.coordinator.id;
 /** The name the page draws the person's own lines under. */
@@ -72,9 +77,6 @@ const EXPECTED: Record<string, string[]> = {
   // back to the conversation.
   "no-landing": ["answer"],
 };
-if (CONTROL !== "" && EXPECTED[CONTROL] === undefined) {
-  throw new Error(`unknown GOAL_CONTROL "${CONTROL}"; known: ${Object.keys(EXPECTED).join(", ")}`);
-}
 if (!fixture.specialists.some((s) => s.id === SEAT)) {
   throw new Error(`GOAL_SEAT "${SEAT}" is not one of the specialists: ${fixture.specialists.map((s) => s.id).join(", ")}`);
 }
@@ -244,9 +246,17 @@ async function gradeRoster(page: Page, origin: string, failLeg: Fail, evidence: 
 
 // ---------------------------------------------------------------------------
 
-await runGoal(async (failures) => {
+const declared = goal("kitchen-sink-talk › it answers a clerk note or files it", { model: "n/a" });
+for (const [name, legs] of Object.entries(EXPECTED)) declared.control(name, { mustFail: legs });
+await declared.it("a clerk note is answered in the coordinator, or filed", async (ctx) => {
+  CONTROL = ctx.control;
   const evidence: string[] = [];
-  const fail: Fail = (leg, line) => failures.push(`[${leg}] ${line}`);
+  // How many failures this run recorded, so the answer leg can stop on the roster's.
+  let failed = 0;
+  const fail: Fail = (leg, line) => {
+    failed += 1;
+    ctx.fail(leg, line);
+  };
   const run = randomUUID().replace(/-/g, "").slice(0, 10);
 
   buildKitchenSink();
@@ -264,7 +274,7 @@ await runGoal(async (failures) => {
     await gradeRoster(page, origin, fail, evidence);
     // The answer leg posts to the coordinator the roster names. Without that
     // roster there is nothing to post to, so the verdict is the roster's.
-    if (failures.length > 0) return { failures, evidence: evidence.join("; ") };
+    if (failed > 0) return;
 
     // ---- answer: one post, one reload ----------------------------------------
     const answerToken = `answer-token-a${run}`;
@@ -315,15 +325,5 @@ await runGoal(async (failures) => {
   }
 
   // A control must redden each leg it names, and only those.
-  if (CONTROL !== "") {
-    const want = EXPECTED[CONTROL]!;
-    const legs = new Set(failures.map((f) => /^\[([^\]]+)\]/.exec(f)?.[1] ?? ""));
-    for (const leg of want) {
-      if (!legs.has(leg)) failures.push(`[control] GOAL_CONTROL=${CONTROL} left ${leg} green, so it cannot fail`);
-    }
-    for (const leg of legs) {
-      if (!want.includes(leg) && leg !== "control") failures.push(`[control] GOAL_CONTROL=${CONTROL} also reddened ${leg}`);
-    }
-  }
-  return { failures, evidence: evidence.join("; ") };
-});
+  ctx.evidence(evidence.join("; "));
+}).run();

@@ -1,7 +1,7 @@
 ---
 title: SKILL.md and skills options
 type: reference
-description: "Every SKILL.md frontmatter field, the folder and naming rules, the options of the skills library, capability and activator, and what decides that a skill matches."
+description: "Every SKILL.md frontmatter field, the folder and naming rules, the options of the skills library, mixin and activator, and what decides that a skill matches."
 ---
 
 # SKILL.md and skills options
@@ -67,7 +67,7 @@ When a skill activates, its body is added to the prompt inside `<active_skill na
 
 | Token | Becomes |
 | --- | --- |
-| `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` | `/workspace/<prefix>/<skill name>`, where `prefix` is the collection's `prefix`. That path exists only when a bash capability mounts the collection. |
+| `${SKILL_DIR}`, `${CLAUDE_SKILL_DIR}` | `/workspace/<prefix>/<skill name>`, where `prefix` is the collection's `prefix`. That path exists only when a bash mixin mounts the collection. |
 | `$ARGUMENTS` | The activation's input: the text after `/<name> ` for a slash, the `input` the model passed to the load tool, the input the classifier returned for a classifier match. Empty for a keyword or evaluator match, and for a skill in `active`. |
 | `$1` to `$9` | The whitespace-split words of that input. A missing word is empty. |
 
@@ -138,7 +138,7 @@ Seeding writes the bundled skills into a collection on its first use, once per c
 
 ## Library options
 
-`createSkillsLibrary(options?)` returns a capability named `skills`. Install it once with `uses: [skills]` and bind it to a generator with `skills.with({ ... })`.
+`createSkillsLibrary(options?)` returns a mixin named `skills`. Install it once with `uses: [skills]` and bind it to a generator with `skills.with({ ... })`.
 
 | Option | Type | Default | What it does |
 | --- | --- | --- | --- |

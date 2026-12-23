@@ -1,8 +1,8 @@
 /**
- * `sourceReadCapability`: a worker reads the source its app's workspace host
+ * `sourceReadMixin`: a worker reads the source its app's workspace host
  * runs on, with no coding run and no project. Its three tools read through
  * the host's run source and read view, name no project to the model, and the
- * capability installs no project resources. A refusal is a tool result.
+ * mixin installs no project resources. A refusal is a tool result.
  *
  * Real local workspace host over a real git checkout.
  */
@@ -10,11 +10,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveActivePresets } from "@flow-state-dev/core/capability";
+import { resolveActivePresets } from "@flow-state-dev/core/mixin";
 import { createTestContext } from "@flow-state-dev/testing";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { afterAll, describe, expect, it } from "vitest";
-import { sourceReadCapability } from "../src/source-read";
+import { sourceReadMixin } from "../src/source-read";
 
 const scratch = mkdtempSync(join(tmpdir(), "source-read-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -30,12 +30,12 @@ function checkout(): string {
   return repo;
 }
 
-describe("sourceReadCapability", () => {
+describe("sourceReadMixin", () => {
   const repo = checkout();
   const workspace = localWorkspaceHost({ root: join(scratch, "runs"), remotes: { allow: [] }, localRepositories: [repo], source: () => ({ kind: "repo", repo }) });
-  const capability = sourceReadCapability({ workspace });
+  const mixin = sourceReadMixin({ workspace });
   type Tool = { name: string; description?: string; config: { execute: (input: unknown, ctx: unknown) => unknown } };
-  const tools = (resolveActivePresets(capability.with({ read: true }))[0]?.preset.tools ?? []) as Tool[];
+  const tools = (resolveActivePresets(mixin.with({ read: true }))[0]?.preset.tools ?? []) as Tool[];
 
   it("offers three reads under its read preset, naming no project", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(["globSource", "grepSource", "readSource"]);
@@ -43,7 +43,7 @@ describe("sourceReadCapability", () => {
   });
 
   it("installs no project resources", () => {
-    const declared = Object.keys((capability as { resources?: Record<string, unknown> }).resources ?? {});
+    const declared = Object.keys((mixin as { resources?: Record<string, unknown> }).resources ?? {});
     expect(declared.filter((key) => /project/i.test(key))).toEqual([]);
   });
 
@@ -55,6 +55,6 @@ describe("sourceReadCapability", () => {
 
   it("is refused when it is built over a host with no read view", () => {
     const { readSource: _readSource, ...noReadView } = workspace;
-    expect(() => sourceReadCapability({ workspace: noReadView })).toThrow(/no read view/);
+    expect(() => sourceReadMixin({ workspace: noReadView })).toThrow(/no read view/);
   });
 });

@@ -30,7 +30,7 @@ import {
   incrementRequestCount,
   resolveThinkingStyle,
 } from "./steps";
-import { skillActivatorBlock } from "../shared/capabilities/features";
+import { skillActivatorBlock } from "../shared/mixins/features";
 import { thinkingStyleRouter } from "./thinking-styles";
 import { biasCheck } from "./bias-check";
 import { mem, analystPerspective } from "./cognition";
@@ -50,14 +50,14 @@ export const runSequencer = sequencer({
   // Off: the three default-on presets that carry generator surface (context,
   // the recall tool), which a sequencer refuses. A new one that does (`connect`
   // when relations are on) is refused here by name: turn it off too.
-  uses: [mem.capability.with({ digest: false, working: false, recall: false })],
+  uses: [mem.mixin.with({ digest: false, working: false, recall: false })],
 })
   .tap(pullRequestRecorder())
   .tap(applyRequestedMode)
   .tap(applyFeatures)
   // FIX-421: up-front skill router. Decides activeSkills before the
   // generator runs; results land on `session.state.activeSkills` for
-  // the skills capability's active-skill formatter to render.
+  // the skills mixin's active-skill formatter to render.
   .tap(skillActivatorBlock)
   .tap(resolveThinkingStyle)
   .step(thinkingStyleRouter)

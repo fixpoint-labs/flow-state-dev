@@ -20,7 +20,7 @@ order to it.
 
 | Issue | Route | Blocked by (hard) | Consumes | Delivers | Releases | Size |
 |---|---|---|---|---|---|---|
-| **FIX-1554** evaluator kind | spec → impl PR | — | The #1903 lab · the owner locks · FIX-1560's acceptance list ([D1](DECISIONS.md#d1)) | The kind, resolver, capability refusal, answer shape (ER-3), the `ai` floor bump, the five-kinds docs (ER-8), a changeset | Every other child | Medium to large: the kind reaches core, contracts, engine, testing and the DevTool |
+| **FIX-1554** evaluator kind | spec → impl PR | — | The #1903 lab · the owner locks · FIX-1560's acceptance list ([D1](DECISIONS.md#d1)) | The kind, resolver, mixin refusal, answer shape (ER-3), the `ai` floor bump, the five-kinds docs (ER-8), a changeset | Every other child | Medium to large: the kind reaches core, contracts, engine, testing and the DevTool |
 | **FIX-1560** direction | none, folded | — | — | Nothing separate; its acceptance is FIX-1554's spec | — | Close as duplicate |
 | **FIX-1558** `cascadingRouter` | spec → impl PR | FIX-1554 | The block · the answer shape | The utility beside the kind, fail-closed gates (ER-4), its own goal. Leg (c) is run in FIX-1556's assembled goal | FIX-1556 | Medium |
 | **FIX-1559** skill activator | spec → impl PR | FIX-1554 | The block · [D3](DECISIONS.md#d3) · [D4](DECISIONS.md#d4) | The optional evaluator slot on tier 3 (ER-5), its own goal. Leg (d) is run in FIX-1556's assembled goal | FIX-1556 · the inject shape FIX-1555 copies | Small |

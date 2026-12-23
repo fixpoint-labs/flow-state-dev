@@ -6,7 +6,7 @@
  * as a model would, with no model), and a GitHub service flow that routes
  * events. Two workers run on it: `eng.follower`, and `eng.watcher`, another
  * worker of the same user. Two scripted generators sit on it too: `chat` uses
- * the routines capability, `chat-plain` doesn't. The routines' providers are
+ * the routines mixin, `chat-plain` doesn't. The routines' providers are
  * the GitHub one, given to `hireWorkforce` as an app gives them.
  *
  * `route(event)` is what an ingestion does: it runs the service flow's routing
@@ -24,6 +24,8 @@ import { WORKER_MESSAGES_PATTERN } from "../src/messages/log-row";
 import { workerMessagesResources } from "../src/messages/message-log";
 import { messageReceivedEntry } from "../src/messages/message-received-entry";
 import { workerTaskEntry } from "../src/conversation-board/task-entry";
+import { filingTaskBoard, steerTurnEntry } from "../src";
+import { waitExternally } from "@flow-state-dev/orchestration/task-board";
 import {
   SUBSCRIPTION_CURSORS_PATTERN,
   SUBSCRIPTIONS_PATTERN,
@@ -34,7 +36,7 @@ import {
 } from "../src/subscriptions";
 import type { PullRequestFollower } from "@flow-state-dev/core/harness";
 import { defineSubscriptionServiceFlow, followPullRequest, internalServiceFlow, type InternalServiceFlow, type InternalTopics, type SubscriptionServiceOptions } from "../src/service-flows";
-import { createRoutinesCapability } from "../src/routines";
+import { createRoutinesMixin } from "../src/routines";
 import { workerRoutineVerbs } from "../src/routines/routines";
 import type { WorkerManifest } from "../src/manifest";
 import { workerConfigSchema } from "../src/worker-config";
@@ -177,8 +179,8 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
             return "";
           }
         });
-  // A worker's turn on a model: one with the routines capability, one without.
-  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesCapability(installation), ...(internal === undefined ? [] : [internal.capability])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
+  // A worker's turn on a model: one with the routines mixin, one without.
+  const chat = generator({ name: "follower-chat", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, uses: [createRoutinesMixin(installation), ...(internal === undefined ? [] : [internal.mixin])], user: (input) => input.message, itemVisibility: { client: true, history: true } });
   const chatPlain = generator({ name: "follower-chat-plain", model: "scripted/follower", prompt: "You keep routines for this user.", inputSchema: doorInput, user: (input) => input.message, itemVisibility: { client: true, history: true } });
   // A coding session's follower, as a host hands harness-manager one (FIX-2535 D2).
   const follower = followerOf?.(installation) ?? followPullRequest({ providers: [github], installation });
@@ -200,10 +202,18 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
         const number = Number(opened[1]);
         const url = `https://github.com/acme/api/pull/${number}`;
         // `[run-task:<id>]`: the run works that task, as harness-manager hands the follower a run's task.
-        const runTask = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        // `[run-task:own]`: the task this session works, as its state names it.
+        const named = /\[run-task:([^\]]+)\]/.exec(input.message)?.[1];
+        const runTask = named === "own" ? ((ctx.session.state as { taskId?: string }).taskId ?? undefined) : named;
         await follower(ctx as never, { host: "github.com", owner: "acme", name: "api", number, url, key: `github.com/acme/api/${number}`, state: "open" } as never, runTask === undefined ? undefined : { taskId: runTask });
       }
       if (input.message.includes("[hold]")) await hold;
+      // `[wait-pr]`: the task's turn ends waiting on a pull request, as a coding run's does.
+      if (input.message.includes("[wait-pr]")) {
+        const board = await filingTaskBoard(ctx as never);
+        const waited = await waitExternally(ctx as never, board!.tasks, { prompt: "Waiting for its pull request.", events: [{ event: "pull-request", key: "github.com/acme/api/413" }] });
+        if (!waited.ok) throw new Error(waited.reason);
+      }
       if (input.message.includes("[fail]")) throw new Error("the task failed");
       return "ok";
     }
@@ -239,10 +249,11 @@ function followerFlow(installation: WorkerInstallation, hold: Promise<void> | un
                   }
                 }
               })
-        })
+        }),
+        onTaskSteered: steerTurnEntry({ name: "follower-steer-turn", turn: door })
       }
     },
-    task: { actions: { work: workerTaskEntry({ name: "follower-task", turn: door }) } }
+    task: { actions: { onTaskReceived: workerTaskEntry({ name: "follower-task", turn: door }) } }
   });
 }
 
@@ -309,6 +320,7 @@ export function bootSubscriptionsHost(options: SubscriptionsHostOptions = {}) {
     coordinatorRoutines: options.coordinatorRoutines ?? true,
     flows: (installation) => ({ follower: { flow: followerFlow(installation, options.hold, options.isolatedFollower === true, internalOf(installation), relay, options.follower, keeper), roles: ["contributor"] }, ...(options.flows?.(installation) ?? {}) }),
     plainFlowsOf: (installation): Record<string, FlowInstance> => ({
+      ...(options.plainFlowsOf?.(installation) ?? {}),
       ...(internalOf(installation) === undefined ? {} : { "internal-service": internalOf(installation)!.flow }),
       "github-service":
         options.serviceFlow?.(installation) ??

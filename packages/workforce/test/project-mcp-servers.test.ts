@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { handler } from "@flow-state-dev/core";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import { z } from "zod";
-import { defineProjectBlocks, mcpCredentialsCapability, projectResourceStateSchema } from "../src/index";
+import { defineProjectBlocks, mcpCredentialsMixin, projectResourceStateSchema } from "@flow-state-dev/projects";
 import { bootProjectsHost, ORG, refusal } from "./projects-harness";
 
 const OFFERED = ["linear", "github"];
@@ -138,7 +138,7 @@ describe("a user's keys read by a client", () => {
     const holder = handler({
       name: "holds-keys",
       inputSchema: z.object({}),
-      uses: [mcpCredentialsCapability],
+      uses: [mcpCredentialsMixin],
       execute: async () => "held"
     });
     const h = await bootProjectsHost({ lab: () => ({ ...defineProjectBlocks().actions, holdKeys: { block: holder } }) });
@@ -190,45 +190,18 @@ describe("naming a project's checks", () => {
   });
 });
 
-describe("naming a project's screenshot commands", () => {
-  const shoot = { command: "pnpm --filter web screenshots", paths: ["web/src/**"] };
-
-  it("stores the commands a project is created with, and none when it names none", async () => {
+// BP-034: projects no longer name screenshot commands; a write naming them is refused, never dropped.
+describe("a project's screenshot commands", () => {
+  it("are refused on create, and no write sets them", async () => {
     const h = await boot();
-    const named = await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo", screenshots: [{ command: ` ${shoot.command} `, paths: [" web/src/** ", ""] }] });
-    const bare = await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "sandbox", title: "Sandbox" });
-    expect(named.project.screenshots).toEqual([shoot]);
-    expect(bare.project.screenshots).toEqual([]);
-  });
-
-  it("replaces the whole list for a member, and changes nothing else on the project", async () => {
-    const h = await boot();
-    await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo", members: ["bob"], checks: ["pnpm test"] });
-    const before = (await h.row("apollo"))!;
-    const set = await h.ok("bob", "lab", await h.lab("bob"), "setScreenshots", { project: apollo, screenshots: [shoot] });
-    expect(set.project).toEqual({ ...before, screenshots: [shoot] });
-  });
-
-  it("refuses a command a shell would read as more than one, or one no path runs, and writes nothing", async () => {
-    const h = await boot();
-    const lab = await h.lab("alice");
-    await h.ok("alice", "lab", lab, "createProject", { id: "apollo", title: "Apollo", screenshots: [shoot] });
-    for (const screenshots of [[{ command: "pnpm build && pnpm shots", paths: ["web/**"] }], [{ command: "pnpm shots", paths: [" "] }]]) {
-      const set = await h.act("alice", "lab", lab, "setScreenshots", { project: apollo, screenshots });
-      expect(refusal(set)).toContain("invalid-screenshot");
-    }
-    expect((await h.row("apollo"))!.screenshots).toEqual([shoot]);
-  });
-
-  it("refuses a non-member's change", async () => {
-    const h = await boot();
-    await h.ok("alice", "lab", await h.lab("alice"), "createProject", { id: "apollo", title: "Apollo" });
-    const set = await h.act("carol", "lab", await h.lab("carol"), "setScreenshots", { project: apollo, screenshots: [shoot] });
-    expect(refusal(set)).toContain("not-a-member");
-  });
-
-  it("names none on a row stored before the field existed", () => {
-    const { screenshots: _dropped, ...old } = projectResourceStateSchema.parse({ id: "apollo", title: "Apollo", ownerUserId: "alice" });
-    expect(projectResourceStateSchema.parse(old).screenshots).toEqual([]);
+    const named = await h.act("alice", "lab", await h.lab("alice"), "createProject", {
+      id: "apollo",
+      title: "Apollo",
+      screenshots: [{ command: "pnpm --filter web screenshots", paths: ["web/src/**"] }]
+    });
+    expect(refusal(named)).toMatch(/screenshots/);
+    expect(await h.row("apollo")).toBeUndefined();
+    const set = await h.call("POST", "alice", ["lab", await h.lab("alice"), "actions", "setScreenshots"], { userId: "alice", input: {} });
+    expect(set.status).toBeGreaterThanOrEqual(400);
   });
 });

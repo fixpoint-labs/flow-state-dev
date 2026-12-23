@@ -6,8 +6,8 @@
  * count.
  */
 import type { Task } from "./schema/task";
-import { externalHoldOf, hasOpenHold, openOwnHolds, steerPlacesTaken, type QuestionAnswer } from "./collection/holds";
-import { MAX_STEERS, type TaskSteer } from "./schema/steer";
+import { boardHoldOf, externalHoldOf, hasOpenHold, openOwnHolds, steerPlacesTaken, withoutBoardHolds, type QuestionAnswer } from "./collection/holds";
+import { hasSteer, MAX_JOINED_STEER_CHARS, MAX_STEERS, type TaskSteer } from "./schema/steer";
 
 /** What a sender hands the `steer` verb. */
 export interface SteerInput {
@@ -20,6 +20,13 @@ export interface SteerInput {
    * upgrade step run again) adds one. A fresh id when absent.
    */
   readonly key?: string;
+  // FIX-2994.
+  /**
+   * Words of a stream a service sends in pieces (a message per finished check): they
+   * join the task's last steer while no attempt has taken it and the same sender
+   * wrote it, and take no place of their own.
+   */
+  readonly joins?: true;
 }
 
 /** One steer as a worker is shown it: the words, who sent them, and the question they answer when they answer one. */
@@ -92,11 +99,14 @@ export function steersTakenIn(task: Pick<Task, "steers" | "attempts">, takenIn: 
  * Each open question keeps its answer's place under the cap, so a
  * own hold is always answerable: an ordinary steer is refused once the
  * steers and the open questions reach it.
- * A task running nothing while it waits on work it filed now waits on the
+ * A task waiting on work it filed (its `children` hold) is queued for the
  * steer instead: a turn is owed for it.
- * A running task's open external wait is answered by the steer, as
+ * A waiting task's open external wait is answered by the steer, as
  * a line answers it: the steer wakes the wait and the same attempt is owed its
  * turn, in this write. Its answer has its place kept, so the cap never refuses it.
+ * One sent to join ({@link SteerInput.joins}) adds to the task's last steer while it
+ * can: a place per check of a CI run would use up the cap, after which the task can't
+ * wait on its pull request again.
  */
 export function steerWrite(
   task: Task,
@@ -105,8 +115,16 @@ export function steerWrite(
   at: number
 ): { patch: Partial<Task> } | "unchanged" | "limit" {
   const steers = task.steers ?? [];
-  if (input.key !== undefined && steers.some((steer) => steer.id === input.key)) return "unchanged";
-  const wait = task.status === "in_progress" ? externalHoldOf(task) : undefined;
+  if (input.key !== undefined && hasSteer(steers, input.key)) return "unchanged";
+  const wait = task.status === "waiting" ? externalHoldOf(task) : undefined;
+  const children = boardHoldOf(task, "children") !== undefined;
+  const last = steers.at(-1);
+  if (wait === undefined && !children && input.joins === true && last?.from === input.from && last.by === input.by && last.takenBy === undefined) {
+    const message = `${last.message}\n\n${input.message}`;
+    if (message.length <= MAX_JOINED_STEER_CHARS) {
+      return { patch: { steers: [...steers.slice(0, -1), { ...last, message, joined: [...(last.joined ?? []), input.key ?? id] }] } };
+    }
+  }
   if (wait === undefined && steerPlacesTaken(task) >= MAX_STEERS) return "limit";
   const steer: TaskSteer = {
     id: input.key ?? id,
@@ -116,14 +134,13 @@ export function steerWrite(
     at,
     ...(wait !== undefined ? { answers: wait.id } : {}),
   };
-  return {
-    patch: {
-      steers: [...steers, steer],
-      // The turn owed for it is marked on the row, so the claim can take it when no wake does.
-      ...(task.status === "in_progress" && task.keptOpenBy === "filed" ? { keptOpenBy: "steer" as const, turnOwed: true as const } : {}),
-      ...(wait !== undefined ? { turnOwed: true as const } : {}),
-    },
-  };
+  const next = { ...task, steers: [...steers, steer] };
+  // The steer takes the place of what the turn was parked on: open children, or the wait it answers.
+  const holds = children ? withoutBoardHolds(task.holds, ["children"]) : task.holds;
+  if (!children && wait === undefined) return { patch: { steers: next.steers } };
+  // The turn owed for it is marked on the row, so the claim can take it when no wake does.
+  const owed = task.status === "waiting" && !hasOpenHold({ ...next, holds }) ? { status: "queued" as const, turnOwed: true as const } : {};
+  return { patch: { steers: next.steers, ...(children ? { holds } : {}), ...owed } };
 }
 
 /**

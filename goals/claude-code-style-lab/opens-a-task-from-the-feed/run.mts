@@ -10,6 +10,10 @@
  * to start a task, for the line that started it. Every signal reads the page
  * and compares it with the board's rows (`listTasks`); the page is only clicked.
  *
+ * Leg 1 and leg 2 run in one goal-DSL leg; its tags are bare
+ * (`opens-from-result`, `row-marked`, `dot-is-live`, `opens-from-start-line`,
+ * `page-errors`, `lab`).
+ *
  * Controls (`GOAL_CONTROL=<name>`, same command). Each plants its change in
  * the lab's source for the run, rebuilds the pages, and puts both back:
  *   - `no-feed-open`: the open the main thread hands its lines does nothing. Must FAIL
@@ -22,12 +26,12 @@
 import { join } from "node:path";
 import { createClient } from "@flow-state-dev/client";
 import type { Locator, Page } from "playwright";
-import { goalTmpDir, loadFixture, runGoal, stopProcessGroup, type Tell } from "../../lib/index.mts";
+import { loadFixture, stopProcessGroup } from "../../lib/index.mts";
+import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { boardOf, buildPages, LAB, labCheckout, makeRepository, openSessionOn, plant, startLab, until, type Plant } from "../lab.mts";
 
 const fixture = loadFixture<{ project: string; modelProject: string; finishedGoal: string; cancelledGoal: string; ask: string }>(import.meta.url);
-const CONTROL = process.env.GOAL_CONTROL ?? "";
 const USER = "u_goal";
 /** How long a line or a dot has to show what the board's row reads. */
 const PAGE_BOUND_MS = 15_000;
@@ -49,16 +53,25 @@ const PLANTS: Record<string, Plant[]> = {
 /** The model credentials leg 1's server is kept from: no model turn runs there. */
 const NO_MODEL = { AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "" };
 
-await runGoal(async (failures, tell) => {
-  const labBefore = labCheckout();
-  const unplant = plant(PLANTS, CONTROL);
-  const scratch = goalTmpDir("claude-code-style-feed-open");
-  const notes: string[] = [];
-  let lab: Awaited<ReturnType<typeof startLab>> | undefined;
-  let browser: Awaited<ReturnType<typeof launchChromium>> | undefined;
-  try {
+await goal("claude-code-style-lab › it opens a task from the feed", { model: "the lab's default (leg 2)" })
+  .control("no-feed-open", { mustFail: ["opens-from-result", "row-marked", "opens-from-start-line"] })
+  .control("frozen-dot", { mustFail: ["dot-is-live"] })
+  .control("done-shut", { mustFail: ["row-marked"] })
+  .it("a line that names a task opens it in one press, shows its status now, and marks it in the pane", async (ctx) => {
+    const { control, scratch, defer, check, fail, over, evidence } = ctx;
+    const labBefore = labCheckout();
+    defer(() => check("lab", labCheckout() === labBefore, "the lab's own checkout changed"));
+    const unplant = plant(PLANTS, control);
+    defer(() => {
+      unplant();
+      if (control !== "") buildPages();
+    });
+    const notes: string[] = [];
+    let lab: Awaited<ReturnType<typeof startLab>> | undefined;
+    defer(() => lab !== undefined && stopProcessGroup(lab.child));
     buildPages();
-    browser = await launchChromium();
+    const browser = await launchChromium();
+    defer(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1500, height: 950 } });
     page.setDefaultTimeout(30_000);
     const pageErrors: string[] = [];
@@ -92,8 +105,8 @@ await runGoal(async (failures, tell) => {
     const pane = page.getByRole("complementary", { name: "Background tasks" });
     const resultLine = (id: string) => thread.locator(`[data-entry="result"][data-task-id="${id}"]`);
     const lines = await until(async () => ((await resultLine(finished).count()) > 0 && (await resultLine(cancelled).count()) > 0 ? true : undefined), 60_000);
-    tell.over("leg 1 · the two tasks' result lines", lines === undefined ? [] : [finished, cancelled]);
-    if (lines === undefined) return { failures, evidence: "" };
+    over("leg 1 · the two tasks' result lines", lines === undefined ? [] : [finished, cancelled]);
+    if (lines === undefined) return;
     const sheetOf = (title: string) => page.getByRole("dialog", { name: `Work: ${title}` });
     const shows = (locator: Locator, ms = 5_000) => locator.waitFor({ timeout: ms }).then(() => true, () => false);
     const closeSheet = async () => {
@@ -103,21 +116,21 @@ await runGoal(async (failures, tell) => {
 
     // ── opens-from-result: the finished task's line opens its sheet, and the address names it.
     const finishedOpen = resultLine(finished).getByRole("button", { name: "Open task" });
-    if ((await finishedOpen.count()) === 0) failures.push("opens-from-result: the finished task's result line has no Open task");
+    if ((await finishedOpen.count()) === 0) fail("opens-from-result", "the finished task's result line has no Open task");
     else {
       await finishedOpen.click();
       const opened = await shows(sheetOf(finishedTitle));
       const named = new URL(page.url()).searchParams.get("task");
-      if (!opened) failures.push(`opens-from-result: Open task on the finished line opened no dialog "Work: ${finishedTitle}"`);
-      else if (named !== finished) failures.push(`opens-from-result: the sheet opened, but the address names task ${named}, not ${finished}`);
+      if (!opened) fail("opens-from-result", `Open task on the finished line opened no dialog "Work: ${finishedTitle}"`);
+      else if (named !== finished) fail("opens-from-result", `the sheet opened, but the address names task ${named}, not ${finished}`);
       else notes.push(`opens-from-result: "Work: ${finishedTitle}", address task=${named}`);
 
       // ── row-marked: the same task's row in the pane is shown and marked (it sits in Done).
-      const row = pane.locator(`[data-task-status="completed"]`).filter({ hasText: finishedTitle });
+      const row = pane.locator(`[data-task-status="done"]`).filter({ hasText: finishedTitle });
       const marked = await until(async () => ((await row.isVisible()) && (await row.getAttribute("aria-expanded")) === "true" ? true : undefined), 5_000, 250);
       if (marked === undefined) {
         const why = (await row.count()) === 0 ? "isn't in the pane" : `is ${(await row.isVisible()) ? "shown" : "hidden"}, aria-expanded=${await row.getAttribute("aria-expanded")}`;
-        failures.push(`row-marked: the finished task's row in the pane ${why}`);
+        fail("row-marked", `the finished task's row in the pane ${why}`);
       } else notes.push("row-marked: the row in Done is shown, aria-expanded=true");
     }
     await closeSheet();
@@ -134,7 +147,7 @@ await runGoal(async (failures, tell) => {
     await sheetOf(cancelledTitle).getByTestId("task-action-retry").click();
     const again = await until(async () => {
       const status = (await board.row(session, cancelled))?.status;
-      return status === "pending" || status === "in_progress" ? status : undefined;
+      return status === "queued" || status === "running" || status === "waiting" ? status : undefined;
     }, PAGE_BOUND_MS);
     if (again === undefined) throw new Error(`setup: Retry never ran the cancelled task again: ${JSON.stringify(await board.row(session, cancelled))}`);
     await closeSheet();
@@ -146,8 +159,8 @@ await runGoal(async (failures, tell) => {
       last = { dot, status, words };
       return dot === LABEL[status] && status !== "cancelled" ? last : undefined;
     }, PAGE_BOUND_MS);
-    if (live === undefined) failures.push(`dot-is-live: the cancelled line's dot reads "${last.dot}" while the board's row is ${last.status}`);
-    else if (!/· cancelled/.test(live.value.words)) failures.push(`dot-is-live: the line's words no longer say what it reported: ${JSON.stringify(live.value.words)}`);
+    if (live === undefined) fail("dot-is-live", `the cancelled line's dot reads "${last.dot}" while the board's row is ${last.status}`);
+    else if (!/· cancelled/.test(live.value.words)) fail("dot-is-live", `the line's words no longer say what it reported: ${JSON.stringify(live.value.words)}`);
     else notes.push(`dot-is-live: dot "${live.value.dot}" for row ${live.value.status} after ${live.afterMs} ms; words ${JSON.stringify(live.value.words.trim())}`);
 
     stopProcessGroup(lab.child);
@@ -167,34 +180,28 @@ await runGoal(async (failures, tell) => {
     const box = page.getByRole("textbox", { name: "Message the main session" });
     await box.fill(fixture.ask);
     await box.press("Enter");
-    await legStartLine(page, modelSession, board, failures, tell, notes);
+    await legStartLine(page, modelSession, board, ctx, notes);
 
-    if (pageErrors.length > 0) failures.push(`page errors: ${pageErrors.join(" | ")}`);
-    return { failures, evidence: notes.join("; ") };
-  } finally {
-    await browser?.close();
-    if (lab !== undefined) stopProcessGroup(lab.child);
-    unplant();
-    if (CONTROL !== "") buildPages();
-    if (labCheckout() !== labBefore) failures.push("the lab's own checkout changed");
-  }
-});
+    check("page-errors", pageErrors.length === 0, pageErrors.join(" | "));
+    evidence(notes.join("; "));
+  })
+  .run();
 
 /** opens-from-start-line: the line that started the task has Open task, which opens that task's sheet, and its dot is the row's status. */
-async function legStartLine(page: Page, session: string, board: ReturnType<typeof boardOf>, failures: string[], tell: Tell, notes: string[]) {
+async function legStartLine(page: Page, session: string, board: ReturnType<typeof boardOf>, { fail, over }: Pick<LegContext, "fail" | "over">, notes: string[]) {
   const thread = page.getByRole("main", { name: "Main thread" });
   // The line a task's filing wrote, where the call that filed it was.
   const step = thread.locator('[data-entry="task"] [data-task-id]');
   const found = await until(async () => ((await step.count()) > 0 ? true : undefined), MODEL_BOUND_MS, 2_000);
   const rows = await board.rows(session);
-  tell.over("leg 2 · the board's rows", rows);
-  tell.over("leg 2 · a line that started a task", found === undefined ? [] : [true]);
+  over("leg 2 · the board's rows", rows);
+  over("leg 2 · a line that started a task", found === undefined ? [] : [true]);
   if (found === undefined) return;
   const line = step.first();
   const id = (await line.getAttribute("data-task-id")) ?? "";
   const row = (await board.rows(session)).find((t) => t.id === id);
   if (row === undefined) {
-    failures.push(`opens-from-start-line: the start line names task ${id}, which listTasks doesn't list`);
+    fail("opens-from-start-line", `the start line names task ${id}, which listTasks doesn't list`);
     return;
   }
   let last = { dot: "", status: "" };
@@ -204,9 +211,9 @@ async function legStartLine(page: Page, session: string, board: ReturnType<typeo
     last = { dot, status };
     return dot === LABEL[status] ? last : undefined;
   }, PAGE_BOUND_MS);
-  if (agrees === undefined) failures.push(`opens-from-start-line: the start line's dot reads "${last.dot}" while the board's row is ${last.status}`);
+  if (agrees === undefined) fail("opens-from-start-line", `the start line's dot reads "${last.dot}" while the board's row is ${last.status}`);
   await line.getByRole("button", { name: "Open task" }).click();
   const opened = await page.getByRole("dialog", { name: `Work: ${row.title}` }).waitFor({ timeout: 5_000 }).then(() => true, () => false);
-  if (!opened) failures.push(`opens-from-start-line: Open task on the start line opened no dialog "Work: ${row.title}"`);
+  if (!opened) fail("opens-from-start-line", `Open task on the start line opened no dialog "Work: ${row.title}"`);
   else if (agrees !== undefined) notes.push(`opens-from-start-line: "Work: ${row.title}" (task ${id}); dot "${agrees.value.dot}" for row ${agrees.value.status}`);
 }

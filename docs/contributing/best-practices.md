@@ -91,7 +91,7 @@ Update policy:
 - Date: 2026-05-19 (rule inverted 2026-09-01)
 - Scope: Universal — every PR decides, and for most the answer is no.
 - Rule:
-  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a capability, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
+  - **A changeset is not required by default.** Write one only when somebody who has installed a published package needs to know: a change to public API, a mixin, block, CLI command, hook, env var, or config key they call, or to behavior they can observe from outside the package.
   - **Private packages never get one** — `labs/*`, `examples/*`, `apps/*`, `packages/ui`, `packages/integration-tests`, `plugins/*`, `integrations/*/*`, `goals`. They do not publish, so they have no downstream consumer. `.changeset/config.json` sets `privatePackages: { version: false }`, which keeps them out of the picker and out of `pnpm version-packages`; hand-writing a fragment that names one fails the whole release run.
   - **Skipping needs no ceremony.** State "no changeset needed" in the PR description if a reviewer might wonder. `pnpm changeset --empty` is a convenience for `changeset-bot`, not an obligation, and CI does not gate on the bot.
   - **Every non-empty fragment names its Linear issue** (e.g. `FIX-123`) in the body. The issue links to retained design history where a spec exists (BP-037), so release notes remain traceable without embedding design rationale. Enforced by `scripts/validate-changeset-refs.mjs`: an added fragment must cite the PR's own issue (from its branch or title); an edited one must cite some issue.

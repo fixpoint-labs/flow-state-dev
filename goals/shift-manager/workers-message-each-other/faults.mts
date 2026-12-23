@@ -32,7 +32,7 @@ export const FAULTS: Record<FaultName, { does: string; patches: ModulePatch[] }>
     patches: [
       {
         module: SEND,
-        from: String.raw`const ref = await log\.getOrCreate\(id, row\);`,
+        from: String.raw`const ref = await messageLogOf\(ctx\)\.getOrCreate\(id, row\);`,
         to: `$& if (row.from === "herald") { ${log("exit-after-row", "{ id, request: ctx.request.identity.id, session: ctx.session.identity.id }")} process.exit(1); }`,
       },
     ],
@@ -42,7 +42,7 @@ export const FAULTS: Record<FaultName, { does: string; patches: ModulePatch[] }>
     patches: [
       {
         module: SEND,
-        from: String.raw`outcome = await dispatchMessage\(ctx, row, from(?:, row\.call === true)?\);`,
+        from: String.raw`outcome = await dispatchMessage\(ctx, row, from(?:, row\.deadlineAt !== undefined)?\);`,
         to: `if (row.from === "herald") { ${log("fast-path-throws", "{ id: row.id, request: ctx.request.identity.id }")} throw new Error("goal fault: the send's own dispatch threw"); } $&`,
       },
     ],

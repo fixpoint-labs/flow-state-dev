@@ -20,10 +20,10 @@ import { join } from "node:path";
 import { setTimeout as sleepFor } from "node:timers/promises";
 import {
   SuspensionTimeoutError,
-  defineCapability,
+  defineMixin,
   handler,
   sequencer,
-  type DefinedCapability,
+  type DefinedMixin,
   type PresetDef,
   type UsesSlot,
 } from "@flow-state-dev/core";
@@ -60,6 +60,7 @@ import {
   showTakenSteers,
   STEERED_WHILE_RUNNING,
   answerOf,
+  attemptOpen,
   hasFrozenLedgerAssignee,
   isOwnHold,
   MAX_STEERS,
@@ -68,6 +69,9 @@ import {
   steersTakenIn,
   taskClaimTicketSchema,
   untakenSteers,
+  progressNoteOf,
+  throttledNotes,
+  type ProgressNotes,
   type ShownSteer,
 } from "@flow-state-dev/orchestration/internal";
 import { TaskEndsForGoodError, cancelFromTurn, currentWorkerClaim, taskWorkerInputSchema, waitExternally } from "@flow-state-dev/orchestration/task-board";
@@ -161,7 +165,6 @@ import { effectiveCut, headCommit, readRunCommits, readRunDiff, runCommitEntrySc
 import { commandCheckResultSchema, commandChecksSummary, readVerdict, type CommandCheckResult } from "./command-check";
 import { discardScreenshots, screenshotCaptureSchema, type ScreenshotCapture } from "./screenshots";
 import type { ReviewDetail, ReviewPullRequest, ReviewWorkPullRequest } from "./review-detail";
-import { progressNoteOf, throttledNotes, type ProgressNotes } from "./progress-note";
 import { keepReport } from "./run-report";
 import {
   MAX_APPROVAL_STEPS,
@@ -205,7 +208,7 @@ import {
   refreshCheckout,
   refuseUnusablePlace,
   releaseCheckout,
-  runBoardSegment,
+  runTaskBoardSegment,
   runIdentityKey,
   runName,
   taskIssueSegment,
@@ -414,6 +417,9 @@ export interface ManagerOptions {
    * default. `accepted` completes the task; `revise` goes on in the same coding
    * session and comes back. At the host's deadline the task completes with
    * `review: "deadline"`, never read as accepted. Needs durable execution.
+   *
+   * With `awaitPullRequests`, a run whose commits are all on its task's open
+   * pull request is not asked about: the task waits for that pull request.
    */
   reviewChanges?: boolean;
   /**
@@ -518,7 +524,7 @@ export interface ManagerOptions {
    */
   stopsOnAbort?: boolean;
   /**
-   * Capabilities installed on the blocks a mode's hooks run inside. One
+   * Mixins installed on the blocks a mode's hooks run inside. One
    * claiming `runs`, the usage record or the board's accessor is refused at
    * construction.
    */
@@ -665,7 +671,7 @@ const EMPTY_APPROVALS = managerApprovalSchema.parse({});
 const managerStateSchema = z.object({
   /** The board this run's task was claimed on, when read from the claim; every board read and write goes through it. */
   claim: stateClaimSchema.nullable().default(null),
-  /** The board segment of the run's identity (`runBoardSegment`). */
+  /** The board segment of the run's identity (`runTaskBoardSegment`). */
   epic: z.string().nullable().default(null),
   issue: z.string().nullable().default(null),
   /** The tracker issue the task names (`ModeRunContext.trackerIssue`); `null` for none. */
@@ -1169,12 +1175,12 @@ export function resolveOwnership(options: {
 }
 
 /**
- * Every collection the manager and its phase read, as one capability.
+ * Every collection the manager and its phase read, as one mixin.
  * **The widened return type is load-bearing**: inferred, it would narrow
  * `ctx.resources` on every block that lists it.
  */
-function createManagerCapability(options: {
-  /** The capability's name: the fixed board's id, or the manager's name when it has none. */
+function createManagerMixin(options: {
+  /** The mixin's name: the fixed board's id, or the manager's name when it has none. */
   name: string;
   /** What the follower writes, declared beside the run's own collections. */
   followerResources?: Readonly<Record<string, DeclaredResourceEntry>>;
@@ -1184,7 +1190,7 @@ function createManagerCapability(options: {
   boardCollectionId: string | undefined;
   /** The fixed board's ledger declaration — the same object the board itself registers. */
   boardCollection: DefinedTaskCollection | undefined;
-}): DefinedCapability<
+}): DefinedMixin<
   string,
   Record<string, never>,
   never,
@@ -1193,7 +1199,7 @@ function createManagerCapability(options: {
   Record<string, DeclaredResourceEntry>
 > {
   const { boardCollectionId, boardCollection } = options;
-  return defineCapability({
+  return defineMixin({
     name: `harness-manager:${options.name}`,
     resources: {
       [RUNS]: runRecordCollection,
@@ -1321,11 +1327,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ...(options.ownership !== undefined ? { ownership: options.ownership } : {}),
   });
 
-  // **A capability may not claim the manager's accessors**: its writes would land
+  // **A mixin may not claim the manager's accessors**: its writes would land
   // where no reader looks, or the fence would read unrelated rows.
   const RESERVED_ACCESSORS = new Set([RUNS, HARNESS_USAGE, ...(boardCollectionId !== undefined ? [boardCollectionId] : [])]);
 
-  /** Refuse a capability set that claims one of the manager's accessors. */
+  /** Refuse a mixin set that claims one of the manager's accessors. */
   const assertClaimsNothingReserved = (
     entries: readonly unknown[],
     when: string,
@@ -1341,7 +1347,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     ].filter((key) => RESERVED_ACCESSORS.has(key));
     if (claimed.length === 0) return;
     throw new Error(
-      `[harness-manager] a capability on \`uses\` declares collection(s) ` +
+      `[harness-manager] a mixin on \`uses\` declares collection(s) ` +
         `${claimed.map((k) => `"${k}"`).join(", ")}, which the manager owns (${when}) — ` +
         `"${RUNS}" is the run record, "${HARNESS_USAGE}" is the usage record` +
         (boardCollectionId !== undefined
@@ -1368,7 +1374,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       : entry,
   ) as typeof hostUses;
 
-  const managerCapability = createManagerCapability({
+  const managerMixin = createManagerMixin({
     name: boardCollectionId ?? `${name}:by-claim`,
     boardCollectionId,
     boardCollection,
@@ -1427,7 +1433,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   ): Promise<{ steers: ShownSteer[]; taken: TaskSteer[] } | null> => {
     const board = await runBoard(ctx);
     const row = await committedRow(ctx);
-    if (row === undefined || row.status !== "in_progress") return { steers: [], taken: [] };
+    if (row === undefined || !attemptOpen(row)) return { steers: [], taken: [] };
     let taken: readonly string[] = [];
     if (board.takeSteers !== undefined && untakenSteers(row).length > 0) {
       // This run's claim, never one minted from the row: a later turn's steers are its own.
@@ -1714,7 +1720,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
     // The host's too: the workspace's run source is asked here.
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (input, ctx) => {
       // **Which board, from the claim, checked against the row first**: the row
       // is the authority, and must be this task, attempt and incarnation, still
@@ -1734,13 +1740,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const row = board.get(input.taskId);
         const sameIncarnation =
           claim.incarnationId === null || row?.incarnationId === undefined || row.incarnationId === claim.incarnationId;
-        if (row === undefined || row.attempts !== input.attempts || row.status !== "in_progress" || !sameIncarnation) {
+        if (row === undefined || row.attempts !== input.attempts || !attemptOpen(row) || !sameIncarnation) {
           throw new HarnessAttemptSuperseded("the run was opened (its claim names no live task of this attempt)");
         }
         claim = { ...claim, incarnationId: claim.incarnationId ?? row.incarnationId ?? null };
         assertDerivedIdentity("the claim's ledger id", claim.collectionId);
       }
-      const epic = claim === null ? boardCollectionId! : runBoardSegment(claim.collectionId, claim.session ?? undefined);
+      const epic = claim === null ? boardCollectionId! : runTaskBoardSegment(claim.collectionId, claim.session ?? undefined);
       // On state first, so a refusal settles under this attempt's own claim.
       await ctx.sequencer!.patchState({
         claim,
@@ -1762,11 +1768,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const segment = payload?.phase ?? mode.name;
       // **A follow-up continues its root's run**: same checkout, branch, record
       // and coding session.
+      // A durable board reads a finished root by id.
+      const followed = board.get(input.taskId)?.followUpOf;
+      if (followed !== undefined) await board.load?.([followed]);
       const rootOf = (id: string) => followUpRootId({ id, followUpOf: board.get(id)?.followUpOf }, (other) => board.get(other));
       const rootId = rootOf(input.taskId);
       // **One task of a chain runs at a time.** The claim order normally keeps
       // the others waiting; this is the backstop for a board wired without it.
-      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "in_progress", input: input.input }, board.list());
+      const running = chainTaskRunning(board.get(input.taskId) ?? { id: input.taskId, status: "running", input: input.input }, board.list());
       if (running !== undefined) {
         throw new HarnessAttemptFailed(
           `[harness-manager] task ${input.taskId} continues the run of ${rootId}, and ${running.id} is still running ` +
@@ -2042,7 +2051,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: taskWorkerInputSchema,
     outputSchema: harnessRunInputSchema,
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (input, ctx): Promise<HarnessRunInput> => {
       const state = managerState(ctx.sequencer?.state);
       // First, so a retried task never shows its last attempt's note while this one provisions.
@@ -2156,10 +2165,13 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         (
           await takeSteersFor(ctx, `brief:${ctx.request.identity.id}`, ctx.request.identity.id, (row) => {
             const mine = (row.steers ?? []).filter((steer) => steer.takenBy === row.attempts && !isAnswer(row, steer));
-            // What woke this turn's pull-request wait is news on the pull request, under its own lead.
-            const woke = (steer: TaskSteer) => state.wake !== null && steer.answers === state.wake;
-            news = mine.filter(woke).map((steer) => shownSteer(row, steer));
-            return mine.filter((steer) => !woke(steer));
+            // What woke this turn's pull-request wait is news on the pull request, under its own lead. When a service
+            // woke it, so is what services sent after that: shown apart, a newer result would read as the older one.
+            const wokeAt = state.wake === null ? -1 : mine.findIndex((steer) => steer.answers === state.wake);
+            const isNews = (steer: TaskSteer, at: number) =>
+              wokeAt >= 0 && (at === wokeAt || (at > wokeAt && steer.from === "service" && mine[wokeAt]!.from === "service"));
+            news = mine.filter(isNews).map((steer) => shownSteer(row, steer));
+            return mine.filter((steer, at) => !isNews(steer, at));
           })
         )?.steers ?? [];
       const restored = heldPromptSection(place, state.held);
@@ -2229,7 +2241,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     }),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability, ...(guardedUses ?? [])],
+    uses: [managerMixin, ...(guardedUses ?? [])],
     execute: async (handle, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const identity = identityOf(ctx, state);
@@ -2364,7 +2376,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         const rowNow = await committedRow(ctx);
         if (
           rowNow === undefined ||
-          rowNow.status !== "in_progress" ||
+          !attemptOpen(rowNow) ||
           rowNow.attempts !== identity.attempt ||
           (state.ticket != null && (rowNow.turn ?? 0) !== state.ticket.turn) ||
           // A task deleted and filed again under the same id can be on the same attempt and turn.
@@ -2470,7 +2482,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.never(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (error: unknown, ctx): Promise<never> => {
       // A failed attempt's owed lines go with it: the next attempt's brief carries every steer.
       owedLines.delete(ctx.request.identity.id);
@@ -2797,7 +2809,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: harnessManagerInputSchema,
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       if (!awaitPullRequests) return;
       const row = await committedRow(ctx);
@@ -2882,7 +2894,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.null(),
     outputSchema: managerOutputSchema,
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
       const decision = state.decided!;
@@ -2924,7 +2936,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
    *
    * A branch with a pull request this task opened is not asked about: its
    * commits are pushed there, where a person reviews them. A failed push asks
-   * the person, offering that pull request alone.
+   * the person, offering that pull request alone. With `awaitPullRequests`,
+   * nor is one whose commits the run already pushed to the open pull request
+   * the task waits on.
    *
    * - **accepted**: completes the task. A `land` first lands it through the
    *   host (`pull-request` or `merge`), recorded on the output's `landed`; a
@@ -2956,7 +2970,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.null(),
     outputSchema: z.null(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     hooks: { blockCompleted: [discardRoundScreenshots], blockErrored: [discardRoundScreenshots] },
     execute: async (_input, ctx) => {
       const state = managerState(ctx.sequencer?.state);
@@ -3014,6 +3028,22 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // Not knowing is not "none": the feed says so, and the person is asked as without one.
       if (probed.unread !== null) {
         ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
+      }
+      // The task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
+      const readRecorded = () =>
+        readRunRecord(ctx, state.topic!)
+          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
+          .catch((): TaskPullRequest[] => []);
+      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
+      // **Work already on the task's open pull request is reviewed there**: the run pushed it itself, so an
+      // accept would land nothing, and the settle waits for that pull request to merge or close. Only one the
+      // settle waits on (recorded, with `awaitPullRequests`), never over a landing a person already accepted.
+      if (awaitPullRequests && state.landing == null && probed.notOurs?.tip === "pushed") {
+        const key = reviewedPullRequest(probed.notOurs)?.key;
+        if (recorded.some((pr) => pr.key === key)) {
+          await reviewed(null);
+          return null;
+        }
       }
       // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
       if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
@@ -3106,12 +3136,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
       // Whether an end of the review already read its pull request still open.
       let releasedOpen = false;
-      // The task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
-      const readRecorded = () =>
-        readRunRecord(ctx, state.topic!)
-          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-          .catch((): TaskPullRequest[] => []);
-      const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
       // Pull requests read closed without merging since the review was first asked: no longer named.
       const closedSince = new Set<string>();
       // As an accept onto a pull request closed since it was named: asked again without it, with every way to land the work.
@@ -3396,7 +3420,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   > => {
     const read = async () => {
       const committed = await committedRow(ctx);
-      if (committed === undefined || committed.status !== "in_progress" || committed.attempts !== state.attempt) return null;
+      if (committed === undefined || !attemptOpen(committed) || committed.attempts !== state.attempt) return null;
       const cwd = state.workspacePath;
       let reads: PullRequestRead[] = [];
       if (prs.length > 0) {
@@ -3586,7 +3610,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (!live()) return;
         const ours =
           row !== undefined &&
-          row.status === "in_progress" &&
+          attemptOpen(row) &&
           row.attempts === state.attempt &&
           // This turn's own row: a later turn of the attempt is another run's.
           (state.ticket == null || (row.turn ?? 0) === state.ticket.turn);
@@ -3799,7 +3823,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     // since takes no more steps from this request.
     const ours =
       row !== undefined &&
-      row.status === "in_progress" &&
+      attemptOpen(row) &&
       row.attempts === state.attempt &&
       // A later turn of the attempt claimed since is another run's.
       (state.ticket == null || (row.turn ?? 0) === state.ticket.turn);
@@ -3876,7 +3900,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (!approveTools) return value;
       const requestId = ctx.request.identity.id;
@@ -3921,7 +3945,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       // The turn's handle, when it ended with one; a stop for a steer or an approval carries none.
       const handle = (value ?? {}) as { status?: unknown; outcome?: string | null; finalMessage?: string | null };
@@ -3950,7 +3974,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (!approveTools) return value;
       let state = managerState(ctx.sequencer?.state);
@@ -3998,7 +4022,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       // An answered approval already resumes the session: its step goes round as it is.
       if ((value as { again?: unknown } | null)?.again === true) return value;
@@ -4021,7 +4045,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.unknown(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (value: unknown, ctx) => {
       if (managerState(ctx.sequencer?.state).decided?.settle !== "complete") return value;
       return (await stepForSteer(ctx, false, true)) ?? value;
@@ -4052,7 +4076,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     inputSchema: z.unknown(),
     outputSchema: z.void(),
     sequencerStateSchema: managerStateSchema,
-    uses: [managerCapability],
+    uses: [managerMixin],
     execute: async (_input, ctx) => {
       if (replies === undefined) return;
       const state = managerState(ctx.sequencer?.state);

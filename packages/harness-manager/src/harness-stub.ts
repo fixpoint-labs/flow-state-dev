@@ -22,7 +22,7 @@ import {
   reportHarnessEvent,
   reportHarnessSpend,
 } from "@flow-state-dev/core/harness";
-import type { CapabilityRef } from "@flow-state-dev/core";
+import type { MixinRef } from "@flow-state-dev/core";
 import type {
   HarnessAccess,
   HarnessBlock,
@@ -121,11 +121,11 @@ export interface HarnessStubOptions {
    */
   stepEveryMs?: number;
   /**
-   * The capabilities `mcpTools.named` reads through, held only when the slot
-   * is handed `mcpTools`: workforce's `projectWorkspaceCapability`, for its
-   * `projectMcpTools`.
+   * The mixins `mcpTools.named` reads through, held only when the slot
+   * is handed `mcpTools`: `projectWorkspaceMixin(lookup)` from
+   * `@flow-state-dev/projects`, for its `projectMcpTools`.
    */
-  mcpUses?: readonly CapabilityRef[];
+  mcpUses?: readonly MixinRef[];
   /**
    * Tool calls the run makes after its `steps` and before `duringRun` (see
    * {@link StubToolCall}). Given, the stub declares `stopsOnAbort`: a held
