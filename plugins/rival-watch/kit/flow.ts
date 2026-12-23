@@ -34,10 +34,12 @@ const read = generator({
 const noReading = handler({ name: "noReading", inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
 const keep = handler({
   name: "keep",
-  inputSchema: z.object({ one, said: readingSchema.nullable() }),
+  inputSchema: readingSchema.nullable(),
   outputSchema: z.object({ ok: z.boolean() }),
+  parentInputSchema: one,
   resources,
-  execute: async ({ one: { id }, said }, ctx) => {
+  execute: async (said, ctx) => {
+    const { id } = ctx.parent!.input;
     const reading = said === null || said.headline.trim() === "" ? null : fitted(said);
     const { refused } = await change(ctx, { do: "reading", id, reading });
     return { ok: reading !== null && refused === undefined };
@@ -45,7 +47,7 @@ const keep = handler({
 });
 /** One change put to the model. When that fails the change still shows, in the page's own words. */
 const readOne = sequencer({ name: "readOne", inputSchema: one })
-  .parallel({ one: handler({ name: "one", inputSchema: one, outputSchema: one, execute: (input) => ({ ...input }) }), said: read.rescue([{ block: noReading }]) })
+  .step(read.rescue([{ block: noReading }]))
   .step(keep);
 
 // --- Checking the pages ------------------------------------------------------------------------
@@ -110,20 +112,17 @@ const againBlock = handler({
 });
 const done = handler({
   name: "done",
-  inputSchema: z.object({ found, read: z.unknown() }),
+  inputSchema: found,
   outputSchema: changedSchema,
   resources,
   execute: async (input, ctx) => {
-    if (input.found.checking === true) await change(ctx, { do: "checking", on: false });
-    return { watch: readWatch(ctx), ...(input.found.refused === undefined ? {} : { refused: input.found.refused }) } as never;
+    if (input.checking === true) await change(ctx, { do: "checking", on: false });
+    return { watch: readWatch(ctx), ...(input.refused === undefined ? {} : { refused: input.refused }) } as never;
   },
 });
 /** Everything `found` names, read by the model side by side. */
 const readThem = sequencer({ name: "readThem", inputSchema: found })
-  .parallel({
-    found: handler({ name: "found", inputSchema: found, outputSchema: found, execute: (input) => ({ ...input }) }),
-    read: sequencer({ name: "each", inputSchema: found }).forEach((input) => input.ids.map((entry) => ({ id: entry })), readOne, { maxConcurrency: 4 }),
-  })
+  .tap(sequencer({ name: "each", inputSchema: found }).forEach((input) => input.ids.map((entry) => ({ id: entry })), readOne, { maxConcurrency: 4 }))
   .step(done);
 const check = sequencer({ name: "check", inputSchema: lookInput }).step(lookBlock).step(readThem);
 const accept = sequencer({ name: "accept", inputSchema: acceptBlock.inputSchema }).step(acceptBlock).step(readThem);

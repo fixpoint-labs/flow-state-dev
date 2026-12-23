@@ -190,7 +190,8 @@ function isTimeZone(name) {
 }
 function lastDue(now, timeZone) {
   const since = clock(now, timeZone) - HOUR * 36e5;
-  return now - (since >= 0 ? since : since + DAY);
+  const due = now - (since >= 0 ? since : since + DAY);
+  return due - (clock(due, timeZone) - HOUR * 36e5);
 }
 function isDue(page, now, timeZone) {
   const due = lastDue(now, timeZone);
@@ -396,6 +397,7 @@ function hop(url, signal) {
     sent.end();
   });
 }
+var SIGN_IN_TITLE = /<(title|h1)\b[^>]*>(?:(?!<\/\1)[\s\S]){0,200}?\b(log|sign)[ -]?in\b/i;
 var SIGN_IN = /(^|[/_.-])(log-?in|sign-?in|sso|auth|captcha|challenge)([/_.?-]|$)/i;
 function inWords(error) {
   for (let cause = error, depth = 0; cause instanceof Error && depth < 4; cause = cause.cause, depth += 1) if (cause instanceof Unreadable) return cause;
@@ -429,7 +431,7 @@ async function readPage(address) {
         text = got.body.toString("utf8");
       }
       const lines2 = /html/i.test(got.type) ? linesOf(text) : tidy(text.split("\n"));
-      if (countWords(lines2) < 60 && /type\s*=\s*["']?password/i.test(text)) throw new Unreadable("The page asks visitors to sign in.");
+      if (/type\s*=\s*["']?password/i.test(text) && (countWords(lines2) < 60 || SIGN_IN_TITLE.test(text))) throw new Unreadable("The page asks visitors to sign in.");
       if (countWords(lines2) < FEWEST_WORDS) throw new Unreadable("Almost no text came back. The page may need a browser to draw itself, or a sign-in.");
       return lines2;
     }
@@ -710,16 +712,18 @@ var read = generator({
 var noReading = handler({ name: "noReading", inputSchema: z2.unknown(), outputSchema: z2.null(), execute: () => null });
 var keep = handler({
   name: "keep",
-  inputSchema: z2.object({ one, said: readingSchema.nullable() }),
+  inputSchema: readingSchema.nullable(),
   outputSchema: z2.object({ ok: z2.boolean() }),
+  parentInputSchema: one,
   resources,
-  execute: async ({ one: { id: id2 }, said }, ctx) => {
+  execute: async (said, ctx) => {
+    const { id: id2 } = ctx.parent.input;
     const reading = said === null || said.headline.trim() === "" ? null : fitted(said);
     const { refused } = await change(ctx, { do: "reading", id: id2, reading });
     return { ok: reading !== null && refused === void 0 };
   }
 });
-var readOne = sequencer({ name: "readOne", inputSchema: one }).parallel({ one: handler({ name: "one", inputSchema: one, outputSchema: one, execute: (input) => ({ ...input }) }), said: read.rescue([{ block: noReading }]) }).step(keep);
+var readOne = sequencer({ name: "readOne", inputSchema: one }).step(read.rescue([{ block: noReading }])).step(keep);
 var found = z2.object({ ids: z2.array(z2.string()), refused: z2.string().optional(), checking: z2.boolean().optional() });
 var lookInput = z2.object({ which: z2.enum(["all", "due"]) });
 async function look(ctx, pages) {
@@ -777,18 +781,15 @@ var againBlock = handler({
 });
 var done = handler({
   name: "done",
-  inputSchema: z2.object({ found, read: z2.unknown() }),
+  inputSchema: found,
   outputSchema: changedSchema,
   resources,
   execute: async (input, ctx) => {
-    if (input.found.checking === true) await change(ctx, { do: "checking", on: false });
-    return { watch: readWatch(ctx), ...input.found.refused === void 0 ? {} : { refused: input.found.refused } };
+    if (input.checking === true) await change(ctx, { do: "checking", on: false });
+    return { watch: readWatch(ctx), ...input.refused === void 0 ? {} : { refused: input.refused } };
   }
 });
-var readThem = sequencer({ name: "readThem", inputSchema: found }).parallel({
-  found: handler({ name: "found", inputSchema: found, outputSchema: found, execute: (input) => ({ ...input }) }),
-  read: sequencer({ name: "each", inputSchema: found }).forEach((input) => input.ids.map((entry) => ({ id: entry })), readOne, { maxConcurrency: 4 })
-}).step(done);
+var readThem = sequencer({ name: "readThem", inputSchema: found }).tap(sequencer({ name: "each", inputSchema: found }).forEach((input) => input.ids.map((entry) => ({ id: entry })), readOne, { maxConcurrency: 4 })).step(done);
 var check = sequencer({ name: "check", inputSchema: lookInput }).step(lookBlock).step(readThem);
 var accept = sequencer({ name: "accept", inputSchema: acceptBlock.inputSchema }).step(acceptBlock).step(readThem);
 var again = sequencer({ name: "again", inputSchema: one }).step(againBlock).step(readThem);

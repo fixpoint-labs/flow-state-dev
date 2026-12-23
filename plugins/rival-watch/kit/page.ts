@@ -98,6 +98,8 @@ function hop(url: URL, signal: AbortSignal): Promise<Got> {
   });
 }
 
+/** A page's title or main heading that says it is for signing in. */
+const SIGN_IN_TITLE = /<(title|h1)\b[^>]*>(?:(?!<\/\1)[\s\S]){0,200}?\b(log|sign)[ -]?in\b/i;
 const SIGN_IN = /(^|[/_.-])(log-?in|sign-?in|sso|auth|captcha|challenge)([/_.?-]|$)/i;
 
 function inWords(error: unknown): Unreadable {
@@ -134,7 +136,7 @@ export async function readPage(address: string): Promise<string[]> {
         text = got.body.toString("utf8");
       }
       const lines = /html/i.test(got.type) ? linesOf(text) : tidy(text.split("\n"));
-      if (countWords(lines) < 60 && /type\s*=\s*["']?password/i.test(text)) throw new Unreadable("The page asks visitors to sign in.");
+      if (/type\s*=\s*["']?password/i.test(text) && (countWords(lines) < 60 || SIGN_IN_TITLE.test(text))) throw new Unreadable("The page asks visitors to sign in.");
       if (countWords(lines) < FEWEST_WORDS) throw new Unreadable("Almost no text came back. The page may need a browser to draw itself, or a sign-in.");
       return lines;
     }

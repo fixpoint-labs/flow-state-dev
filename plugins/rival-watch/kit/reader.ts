@@ -12,6 +12,7 @@ export function readingModel(env: Readonly<Record<string, string | undefined>> =
   return env.TEAMMATES_MODEL?.trim() || (SMALL.find((model) => describeModelRoute(model, env).available) ?? SMALL[0]!);
 }
 
+/** What the model is told to do, whatever the page says. */
 export const TASK = `You read what changed on a competitor's web page, for someone who sells against them.
 
 Say what happened, whether it matters, and what to do about it.

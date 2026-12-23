@@ -13,7 +13,9 @@ export interface Edit {
   /** Lines of this edit that weren't kept, on each side. */
   readonly cut: { readonly before: number; readonly after: number };
 }
+/** What a change is about. */
 export const KINDS = ["price", "plan", "product", "message", "other"] as const;
+/** One of {@link KINDS}. */
 export type Kind = (typeof KINDS)[number];
 
 /** What the model made of a change. */
@@ -62,12 +64,14 @@ export interface Small {
   readonly after: string;
   readonly why: string;
 }
+/** Why a page has no reading this morning. `gone`: most of its text went, and the user has to say whether that is right. */
 export interface Trouble {
   /** `gone`: most of the text is missing, and only the user can say whether that is right. */
   readonly kind: "failed" | "gone";
   readonly said: string;
   readonly since: number;
 }
+/** A page being watched. Its text is kept apart, on the server. */
 export interface Page {
   readonly id: string;
   readonly rival: string;
@@ -82,6 +86,7 @@ export interface Page {
   /** A few telling lines of the page as it is, for the days before anything changed. */
   readonly facts: readonly string[];
 }
+/** The whole record of one user. */
 export interface Watch {
   readonly pages: readonly Page[];
   readonly changes: readonly Change[];
@@ -94,9 +99,12 @@ export interface Watch {
   readonly checking: number;
   readonly version: number;
 }
+/** The record before anything is watched. */
 export const NOTHING: Watch = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
 
+/** How much is kept: pages, changes and small changes in all, edits in a change, lines in an edit, and lines of a page. */
 export const MOST = { pages: 10, changes: 120, small: 40, edits: 6, linesInEdit: 10, lines: 2000 } as const;
+/** The longest each text may be, in characters. */
 export const LONGEST = { rival: 40, url: 500, about: 200, headline: 80, why: 180, response: 320, request: 600, answer: 6000, line: 400 } as const;
 /** The hour each morning's check is due, in the user's own time zone. */
 export const HOUR = 8;
@@ -124,6 +132,7 @@ export const keyOf = (line: string): string =>
     .trim();
 
 const wordsIn = (lines: readonly string[]) => lines.reduce((sum, line) => sum + line.split(/\s+/).filter(Boolean).length, 0);
+/** How many words `lines` hold. */
 export const countWords = wordsIn;
 
 /** Words that make a line worth telling whatever else is true of it: money, limits, plans, time to try. */
@@ -170,6 +179,7 @@ export function tooSmall(before: string, after: string): string | undefined {
 
 /** How often a line has gone from a page, by its key, so one that keeps coming and going goes quiet. */
 export type Comings = Readonly<Record<string, number>>;
+/** What two readings come to: the news, what was set aside, and how often each line came and went. */
 export interface Compared {
   readonly edits: readonly Edit[];
   readonly small: readonly { readonly before: string; readonly after: string; readonly why: string }[];
@@ -354,6 +364,7 @@ function clock(at: number, timeZone: string): number {
   const of = (type: string) => Number(parts.find((part) => part.type === type)!.value);
   return ((of("hour") * 60 + of("minute")) * 60 + of("second")) * 1000 + (at % 1000);
 }
+/** Whether this machine knows the time zone `name`. */
 export function isTimeZone(name: string): boolean {
   try {
     new Intl.DateTimeFormat("en", { timeZone: name });
@@ -365,7 +376,9 @@ export function isTimeZone(name: string): boolean {
 /** The last time the morning check was due, at or before `now`. */
 export function lastDue(now: number, timeZone: string): number {
   const since = clock(now, timeZone) - HOUR * 3_600_000;
-  return now - (since >= 0 ? since : since + DAY);
+  const due = now - (since >= 0 ? since : since + DAY);
+  // Between then and now the clocks may have changed.
+  return due - (clock(due, timeZone) - HOUR * 3_600_000);
 }
 /** Whether the hourly look should read `page`: this morning's reading is missing, and it hasn't been tried out. */
 export function isDue(page: Page, now: number, timeZone: string): boolean {
@@ -374,6 +387,7 @@ export function isDue(page: Page, now: number, timeZone: string): boolean {
   // A page only the user can settle, and one that failed, are read again each morning.
   return page.triedAt < due || (page.trouble?.kind === "failed" && page.tries < TRIES);
 }
+/** Whether a check is running, and not cut off. */
 export const isChecking = (watch: Watch, now: number): boolean => watch.checking > 0 && now - watch.checking < CHECK_ENDS;
 /** Changes no model has read yet, and that are still worth trying. */
 export const unread = (watch: Watch): Change[] => watch.changes.filter((one) => one.reading === null && one.tries < TRIES);
@@ -410,6 +424,7 @@ export function headlineOf(change: Change): string {
   return `${change.rival} changed ${quote(before)} to ${quote(after)}`;
 }
 
+/** Whether two names mean the same rival. */
 export const sameRival = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 const NTH = ["", "", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth"];
 const OF_KIND: Partial<Record<Kind, string>> = { price: "price change", plan: "change to its plans", product: "product change", message: "change of message" };
@@ -447,6 +462,7 @@ export function messageFor(change: Change, request: string, about = ""): string 
 
 // --- The record --------------------------------------------------------------------------------
 
+/** A rival's name taken from the address of its page. */
 export const freshRival = (url: string): string => {
   const host = new URL(url).hostname.replace(/^www\./, "");
   const labels = host.split(".");
@@ -492,8 +508,10 @@ export type Act =
 
 /** A handover nobody confirmed within this long can be tried again. */
 export const HANDING_ENDS = 60_000;
+/** Whether `change` can be handed over now. */
 export const canHandOver = (change: Change, now: number): boolean => change.handover === null || change.handover.state === "failed" || (change.handover.state === "sending" && now - change.handover.at > HANDING_ENDS);
 
+/** The record after `act`. Throws {@link Refused} when the rules turn it down. */
 export function apply(watch: Watch, act: Act, now: number): Watch {
   const next = (part: Partial<Watch>): Watch => ({ ...watch, ...part, version: watch.version + 1 });
   const changed = (id: string, how: (change: Change) => Change): Watch => {

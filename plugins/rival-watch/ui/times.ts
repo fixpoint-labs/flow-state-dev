@@ -4,6 +4,7 @@ const start = (at: number) => new Date(at).setHours(0, 0, 0, 0);
 const daysAgo = (at: number, now: number) => Math.round((start(now) - start(at)) / 86_400_000);
 const format = (at: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options).format(at);
 
+/** "8:05", as the user's own settings write it. */
 export const clockTime = (at: number): string => format(at, { hour: "numeric", minute: "2-digit" });
 /** "this morning", "yesterday", "on Tuesday", "on 3 October". */
 export function whenOf(at: number, now = Date.now()): string {
@@ -14,6 +15,7 @@ export function whenOf(at: number, now = Date.now()): string {
   if (days < 7) return `on ${format(at, { weekday: "long" })}`;
   return `on ${dateOf(at, now)}`;
 }
+/** "3 Oct", with the year when it isn't this one. */
 export const dateOf = (at: number, now = Date.now()): string => format(at, { day: "numeric", month: "short", ...(new Date(at).getFullYear() === new Date(now).getFullYear() ? {} : { year: "numeric" }) });
 /** A stamp in the middle of a sentence. */
 export const inLine = (stamp: string): string => stamp.replace(/^[TY](?=oday|esterday)/, (letter) => letter.toLowerCase());

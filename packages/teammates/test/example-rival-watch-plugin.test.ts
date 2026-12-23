@@ -105,6 +105,12 @@ describe("rival-watch plugin", () => {
     expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble).toMatchObject({ kind: "failed", said: "The site answered with an error (503)." });
     rival.redirect("/pricing", "/login?next=pricing");
     expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble!.said).toBe("The page asks visitors to sign in.");
+    // The same at the page's own address, with a lot of small print, isn't news either.
+    const signIn = `<title>Log in | Tallyfern</title><h1>Welcome back</h1><form><input type="password"></form><p>${"Your free trial is billed by the terms we wrote for every plan. ".repeat(12)}</p>`;
+    rival.set("/pricing", signIn);
+    const kept = (await run(app, "check", { which: "all" })).watch;
+    expect(kept.pages[0]!.trouble!.said).toBe("The page asks visitors to sign in.");
+    expect(kept.changes).toEqual([]);
 
     rival.set("/pricing", "<h1>Tallyfern</h1><p>Please confirm that you are a person before you can go on to the page you asked for.</p>");
     const lost = (await run(app, "check", { which: "all" })).watch;
@@ -114,6 +120,10 @@ describe("rival-watch plugin", () => {
     const taken = (await run(app, "accept", { page: lost.pages[0]!.id })).watch;
     expect(taken.pages[0]!.trouble).toBeNull();
     expect(taken.changes).toHaveLength(1);
+
+    // A sign-up field beside the prices doesn't make a page one for signing in.
+    rival.set("/pricing", pricing({}).replace("</h1>", `</h1><input type="password"><p>${"We answer every question within a day. ".repeat(12)}</p>`));
+    expect((await run(app, "check", { which: "all" })).watch.pages[0]!.trouble).toBeNull();
   }, 60_000);
 
   it("finds a change once when two checks run at once, and shows it when the model fails", async () => {
@@ -327,6 +337,9 @@ describe("rival-watch rules", () => {
     const at = (text: string) => Date.parse(text);
     expect(new Date(lastDue(at("2026-12-23T15:59:00Z"), "America/Los_Angeles")).toISOString()).toBe("2026-12-22T16:00:00.000Z");
     expect(new Date(lastDue(at("2026-12-23T16:00:00Z"), "America/Los_Angeles")).toISOString()).toBe("2026-12-23T16:00:00.000Z");
+    // The clocks changed overnight: yesterday's 8:00 was yesterday's, so a reading at 7:30 doesn't count for it.
+    expect(new Date(lastDue(at("2026-03-08T11:00:00Z"), "America/New_York")).toISOString()).toBe("2026-03-07T13:00:00.000Z");
+    expect(new Date(lastDue(at("2026-11-01T12:00:00Z"), "America/New_York")).toISOString()).toBe("2026-10-31T12:00:00.000Z");
     const page = { readAt: at("2026-12-20T09:00:00Z"), triedAt: at("2026-12-20T09:00:00Z"), tries: 0, trouble: null } as unknown as Page;
     expect(isDue(page, at("2026-12-23T03:00:00Z"), "UTC")).toBe(true);
     expect(isDue({ ...page, readAt: at("2026-12-23T08:01:00Z") }, at("2026-12-23T20:00:00Z"), "UTC")).toBe(false);

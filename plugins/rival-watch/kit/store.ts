@@ -6,10 +6,12 @@ import { z } from "zod";
 import { type Act, apply, compare, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
 
 const lines = z.array(z.string());
+/** What the model answers about one change. */
 export const readingSchema = z.object({ headline: z.string(), matters: z.boolean(), why: z.string(), kind: z.enum(KINDS), response: z.string() });
 const editSchema = z.object({ before: lines, after: lines, above: z.string(), below: z.string(), cut: z.object({ before: z.number(), after: z.number() }) });
 const changeBase = { id: z.string(), page: z.string(), at: z.number(), since: z.number(), edits: z.array(editSchema), more: z.number() };
 const smallBase = { at: z.number(), before: z.string(), after: z.string(), why: z.string() };
+/** The record as it is stored, the shape of `Watch`. */
 export const watchSchema = z.object({
   pages: z.array(
     z.object({
@@ -59,6 +61,7 @@ const textSchema = z.object({
 });
 type Text = z.infer<typeof textSchema>;
 
+/** One record per user, and the text of each page in it. */
 export const resources = {
   rivalWatch: defineResource({ scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING as z.infer<typeof watchSchema> }),
   rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch-text/*", stateSchema: textSchema }),
@@ -102,6 +105,7 @@ export async function change(ctx: BlockContext, act: Act, now = Date.now()): Pro
 /** Keep `page`'s first text. */
 export const startText = (ctx: BlockContext, page: string, read: string[], now: number) =>
   held(ctx).rivalWatchText.create(page, { lines: read, readAt: now, version: 1, comings: {}, last: null, doubted: null }, { replace: true });
+/** Forget `page`'s text. */
 export const dropText = (ctx: BlockContext, page: string) => held(ctx).rivalWatchText.delete(page);
 
 /** What a new reading of `text` comes to, and the text to keep. */
