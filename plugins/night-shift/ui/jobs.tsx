@@ -142,7 +142,7 @@ function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] 
   if (seen.some((one) => one.is === "unsent")) return [tally(seen), "Keep this page open while the rest are handed out, or start them below."];
   if (seen.some((one) => isMoving(one.is))) return [tally(seen), STAY_ON];
   const needs = seen.filter((one) => one.is === "needs");
-  if (needs.length > 0) return [tally(seen), needs.some((one) => one.wait?.takes !== "elsewhere") ? "Answer, and the job goes on." : "Open Job Checker in the sidebar to answer."];
+  if (needs.length > 0) return [tally(seen), needs.some((one) => one.wait?.takes !== "elsewhere") ? "Answer, and the job goes on." : "Open the job and press See the question."];
   return [tally(seen), "Send back anything that isn't what you asked for."];
 }
 
@@ -303,7 +303,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
               {started ? (
                 <>
                   <Export seen={shown} />
-                  {done > 0 ? <Sure label="Clear finished" question={`Take ${done === 1 ? "1 finished job" : `${done} finished jobs`} off the list?`} yes="Clear" no="Keep" busy={busy.size > 0} onYes={() => void held.clear(finished)} /> : null}
+                  {done > 0 ? <Sure label="Clear finished" question={`Take ${done === 1 ? "1 finished job and its answer" : `${done} finished jobs and their answers`} off the list?`} yes="Clear" no="Keep" busy={busy.size > 0} onYes={() => void held.clear(finished)} /> : null}
                 </>
               ) : (
                 <>

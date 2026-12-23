@@ -210,7 +210,7 @@ export function Entry({ one, held, primary = false, beside = false, links = {}, 
                 {open ? callOff : null}
               </Words>
             ) : null}
-            {elsewhere === undefined ? null : go === undefined ? <p className="ns-by">Open Job Checker in the sidebar to answer this one.</p> : null}
+            {elsewhere === undefined ? null : go === undefined ? <p className="ns-by">This version of Teammates can't open the question from here. Update it, or call the job off.</p> : null}
             {open && !answering ? (
               <div className="ns-acts">
                 {go === undefined ? null : <Button onClick={go}>See the question</Button>}

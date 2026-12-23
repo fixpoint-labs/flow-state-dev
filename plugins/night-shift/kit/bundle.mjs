@@ -339,7 +339,9 @@ var index_default = defineKit({
       waiting: "night-shift/waiting",
       page: ui("list-page.tsx"),
       fallback: { sheet: ui("list-sheet.tsx"), row: ui("launch.tsx") }
-    })
+    }),
+    // The page's count is kept on the server, which doesn't hear a question a teammate puts midway. This line is drawn only while one waits.
+    hasPages(input) ? { [MAIN_SCREEN_SLOTS.sectionItems]: { "workers/night-shift": { entry: ui("waits.tsx") } } } : {}
   ),
   install: () => ({ flows: [createFlow()] })
 });

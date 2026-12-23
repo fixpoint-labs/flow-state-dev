@@ -53,22 +53,31 @@ export function useRun(flow: string) {
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; standard: boolean };
 
-/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
-async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
+/** A conversation of the plugin's own with a teammate, beside the one the user opens in Teammates. */
+export interface OwnConversation {
+  /** Tells it apart from the teammate's other conversations: the same name opens the same one. */
+  readonly name: string;
+  /** Tools its teammate goes without there, for as long as it lives. */
+  readonly disabledTools: readonly string[];
+}
+
+/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one; or of the plugin's `own`. */
+async function conversationId(userId: string, orgId: string, flow: string, worker: string, own?: string): Promise<string> {
   // A page served over plain HTTP from another machine has no `subtle`, and Teammates can't open a conversation there either.
   if (crypto.subtle === undefined) throw new Error("Teammates can only reach a teammate from here over HTTPS, or on the computer it runs on.");
-  const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
+  const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker], ...(own === undefined ? [] : [["own", own]])]]);
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return `wks_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+  // `wks_` is for the one conversation Teammates works out itself: the server takes no other under it.
+  return `${own === undefined ? "wks" : "own"}_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
 type Conversation = { flow: string; sessionId: string };
 const opened = new Map<string, Promise<Conversation>>();
 
-/** The user's own conversation with teammate `worker`, opened when there is none yet. Asked for once per page. */
-export function conversationWith(client: Client, worker: string): Promise<Conversation> {
-  const key = `${client.userId} ${worker}`;
-  const known = opened.get(key) ?? openConversation(client, worker);
+/** The user's own conversation with teammate `worker`, or the plugin's `own`, opened when there is none yet. Asked for once per page. */
+export function conversationWith(client: Client, worker: string, own?: OwnConversation): Promise<Conversation> {
+  const key = `${client.userId} ${worker} ${own?.name ?? ""}`;
+  const known = opened.get(key) ?? openConversation(client, worker, own);
   opened.set(key, known);
   known.catch(() => opened.delete(key));
   return known;
@@ -82,12 +91,12 @@ export async function teammateOf(client: Client, worker: string): Promise<Listed
   return found;
 }
 
-async function openConversation(client: Client, worker: string): Promise<Conversation> {
+async function openConversation(client: Client, worker: string, own?: OwnConversation): Promise<Conversation> {
   const [found, { orgId }] = await Promise.all([teammateOf(client, worker), client.flow(ROSTER).identity()]);
-  const sessionId = await conversationId(client.userId, orgId, found.flow, worker);
+  const sessionId = await conversationId(client.userId, orgId, found.flow, worker, own?.name);
   await client
     .flow(found.flow)
-    .createSession({ sessionId, state: { workerId: worker } })
+    .createSession({ sessionId, state: { workerId: worker, ...(own === undefined ? {} : { disabledTools: own.disabledTools }) } })
     .catch((error: { status?: number }) => {
       if (error.status !== 409) throw error; // 409: the conversation is already there.
     });

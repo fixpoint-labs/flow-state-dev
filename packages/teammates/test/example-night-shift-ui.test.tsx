@@ -28,13 +28,15 @@ afterEach(async () => {
 
 const tasksOf = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { goal: string; status: string }[] }).tasks;
 
-async function open(model = jobsModel()) {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "list-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
+/** The page, with the line that stands in the sidebar while a job waits; `old`: the row and the sheet of a Teammates without pages. */
+async function open(model = jobsModel(), old = false) {
+  const [app, Side, Main] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, old ? "launch.tsx" : "waits.tsx"), loadScreen<PageProps>(SLUG, old ? "list-sheet.tsx" : "list-page.tsx")]);
   const show = (on: OpenedPlugin = app) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={on.fetcher}>
-        <Launch />
-        <Sheet />
+        <Side />
+        <Main openPage={() => undefined} />
       </FlowProvider>,
     );
   return { app, show };
@@ -84,12 +86,14 @@ describe("night-shift screens", () => {
     fireEvent.click(entry(JOBS.done).getByText(/^Read the full answer/));
     expect(entry(JOBS.done).getByText("The middle option fits best. It costs half as much.")).toBeTruthy();
     expect(entry(JOBS.done).getByText("“costs half as much”")).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("1 needs you")).toBeTruthy(), SOON);
+    expect((await screen.findByRole("link", { name: /1 needs you/ }, SOON)).getAttribute("href")).toBe("?page=night-shift");
 
     // The question is answered on the list, and the same job goes on to its end.
     fireEvent.change(entry(JOBS.needs).getByLabelText(`Your answer to: ${QUESTION}`), { target: { value: "They keep it" } });
-    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Answer" }));
+    // Its task may still be being named on the list, when nothing can be sent yet.
+    fireEvent.click(await entry(JOBS.needs).findByRole("button", { name: "Answer" }, SOON));
     await headline("2 done, 1 blocked");
+    await waitFor(() => expect(screen.queryByRole("link", { name: /needs you/ })).toBeNull(), SOON);
 
     // A blocked job goes back to the same teammate.
     fireEvent.click(entry(JOBS.blocked).getByRole("button", { name: "Try again" }));
@@ -226,12 +230,50 @@ describe("night-shift screens", () => {
     expect(await screen.findByText(/didn't allow copying/)).toBeTruthy();
   }, 30_000);
 
+  it("does the same from the row and the sheet of a Teammates without pages", async () => {
+    const { show } = await open(jobsModel(), true);
+    show();
+    expect(await screen.findByText("No jobs", undefined, SOON)).toBeTruthy();
+    await drop(JOBS.done);
+    startJobs();
+    await headline("1 done");
+    expect(await screen.findByText("All done", undefined, SOON)).toBeTruthy();
+  }, 30_000);
+
+  it("gives the checker nothing to act with when an answer tells it to", async () => {
+    const model = jobsModel();
+    const { app, show } = await open(model);
+    show();
+    await drop(JOBS.trap);
+    startJobs();
+    // It reads the answer, and tries what the answer says.
+    await waitFor(() => expect(model.offered.length).toBeGreaterThan(1), SOON);
+    for (const tools of model.offered) expect(tools).toEqual(["getTask", "listDelegates", "listTasks", "readJobList", "signOffJob"]);
+    expect((await tasksOf(app)).map((task) => task.goal)).toEqual([JOBS.trap]);
+  }, 30_000);
+
+  it("sends a job back whose task is in another conversation, where an earlier version of the list filed it", async () => {
+    const { app, show } = await open();
+    const client = app.client();
+    const edit = async (one: Record<string, unknown>) => ((await (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "earlier" })).result({ pollMs: 50 })).output as { list: JobList }).list;
+    await edit({ do: "add", job: { id: "job-old", text: JOBS.blocked, to: "teammates.researcher", toName: "Researcher", codeWith: null } });
+    const job = (await edit({ do: "start" })).jobs[0]!;
+    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "teammates.job-checker" });
+    const sent = await client.flow(checker.flowId ?? checker.flowKind).send("createTask_tasks", { goal: job.text, assignee: job.to, labels: [`${job.id}:${job.next}`], metadata: { nightShift: { job: job.id, key: job.next } } }, { sessionId: checker.id });
+    const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
+    await edit({ do: "filed", id: job.id, turn: 1, taskId });
+    show();
+    await headline("1 blocked");
+    fireEvent.click(entry(JOBS.blocked).getByRole("button", { name: "Try again" }));
+    await headline("1 done");
+  }, 30_000);
+
   it("fills a page with the list and the open job beside it, and leaves which one is open to the address", async () => {
     // The test DOM measures nothing: a page as wide as a laptop gives it.
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1_100);
     const { app } = await open();
-    const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "list-page.tsx");
+    const Page = await loadScreen<PageProps>(SLUG, "list-page.tsx");
     function Window() {
       const [item, setItem] = useState<string>();
       return (

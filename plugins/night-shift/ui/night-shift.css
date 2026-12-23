@@ -144,6 +144,19 @@
   color: var(--red);
 }
 [data-is="needs"] > .ns-status,
+.ns-waits {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.ns-waits:hover {
+  background: var(--accent);
+}
+.ns-waits:focus-visible {
+  outline: 2px solid var(--ring);
+}
 .ns-chip {
   border-color: transparent;
   background: var(--hl);

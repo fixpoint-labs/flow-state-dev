@@ -1,10 +1,19 @@
 /** The job list as the screens hold it, and everything they do to it: adding, handing jobs over, answering, calling off. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { conversationWith, errorText, newId, teammateOf, useLive, usePageClient, useRun } from "./shared/page";
+import { conversationWith, errorText, newId, type OwnConversation, teammateOf, useLive, usePageClient, useRun } from "./shared/page";
 import { caughtUp, type Edit, firstLine, goOn, type Job, labelOf, type Live, type NewJob, type JobList, BRIEF, NO_JOBS, see, type Seen, type Wait } from "./rules";
 
 export const CHECKER = "teammates.job-checker";
+/**
+ * Where the jobs are filed, and where the checker hears them end: a conversation of the list's own, beside the one the user
+ * can have with it. An answer read there may hold anything, so all the checker can do there is read and sign off. The screens
+ * file and call off tasks themselves, which this leaves alone.
+ */
+export const JOBS: OwnConversation = {
+  name: "night-shift/jobs",
+  disabledTools: ["askSession", "askUser", "createTask", "tell", "updateTask"],
+};
 const ROSTER = "workforce-roster";
 
 /** Somebody a job can go to. Coder is listed once for each coding tool that is ready. */
@@ -72,9 +81,10 @@ export function useSeen(list: JobList, always = false): { seen: readonly Seen[];
 
 export const useListRead = () => useLive<JobList>("night-shift", "show");
 
-/** Run one action of the checker's board, as the user. What the board refuses is thrown in its own words, without the code before them. */
-async function onBoard(client: Client, action: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const { flow, sessionId } = await conversationWith(client, CHECKER);
+/** Run one action of the checker's board, as the user: of the jobs' conversation, or of the one a task is in. What the board refuses is thrown in its own words, without the code before them. */
+async function onBoard(client: Client, action: string, input: Record<string, unknown>, at?: string): Promise<Record<string, unknown>> {
+  const { flow, sessionId: jobs } = await conversationWith(client, CHECKER, JOBS);
+  const sessionId = at ?? jobs;
   const sent = await client.flow(flow).send(action, input, { sessionId });
   const done = await client.flow(flow).request(sent.id).result({ pollMs: 100 });
   if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates couldn't do that.");
@@ -96,11 +106,12 @@ const inTurn = async <T,>(work: () => Promise<T>): Promise<T> => navigator.locks
 
 /** Hand `job` to its teammate: a task on the checker's board. Answers its id. */
 async function handOver(client: Client, job: Job, words: string | undefined): Promise<string> {
-  const { flow, sessionId } = await conversationWith(client, CHECKER);
+  const { flow, sessionId } = await conversationWith(client, CHECKER, JOBS);
   if (job.codeWith !== null) await onBoard(client, "setSessionFields", { fields: { codeWith: { harness: job.codeWith } } });
   // An earlier hand-over may have gone through with only its answer lost. Never the same one twice.
   const label = labelOf(job);
-  const already = (await tasksNow(client)).find((task) => task.labels.includes(label));
+  const tasks = await tasksNow(client);
+  const already = tasks.find((task) => task.labels.includes(label));
   if (already !== undefined) return already.id;
   const { delegates } = (await client.view(viewRef(flow, "delegates"), {} as never, { sessionId })).value as { delegates: { worker: string }[] };
   if (!delegates.some((one) => one.worker === job.to)) await onBoard(client, "addDelegate", { worker: job.to });
@@ -108,6 +119,8 @@ async function handOver(client: Client, job: Job, words: string | undefined): Pr
     String((await onBoard(client, "createTask_tasks", { context: BRIEF, labels: [label], metadata: { nightShift: { job: job.id, key: job.next } }, ...work })).taskId);
   const afresh = { goal: job.text, assignee: job.to };
   if (job.taskId === null) return file(afresh);
+  // Its task is gone, or in another conversation, where this board can't follow it up.
+  if (!tasks.some((task) => task.id === job.taskId && task.ownerSessionId === sessionId)) return file({ goal: goOn(job, words), assignee: job.to });
   return file({ goal: goOn(job, words), followUpOf: job.taskId }).catch((error: unknown) => {
     // Called off before it ran: there is nothing to go on from.
     if (/never ran/.test(errorText(error))) return file(afresh);
@@ -119,7 +132,7 @@ async function handOver(client: Client, job: Job, words: string | undefined): Pr
  * Call off one task. The run it has going is stopped first, as cancelling the task alone would let it work on to its
  * end: when that fails the task is still open, and calling it off again tries again.
  */
-async function stop(client: Client, task: Pick<BoardTask, "id" | "run">, worker: string): Promise<void> {
+async function stop(client: Client, task: Pick<BoardTask, "id" | "ownerSessionId" | "run">, worker: string): Promise<void> {
   if (task.run != null) {
     const { flow } = await teammateOf(client, worker);
     await client.flow(flow).request(task.run.requestId).abort().catch((error: unknown) => {
@@ -127,7 +140,7 @@ async function stop(client: Client, task: Pick<BoardTask, "id" | "run">, worker:
       if (!/terminal state/.test(JSON.stringify((error as { body?: unknown }).body ?? ""))) throw error;
     });
   }
-  await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }).catch((error: unknown) => {
+  await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }, task.ownerSessionId).catch((error: unknown) => {
     if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error; // Ended in the meantime, or with its run.
   });
 }
@@ -287,7 +300,7 @@ export function useJobs(): Held {
       during(job.id, async () => {
         const yes = typeof answer === "boolean";
         if (wait.run !== null) await client.flow(wait.run.flow).request(wait.run.requestId).answer({ suspensionId: wait.run.suspensionId, action: answer === true ? "approve" : "reject" });
-        else await onBoard(client, "updateTask_tasks", { id: job.taskId, answers: wait.id, ...(yes ? { done: answer } : { message: answer }) });
+        else await onBoard(client, "updateTask_tasks", { id: job.taskId, answers: wait.id, ...(yes ? { done: answer } : { message: answer }) }, wait.sessionId);
         return true;
       }),
     settle: (job, done) => during(job.id, async () => (await edit({ do: "settle", id: job.id, turn: job.turn, done })) !== undefined),

@@ -240,6 +240,15 @@ describe("night-shift plugin", () => {
     expect(files).not.toContain("screenshot.png");
   }, 30_000);
 
+  it("opens as a page with a tab that counts what waits, and as nothing else", async () => {
+    const app = await openPlugin(SLUG);
+    const ours = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG)).map(({ key, title, fields, error }) => ({ key, title, fields, error }));
+    expect(await ours("pages")).toEqual([{ key: SLUG, title: "Job List", fields: { icon: "clock", waiting: "night-shift/waiting" }, error: undefined }]);
+    // Its line in the sidebar has nothing to open: it draws itself while a job waits, and is empty otherwise.
+    expect((await ours("sectionItems")).map(({ key, fields, error }) => [key, fields ?? {}, error])).toEqual([["workers/night-shift", {}, undefined]]);
+    expect(await ours("sheets")).toEqual([]);
+  }, 30_000);
+
   it("keeps a list per user and over a restart, and takes no ending from a screen", async () => {
     let app = await openPlugin(SLUG);
     await edit(app.client(), { do: "add", job: newJob("a") });
