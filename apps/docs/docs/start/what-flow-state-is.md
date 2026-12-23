@@ -40,7 +40,7 @@ never guess. Say where each fact came from.
 
 Rewrite the brief, restart the app, and the researcher follows the new one. Add a folder with a second file and the team has a new worker.
 
-A `WORKER.md` that does not parse stops the app from starting, and the error names it. A file in `workforce/` that nothing reads, such as a stray `notes.txt`, is listed in a report at start and the app runs.
+A `WORKER.md` that does not parse stops the app, and the error names it. A stray file in `workforce/` is only reported.
 
 The running app never writes to that file. When Alice edits the researcher inside a deployed app, she gets her own copy under the same id, one row in her user scope in the app's store. Bob sees the standard worker; a worker in Alice's roster is visible only to her.
 

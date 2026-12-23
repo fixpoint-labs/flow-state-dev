@@ -41,7 +41,7 @@ Skipped: S-1 is piloted in the sitemap, and the page was already at `what-flow-s
 
 - After the release docs pass for 2026-12-07, page sha256 97e9cd86ca31: exit 0.
 
-- After the release docs pass for 2026-12-23, page sha256 b8e9e1ba52fb: exit 0.
+- After the release docs pass for 2026-12-23, page sha256 aa6fa096ead5: exit 0.
 
 ## 5 · Fact check
 
@@ -54,7 +54,7 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 97e9cd86ca31): every line the pass added or changed was checked against packages/ by a read-only code reader, about 6 claims. None untrue. No untrue claim remains open.
 
-- Re-run on the release docs pass for 2026-12-23 (page sha256 b8e9e1ba52fb): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 5 claims. None untrue. Wording edits made after the check were not given a second read.
+- Re-run on the release docs pass for 2026-12-23 (page sha256 aa6fa096ead5): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 5 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

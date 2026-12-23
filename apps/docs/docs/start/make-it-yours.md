@@ -30,7 +30,7 @@ description: Fixes spelling and grammar and says what it changed.
 Return the corrected text, then one line saying what you changed.
 ```
 
-`description` is the only setting the file needs. The [`WORKER.md` reference](../reference/worker-md.md) lists the rest. The app reads this folder only once you trust it, so if you skipped that in [Run a starter](./run-a-starter.md), run it now:
+`description` is the only setting the file needs. The [`WORKER.md` reference](../reference/worker-md.md) lists the rest. The app reads this folder only once you trust it, so if you skipped that in [Run a starter](./run-a-starter.md), run it first:
 
 ```bash
 pnpm --filter @flow-state-dev/teammates fsdev init --trust
