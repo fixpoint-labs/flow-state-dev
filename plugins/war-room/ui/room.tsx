@@ -5,7 +5,7 @@ import { useKept } from "./api";
 import { type Card, type State, TEAM } from "./cards";
 import { asText, type Entry, lasted, LONGEST, MOST, openFor, postmortem, type Room, said } from "./rules";
 
-const STATES: Readonly<Record<State, string>> = { out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Is looking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
+const STATES: Readonly<Record<State, string>> = { out: "Ruled out", holds: "Holds up", next: "Up next", looking: "Checking", asks: "Asks you", stopped: "Stopped", unsettled: "Not settled" };
 
 /** What the user can do on a card. The sample gives none. */
 export interface Hands {
@@ -60,19 +60,12 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
   const found = room.log.filter((entry) => entry.kind === "finding" && entry.theory === card.id);
   const newest = found.at(-1);
   const closed = room.closedAt !== null;
-  // The stamp comes down when it happens, not again each time the room is drawn anew.
-  const now = `${card.state} ${cause}`;
-  const before = useRef<string | undefined>(now);
-  useEffect(() => {
-    if (before.current !== now) before.current = undefined;
-  }, [now]);
-  const still = before.current === now;
   const says = closed && card.verdict === "open" ? "Not settled" : STATES[card.state];
   return (
     <li tabIndex={-1} className="wr-card" data-more={more || undefined} data-state={closed && card.verdict === "open" ? "unsettled" : card.state} data-last={(last && !closed) || undefined} data-cause={cause || undefined}>
       <p className="wr-who">
         <span className="wr-dot" aria-hidden="true" />
-        <strong>{card.by}</strong> <span>{!cause ? says.toLowerCase() : card.verdict === "holds" ? "found it" : "was on it"}</span>
+        <strong>{card.by}</strong> <span className="wr-state">{cause ? "The cause" : says}</span>
       </p>
       <h3>
         <span className="wr-words">{card.text}</span>
@@ -84,7 +77,6 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
           <b>Points to:</b> {card.lead}
         </p>
       )}
-      {cause ? <Stamp tone="cause" still={still}>The cause</Stamp> : card.state === "out" ? <Stamp tone="out" still={still}>Ruled out</Stamp> : null}
       {card.state === "stopped" && !closed ? <p className="wr-why">{card.task?.status === "failed" ? `${card.by} ran into a problem and stopped.` : "Its work was stopped."}</p> : null}
       {card.state === "unsettled" && !closed && newest === undefined ? <p className="wr-why">Ended without finding proof either way.</p> : null}
       {card.state === "asks" && !closed && hands !== undefined ? <Asked card={card} reply={hands.reply} onAnswered={setAnswered} /> : null}
@@ -152,12 +144,6 @@ function One({ room, card: given, last, only, free, hands }: { room: Room; card:
     </li>
   );
 }
-
-const Stamp = ({ tone, still, children }: { tone: "out" | "cause"; still: boolean; children: string }) => (
-  <span className="wr-stamp" data-tone={tone} data-still={still || undefined} aria-hidden="true">
-    {children}
-  </span>
-);
 
 /** Why the user rules a theory out. Esc leaves it, and the sheet stays open. */
 function Reason({ onDone, back }: { onDone: (why: string | undefined) => void; back: { current: HTMLButtonElement | null } }) {
@@ -255,7 +241,7 @@ function Source({ of }: { of: string }) {
 }
 
 /** Everything that happened, newest first. The copied text has it in order. */
-export function Timeline({ room, children }: { room: Room; children?: ReactNode }) {
+export function Timeline({ room, pasted, children }: { room: Room; pasted?: (entry: string) => Promise<string | null>; children?: ReactNode }) {
   const log = [...room.log].reverse();
   const days = new Set(room.log.map((entry) => day(entry.at))).size > 1;
   return (
@@ -280,11 +266,29 @@ export function Timeline({ room, children }: { room: Room; children?: ReactNode 
                   <Source of={entry.source} />
                 </>
               )}
+              {entry.kind === "pasted" && pasted !== undefined ? <Pasted read={() => pasted(entry.id)} about={entry.text} /> : null}
             </p>
           </li>
         ))}
       </ol>
     </section>
+  );
+}
+/** What was pasted, read when asked for. */
+function Pasted({ read, about }: { read: () => Promise<string | null>; about: string }) {
+  const [text, setText] = useState<string>();
+  const show = async () => setText((await read().catch(() => null)) ?? "It didn’t load. Hide it and try again.");
+  return (
+    <>
+      <Button look="quiet" aria-expanded={text !== undefined} aria-label={`${text === undefined ? "Show" : "Hide"} “${about}”`} onClick={() => (text === undefined ? void show() : setText(undefined))}>
+        {text === undefined ? "Show" : "Hide"}
+      </Button>
+      {text === undefined ? null : (
+        <span className="wr-pasted" role="region" aria-label="What was pasted" tabIndex={0}>
+          {text}
+        </span>
+      )}
+    </>
   );
 }
 /** Entries whose words are the author's own, after a colon. The others say what the author did. */
@@ -294,34 +298,47 @@ const Said = ({ entry, room }: { entry: Entry; room: Room }) => {
   return <span>{SPOKEN.includes(entry.kind) ? words : words[0]!.toLowerCase() + words.slice(1)}</span>;
 };
 
+/** Copies `text` as it is when pressed. Where the browser refuses, the text is there to select. */
+export function CopyText({ label, text }: { label: string; text: () => string }) {
+  const [state, setState] = useState<"copied" | { readonly refused: string }>();
+  useEffect(() => {
+    if (state !== "copied") return;
+    const rest = setTimeout(() => setState(undefined), 2_000);
+    return () => clearTimeout(rest);
+  }, [state]);
+  const copy = async () => {
+    const now = text();
+    try {
+      await navigator.clipboard.writeText(now);
+      setState("copied");
+    } catch {
+      setState({ refused: now });
+    }
+  };
+  return (
+    <>
+      <Button onClick={() => void copy()} aria-live="polite">
+        {state === "copied" ? "Copied" : label}
+      </Button>
+      {typeof state === "object" ? (
+        <label className="wr-part wr-refused">
+          Your browser didn’t allow copying. Select the text here:
+          <textarea className="wr-field" readOnly rows={8} value={state.refused} onFocus={(event) => event.target.select()} />
+        </label>
+      ) : null}
+    </>
+  );
+}
+
 /** What happened, put together from the room's own record. The struck theories are on the wall above it. */
 export function Postmortem({ room, onWrite }: { room: Room; onWrite?: (part: { fixed?: string; next?: string }) => Promise<boolean> }) {
   const { summary, cause, held, open } = postmortem(room);
-  const [copied, setCopied] = useState<"yes" | "no">();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(asText(room));
-      setCopied("yes");
-    } catch {
-      setCopied("no");
-    }
-  };
   return (
     <section className="wr-post" aria-label="Postmortem">
       <header>
         <h3>{room.closedAt === null ? "Postmortem so far" : "Postmortem"}</h3>
-        {onWrite === undefined ? null : (
-          <Button onClick={() => void copy()} aria-live="polite">
-            {copied === "yes" ? "Copied" : "Copy as text"}
-          </Button>
-        )}
+        {onWrite === undefined ? null : <CopyText label="Copy as text" text={() => asText(room)} />}
       </header>
-      {copied === "no" ? (
-        <>
-          <p>Your browser didn’t allow copying. Select the text here:</p>
-          <textarea className="wr-field" readOnly rows={8} aria-label="The postmortem as text" value={asText(room)} onFocus={(event) => event.target.select()} />
-        </>
-      ) : null}
       <p>{summary}</p>
       {cause === null ? null : (
         <div className="wr-cause">

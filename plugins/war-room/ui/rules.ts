@@ -22,7 +22,7 @@ export interface Theory {
   readonly ended: boolean;
 }
 
-export type Kind = "opened" | "taken" | "finding" | "out" | "holds" | "back" | "note" | "cause" | "closed" | "reopened";
+export type Kind = "opened" | "taken" | "finding" | "out" | "holds" | "back" | "note" | "pasted" | "cause" | "closed" | "reopened";
 export interface Entry {
   readonly id: string;
   readonly at: number;
@@ -39,10 +39,8 @@ export interface Room {
   readonly id: string;
   /** What is broken, in the user's words. */
   readonly broken: string;
-  /** The conversation that hands its theories out. */
+  /** Incident Lead's conversation that hands its theories out. It has only this room, open or closed. */
   readonly desk: string;
-  /** That conversation was made for this room, so nothing else is ever filed from it. */
-  readonly own: boolean;
   readonly openedAt: number;
   readonly closedAt: number | null;
   /** The theory the user called the cause. */
@@ -60,18 +58,19 @@ export interface Rooms {
 }
 
 export const NO_ROOMS: Rooms = { rooms: [], version: 0 };
-export const MOST = { rooms: 12, theories: 6, log: 80 } as const;
-export const LONGEST = { broken: 100, theory: 140, lead: 90, finding: 160, source: 200, why: 160, note: 280, part: 600 } as const;
+export const MOST = { rooms: 12, theories: 6, log: 80, pasted: 5 } as const;
+export const LONGEST = { broken: 100, theory: 140, lead: 90, finding: 160, source: 200, why: 160, note: 280, pasted: 20_000, part: 600 } as const;
 
 /** What can be done to a room. `key` names the timeline entry it makes, so the screen's copy and the stored one are the same. */
 export type Act =
-  | { readonly do: "open"; readonly key: string; readonly broken: string; readonly desk: string; readonly own: boolean }
+  | { readonly do: "open"; readonly key: string; readonly broken: string; readonly desk: string }
   | { readonly do: "take"; readonly key: string; readonly theory: string; readonly text: string }
   | { readonly do: "find"; readonly key: string; readonly theory: string; readonly text: string; readonly source: string }
   | { readonly do: "settle"; readonly key: string; readonly theory: string; readonly verdict: "out" | "holds"; readonly why: string; readonly lead?: string }
   | { readonly do: "back"; readonly key: string; readonly theory: string }
   | { readonly do: "ended"; readonly theory: string }
   | { readonly do: "note"; readonly key: string; readonly text: string }
+  | { readonly do: "paste"; readonly key: string; readonly text: string }
   | { readonly do: "cause"; readonly key: string; readonly theory: string }
   | { readonly do: "close"; readonly key: string }
   | { readonly do: "reopen"; readonly key: string }
@@ -123,7 +122,7 @@ function changed(room: Room, act: Exclude<Act, { do: "open" | "remove" }>, { by,
   }
   if (room.closedAt !== null) throw new Refused("This room is closed.");
   // Room is kept for what ends a theory and the room.
-  if (["find", "note"].includes(act.do) && room.log.length >= MOST.log) throw new Refused("The timeline is full.");
+  if (["find", "note", "paste"].includes(act.do) && room.log.length >= MOST.log) throw new Refused("The timeline is full.");
 
   switch (act.do) {
     case "take": {
@@ -156,6 +155,14 @@ function changed(room: Room, act: Exclude<Act, { do: "open" | "remove" }>, { by,
     }
     case "note":
       return { ...room, log: log("note", line(act.text, LONGEST.note, "A note")) };
+    case "paste": {
+      // The record names what was pasted. The text itself is kept beside it (`kit/store.ts`).
+      if (act.text.trim() === "") throw new Refused("There is nothing in it.");
+      if (act.text.length > LONGEST.pasted) throw new Refused(`That is too much to read. Paste the ${LONGEST.pasted.toLocaleString("en")} characters around the problem.`);
+      if (room.log.filter((entry) => entry.kind === "pasted").length >= MOST.pasted) throw new Refused(`A room takes ${MOST.pasted} pasted texts.`);
+      const lines = act.text.trim().split("\n");
+      return { ...room, log: log("pasted", clip(lines.find((one) => one.trim() !== "")!, 80), { source: `${lines.length} ${lines.length === 1 ? "line" : "lines"}` }) };
+    }
     case "cause": {
       const theory = theoryOf(room, act.theory);
       if (theory.verdict === "out") throw new Refused("That theory is ruled out. Put it back first.");
@@ -182,7 +189,6 @@ export function apply(all: Rooms, id: string, act: Act, who: Who): Rooms {
       id,
       broken,
       desk: act.desk,
-      own: act.own,
       openedAt: who.at,
       closedAt: null,
       cause: null,
@@ -204,9 +210,9 @@ export function apply(all: Rooms, id: string, act: Act, who: Who): Rooms {
   return after === room ? all : next(all.rooms.map((one) => (one === room ? after : one)));
 }
 
-/** The room a teammate's task belongs to: the one that has its theory, else the open one its filing conversation runs. */
+/** The room a teammate's task belongs to: the one that has its theory, else the one its filing conversation runs. */
 export function roomOfTask(all: Rooms, task: string, desk: string): Room | undefined {
-  return all.rooms.find((room) => room.theories.some((one) => one.id === task)) ?? all.rooms.find((room) => room.desk === desk && (room.own || room.closedAt === null));
+  return all.rooms.find((room) => room.theories.some((one) => one.id === task)) ?? all.rooms.find((room) => room.desk === desk);
 }
 
 /** A follow-up runs in the conversation of the task it follows and is about the same theory. */
@@ -225,7 +231,7 @@ export function score(room: Room): string {
   if (all === 0) return "Picking theories";
   const out = ruledOut(room);
   if (out === all) return "Every theory is out";
-  if (all > 1 && out === all - 1) return "One left standing";
+  if (all > 1 && out === all - 1) return "One cause left";
   const holds = room.theories.filter((one) => one.verdict === "holds").length;
   if (holds > 0 && holds + out === all) return holds === 1 ? "It holds up" : `${holds} hold up`;
   return out === 0 ? `${all} ${all === 1 ? "theory" : "theories"} open` : `${out} of ${all} ruled out`;
@@ -303,11 +309,28 @@ export function said(entry: Entry, room: Room): string {
       return `Says it holds: “${about}”. ${entry.text}`;
     case "back":
       return `Put a theory back: ${entry.text}`;
+    case "pasted":
+      return `Pasted “${entry.text}”`;
     case "cause":
       return `Called the cause: ${entry.text}`;
     default:
       return entry.text;
   }
+}
+
+/** Where an open room stands, to send to whoever is waiting. From the record alone, like the postmortem. */
+export function update(room: Room, now: number): string {
+  const of = (verdict: Verdict) => room.theories.filter((one) => one.verdict === verdict);
+  const part = (title: string, all: readonly Theory[], text: (one: Theory) => string) => (all.length === 0 ? [] : [`${title}:`, ...all.map((one) => `- ${text(one)}`)]);
+  const because = (one: Theory) => `${one.text}${one.why === "" ? "" : `: ${one.why}`}`;
+  return [
+    `${room.broken}. We have been on it for ${lasted(openFor(room, now))}.`,
+    ...part("Most likely", of("holds"), because),
+    ...part("Still checking", of("open"), (one) => one.text),
+    ...part("Ruled out", of("out"), because),
+    ...(room.theories.length === 0 ? ["We are working out what to check first."] : of("holds").length === 0 ? ["The cause isn't known yet."] : []),
+    "",
+  ].join("\n");
 }
 
 const clock = (at: number) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

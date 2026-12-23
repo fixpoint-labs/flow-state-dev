@@ -39,8 +39,8 @@ const openRoom = async (at: Window, broken = "Checkout is down") => {
   fireEvent.click(at.getByRole("button", { name: "Open the room" }));
 };
 
-/** Chief of Staff hands out two theories. Digger strikes its own; Tracer asks first, then says its own holds. */
-const model = (play?: (chief: boolean) => GeneratorModelResult | undefined) => {
+/** Incident Lead hands out two theories. Digger strikes its own; Tracer asks first, then says its own holds. */
+const model = (play?: (lead: boolean) => GeneratorModelResult | undefined) => {
   const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools = [] }) => {
     if (tools.length === 0) return say('{"items":[]}');
     const all = JSON.stringify(messages);
@@ -66,9 +66,10 @@ describe("war-room screens", () => {
   it("plays a labelled sample from open room to postmortem, stores none of it, and hides it in one press", async () => {
     const [app, built] = await Promise.all([openPlugin(SLUG), screens()]);
     const at = windowOf(app, built);
+    fireEvent.click(await at.findByRole("button", { name: "Show me a sample" }, SOON));
     const sample = within(await at.findByRole("region", { name: "Sample" }, SOON));
     expect(sample.getByText("Sample.")).toBeTruthy();
-    expect(await sample.findByText("One left standing", {}, SOON)).toBeTruthy();
+    expect(await sample.findByText("One cause left", {}, SOON)).toBeTruthy();
     expect(await sample.findByRole("region", { name: "Postmortem" }, SOON)).toBeTruthy();
     // Nothing in a sample can be decided. A narrow screen folds the reasons away.
     expect(sample.getAllByRole("button").map((button) => button.textContent)).toEqual(["Play again", "Hide sample", "Show why", "Show why"]);
@@ -138,15 +139,29 @@ describe("war-room screens", () => {
     expect(await mine().findByRole("button", { name: /^Look again/ }, SOON)).toBeTruthy();
   }, 40_000);
 
-  it("says so when Chief of Staff hands nothing out, and asks again", async () => {
+  it("says so when Incident Lead hands nothing out, and asks again", async () => {
     let willing = false;
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model((chief) => (chief && !willing ? say("I can't today.") : undefined)) }), screens()]);
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model((lead) => (lead && !willing ? say("I can't today.") : undefined)) }), screens()]);
     const at = windowOf(app, built);
     await openRoom(at);
-    expect(await at.findByText(/Nobody is on it yet. Chief of Staff said: I can't today./, {}, SOON)).toBeTruthy();
+    expect(await at.findByText(/Nobody is on it yet. Incident Lead said: I can't today./, {}, SOON)).toBeTruthy();
     willing = true;
-    fireEvent.click(at.getByRole("button", { name: "Ask Chief of Staff for theories" }));
+    fireEvent.click(at.getByRole("button", { name: "Ask Incident Lead for theories" }));
     expect(await at.findByRole("heading", { name: /The database is full/ }, SOON)).toBeTruthy();
+  }, 40_000);
+
+  it("takes a pasted log with the first sentence, shows it on the timeline, and copies a status update", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const at = windowOf(app, built);
+    fireEvent.change(await at.findByLabelText(/^Paste an error, a log or a diff/), { target: { value: "TypeError: total is undefined\n  at checkout.js:9" } });
+    await openRoom(at);
+    fireEvent.click(await at.findByRole("button", { name: "Show “TypeError: total is undefined”" }, SOON));
+    expect((await at.findByRole("region", { name: "What was pasted" }, SOON)).textContent).toContain("at checkout.js:9");
+    await at.findByRole("heading", { name: "The database is full (ruled out)" }, SOON);
+    // Where the browser refuses to copy, the text is there to select.
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("no"));
+    fireEvent.click(at.getByRole("button", { name: "Copy status update" }));
+    expect(((await at.findByLabelText(/Select the text here/)) as HTMLTextAreaElement).value).toContain("Ruled out:\n- The database is full: There is plenty of space.");
   }, 40_000);
 
   it("puts a teammate on a theory of the user's own", async () => {
@@ -243,7 +258,7 @@ describe("war-room screens", () => {
     await waitFor(() => expect(document.activeElement).toBe(at.getByRole("heading", { name: /The release broke coupons/ }).closest("li")));
   }, 40_000);
 
-  it("asks for new theories from what was found once every one is out", async () => {
+  it("asks for new theories once every one is out", async () => {
     const told: string[] = [];
     const made = model()();
     const step: GeneratorModel["generateStep"] = async (input) => {
@@ -262,15 +277,16 @@ describe("war-room screens", () => {
     fireEvent.change(mine.getByLabelText("Why can’t this be the cause?"), { target: { value: "We rolled it back" } });
     fireEvent.click(mine.getByRole("button", { name: "Rule it out" }));
     const more = await at.findByRole("button", { name: "Ask for new theories" }, SOON);
-    // What Chief of Staff said to the first request isn't an answer to this one.
+    // What Incident Lead said to the first request isn't an answer to this one.
     expect(at.getByText(/a card above points to what might be/)).toBeTruthy();
     expect(at.queryByText(/They are on it/)).toBeNull();
-    // It waits while Chief of Staff reads that a task ended.
+    // It waits while Incident Lead reads that a task ended.
     await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false), SOON);
     fireEvent.click(more);
     await waitFor(() => expect(told).toHaveLength(2), SOON);
-    expect(told[1]).toContain("Name this first, in these words, since a teammate found it: “The disk got slow”");
-    for (const known of ["Already ruled out", "We rolled it back", "The disk is half empty (app.log)"]) expect(told[1]).toContain(known);
+    expect(told[1]).toContain("Every theory so far was ruled out");
+    // This is the user speaking. What a teammate found in a file or on a page would pass for the user's own words.
+    for (const found of ["The disk got slow", "The disk is half empty", "app.log", "There is plenty of space"]) expect(told[1]).not.toContain(found);
   }, 40_000);
 
   it("puts a teammate on the cause it found while striking its own theory", async () => {

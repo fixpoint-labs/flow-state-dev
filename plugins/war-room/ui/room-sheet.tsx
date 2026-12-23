@@ -1,11 +1,11 @@
 /** The War Room (`teammates.sheets`): what's broken, then the room, then the rooms that were. */
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Links, useReducedMotion, useStartAtTop } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
-import { type Held, opening, useDesk, type Desk, useKept, useRooms, useTasks } from "./api";
+import { type Held, opening, useDesk, type Desk, useKept, usePasted, useRooms, useTasks } from "./api";
 import { type Card, cardsOf, TEAM, type Task } from "./cards";
-import { Clock, type Hands, Postmortem, Timeline, Wall } from "./room";
-import { freshId, lasted, LONGEST, MOST, openFor, type Room, ruledOut, said, score, theoryId } from "./rules";
+import { Clock, CopyText, type Hands, Postmortem, Timeline, Wall } from "./room";
+import { type Act, freshId, lasted, LONGEST, MOST, openFor, type Room, ruledOut, said, score, update } from "./rules";
 import { sampleAt, STEPS } from "./sample";
 import "./war-room.css";
 
@@ -24,9 +24,10 @@ export default function RoomSheet({ openTask }: Links) {
   useKeepFocus();
   const [saving, setSaving] = useState(false);
   /** Nobody starts on a room before it is stored: another window may have opened one first. */
-  const open = async (broken: string) => {
+  const open = async (broken: string, pasted: string) => {
     const { room, act } = opening(broken);
     if (!held.act(room, act)) return false;
+    if (pasted.trim() !== "") held.act(room, { do: "paste", key: freshId("e"), text: pasted });
     setSaving(true);
     const kept = await held.stored();
     if (kept) desk.handOut(act);
@@ -48,11 +49,12 @@ export default function RoomSheet({ openTask }: Links) {
 }
 
 /** No room is open: what's broken, a sample to watch, and the rooms that were. */
-function Start({ held, onOpen, onSee }: { held: Held; onOpen: (broken: string) => Promise<boolean>; onSee: (room: string) => void }) {
+function Start({ held, onOpen, onSee }: { held: Held; onOpen: (broken: string, pasted: string) => Promise<boolean>; onSee: (room: string) => void }) {
   const [broken, setBroken] = useKept("war-room.broken", "");
   const past = held.rooms;
-  const [sample, setSample] = useKept("war-room.sample", "shown");
-  const shown = past.length === 0 ? sample === "shown" : sample === "again";
+  // Not kept in the browser: a log may hold what shouldn't lie around.
+  const [pasted, setPasted] = useState("");
+  const [shown, setShown] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   // Ready to type, unless the user is typing elsewhere or it would bring up a phone's keyboard.
   useEffect(() => {
@@ -62,7 +64,7 @@ function Start({ held, onOpen, onSee }: { held: Held; onOpen: (broken: string) =
     event.preventDefault();
     if (broken.trim() === "") field.current?.focus();
     // The words stay until the room is stored.
-    else if (await onOpen(broken)) setBroken("");
+    else if (pasted.length <= LONGEST.pasted && (await onOpen(broken, pasted))) setBroken("");
   };
   return (
     <>
@@ -70,21 +72,22 @@ function Start({ held, onOpen, onSee }: { held: Held; onOpen: (broken: string) =
         <h2>
           <label htmlFor="wr-broken">What’s broken?</label>
         </h2>
-        <p>Three teammates each take a rival theory and try to knock it down. You call the cause, and the postmortem is ready.</p>
+        <p>Three teammates each check a different cause against your code, your logs and the services you use. You see the proof, you call the cause, and the postmortem is written from the record.</p>
         <div className="wr-inline">
           <input ref={field} data-land id="wr-broken" className="wr-field" placeholder="Say it in a few words" maxLength={LONGEST.broken} value={broken} onChange={(event) => setBroken(event.target.value)} />
           <Button type="submit" look="primary">
             Open the room
           </Button>
         </div>
+        <Paste value={pasted} onChange={setPasted} label="Paste an error, a log or a diff, if you have one" />
       </form>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       {past.length === 0 ? null : <Past held={held} rooms={past} onSee={onSee} />}
       {shown ? (
-        <Sample onHide={() => setSample("hidden")} />
+        <Sample onHide={() => setShown(false)} />
       ) : (
         <div>
-          <Button look="quiet" onClick={() => setSample(past.length === 0 ? "shown" : "again")}>
+          <Button look="quiet" onClick={() => setShown(true)}>
             Show me a sample
           </Button>
         </div>
@@ -124,8 +127,8 @@ function Sample({ onHide }: { onHide: () => void }) {
           Hide sample
         </Button>
       </header>
-      <Top room={room} cards={cardsOf(room, [room])} />
-      <Wall room={room} cards={cardsOf(room, [room])} waiting={room.theories.length < TEAM.length} />
+      <Top room={room} cards={cardsOf(room)} />
+      <Wall room={room} cards={cardsOf(room)} waiting={room.theories.length < TEAM.length} />
       {room.closedAt === null ? null : <Postmortem room={room} />}
       <Timeline room={room} />
     </section>
@@ -151,13 +154,6 @@ function Top({ room, cards, clock, children }: { room: Room; cards: readonly Car
           </p>
         )}
       </div>
-      {cards.length === 0 ? null : (
-        <span className="wr-pips" aria-hidden="true">
-          {cards.map((card) => (
-            <i key={card.id} data-state={room.cause === card.id ? "cause" : card.state} />
-          ))}
-        </span>
-      )}
       {children}
     </header>
   );
@@ -166,7 +162,10 @@ function Top({ room, cards, clock, children }: { room: Room; cards: readonly Car
 function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; room: Room; tasks: readonly Task[] | undefined; desk: Desk; onLeave: () => void } & Links) {
   const [size, setSize] = useKept("war-room.size", "sheet");
   const [peek, setPeek] = useState(false);
-  const cards = cardsOf(room, held.rooms, tasks);
+  const cards = cardsOf(room, tasks);
+  const pasted = usePasted();
+  // One added a moment ago is there once it is stored.
+  const readPasted = async (entry: string) => (await held.stored(), pasted(entry));
   const closed = room.closedAt !== null;
   const post = useRef<HTMLDivElement>(null);
   const act = (what: Parameters<Held["act"]>[1]) => held.act(room.id, what);
@@ -177,10 +176,9 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
     // Opened again, maybe in another window: the next closing has to be stored before it stops anyone.
     if (!closed) setEnded(false);
     if (!ended || !closed) return;
-    const others = new Set(held.rooms.filter((one) => one.id !== room.id).flatMap((one) => one.theories.map((theory) => theory.id)));
-    desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk && !others.has(theoryId(task.id)) && (room.own || (task.createdAt ?? 0) <= room.closedAt!)));
+    desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk));
   }, [ended, closed, tasks]);
-  const end = async (what: Parameters<Held["act"]>[1]) => {
+  const end = async (what: Act) => {
     if (!act(what)) return;
     read();
     if (!(await held.stored())) return;
@@ -208,12 +206,13 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
   const latest = room.log.at(-1)!;
   const asking = closed ? undefined : cards.find((card) => card.state === "asks");
   const fresh = room.theories.every((one) => one.verdict === "open" && !one.ended);
-  const waiting = !closed && fresh && cards.length < TEAM.length && (desk.busy || tasks === undefined) && (room.own || cards.length === 0);
+  const waiting = !closed && fresh && cards.length < TEAM.length && (desk.busy || tasks === undefined);
   const here = size === "full";
   const body = (
     <div className="wr-room" data-full={here || undefined}>
       <Top room={room} cards={cards} clock={closed ? <span>{day(room.openedAt)}, open for {lasted(openFor(room, room.closedAt!))}</span> : <Clock room={room} />}>
         <div className="wr-acts">
+          {closed ? null : <CopyText label="Copy status update" text={() => update(room, Date.now())} />}
           {here ? null : (
             <Button className="wr-wide-only" onClick={() => setSize("full")}>
               Full window
@@ -239,7 +238,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
           {cards.length === 0 && !closed && !waiting ? <Nobody room={room} desk={desk} /> : <Wall room={room} cards={cards} hands={hands} waiting={waiting} />}
           {waiting && cards.length === 0 ? (
             <p className="wr-quiet" role="status">
-              Chief of Staff is picking three rival theories. Know something already? Add it to the timeline.
+              Incident Lead is taking a first look and picking three causes to check. Know something already? Add it to the timeline.
             </p>
           ) : null}
           {closed || cards.length === 0 || cards.some((card) => card.state !== "out") ? null : <AllOut room={room} desk={desk} />}
@@ -268,7 +267,15 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
             </div>
           )}
         </div>
-        <Timeline room={room}>{closed ? null : <Note onSay={async (text) => act({ do: "note", key: freshId("e"), text }) && (await held.stored())} />}</Timeline>
+        <Timeline room={room} pasted={readPasted}>
+          {closed ? null : (
+            <Note
+              full={room.log.filter((entry) => entry.kind === "pasted").length >= MOST.pasted}
+              onSay={async (text) => act({ do: "note", key: freshId("e"), text }) && (await held.stored())}
+              onPaste={async (text) => act({ do: "paste", key: freshId("e"), text }) && (await held.stored())}
+            />
+          )}
+        </Timeline>
       </div>
     </div>
   );
@@ -317,9 +324,9 @@ function useKeepFocus() {
 function Nobody({ room, desk }: { room: Room; desk: Desk }) {
   return (
     <div className="wr-nobody">
-      <p>Nobody is on it yet. {desk.answer === undefined || desk.answer === "" ? "" : `Chief of Staff said: ${desk.answer}`}</p>
+      <p>Nobody is on it yet. {desk.answer === undefined || desk.answer === "" ? "" : `Incident Lead said: ${desk.answer}`}</p>
       <Button look="primary" onClick={() => desk.handOut(room)}>
-        Ask Chief of Staff for theories
+        Ask Incident Lead for theories
       </Button>
     </div>
   );
@@ -330,13 +337,13 @@ function AllOut({ room, desk }: { room: Room; desk: Desk }) {
   if (desk.picking)
     return (
       <p className="wr-next" role="status">
-        Chief of Staff is picking new theories from what was found.
+        Incident Lead is picking new theories from what was found.
       </p>
     );
   if (room.theories.length >= MOST.theories) return <p className="wr-next">None of these was it, and the room is full. Put one back, or close the room.</p>;
   return (
     <div className="wr-next">
-      <p>{desk.answer === undefined || desk.answer === "" ? room.theories.some((one) => one.lead !== undefined) ? "None of these was it, but a card above points to what might be. Check that, or ask for new theories." : "None of these was it. What was found still points somewhere." : `No new theories yet. Chief of Staff said: ${desk.answer}`}</p>
+      <p>{desk.answer === undefined || desk.answer === "" ? room.theories.some((one) => one.lead !== undefined) ? "None of these was it, but a card above points to what might be. Check that, or ask for new theories." : "None of these was it. What was found still points somewhere." : `No new theories yet. Incident Lead said: ${desk.answer}`}</p>
       <Button look="primary" disabled={desk.busy} onClick={() => desk.handOut(room)}>
         Ask for new theories
       </Button>
@@ -385,9 +392,47 @@ function AddTheory({ room, cards, desk }: { room: Room; cards: readonly Card[]; 
   );
 }
 
+/** A text too long for one line: an error, a log, a diff. */
+function Paste({ value, onChange, label, autoFocus }: { value: string; onChange: (value: string) => void; label: string; autoFocus?: boolean }) {
+  const id = useId();
+  const over = value.length > LONGEST.pasted;
+  return (
+    <div className="wr-part">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} className="wr-field wr-paste" rows={4} spellCheck={false} autoFocus={autoFocus} aria-describedby={`${id}-hint`} aria-invalid={over || undefined} value={value} onChange={(event) => onChange(event.target.value)} />
+      <p id={`${id}-hint`} className="wr-quiet" role={over ? "alert" : undefined}>
+        {over ? `Too long to read. Keep the ${LONGEST.pasted.toLocaleString()} characters around the problem.` : "Your teammates read it, and so does the AI model behind them. Take passwords and keys out first."}
+      </p>
+    </div>
+  );
+}
+
 /** What the user knows goes on the same timeline, where every teammate reads it. */
-function Note({ onSay }: { onSay: (text: string) => Promise<boolean> }) {
+function Note({ full, onSay, onPaste }: { full: boolean; onSay: (text: string) => Promise<boolean>; onPaste: (text: string) => Promise<boolean> }) {
   const [text, setText] = useKept("war-room.note", "");
+  const [pasted, setPasted] = useState<string>();
+  if (pasted !== undefined)
+    return (
+      <form
+        className="wr-pasting"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (pasted.trim() === "" || pasted.length > LONGEST.pasted) return;
+          setPasted(undefined);
+          void onPaste(pasted).then((kept) => kept || setPasted(pasted));
+        }}
+      >
+        <Paste autoFocus value={pasted} onChange={setPasted} label="An error, a log or a diff" />
+        <div className="wr-acts">
+          <Button type="submit" disabled={pasted.trim() === "" || pasted.length > LONGEST.pasted}>
+            Add it
+          </Button>
+          <Button look="quiet" onClick={() => setPasted(undefined)}>
+            Cancel
+          </Button>
+        </div>
+      </form>
+    );
   return (
     <form
       className="wr-inline"
@@ -405,6 +450,11 @@ function Note({ onSay }: { onSay: (text: string) => Promise<boolean> }) {
       <Button type="submit" disabled={text.trim() === ""}>
         Add
       </Button>
+      {full ? null : (
+        <Button look="quiet" onClick={() => setPasted("")}>
+          Paste a log
+        </Button>
+      )}
     </form>
   );
 }

@@ -7,7 +7,7 @@ const find = (theory: string, by: string, minute: number, wait: number, text: st
 const settle = (theory: string, by: string, minute: number, wait: number, verdict: "out" | "holds", why: string): Step => ({ by, minute, wait, act: { do: "settle", key: `settle-${theory}`, theory, verdict, why } });
 
 export const STEPS: readonly Step[] = [
-  { by: "You", minute: 0, wait: 0, act: { do: "open", key: "open", broken: "Checkout is down", desk: "", own: true } },
+  { by: "You", minute: 0, wait: 0, act: { do: "open", key: "open", broken: "Checkout is down", desk: "" } },
   take("database", "Digger", "The database ran out of connections", 500),
   take("cards", "Lookout", "The card processor is having an outage", 350),
   take("coupon", "Tracer", "Today’s release broke coupon codes", 350),

@@ -136,28 +136,6 @@
   font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.wr-pips {
-  display: inline-flex;
-  gap: 5px;
-  padding-top: 9px;
-}
-.wr-pips i {
-  width: 22px;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--wr-live);
-  transition: background var(--settle), opacity var(--settle);
-}
-.wr-pips i[data-state="out"] {
-  background: var(--line3);
-}
-.wr-pips i[data-state="asks"] {
-  background: var(--hl);
-}
-.wr-pips i[data-state="cause"] {
-  background: var(--done);
-}
-
 /* The wall */
 .wr-wall {
   display: grid;
@@ -176,7 +154,7 @@
   border-radius: var(--radius-lg);
   background: var(--card);
   animation: wr-rise var(--settle) var(--ease);
-  transition: border-color var(--settle), background var(--settle), box-shadow var(--settle), scale var(--settle) var(--ease);
+  transition: border-color var(--settle), background var(--settle), box-shadow var(--settle);
 }
 .wr-card:focus-visible {
   outline-offset: 1px;
@@ -196,6 +174,24 @@
 .wr-who strong {
   font-weight: 600;
   color: var(--ink2);
+}
+.wr-state {
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--wash2);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--ink2);
+}
+.wr-card[data-state="holds"] .wr-state,
+.wr-card[data-cause] .wr-state {
+  background: var(--donebg);
+  color: var(--done);
+}
+.wr-card[data-cause] .wr-state {
+  background: var(--card);
 }
 .wr-dot {
   width: 8px;
@@ -237,10 +233,10 @@
 
 /* The line is one background over all the words, so it is drawn along each line in turn. */
 .wr-words {
-  background: linear-gradient(var(--red), var(--red)) no-repeat 0 56% / 0 3px;
+  background: linear-gradient(var(--ink3), var(--ink3)) no-repeat 0 56% / 0 1px;
 }
 .wr-card[data-state="out"] .wr-words {
-  background-size: 100% 3px;
+  background-size: 100% 1px;
   color: var(--ink3);
   transition: background-size calc(var(--settle) * 1.4) var(--ease), color var(--settle);
 }
@@ -248,25 +244,16 @@
   border-color: var(--line);
   border-top-color: var(--line3);
   background: var(--wash);
-  scale: 0.96;
 }
 .wr-card[data-state="holds"] {
   border-top-color: var(--done);
-}
-.wr-card[data-state="holds"],
-.wr-card[data-last] {
-  box-shadow: 0 6px 20px -8px color-mix(in srgb, var(--ink) 28%, transparent);
 }
 .wr-card[data-state="asks"] {
   border-top-color: var(--hl);
 }
 .wr-card[data-cause] {
-  border-width: 5px 2px 2px;
   border-color: var(--done);
   background: var(--donebg);
-}
-.wr-card[data-cause] h3 {
-  font-size: 19px;
 }
 .wr-card[data-state="waiting"] {
   border-style: dashed;
@@ -278,7 +265,7 @@
   animation: wr-pulse 1.8s ease-in-out infinite;
 }
 .wr-wall[data-hands] .wr-card {
-  min-height: 236px;
+  min-height: 196px;
 }
 .wr-call {
   width: 100%;
@@ -288,28 +275,6 @@
 }
 .wr-card[data-state="unsettled"] {
   border-top-color: var(--ink3);
-}
-.wr-stamp {
-  align-self: flex-end;
-  margin-top: auto;
-  padding: 3px 10px;
-  border: 3px solid currentColor;
-  border-radius: var(--radius-sm);
-  font-size: 17px;
-  line-height: 1.3;
-  font-weight: 700;
-  color: var(--red);
-  rotate: -8deg;
-  animation: wr-stamp var(--settle) calc(var(--settle) * 0.9) var(--spring) both;
-}
-.wr-stamp[data-still] {
-  animation: none;
-}
-.wr-stamp[data-tone="cause"] {
-  color: var(--done);
-}
-.wr-stamp + .wr-acts {
-  margin-top: 0;
 }
 .wr-asked {
   display: flex;
@@ -450,6 +415,7 @@ a.wr-source {
   animation: wr-unfold var(--settle) var(--ease);
 }
 .wr-post header {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -473,6 +439,34 @@ a.wr-source {
 .wr-part label {
   font-size: 13px;
   font-weight: 600;
+}
+.wr-refused {
+  flex: 1 1 100%;
+}
+.wr-paste {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.wr-pasting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wr-pasted {
+  display: block;
+  max-height: 260px;
+  overflow: auto;
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
 }
 .wr-part textarea {
   resize: vertical;
@@ -534,23 +528,20 @@ a.wr-source {
     gap: var(--s6);
   }
   .wr-room[data-full] .wr-top h2 {
-    font-size: 32px;
+    font-size: 26px;
   }
   .wr-room[data-full] .wr-top p {
     font-size: 16px;
   }
   .wr-room[data-full] .wr-card {
-    min-height: 290px;
+    min-height: 230px;
     padding: var(--s4);
   }
   .wr-room[data-full] .wr-card h3 {
-    font-size: 21px;
+    font-size: 18px;
   }
   .wr-room[data-full] .wr-why {
     font-size: 15px;
-  }
-  .wr-room[data-full] .wr-stamp {
-    font-size: 22px;
   }
 }
 @media (max-width: 640px) {
@@ -569,20 +560,9 @@ a.wr-source {
     margin-top: var(--s1);
     font-size: 14px;
   }
-  .wr-card[data-state="out"] .wr-who span:last-child {
-    display: none;
-  }
   /* Struck: what it was, and that it is out. The reason is a tap away. */
   .wr-card[data-state="out"] {
     gap: var(--s1);
-    scale: 1;
-  }
-  .wr-card[data-state="out"] .wr-stamp {
-    position: absolute;
-    top: var(--s2);
-    right: var(--s2);
-    font-size: 13px;
-    border-width: 2px;
   }
   .wr-card[data-state="out"]:not([data-more]) :is(.wr-why, .wr-acts) {
     display: none;
@@ -611,11 +591,5 @@ a.wr-source {
 @keyframes wr-pulse {
   50% {
     opacity: 0.35;
-  }
-}
-@keyframes wr-stamp {
-  from {
-    opacity: 0;
-    scale: 1.9;
   }
 }
