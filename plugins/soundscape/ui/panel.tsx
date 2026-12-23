@@ -1,28 +1,37 @@
-/** The sheet: Listen, what is under way in a picture and in words, and what happened (`teammates.sheets`). */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+/** The tab in the panel beside the conversation: Listen, what is under way in a picture and in words, and what happened (`teammates.panelTabs`). It is about the whole team, whoever's panel it is in.. */
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { answer, answerWith, type Reply } from "./answer";
 import { usePlayer } from "./feed";
+import { Glyph, PAUSE, PLAY } from "./glyph";
 import { player, type Happened } from "./player";
 import { Scene, SoundMark } from "./scene";
 import { HEARD } from "./score";
 import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
-import { errorText, usePageClient, useStartAtTop, type Links } from "./shared/page";
+import { errorText, usePageClient, type Links } from "./shared/page";
 import { inWords, type Question, type Voice } from "./work";
 import "./soundscape.css";
 
-export default function ListenSheet(links: Links) {
+export default function SoundscapePanel(links: Links) {
   const heard = usePlayer();
   const { playing, elsewhere, volume, muted, music, log, work, sample, problem, lost, staying, said } = heard;
-  useEffect(() => player().look(), []);
-  const top = useStartAtTop();
   const root = useRef<HTMLDivElement>(null);
-  const frame = useCallback(
-    (node: HTMLDivElement | null) => {
-      root.current = node;
-      top(node);
-    },
-    [top],
-  );
+  // Folded, the panel keeps this mounted and out of sight. Read the team's work only while it is seen.
+  useEffect(() => {
+    let away: (() => void) | undefined;
+    const watch = new IntersectionObserver((entries) => {
+      const seen = entries.at(-1)!.isIntersecting;
+      if (seen) away ??= player().look();
+      else {
+        away?.();
+        away = undefined;
+      }
+    });
+    watch.observe(root.current!);
+    return () => {
+      watch.disconnect();
+      away?.();
+    };
+  }, []);
   const lastFocus = useRef<Element | null>(null);
   // A control that is done takes itself away. Send the keyboard on to the next thing to answer, or to Play.
   useEffect(() => {
@@ -40,7 +49,7 @@ export default function ListenSheet(links: Links) {
   return (
     <div
       className="ss-root"
-      ref={frame}
+      ref={root}
       onFocus={(event) => (lastFocus.current = event.target)}
     >
       {sample === undefined ? null : (
@@ -54,12 +63,12 @@ export default function ListenSheet(links: Links) {
       <div className="ss-controls">
         {playing ? (
           <Button className="ss-play" onClick={() => (sample === undefined ? player().pause() : player().endSample(false))}>
-            <Glyph d="M4 2.5h3v11H4zM9 2.5h3v11H9z" />
+            <Glyph d={PAUSE} />
             Pause
           </Button>
         ) : (
           <Button look="primary" className="ss-play" onClick={() => player().play()}>
-            <Glyph d="M4 2.2v11.6L13.5 8z" />
+            <Glyph d={PLAY} />
             {elsewhere ? "Listen here instead" : "Listen"}
           </Button>
         )}
@@ -142,20 +151,12 @@ export default function ListenSheet(links: Links) {
         {sample === undefined ? (
           <div className="ss-legend-foot">
             {idle ? null : <Button onClick={() => player().startSample()}>Hear a sample</Button>}
-            <span>You can close this sheet and go on listening.</span>
+            <span>It goes on when you fold this panel.</span>
           </div>
         ) : null}
       </section>
       <Announce>{said}</Announce>
     </div>
-  );
-}
-
-function Glyph({ d, line }: { d: string; line?: boolean }) {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill={line ? "none" : "currentColor"} stroke={line ? "currentColor" : "none"} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-      <path d={d} />
-    </svg>
   );
 }
 
@@ -195,7 +196,7 @@ const howOf = ({ how, voice, waited }: Happened) => {
   return isReply({ how, voice }) ? "Replied" : how === "finished" ? "Finished" : `Went on${after}`;
 };
 
-/** What finished and what needed you while this window listened or had the sheet open. */
+/** What finished and what needed you while this window listened or had this tab open. */
 function Log({ log, links }: { log: readonly Happened[]; links: Links }) {
   const [all, setAll] = useState(false);
   const replies = log.filter(isReply).length;

@@ -1,7 +1,7 @@
 /**
- * The one player on the page. The sidebar row and the sheet are built apart, so each has its own copy
+ * The one player on the page. The sidebar row and the panel tab are built apart, so each has its own copy
  * of this file: whichever comes first puts its player on the page, and the other uses that one.
- * Closing the sheet doesn't stop it. Only one window makes sound at a time.
+ * Folding the panel doesn't stop it. Only one window makes sound at a time.
  */
 import { begin, chime, compose, HEARD, landing, type Note, type Score } from "./score";
 import { createInstrument, type Instrument } from "./sound";
@@ -322,7 +322,7 @@ export function createPlayer() {
       noteWatchers.add(watcher);
       return () => void noteWatchers.delete(watcher);
     },
-    /** The sheet is open. */
+    /** The panel tab is in sight. */
     look() {
       looking += 1;
       set({});

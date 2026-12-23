@@ -49,12 +49,23 @@ class FakeAudio {
   close = async () => void (this.state = "closed");
 }
 
+/** The panel tab is seen until a test folds the panel. */
+let panelSeen: (seen: boolean) => void;
+class FakeIntersection {
+  constructor(tell: (entries: { isIntersecting: boolean }[]) => void) {
+    panelSeen = (isIntersecting) => tell([{ isIntersecting }]);
+  }
+  observe = () => queueMicrotask(() => act(() => panelSeen(true)));
+  disconnect() {}
+}
+
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => {
   localStorage.clear();
   contexts = [];
   refuse = false;
   vi.stubGlobal("AudioContext", FakeAudio);
+  vi.stubGlobal("IntersectionObserver", FakeIntersection);
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -84,15 +95,15 @@ function scriptedTeam(): ModelResolver {
 }
 
 const open = async (options: Parameters<typeof openPlugin>[1] = {}, links: object = {}) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen<object>(SLUG, "listen-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const page = (fetcher: typeof fetch, sheet: boolean, launch: boolean) => (
+  const [app, Panel, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen<object>(SLUG, "panel.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const page = (fetcher: typeof fetch, panel: boolean, launch: boolean) => (
     <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
       {launch ? <Launch /> : null}
-      {sheet ? <Sheet {...links} /> : null}
+      {panel ? <Panel {...links} /> : null}
     </FlowProvider>
   );
   const drawn = render(page(app.fetcher, true, true));
-  return { app, draw: (sheet: boolean, launch = true, fetcher = app.fetcher) => drawn.rerender(page(fetcher, sheet, launch)) };
+  return { app, draw: (panel: boolean, launch = true, fetcher = app.fetcher) => drawn.rerender(page(fetcher, panel, launch)) };
 };
 const button = (name: string) => screen.findByRole("button", { name }, { timeout: 5_000 });
 /** What is under way, in words. What already happened has its own list. */
@@ -110,15 +121,15 @@ describe("soundscape screens", () => {
     expect(contexts).toHaveLength(1);
     const sounds: string[] = [];
     thePlayer().onNote(({ kind: sound }) => void sounds.push(sound));
-    // Closing the sheet leaves it playing.
+    // Leaving the tab leaves it playing.
     draw(false);
-    expect(await screen.findByText("Listening · nobody working")).toBeTruthy();
+    expect(await screen.findByText("Listening")).toBeTruthy();
     expect(contexts[0]!.state).toBe("running");
 
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     await workforce.send(session.id, "Please start the launch note");
-    expect(await screen.findByText(/^Listening · 1 stuck/, {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByText(/^1 stuck/, {}, { timeout: 15_000 })).toBeTruthy();
     draw(true);
     await waitFor(() => expect(underWay()?.textContent).toContain("Draft the launch note"));
     expect(missing()).toBe(1);
@@ -276,6 +287,18 @@ describe("soundscape screens", () => {
     expect(caught).toBeGreaterThan(0);
   }, 30_000);
 
+  it("starts and stops from its sidebar row, and reads nothing while off and out of sight", async () => {
+    await open();
+    await screen.findByText("Nobody is working right now.");
+    act(() => panelSeen(false));
+    expect(thePlayer().get().wanted).toBe(false);
+    fireEvent.click(await button("Listen to your team"));
+    expect(await screen.findByText("Listening")).toBeTruthy();
+    fireEvent.click(await button("Pause Soundscape"));
+    expect(await screen.findByText("Off")).toBeTruthy();
+    expect(thePlayer().get().wanted).toBe(false);
+  }, 30_000);
+
   it("is silent while work goes well, until you want music", async () => {
     await open();
     await screen.findByText("Nobody is working right now.");
@@ -307,7 +330,7 @@ describe("soundscape screens", () => {
     });
     expect(screen.queryByText("Sample.")).toBeNull();
     fireEvent.click(await button("Listen here instead"));
-    expect(await screen.findByText("Listening · nobody working")).toBeTruthy();
+    expect(await screen.findByText("Listening")).toBeTruthy();
   }, 30_000);
 
   it("keeps volume and mute, agrees with another window, and gives way to it", async () => {
@@ -318,7 +341,7 @@ describe("soundscape screens", () => {
     fireEvent.click(await button("Mute"));
     expect((await button("Mute")).getAttribute("aria-pressed")).toBe("true");
     // Muted, it goes on watching.
-    expect(await screen.findByText("Muted · nobody working")).toBeTruthy();
+    expect(await screen.findByText("Muted")).toBeTruthy();
 
     const elsewhere = (key: string, value: unknown) =>
       act(() => {

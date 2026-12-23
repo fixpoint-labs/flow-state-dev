@@ -5,6 +5,18 @@
 :is(.dark) .ss-root {
   --ss-bar: #9d90ee;
 }
+/* The sidebar row, lined up with the teammates above it. */
+.ss-row {
+  display: flex;
+  align-items: center;
+  padding: 6px 4px 6px 8px;
+}
+.ss-toggle {
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
 .ss-scene {
   position: relative;
   height: 156px;
@@ -25,10 +37,10 @@
 }
 .ss-bars {
   position: absolute;
-  inset: 14px 24px 36px;
+  inset: 14px 12px 36px;
   display: flex;
   justify-content: center;
-  gap: clamp(10px, 4%, 32px);
+  gap: 28px;
 }
 .ss-group {
   display: flex;
@@ -68,10 +80,10 @@
 }
 .ss-names {
   position: absolute;
-  inset: auto 24px 0;
+  inset: auto 12px 0;
   display: flex;
   justify-content: center;
-  gap: clamp(10px, 4%, 32px);
+  gap: 28px;
 }
 .ss-names span {
   flex: 0 1 150px;
@@ -84,6 +96,13 @@
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* Three or more side by side: thinner gaps, so the names fit. */
+.ss-scene[data-many="true"] :is(.ss-bars, .ss-names) {
+  gap: 12px;
+}
+.ss-scene[data-many="true"] .ss-tune {
+  gap: 2px;
 }
 .ss-scene::after {
   content: "";
@@ -112,7 +131,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s3) var(--s4);
+  gap: var(--s2);
 }
 .ss-play {
   min-width: 104px;
@@ -121,6 +140,8 @@
 }
 .ss-volume {
   display: flex;
+  flex: 1 1 150px;
+  min-width: 0;
   align-items: center;
   gap: var(--s1);
 }
@@ -129,7 +150,8 @@
   padding: 0;
 }
 .ss-volume input {
-  width: 130px;
+  flex: 1;
+  width: 40px;
   height: 24px;
   margin: 0;
   background: transparent;
@@ -205,8 +227,11 @@
   outline: 2px solid var(--ink);
   outline-offset: 1px;
 }
+.ss-count:empty {
+  display: none;
+}
 .ss-count {
-  margin-left: auto;
+  width: 100%;
   color: var(--ink3);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
@@ -330,6 +355,11 @@
   color: var(--ink3);
   font-size: 13px;
 }
+.ss-log header span {
+  flex-basis: 100%;
+  order: 1;
+  padding-bottom: var(--s2);
+}
 .ss-log h3 {
   color: var(--ink);
   font-size: 14px;
@@ -349,15 +379,22 @@
 }
 .ss-log li {
   display: grid;
-  grid-template-columns: 68px 120px 1fr auto;
-  gap: var(--s2);
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--s2);
   align-items: baseline;
   padding: 7px 0;
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
+.ss-log .ss-what {
+  grid-area: 2 / 1;
+}
+.ss-log time {
+  grid-area: 2 / 2;
+}
 .ss-log time,
 .ss-how {
+  text-align: right;
   color: var(--ink3);
   font-variant-numeric: tabular-nums;
 }
@@ -372,16 +409,17 @@
 }
 .ss-legend dl {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: var(--s3) var(--s5);
+  gap: var(--s3);
   margin: 0;
 }
 .ss-legend dt {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
   font-weight: 600;
 }
 .ss-mark {
-  display: block;
-  margin-bottom: var(--s2);
+  flex: none;
   overflow: hidden;
 }
 .ss-mark-bar {
@@ -397,7 +435,7 @@
   stroke-dasharray: 2.6 2.2;
 }
 .ss-legend dd {
-  margin: 0;
+  margin: 0 0 0 56px;
   color: var(--ink3);
   font-size: 13px;
 }
@@ -409,70 +447,6 @@
   margin-top: var(--s4);
   color: var(--ink3);
   font-size: 13px;
-}
-
-/* A narrow window: Play and the volume side by side, and a lower picture. */
-@media (max-width: 640px) {
-  .ss-bars,
-  .ss-names {
-    gap: 28px;
-    right: 12px;
-    left: 12px;
-  }
-  /* Three or more side by side: thin bars, and a name only where something waits. */
-  .ss-scene[data-many="true"] :is(.ss-bars, .ss-names) {
-    gap: 12px;
-  }
-  .ss-scene[data-many="true"] .ss-tune {
-    gap: 2px;
-  }
-  .ss-scene[data-many="true"] .ss-tune i[data-missing="true"] {
-    border-width: 1.5px;
-  }
-  .ss-scene[data-many="true"] .ss-names span {
-    overflow: visible;
-  }
-  .ss-scene[data-many="true"] .ss-names span[data-state="working"] {
-    visibility: hidden;
-  }
-  .ss-controls {
-    gap: var(--s2) var(--s2);
-  }
-  .ss-volume {
-    flex: 1;
-    min-width: 0;
-  }
-  .ss-volume input {
-    flex: 1;
-    width: 40px;
-  }
-  .ss-log li {
-    grid-template-columns: 1fr auto;
-    gap: 2px var(--s2);
-  }
-  .ss-log li .ss-what {
-    grid-column: 1;
-    grid-row: 2;
-  }
-  .ss-log header span {
-    flex-basis: 100%;
-    order: 1;
-    padding-bottom: var(--s2);
-  }
-  .ss-log li :is(time, .ss-how) {
-    text-align: right;
-  }
-  .ss-log li time {
-    grid-column: 2;
-    grid-row: 2;
-  }
-  .ss-count {
-    width: 100%;
-    margin-left: 0;
-  }
-  .ss-count:empty {
-    display: none;
-  }
 }
 
 @media (pointer: coarse) {

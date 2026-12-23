@@ -70,7 +70,7 @@ export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; 
       </div>
       <div className="ss-names">
         {drawn.map((voice) => (
-          <span key={voice.id} data-state={voice.state}>
+          <span key={voice.id}>
             {voice.who}
           </span>
         ))}

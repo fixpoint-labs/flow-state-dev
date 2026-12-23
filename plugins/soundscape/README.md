@@ -8,7 +8,7 @@ Hear when your team's work finishes or needs you, without watching the screen. I
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/soundscape --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.0.0.fsd-plugin`, approve it and restart.
-3. Turn your sound on. Press **Soundscape** in the sidebar, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
+3. Turn your sound on. In the panel beside the conversation, pick the **S** tab, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
 4. Press **Answer Writer** and hear the last note land. **Listen to my own team** goes on with the real thing.
 
 ## What you hear
@@ -23,10 +23,10 @@ Hear when your team's work finishes or needs you, without watching the screen. I
 
 The picture shows the same: a bar is a note, its height is the pitch, and the missing note is an outline. Mute keeps the picture running.
 
-- **What happened** lists what finished and what needed you while you listened or had the sheet open, with the time and how long work waited on you. It is kept until you reload.
+- **What happened** lists what finished and what needed you while you listened or had the tab open, with the time and how long work waited on you. It is kept until you reload.
 - It is off until you press Listen, also after a reload. Browsers don't let a page start sound by itself.
-- It goes on when you close the sheet. Only one window sounds at a time.
-- You can answer a teammate's question in the sheet. **Stop hearing this** leaves one thing out until something new holds it.
+- Later, start and pause it with the button in its sidebar row. It goes on when you fold the panel or open another tab. Only one window sounds at a time.
+- You can answer a teammate's question in the tab, beside your conversation. **Stop hearing this** leaves one thing out until something new holds it.
 - It covers the first 4 pieces of work, stuck ones first. The music never has more than about a note a second.
 
 Volume, mute, music and what you left out are kept in this browser. Nothing is stored on the server, and no teammate gets a new tool.

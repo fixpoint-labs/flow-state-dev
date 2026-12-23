@@ -1,6 +1,6 @@
 /** What the team is doing, read into voices: one per piece of work under way or stuck. Pure: no page, no sound. */
 
-/** A question that holds a piece of work, as much of it as the sheet shows and answers. */
+/** A question that holds a piece of work, as much of it as the panel tab shows and answers. */
 export interface Question {
   readonly id: string;
   readonly kind: string;

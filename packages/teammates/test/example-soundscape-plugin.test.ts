@@ -16,12 +16,13 @@ describe("soundscape plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("adds a sidebar row and a sheet that build", async () => {
+  it("adds a sidebar row that opens nothing over the chat, and a panel tab, and both build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/soundscape"], ["sheets", "soundscape/listen"]] as const) {
+    for (const [slot, key] of [["sectionItems", "workers/soundscape"], ["panelTabs", "soundscape"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
+      expect(fill!.fields?.opens).toBeUndefined();
     }
   });
 

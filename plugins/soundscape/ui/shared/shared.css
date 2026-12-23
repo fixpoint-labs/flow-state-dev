@@ -64,7 +64,7 @@
   height: 100%;
 }
 
-/* Sidebar row, lined up with the teammates above it. Teammates draws the button around it. */
+/* Sidebar row, lined up with the teammates above it. */
 .ss-launch {
   display: flex;
   align-items: center;
