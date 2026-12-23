@@ -27,6 +27,7 @@ import type { Harness, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { serve } from "@flow-state-dev/node";
 import { actOutputSchema, milestoneInputSchema, progressKey, workstreamProgress } from "@flow-state-dev/workstreams";
 import { z } from "zod";
+import { patientFetch } from "./patient-fetch.mts";
 
 const need = (key: string): string => {
   const value = process.env[key];
@@ -82,7 +83,16 @@ const coder: Harness = {
             writeFileSync(join(cwd, name), `${lines.join("\n")}\n`);
             git("add", "-A");
             git("commit", "-q", "-m", message);
-            git("push", "-q", "origin", "HEAD");
+            // Pushing a commit GitHub already has changes nothing, so a push dropped on the way goes again.
+            for (let left = 3; ; ) {
+              try {
+                git("push", "-q", "origin", "HEAD");
+                return;
+              } catch (error) {
+                log({ who: "harness", plan, pushFailed: String((error as { stderr?: string }).stderr ?? error).slice(0, 300) });
+                if (--left === 0) throw error;
+              }
+            }
           };
           /** Run a shell command the way a harness's shell tool does: its call and output are items of the run. */
           const shell = async (command: string) => {
@@ -141,8 +151,9 @@ const coder: Harness = {
 
 // ── the reviewer ────────────────────────────────────────────────────────────
 
+const patient = patientFetch((what) => log({ who: "github", dropped: what }));
 const github = async (method: string, path: string, body?: unknown) => {
-  const res = await fetch(`${API}/repos/${REPO}/${path}`, {
+  const res = await patient(`${API}/repos/${REPO}/${path}`, {
     method,
     headers: { authorization: `Bearer ${OPERATOR_TOKEN}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

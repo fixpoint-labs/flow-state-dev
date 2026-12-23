@@ -22,6 +22,7 @@ import { goal, here, type LegContext } from "../../lib/goal.mts";
 import { assertPatched, describePatches, intentFreeEnv, loadFixture, modulePatchEnv, sleep, stopProcessGroup, type ModulePatch } from "../../lib/index.mts";
 import { installPackedRelease, installedNotLinked } from "../../lib/packed-install.mts";
 import { itemsOf, signedInClient } from "../../teammates-lab/lab.mts";
+import { patientFetch } from "./patient-fetch.mts";
 import { scriptedGitHub } from "./scripted-github.mts";
 
 const fixture = loadFixture<{ check: string; filer: string; coder: string; owner: string; member: string; thread: string; stopNote: string }>(import.meta.url);
@@ -69,9 +70,16 @@ interface Shared {
   capped: { task: string; token: string };
 }
 
+/** Reads that were asked again, GitHub's and the host's. */
+const drops: string[] = [];
+const patient = patientFetch((what) => {
+  drops.push(what);
+  console.log(`  asked again: ${new Date().toISOString()} ${what}`);
+});
+
 /** GitHub's API as one account. */
 const githubAs = (api: string, repo: string, token: string) => async (method: string, path: string, body?: unknown): Promise<Json> => {
-  const res = await fetch(`${api}${path.startsWith("/") ? path : `/repos/${repo}${path === "" ? "" : `/${path}`}`}`, {
+  const res = await patient(`${api}${path.startsWith("/") ? path : `/repos/${repo}${path === "" ? "" : `/${path}`}`}`, {
     method,
     headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -132,6 +140,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   const linked = installedNotLinked(project);
   if (linked.length > 0) throw new Error(`the install is linked to this workspace: ${linked.join("; ")}`);
   copyFileSync(here(import.meta.url, "host.mts"), join(project, "goal-host.mts"));
+  copyFileSync(here(import.meta.url, "patient-fetch.mts"), join(project, "patient-fetch.mts"));
   const home = join(scratch, "home");
   const data = join(scratch, "data");
   mkdirSync(home, { recursive: true });
@@ -166,7 +175,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   say(`packed Teammates on ${origin}, ${repo}; scratch ${scratch}`);
 
   // ── the two users ──
-  const clients = Object.fromEntries([fixture.owner, fixture.member].map((user) => [user, signedInClient(user, origin)]));
+  const clients = Object.fromEntries([fixture.owner, fixture.member].map((user) => [user, signedInClient(user, origin, patient)]));
   const alice = clients[fixture.owner]!;
   const act: Shared["act"] = async (user, flow, session, action, input) => {
     const fsd = clients[user]!;
@@ -180,7 +189,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   const reads: Shared["reads"] = [];
   const last = new Map<string, string>();
   const entries = async (): Promise<Entry[]> => {
-    const res = await fetch(`${origin}/api/flows/resources/org/${encodeURIComponent(WORKSTREAM_PROGRESS_PATTERN)}/entries?limit=100`, { headers: { "x-user": fixture.member } });
+    const res = await patient(`${origin}/api/flows/resources/org/${encodeURIComponent(WORKSTREAM_PROGRESS_PATTERN)}/entries?limit=100`, { headers: { "x-user": fixture.member } });
     if (res.status === 404 && control === "no-workstream") return [];
     if (!res.ok) throw new Error(`the second user's read answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const now = ((await res.json()) as { items: Array<{ storageKey: string; value: WorkstreamProgress }> }).items.map((item) => ({ session: item.storageKey.split("/").at(-1)!, ...item.value }));
@@ -363,7 +372,7 @@ await goal("workstream-kit › closure: a coding task's pull request to a checke
     const threads = steers.filter((s) => s.message.includes(`GOAL-THREAD ${heads[0]}`)).length;
     const reds = steers.filter((s) => s.message.includes("conclusion: failure") && s.message.includes(heads[1]!)).length;
     check("heard-github-once", threads === 1 && reds === 1, `the review thread reached the task ${threads} times, the red check ${reds} times, in ${steers.length} steers`);
-    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing, and was asked to ${accepts() - beforeMerge} times after the merge`);
+    evidence(`#${n}: one review by ${session} on each of ${heads.length} heads, ${fixture.check} ${conclusions.join(" → ")}; ${fixture.member} read ${[...new Set(mine.map((r) => `${r.entry.milestone}/${r.entry.status}`))].join(" → ")}, done at ${new Date(done!.at).toISOString()}, merged at ${merged}; ${steers.length} steers, none from the workstream; ${fixture.owner} accepted nothing, and was asked to ${accepts() - beforeMerge} times after the merge; ${drops.length} reads asked again`);
 
     if (other !== undefined) {
       // The second session: its own workstream, and neither session's steers or follow in the other.

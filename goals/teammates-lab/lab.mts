@@ -120,15 +120,15 @@ export async function startTeammates(
 const SIGNED_IN = "x-user";
 /** The caller a request names in {@link SIGNED_IN}, for `openTeammates`'s `user`; `undefined` without one. */
 export const signedInUser = (context: PrincipalResolutionContext) => context.request?.headers.get(SIGNED_IN) ?? undefined;
-/** `userId`'s client on the lab at `baseUrl`, signed in as that user. */
-export const signedInClient = (userId: string, baseUrl: string) =>
+/** `userId`'s client on the lab at `baseUrl`, signed in as that user, over `send` when a check brings its own fetch. */
+export const signedInClient = (userId: string, baseUrl: string, send: typeof fetch = fetch) =>
   createClient({
     userId,
     baseUrl,
     fetcher: (input, init) => {
       const headers = new Headers(init?.headers);
       headers.set(SIGNED_IN, userId);
-      return fetch(input, { ...init, headers });
+      return send(input, { ...init, headers });
     },
   });
 
