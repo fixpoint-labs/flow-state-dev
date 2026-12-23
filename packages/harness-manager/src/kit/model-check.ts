@@ -1,5 +1,11 @@
 /**
- * The model check a coding task's first claim runs, once: the model the task
+ * The two checks a coding task's model gets.
+ *
+ * At filing ({@link unlistedModel}): a model its coder's harness lists without
+ * refuses the filing, naming what it does list. A list that can't be read
+ * refuses nothing.
+ *
+ * At its first claim, once ({@link checkTaskModel}): the model the task
  * carries must be one its harness lists, the whole selection (a variant's
  * params included). Anything else (a model it doesn't list, a list that
  * failed, a harness that lists none) runs the harness's `defaultModel`
@@ -24,7 +30,7 @@ const paramsOf = (model: HarnessModel): Readonly<Record<string, unknown>> => (ty
  * `{ id, value }` pairs (Cursor's), or as a record; anything else names none
  * this can match.
  */
-function variantParams(params: unknown): Record<string, unknown> | undefined {
+export function variantParams(params: unknown): Record<string, unknown> | undefined {
   if (Array.isArray(params)) {
     const pairs = params.filter((pair): pair is { id: string; value: unknown } => typeof pair?.id === "string");
     return pairs.length === params.length ? Object.fromEntries(pairs.map((pair) => [pair.id, pair.value])) : undefined;
@@ -41,6 +47,29 @@ export function listsModel(listed: readonly HarnessModelInfo[], model: HarnessMo
   if (Object.keys(params).length === 0) return true;
   const variants = (entry as { variants?: unknown }).variants;
   return Array.isArray(variants) && variants.some((variant) => deepEqual(variantParams((variant as { params?: unknown })?.params), params));
+}
+
+/** `harness`'s model list, waited for a bounded time and never thrown: a list that fails says why. */
+function readModels(harness: Harness, signal?: AbortSignal): Promise<HarnessModelList> {
+  if (harness.models === undefined) return Promise.resolve({ status: "failed", reason: `harness ${harness.id} lists no models` });
+  return untilStopped(withTimeout(harness.models(signal === undefined ? undefined : { signal }), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`), signal).catch(
+    (error: unknown) => {
+      // A caller stopped while it waited: the stop, not the list, ended it.
+      signal?.throwIfAborted();
+      return { status: "failed" as const, reason: errorText(error) };
+    },
+  );
+}
+
+/**
+ * The models `harness` lists when `model` isn't one of them, for a filing's
+ * refusal; `undefined` when it lists it, when it is the harness's own
+ * `defaultModel`, or when the list can't be read (the claim checks again).
+ */
+export async function unlistedModel(harness: Harness, model: HarnessModel): Promise<readonly HarnessModelInfo[] | undefined> {
+  if (deepEqual(model, harness.defaultModel)) return undefined;
+  const list = await readModels(harness);
+  return list.status !== "models" || listsModel(list.models, model) ? undefined : list.models;
 }
 
 /** What the check decided: the model the run freezes, and why the task's was refused, or `null`. */
@@ -78,17 +107,7 @@ export async function checkTaskModel(harness: Harness, model: HarnessModel | nul
   const declared = harness.defaultModel ?? null;
   if (declared !== null && (model === null || deepEqual(model, declared))) return { model: declared, refused: null };
   let asked: Promise<HarnessModelList> | undefined;
-  const listed = (): Promise<HarnessModelList> =>
-    (asked ??=
-      harness.models === undefined
-        ? Promise.resolve({ status: "failed", reason: `harness ${harness.id} lists no models` })
-        : untilStopped(withTimeout(harness.models(signal === undefined ? undefined : { signal }), NETWORK_CALL_TIMEOUT_MS, `${harness.id}'s model list`), signal).catch(
-            (error: unknown) => {
-              // A claim stopped while it waited freezes nothing: the stop, not the list, ended it.
-              signal?.throwIfAborted();
-              return { status: "failed" as const, reason: errorText(error) };
-            },
-          ));
+  const listed = (): Promise<HarnessModelList> => (asked ??= readModels(harness, signal));
   /** The default the harness names, else the one its list marks. */
   const fallback = async (): Promise<HarnessModel | null> => {
     if (declared !== null) return declared;

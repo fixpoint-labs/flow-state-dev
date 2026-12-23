@@ -568,7 +568,7 @@ export async function openRunRecord(
     runKey?: string;
     requestIds?: string[];
     landedPullRequests?: string[];
-    /** The run settings this attempt froze: only on the attempt that finds them unset. */
+    /** The run settings this attempt runs with, which the task's later attempts and its chain's next task read. */
     frozen?: FrozenRunSettings;
     /** The root of the chain the attempt's task is of ({@link chainRootOf}). */
     chainRoot: string;

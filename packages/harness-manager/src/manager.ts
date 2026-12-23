@@ -1952,7 +1952,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             runKey,
             landedPullRequests,
             ...(requestIds !== undefined ? { requestIds } : {}),
-            ...(freezing ? { frozen: input.runSettings! } : {}),
+            // Written on every attempt: a follow-up that names a model runs its chain's settings with that model.
+            ...(input.runSettings === undefined ? {} : { frozen: input.runSettings }),
             chainRoot,
           },
         ),
