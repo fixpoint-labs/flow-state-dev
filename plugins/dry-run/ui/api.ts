@@ -95,8 +95,8 @@ export function useStoredPlan() {
   );
 
   const start = useCallback(
-    (text: string, model: string, keep: boolean) => {
-      const input = { id: newId("plan"), over: shown.current.id, text, keep, model };
+    (text: string, model: string, keep: boolean, over: string) => {
+      const input = { id: newId("plan"), over, text, keep, model };
       return send("start", input, { do: "start", ...input, run: "here" });
     },
     [send],

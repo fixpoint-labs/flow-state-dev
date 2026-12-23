@@ -6,6 +6,7 @@ import { type OpenedPlugin, say } from "./example-plugin-host";
 
 export const READING: Reading = {
   title: "New prices",
+  deadline: "1 March",
   background: ["The budget is approved"],
   steps: [
     { who: "Product", text: "Product writes the new terms" },
@@ -14,7 +15,7 @@ export const READING: Reading = {
     { who: "", text: "Move everybody to the new prices" },
   ],
 };
-export const TEXT = `The budget is approved.\n${READING.steps.map((step, i) => `${i + 1}. ${step.text}`).join("\n")}`;
+export const TEXT = `Everything is live by 1 March. The budget is approved.\n${READING.steps.map((step, i) => `${i + 1}. ${step.text}`).join("\n")}`;
 export const LEGAL: Finding = { step: 3, how: "stops", given: 0, who: "Legal", what: "the new terms approved", task: "approve the new terms", after: 1, why: "Customers get terms that no lawyer has checked." };
 
 type Call = { readonly kind: "read" | "review"; readonly model: string; readonly system: string; readonly user: string };

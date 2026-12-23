@@ -10,7 +10,7 @@ const LINES: readonly (readonly [who: string, text: string])[] = [
   ["", "Move existing customers to the new plans"],
   ["Support", "Support gets the answers to common questions"],
 ];
-const reading: Reading = { title: "New prices for March", background: ["The budget is approved"], steps: LINES.map(([who, text]) => ({ who, text })) };
+const reading: Reading = { title: "New prices", deadline: "1 March", background: ["The budget is approved"], steps: LINES.map(([who, text]) => ({ who, text })) };
 const TEXT = LINES.map(([, text], i) => `${i + 1}. ${text}`).join("\n");
 
 const run = "example";

@@ -18,7 +18,7 @@ const gap = z.object({
   later: id.nullable().default(null),
   after: id.nullable().default(null),
   state: z.enum(["open", "planned", "settled", "dismissed"]),
-  fix: z.object({ step: id, before: id.nullable().default(null) }).nullable().default(null),
+  turn: z.number(),
 });
 
 /** The plan as it is stored. Its type is the rules' `Plan`. */
@@ -32,6 +32,8 @@ export const planSchema = z.object({
   run: z.string(),
   since: z.number(),
   background: z.array(z.string()),
+  deadline: z.string(),
+  written: z.array(step),
   steps: z.array(step),
   gaps: z.array(gap),
   changed: z.boolean(),

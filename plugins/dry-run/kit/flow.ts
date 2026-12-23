@@ -1,7 +1,7 @@
 /** The plan's flow: `show` is what the screens read. Starting a check runs a model; settling a gap doesn't. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { type Edit, LONGEST } from "../ui/rules";
+import { type Edit, LONGEST, openGaps } from "../ui/rules";
 import { modelFor } from "./models";
 import { READING, reading, REVIEW, review } from "./prompts";
 import { change, planSchema, readPlan, resources } from "./store";
@@ -29,7 +29,7 @@ async function begin(ctx: unknown, wanted: string, edit: (run: string, model: st
 
 // --- Reading and checking a plan --------------------------------------------------------------
 
-const readingSchema = z.object({ title: z.string(), background: z.array(z.string()), steps: z.array(z.object({ text: z.string(), who: z.string() })) });
+const readingSchema = z.object({ title: z.string(), deadline: z.string(), background: z.array(z.string()), steps: z.array(z.object({ text: z.string(), who: z.string() })) });
 const read = generator({
   name: "read",
   model: (_input: Cue, ctx) => readPlan(ctx as never).model,
@@ -104,6 +104,12 @@ const show = defineView({
   description: "The plan being checked: its steps, who does them, and what it still lacks.",
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: planSchema, resources, execute: (_input, ctx) => readPlan(ctx) as never }),
 });
+/** The count on the page's tab. */
+const waiting = defineView({
+  scope: "user",
+  description: "How many things the plan still lacks.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => openGaps(readPlan(ctx)).length }),
+});
 /** Whether a check can run, for a user whose teammates answer on `model`. */
 const ready = defineView({
   scope: "user",
@@ -116,5 +122,5 @@ export const createFlow = () =>
   defineFlow({
     kind: "dry-run",
     actions: { start: { inputSchema: startInput, block: start }, again: { inputSchema: againInput, block: again }, edit: { inputSchema: editInput, block: edit } },
-    views: { show, ready },
+    views: { show, waiting, ready },
   } as never)({ id: "dry-run" });

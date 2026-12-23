@@ -40,7 +40,7 @@ const open = async () => {
 const button = (name: string | RegExp) => screen.findByRole("button", { name }, later);
 const press = async (name: string | RegExp) => fireEvent.click(await button(name));
 const HEADLINE = "Legal needs to approve the new terms";
-const cells = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
+const cells = () => screen.getAllByRole("row").slice(1).map((line) => within(line).getAllByRole("cell").map((cell) => cell.textContent));
 
 describe("dry-run screens", () => {
   it("opens on a form and an example whose gaps can be sorted out, and stores none of that", async () => {
@@ -51,9 +51,9 @@ describe("dry-run screens", () => {
     expect(example.getByRole("heading", { name: "2 things would stop this plan, 1 to confirm" })).toBeTruthy();
     fireEvent.click(example.getByRole("button", { name: "Add as step 2" }));
     expect(example.getByRole("heading", { name: "1 thing would stop this plan, 1 to confirm" })).toBeTruthy();
-    expect(example.getByText(/Step 2, Legal to approve the new customer terms/)).toBeTruthy();
+    expect(example.getByText("In the plan").parentElement!.textContent).toBe("Legal needs to approve the new customer terms In the plan");
     // Nothing of an example can be handed over or checked.
-    expect(screen.queryByRole("button", { name: /Chief of Staff|Check it again/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Hand to |Check it again/ })).toBeNull();
     fireEvent.click(example.getByRole("button", { name: "Hide" }));
     expect(screen.queryByRole("region", { name: "Example" })).toBeNull();
     expect((await stored(app)).phase).toBe("none");
@@ -80,8 +80,8 @@ describe("dry-run screens", () => {
     expect(cells()[1]).toEqual(["2", "Approve the new termsAdded", "Legal"]);
     script.findings = [];
     await press("Check it again");
-    expect(await screen.findByText(/Every step gets what it needs/, {}, later)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Everything is sorted out" })).toBeTruthy();
+    expect(await screen.findByText("1 in the plan. A check can miss what only you know.", {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Nothing left open" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Check it again" })).toBeNull();
     expect(localStorage.getItem("dry-run.draft")).toBeNull();
     expect((await stored(app)).steps).toHaveLength(5);
@@ -100,7 +100,7 @@ describe("dry-run screens", () => {
     const { app, show } = await open();
     await start(app);
     show();
-    expect(await screen.findByText("4 steps, 3 owners, 1 without an owner")).toBeTruthy();
+    expect(await screen.findByText("Deadline: 1 March · 4 steps · 3 owners · 1 without an owner")).toBeTruthy();
     await press(/^Name an owner/);
     const field = screen.getByLabelText("Who does “Move everybody to the new prices”?");
     fireEvent.change(field, { target: { value: "Billing" } });
@@ -119,31 +119,92 @@ describe("dry-run screens", () => {
     await start(app);
     show();
     const copy = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
-    await press("Copy a request");
+    await press("Write a request");
+    const request = screen.getByLabelText("Request to Legal") as HTMLTextAreaElement;
+    expect(request.value).toContain("Could you approve the new terms?");
+    fireEvent.change(request, { target: { value: "Hi Lee, can you approve the terms?" } });
+    await press("Copy the request");
     await button("Copied");
-    expect(copy.mock.calls[0]![0]).toContain("Hi Legal,");
+    expect(copy.mock.calls[0]![0]).toBe("Hi Lee, can you approve the terms?");
     copy.mockRejectedValue(new Error("Not allowed."));
     await press("Copied");
-    expect(((await screen.findByLabelText("Copy this by hand")) as HTMLTextAreaElement).value).toContain("Could you approve the new terms, and tell us by when?");
+    expect(((await screen.findByLabelText("Copy this by hand")) as HTMLTextAreaElement).value).toBe("Hi Lee, can you approve the terms?");
   });
 
-  it("hands the plan to Chief of Staff, after the user has read the message", async () => {
+  it("hands the plan to the team, after the user has read the message", async () => {
     const { app, show } = await open();
     await start(app);
     const opened: string[] = [];
     show(app.fetcher, { openTeammate: (id: string) => opened.push(id) });
-    await press("Hand to Chief of Staff");
-    const message = screen.getByLabelText("Message to Chief of Staff");
+    await press(/^Hand to /);
+    const message = screen.getByLabelText(/^Message to /);
     expect((message as HTMLTextAreaElement).value).toContain("- Legal needs to approve the new terms (step 3)");
     fireEvent.change(message, { target: { value: "Please file these tasks." } });
     await press("Send");
-    await screen.findByText(/Chief of Staff has the plan/, {}, later);
+    await screen.findByText(/has this plan/, {}, later);
     await press("Open it");
     expect(opened).toEqual(["teammates.chief-of-staff"]);
     const sessions = (await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "teammates.chief-of-staff" } as never)).value as { id: string }[];
     expect(sessions).toHaveLength(1);
     expect(JSON.stringify(await app.client().sessions.state(sessions[0]!.id, { includeItems: true } as never))).toContain("Please file these tasks.");
   }, 20_000);
+
+  it("won't send a message about a plan that has changed since, and says when it is a newer version", async () => {
+    const { app, show } = await open();
+    await start(app);
+    show();
+    await press(/^Hand to /);
+    await press("Not needed");
+    expect(await button("Send")).toHaveProperty("disabled", true);
+    await press("Write it again");
+    expect((screen.getByLabelText(/^Message to /) as HTMLTextAreaElement).value).not.toContain("Still open");
+    await press("Send");
+    await screen.findByText(/has this plan/, {}, later);
+    expect(screen.queryByRole("button", { name: /^Hand to / })).toBeNull();
+    await press(/^Undo/);
+    await press(/^Hand to /);
+    expect((screen.getByLabelText(/^Message to /) as HTMLTextAreaElement).value).toContain("a newer version of the plan");
+  }, 20_000);
+
+  it("keeps what was written when another window started a plan meanwhile", async () => {
+    const { app, show } = await open();
+    const { plan } = await start(app);
+    show();
+    await press("New plan");
+    fireEvent.change(screen.getByLabelText("Your plan"), { target: { value: "My long new plan\nwith two lines" } });
+    await waitFor(async () => expect(await button("Check the plan")).toHaveProperty("disabled", false), later);
+    const { plan: theirs } = await start(app, plan.id);
+    await new Promise((go) => setTimeout(go, 2_500));
+    await press("Check the plan");
+    expect(await screen.findByText(/another window/, {}, later)).toBeTruthy();
+    expect(screen.getByLabelText("Your plan")).toHaveProperty("value", "My long new plan\nwith two lines");
+    expect((await stored(app)).id).toBe(theirs.id);
+  }, 20_000);
+
+  it("keeps the results of an earlier check when a new one fails", async () => {
+    const { app, show, script } = await open();
+    const { plan } = await start(app);
+    await send(app, "edit", { edit: { do: "own", step: plan.steps[3]!.id, who: "Billing" } });
+    script.findings = "fails";
+    show();
+    await press("Check it again");
+    expect(await screen.findByText(/The check didn't finish/, {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: HEADLINE })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy the plan" })).toBeTruthy();
+  }, 20_000);
+
+  it("draws the same on a page of its own", async () => {
+    const { app, script } = await open();
+    script.findings = [];
+    await start(app);
+    const Page = await loadScreen(SLUG, "main-page.tsx");
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page />
+      </FlowProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Nothing is missing" }, later)).toBeTruthy();
+  });
 
   it("takes an answer and its Undo in that order, however slow the first is, and follows another window", async () => {
     const { app, show } = await open();
@@ -155,7 +216,7 @@ describe("dry-run screens", () => {
       return app.fetcher(input, init);
     });
     await press("Not needed");
-    expect(screen.getByText("Not needed.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Undo/ })).toBeTruthy();
     await waitFor(() => expect(slow).toBeDefined(), later);
     await press(/^Undo/);
     // Time enough for the Undo to overtake it.
@@ -165,7 +226,7 @@ describe("dry-run screens", () => {
     await waitFor(async () => expect(await stored(app)).toMatchObject({ version: plan.version + 2, gaps: [{ state: "open" }] }), later);
 
     await send(app, "edit", { edit: { do: "settle", gap: plan.gaps[0]!.id, as: "settled" } });
-    expect(await screen.findByText("Settled.", {}, later)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Undo/ }, later)).toBeTruthy();
   }, 20_000);
 
   it("says so and shows what is stored when a change can't be saved", async () => {
@@ -214,12 +275,12 @@ describe("dry-run screens", () => {
     await press("Already settled");
     await press("Edit");
     const field = screen.getByLabelText("Your plan") as HTMLTextAreaElement;
-    expect(field.value).toBe("1. Product writes the new terms\n2. Design draws the price page\n3. Marketing emails the terms to every customer\n4. Move everybody to the new prices");
+    expect(field.value).toBe("New prices\nDeadline: 1 March\n\nAlready agreed:\n- The budget is approved\n\nSteps:\n1. Product writes the new terms\n2. Design draws the price page\n3. Marketing emails the terms to every customer\n4. Move everybody to the new prices");
     await waitFor(async () => expect(await button("Check the plan")).toHaveProperty("disabled", false), later);
     await press("Check the plan");
     await waitFor(() => expect(calls.filter((call) => call.kind === "review")).toHaveLength(2), later);
     expect(calls.at(-1)!.user).toContain("Legal: the new terms approved");
-    expect(await screen.findByText("Settled.", {}, later)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: /^Undo/ }, later)).toBeTruthy();
   }, 20_000);
 
   it("adds its button only under a reply that holds a plan, and fills the form in without starting it", async () => {
@@ -231,7 +292,7 @@ describe("dry-run screens", () => {
     expect(screen.queryByText("Check this plan")).toBeNull();
     rerender(<Button {...props} text={TEXT} />);
     fireEvent.click(screen.getByText("Check this plan"));
-    expect(opened).toEqual(["dry-run/plan"]);
+    expect(opened).toEqual(["dry-run/main"]);
     cleanup();
     show();
     expect(await screen.findByLabelText("Your plan")).toHaveProperty("value", TEXT);
