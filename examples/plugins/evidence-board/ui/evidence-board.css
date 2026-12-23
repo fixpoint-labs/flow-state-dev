@@ -1,0 +1,803 @@
+/* The board. The cork, paper and string have colours of their own, for Paper and for Night. */
+.eb-root {
+  --cork: #c79a6b;
+  --cork-dark: #a97b4e;
+  --cork-edge: #7d5532;
+  --paper: #fffdf6;
+  --note: #f6e7c1;
+  --on-card: #2c2620;
+  --on-card-soft: #6d6154;
+  --for: #cf3a28;
+  --against: #2f62ad;
+  --shade: rgb(60 32 10 / 0.35);
+  --swing: linear(0, 0.4 6%, 1.35 18%, 1.52 24%, 1.1 36%, 0.78 46%, 0.86 54%, 1.1 66%, 1.06 74%, 0.97 86%, 1);
+}
+:root[data-theme="night"] .eb-root {
+  --cork: #4a3626;
+  --cork-dark: #3a291b;
+  --cork-edge: #241910;
+  --paper: #e9e2d2;
+  --note: #d9c596;
+  --for: #f0614b;
+  --against: #6ea2f0;
+  --shade: rgb(0 0 0 / 0.5);
+}
+.eb-root h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+/* First screen */
+.eb-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.eb-ask {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+  padding-top: var(--s2);
+}
+.eb-ask label {
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+.eb-ask .eb-field {
+  min-height: 40px;
+}
+.eb-ask [data-look="quiet"] {
+  justify-self: start;
+}
+
+/* One board: head, verdict, cork, side */
+.eb-case {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s3);
+  min-height: 0;
+  container-type: inline-size;
+}
+.eb-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.eb-top h2 {
+  flex: 1;
+}
+.eb-case[data-sample] .eb-top h2 {
+  align-self: center;
+  font-size: 15px;
+}
+.eb-verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 44px;
+}
+.eb-verdict p {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.eb-verdict strong {
+  font-weight: 600;
+  animation: eb-appear var(--settle) both;
+}
+.eb-verdict span {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.eb-table {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+  min-height: 0;
+}
+.eb-place {
+  position: relative;
+  aspect-ratio: 1000 / 640;
+  min-width: 0;
+}
+.eb-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.eb-side[data-narrow-only] {
+  display: none;
+}
+.eb-case[data-full] .eb-table {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.eb-case[data-full] .eb-place {
+  aspect-ratio: auto;
+}
+.eb-case[data-full] .eb-side {
+  overflow: auto;
+  padding: 2px;
+}
+@container (max-width: 860px) {
+  .eb-case[data-full] .eb-table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .eb-case[data-full] .eb-place {
+    aspect-ratio: 1000 / 640;
+  }
+}
+/* Too narrow for cards you can read: the standings do it all. */
+@container (max-width: 540px) {
+  .eb-place,
+  .eb-wide-only {
+    display: none;
+  }
+  .eb-side[data-narrow-only] {
+    display: flex;
+  }
+  .eb-top {
+    flex-wrap: wrap;
+  }
+  .eb-top h2 {
+    flex-basis: 100%;
+  }
+  .eb-top > .eb-btn {
+    margin-left: calc(-1 * var(--s3));
+  }
+}
+.eb-elsewhere {
+  color: var(--ink3);
+}
+.eb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* Cork */
+.eb-cork {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+  background:
+    radial-gradient(circle at 30% 20%, rgb(255 255 255 / 0.1), transparent 60%),
+    radial-gradient(var(--cork-dark) 0.8px, transparent 1.4px) 0 0 / 9px 7px,
+    radial-gradient(var(--cork-dark) 0.7px, transparent 1.2px) 4px 5px / 13px 11px,
+    var(--cork);
+  box-shadow:
+    inset 0 0 0 5px var(--cork-edge),
+    inset 0 3px 14px 5px rgb(0 0 0 / 0.28);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.eb-plane {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.eb-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  padding: var(--s5);
+  color: #fff;
+  font-size: 16px;
+  text-align: center;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+
+/* Cards */
+.eb-card {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--on-card);
+  font: inherit;
+  text-align: left;
+  cursor: grab;
+  animation: eb-pinned var(--move) var(--spring);
+}
+.eb-paper {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 12px 9px;
+  border-radius: 2px;
+  background: var(--note);
+  box-shadow:
+    0 1px 1px var(--shade),
+    0 5px 10px -3px var(--shade);
+  transform: rotate(var(--tilt));
+  transform-origin: 50% 7px;
+  transition:
+    transform 1100ms var(--swing),
+    box-shadow var(--quick),
+    filter var(--settle);
+}
+.eb-card[data-kind="theory"] .eb-paper {
+  background: var(--paper);
+}
+.eb-words {
+  display: -webkit-box;
+  flex: 1;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  font-size: 16px;
+  line-height: 1.25;
+}
+.eb-card[data-kind="theory"] .eb-words {
+  font-size: 18px;
+  font-weight: 600;
+}
+.eb-from {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--on-card-soft);
+  font-size: 13px;
+}
+.eb-from > :first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.eb-weight {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.eb-weight::before {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  content: "";
+}
+.eb-weight[data-weight="solid"]::before {
+  background: currentColor;
+}
+.eb-strength {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  height: 26px;
+}
+.eb-strength b {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1;
+  animation: eb-tick var(--settle) var(--ease);
+}
+.eb-strength i {
+  color: var(--on-card-soft);
+  font-size: 13px;
+  font-style: normal;
+}
+.eb-card[data-leads] .eb-paper {
+  box-shadow:
+    0 0 0 3px var(--for),
+    0 6px 14px -3px var(--shade);
+}
+.eb-card[data-leads] .eb-strength i {
+  padding: 1px 8px;
+  border-radius: 2px;
+  background: var(--for);
+  color: #fff;
+  font-weight: 600;
+}
+:root[data-theme="night"] .eb-card[data-leads] .eb-strength i {
+  background: #b93424;
+}
+.eb-pin {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 15px;
+  height: 15px;
+  margin-left: -7.5px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9c8c, var(--for) 55%, #8d1d10);
+  box-shadow: 1px 4px 4px var(--shade);
+  cursor: crosshair;
+}
+/* A larger place to take hold of the pin. */
+.eb-pin::after {
+  position: absolute;
+  inset: -13px;
+  border-radius: 50%;
+  content: "";
+}
+.eb-pin:hover::after {
+  background: rgb(255 255 255 / 0.25);
+}
+/* The fall: it swings from its pin and hangs there. */
+.eb-card[data-fallen] .eb-paper {
+  filter: saturate(0.4) brightness(0.86);
+  transform: rotate(21deg);
+}
+.eb-card[data-held] {
+  z-index: 100 !important;
+  cursor: grabbing;
+}
+.eb-card[data-held] .eb-paper {
+  box-shadow:
+    0 2px 3px var(--shade),
+    0 20px 26px -8px var(--shade);
+  transition-duration: var(--quick);
+}
+.eb-card[data-chosen] .eb-paper,
+.eb-card[data-target] .eb-paper {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.eb-root .eb-card:focus-visible {
+  outline: none;
+}
+.eb-card:focus-visible .eb-paper {
+  outline: 3px solid var(--blue);
+  outline-offset: 4px;
+}
+
+/* Strings, behind the cards so every word can be read. What is in motion goes in front. */
+.eb-strings {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.eb-strings[data-over] {
+  z-index: 200;
+}
+.eb-strings path {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.eb-shade {
+  stroke: var(--shade);
+  stroke-width: 3;
+  transform: translate(2px, 6px);
+}
+.eb-thread {
+  stroke: var(--for);
+  stroke-width: 2.5;
+}
+.eb-string[data-solid] .eb-thread {
+  stroke-width: 4.5;
+}
+.eb-string[data-side="against"] .eb-thread,
+.eb-loose[data-side="against"] {
+  stroke: var(--against);
+  stroke-dasharray: 9 7;
+}
+.eb-string {
+  animation: eb-appear var(--move);
+}
+.eb-string[data-lit] .eb-thread {
+  filter: drop-shadow(0 0 4px #fff);
+}
+.eb-fray {
+  stroke: var(--for);
+  stroke-width: 1.6;
+}
+.eb-string[data-side="against"] .eb-fray {
+  stroke: var(--against);
+}
+.eb-slash {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.9;
+}
+
+/* The middle of a string: scissors, and what cutting it would do */
+.eb-mid {
+  position: absolute;
+  z-index: 210;
+  width: 0;
+  height: 0;
+}
+.eb-scissors {
+  position: absolute;
+  top: -19px;
+  left: -19px;
+  display: grid;
+  place-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #2c2620;
+  box-shadow: 0 2px 8px var(--shade);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.6);
+  transition: opacity var(--quick), transform var(--move) var(--spring);
+}
+.eb-mid[data-shown] .eb-scissors,
+.eb-mid[data-doubt] .eb-scissors,
+.eb-scissors:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+.eb-scissors:hover {
+  background: var(--for);
+  color: #fff;
+}
+.eb-would {
+  position: absolute;
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 11px;
+  border-radius: 4px;
+  background: #fff;
+  color: #2c2620;
+  box-shadow: 0 3px 12px var(--shade);
+  font-size: 15px;
+  line-height: 1.3;
+  pointer-events: none;
+}
+.eb-mid[data-tag="above"] .eb-would {
+  bottom: 26px;
+  transform: translateX(-50%);
+}
+.eb-mid[data-tag="below"] .eb-would {
+  top: 26px;
+  transform: translateX(-50%);
+}
+.eb-mid[data-tag="left"] .eb-would {
+  right: 26px;
+  transform: translateY(-50%);
+}
+.eb-mid[data-tag="right"] .eb-would {
+  left: 26px;
+  transform: translateY(-50%);
+}
+.eb-mid[data-shown] .eb-would,
+.eb-mid[data-doubt] .eb-would,
+.eb-scissors:focus-visible + .eb-would {
+  display: flex;
+}
+.eb-mid[data-shown],
+.eb-mid:focus-within {
+  z-index: 220;
+}
+/* While a hand is busy the tags get out of its way. */
+.eb-cork[data-busy="drag"] .eb-mid,
+.eb-cork[data-busy="tie"] .eb-mid {
+  visibility: hidden;
+}
+/* A doubt is always on show; what a cut would do waits for the hand. */
+.eb-mid[data-doubt]:not([data-shown], :focus-within) .eb-forecast {
+  display: none;
+}
+.eb-why + .eb-forecast {
+  color: #6d6154;
+}
+
+/* Panel */
+.eb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.eb-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  animation: eb-appear var(--move);
+}
+.eb-one form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  align-items: flex-start;
+}
+.eb-one textarea {
+  resize: vertical;
+}
+.eb-one a {
+  color: var(--blue);
+  font-size: 13px;
+}
+.eb-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.eb-head h3 {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+.eb-head .eb-btn {
+  min-height: 26px;
+  margin: -1px -6px 0 0;
+}
+.eb-clip {
+  overflow: hidden;
+  max-width: 260px;
+  text-overflow: ellipsis;
+}
+.eb-pick {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.eb-pick label {
+  position: relative;
+  cursor: pointer;
+}
+.eb-pick input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.eb-pick span {
+  display: block;
+  padding: 2px 9px;
+  border-radius: calc(var(--radius-md) - 2px);
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.eb-pick input:checked + span {
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+.eb-pick input:focus-visible + span {
+  outline: 2px solid var(--blue);
+}
+.eb-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+}
+.eb-helpers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.eb-helper[data-busy]::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--for);
+  animation: eb-breathe 1.4s infinite alternate;
+  content: "";
+}
+.eb-root .eb-helper[data-busy] {
+  opacity: 1;
+}
+.eb-helpers > .eb-note,
+.eb-said {
+  order: 1;
+}
+.eb-said {
+  display: flex;
+  flex-basis: 100%;
+  align-items: flex-start;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-left: 3px solid var(--accent);
+  background: var(--wash);
+  font-size: 13px;
+}
+.eb-said p {
+  flex: 1;
+  max-height: 9em;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+/* Standings */
+.eb-standings ol,
+.eb-standings ul {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eb-standings ol {
+  gap: var(--s4);
+}
+.eb-row,
+.eb-tie-words {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.eb-row:hover .eb-row-words,
+.eb-tie-words:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.eb-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  width: 100%;
+}
+.eb-row-words {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+}
+.eb-row-strength {
+  min-width: 2ch;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-align: right;
+}
+.eb-row-tag {
+  color: var(--ink3);
+  font-size: 12px;
+}
+[data-leads] > .eb-row .eb-row-tag {
+  color: var(--for);
+  font-weight: 600;
+}
+[data-fallen] > .eb-row .eb-row-words {
+  color: var(--ink3);
+}
+.eb-bar {
+  height: 4px;
+  margin: 5px 0 4px;
+  border-radius: 2px;
+  background: var(--wash2);
+  overflow: hidden;
+}
+.eb-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ink3);
+  transform-origin: 0 0;
+  transition: transform var(--settle) var(--ease);
+}
+[data-leads] > .eb-bar span {
+  background: var(--for);
+}
+.eb-root .eb-sum {
+  padding-bottom: 5px;
+  color: var(--ink3);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.eb-tie {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: 0 var(--s2);
+  padding: 3px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.eb-tie .eb-btn {
+  min-height: 28px;
+  padding: 0 var(--s2);
+}
+.eb-snip {
+  display: grid;
+  place-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.eb-snip:hover {
+  background: var(--wash2);
+  color: var(--for);
+}
+.eb-doubted {
+  display: flex;
+  grid-column: 2 / -1;
+  align-items: center;
+  gap: var(--s2);
+  padding-left: var(--s2);
+  border-left: 2px solid var(--line3);
+}
+.eb-doubted .eb-doubt {
+  flex: 1;
+}
+.eb-pull {
+  color: var(--for);
+  font-family: var(--font-mono);
+}
+.eb-tie[data-side="against"] .eb-pull {
+  color: var(--against);
+}
+.eb-doubt {
+  display: block;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.eb-untied h3 {
+  padding: var(--s4) 0 var(--s1);
+  font-size: 13px;
+  font-weight: 600;
+}
+.eb-untied .eb-tie-words {
+  padding: 6px 0;
+  font-size: 13px;
+}
+.eb-one .eb-forecast {
+  color: var(--ink3);
+  font-size: 13px;
+}
+@media (pointer: coarse) {
+  .eb-snip {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@keyframes eb-pinned {
+  from {
+    opacity: 0;
+    scale: 1.12;
+  }
+}
+@keyframes eb-tick {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5em);
+  }
+}
+@keyframes eb-breathe {
+  to {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eb-paper {
+    transition-duration: 0.01ms;
+  }
+}
