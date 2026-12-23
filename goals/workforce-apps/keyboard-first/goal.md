@@ -32,7 +32,7 @@
 
 **Anti-game:** every assertion reads the live page after a real key press, not the app's state or its tests. Each app is built from a copy of the checkout's source (never the committed `dist-client`), so the run grades what is in the tree. The oracles come from outside the code under test: the route table's pinned paths, the store's ids (the filing's task id, the EM conversation's board), the tree's worker ids. A step that never ran is red, not green.
 
-**Model:** scripted. The Claude Code-style lab runs on a stand-in model server on this machine, which answers each turn and titles a session with the line the run typed. Shift Manager's DevTeam runs on its stub harness.
+**Model:** none. The Claude Code-style lab runs on a stand-in model server on this machine, which answers each turn and titles a session with the line the run typed. Shift Manager's DevTeam runs on its stub harness.
 
 **Run:** `PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/workforce-apps/keyboard-first/run.mts`. It builds all three apps' pages itself, into the run's scratch folder. About three minutes.
 
