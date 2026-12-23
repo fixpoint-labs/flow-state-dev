@@ -603,8 +603,9 @@ export function buildBlock<
         const output = await internalExecute(input, ctx, self);
         // `blockCompleted` fills take the authored output, so they run here,
         // before the mapper, raised as the running copy (whose fills are its
-        // original's); the copy's run does not raise them again.
-        await raiseBlockPoint(ctx, self, BLOCK_COMPLETED, output);
+        // original's); the copy's run does not raise them again. A copy of a
+        // copy leaves it to the inner one, which holds the authored output.
+        if (options.completedRaisedByExecute !== true) await raiseBlockPoint(ctx, self, BLOCK_COMPLETED, output);
         return mapper(output as TOutput, ctx);
       };
 
