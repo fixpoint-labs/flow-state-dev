@@ -277,8 +277,8 @@ describe("rival-watch rules", () => {
     const cards = (prices: string[], card: (name: string, price: string) => string) => linesOf(["Starter", "Growth", "Scale"].map((name, i) => card(name, prices[i]!)).join(""));
     const shapes = [
       (name: string, price: string) => `<h3>${name}</h3><p>${price}</p>`,
-      (name: string, price: string) => `<h3>${name}</h3><p>Billed monthly</p><p>${price}</p><p>per seat</p>`,
-      (name: string, price: string) => `<h3>${name}</h3><p>For ${name} teams</p><p>Billed monthly</p><p>1 seat</p><p>From</p><div>${price[0]}</div><div>${price.slice(1)}</div><p>a month</p>`,
+      (name: string, price: string) => `<h3>${name}</h3><p>Billed monthly</p><p>${price}</p><p>per user</p>`,
+      (name: string, price: string) => `<h3>${name}</h3><p>For ${name} teams</p><p>Billed monthly</p><p>1 user</p><p>From</p><div>${price[0]}</div><div>${price.slice(1)}</div><p>a month</p>`,
     ];
     for (const card of shapes) {
       // Every plan went up a rung: two of the old amounts are still on the page, under other plans.
@@ -312,8 +312,8 @@ describe("rival-watch rules", () => {
   });
 
   it("reads prices that wait behind a switch, in a card's footer and in a list, and tells a table's columns", () => {
-    const page = (year: string) => linesOf(`<h3>Pro</h3><p>$20 a month</p><div hidden><p>${year} a month, billed yearly</p></div><div hidden><p>Thanks!</p></div><section><h3>Team</h3><footer>$49</footer></section><select><option>10 seats: $90</option></select><footer>Jobs</footer>`);
-    expect(page("$16")).toEqual(["Pro", "$20 a month", "$16 a month, billed yearly", "Team", "$49", "10 seats: $90"]);
+    const page = (year: string) => linesOf(`<h3>Pro</h3><p>$20 a month</p><div hidden><p>${year} a month, billed yearly</p></div><div hidden><p>Thanks!</p></div><section><h3>Team</h3><footer>$49</footer></section><select><option>10 users: $90</option></select><footer>Jobs</footer>`);
+    expect(page("$16")).toEqual(["Pro", "$20 a month", "$16 a month, billed yearly", "Team", "$49", "10 users: $90"]);
     expect(compare(page("$16"), page("$19")).edits).toMatchObject([{ above: "Pro", before: ["$16 a month, billed yearly"], after: ["$19 a month, billed yearly"] }]);
     expect(linesOf("<p>$19<sup>99</sup></p><p>$19<sup>1</sup></p><p>Now <span aria-hidden='true'>→</span> open</p>")).toEqual(["$19.99", "$19 1", "Now open"]);
     const table = (cell: string) => ["Starter | Growth", "Contacts | 100 | 1000", `API access | ${cell} | ✓`];
