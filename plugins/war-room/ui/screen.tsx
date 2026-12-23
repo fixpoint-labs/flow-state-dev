@@ -398,13 +398,14 @@ function AllOut({ room, desk }: { room: Room; desk: Desk }) {
   );
 }
 
-/** A theory of the user's own, for the teammate with the least to do. */
+/** A theory of the user's own, for Tracer or Digger, whoever has less to do. */
 function AddTheory({ room, cards, desk }: { room: Room; cards: readonly Card[]; desk: Desk }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const load = (name: string) => cards.filter((card) => card.by === name && !doubted(card)).length;
-  const free = [...TEAM].sort((a, b) => load(a.name) - load(b.name))[0]!;
+  // Not Lookout: it can't see the project.
+  const free = TEAM.filter((one) => one.name !== "Lookout").sort((a, b) => load(a.name) - load(b.name))[0]!;
   const opener = useRef<HTMLDivElement>(null);
   const shut = () => {
     setOpen(false);

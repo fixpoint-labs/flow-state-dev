@@ -14,10 +14,10 @@ Say what's broken and paste the error or the log you have. One teammate traces h
 
 ## How it works
 
-- **Incident Lead** follows the failing path through your project until it can say how it breaks. It puts that up as the first theory, with a rival for any other cause it saw signs of, three at most. It can hand work to three teammates only. **Tracer** checks a theory by following the code. **Digger** looks at settings, data and records. **Lookout** checks the services and packages outside.
+- **Incident Lead** follows the failing path through your project until it can say how it breaks. It puts that up as the first theory, with a rival for any other cause it saw signs of, three at most. It can hand work to three teammates only. **Tracer** checks a theory by following the code. **Digger** looks at settings, data and records. **Lookout** checks public pages about the services and packages outside.
 - A teammate says **Holds up** or **Unlikely** about its own theory, only after it logged something it found, with the source. The card says how it breaks, with files and lines. Only you rule a theory out. They can be wrong both ways, so read the reason before you act on it.
 - They see your project **as of its last commit**. Changes you haven't committed, and files git ignores, such as most logs, aren't there. Paste those, or the output of `git log -p -3`. A room takes five pasted texts of up to 20,000 characters. They go to the AI model, so take passwords and keys out first.
-- They can't run anything or see live systems. Lookout also reads public web pages, and web search needs a search key in Teammates.
+- They can't run anything or see live systems. Only Lookout opens web pages, and it has no tool that reads your project or what you pasted. That makes it harder for a planted line in a log to send your code out. Web search needs a search key in Teammates.
 - Added something after a verdict? The card says it wasn't weighed. Press **Look again**.
 - When only you can know something, the teammate asks on its card and goes on once you answer.
 - You decide the cause. You can rule a theory out, put it back, or add your own.

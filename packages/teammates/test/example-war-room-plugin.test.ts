@@ -438,6 +438,21 @@ describe("war-room plugin", () => {
     expect((await act(app, "r9", { ...OPEN, desk: (await tasksOf(app)).find((task) => task.assignee !== "teammates.war-room-lead")!.ownerSessionId } as Act)).output.refused).toBe("That room was deleted.");
   }, 40_000);
 
+  it("never gives one teammate both the web and the user's code or pasted texts", async () => {
+    const { resolver, calls } = scriptedModel(Array.from({ length: 4 }, () => say("Hello.")));
+    const app = await openPlugin(SLUG, { model: resolver });
+    const tools: Record<string, readonly string[]> = {};
+    for (const who of ["lead", "tracer", "digger", "lookout"]) {
+      await tell(app, `teammates.war-room-${who}`, "Hi");
+      tools[who] = calls.at(-1)!.tools;
+    }
+    const web = (name: string) => /fetch|search/i.test(name);
+    const held = (name: string) => /ProjectSource|readPasted|^(read|glob|grep)$/.test(name);
+    expect(Object.keys(tools).filter((who) => tools[who]!.some(web))).toEqual(["lookout"]);
+    expect(tools["lookout"]!.filter(held)).toEqual([]);
+    for (const who of ["lead", "tracer", "digger"]) expect(tools[who]!.some(held)).toBe(true);
+  }, 40_000);
+
   it("gives its tools to its own teammates only, and only for a theory they were given", async () => {
     const { resolver, calls } = scriptedModel([callTool("readWarRoom", { broken: "Something" }), say("Hello."), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
