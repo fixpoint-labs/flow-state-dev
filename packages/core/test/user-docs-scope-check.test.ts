@@ -8,6 +8,7 @@ import {
   findBlocked as findBlockedUntyped,
   // @ts-expect-error — root check script, plain .mjs with no type declarations.
 } from "../../../scripts/validate-user-docs-scope.mjs";
+import { checkUpperPr } from "./stacked-pr-repo";
 
 type Context = { branch?: string; labels?: string[] };
 const findBlocked = findBlockedUntyped as (files: string[], ctx?: Context) => string[];
@@ -87,5 +88,24 @@ describe("reading what a PR changes", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a PR stacked on another", () => {
+  const lower = { "apps/docs/docs/lower.md": "# Lower\n" };
+
+  it("does not answer for the pages the lower PR edits", () => {
+    const upper = { "packages/core/src/index.ts": "export {};\n" };
+    const { status, output } = checkUpperPr("validate-user-docs-scope.mjs", { lower, upper, title: "feat: upper" });
+    expect(output).not.toContain("lower.md");
+    expect(status).toBe(0);
+  });
+
+  it("still fails on a page it edits itself", () => {
+    const upper = { "apps/docs/docs/upper.md": "# Upper\n" };
+    const { status, output } = checkUpperPr("validate-user-docs-scope.mjs", { lower, upper, title: "feat: upper" });
+    expect(status).toBe(1);
+    expect(output).toContain("upper.md");
+    expect(output).not.toContain("lower.md");
   });
 });
