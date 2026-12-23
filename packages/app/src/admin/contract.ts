@@ -8,7 +8,11 @@
  */
 import { z } from "zod";
 
-/** The app kit's admin flow: an app's settings and keys, read and changed by its operator only. */
+/**
+ * The app kit's admin flow: an app's settings and keys, read and changed by its operator only.
+ * Where the host signs nobody in (loopback, no password), each write also needs the secret made at
+ * this start, sent as {@link APP_START_SECRET_HEADER}.
+ */
 export const APP_ADMIN_FLOW = "app-admin";
 /**
  * The view a Settings screen reads: the app's own settings by scope, each
@@ -84,7 +88,7 @@ export const APP_PLUGIN_UPLOAD_PATH = "/api/flows/app-admin-plugin-upload";
 export const APP_PLUGIN_EXPORT_PATH = "/api/flows/app-admin-plugin-export";
 /** A plugin pack's file extension: `<name>-<version>.fsd-plugin`, one part, so an OS can open it with the app. */
 export const PLUGIN_PACK_EXTENSION = ".fsd-plugin";
-/** The request header that carries the start secret on every guarded action and route. */
+/** The request header that carries the start secret on every guarded action and route, and on a settings or key write where the host signs nobody in. */
 export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
 /**
  * The address parameter `start` opens the page with: the page keeps its value for the session,

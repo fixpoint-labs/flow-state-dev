@@ -375,6 +375,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             dotenv: values.dotenv ?? [],
             oldLayout: options.oldLayout ?? [],
             ...(startSecret === undefined ? {} : { startSecret }),
+            signsIn: signIn !== undefined,
             gitSources,
           });
           const flowState = await options.start(opened);

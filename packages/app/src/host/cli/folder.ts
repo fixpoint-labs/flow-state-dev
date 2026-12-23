@@ -140,6 +140,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   write?: (line: string) => void;
   /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
   startSecret?: string;
+  /** Whether the host signs callers in with a password: without it, a settings save and a key write need the start secret too. Default `false`. */
+  signsIn?: boolean;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
@@ -179,6 +181,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
+      signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };

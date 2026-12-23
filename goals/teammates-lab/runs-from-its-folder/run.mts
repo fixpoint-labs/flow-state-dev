@@ -320,7 +320,9 @@ await goal("teammates-lab › it runs from its folder", { model: "scripted (a st
     if (serverA === undefined || a === undefined) throw new Error("setup: leg e runs on leg a's server; run it with leg a");
     try {
       const value = `sk-goal-${randomInt(1e9)}`;
-      const put = await fetch(`${serverA.origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin: serverA.origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: value } }) });
+      // As the page sends it, with the start secret `start` wrote for this account.
+      const secret = readFileSync(join(a, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+      const put = await fetch(`${serverA.origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin: serverA.origin, "x-fsd-start-secret": secret }, body: JSON.stringify({ keys: { OPENAI_API_KEY: value } }) });
       const keyFile = join(a, ".flow-state", ".env");
       const inFile = existsSync(keyFile) && readFileSync(keyFile, "utf8").includes(`OPENAI_API_KEY=${value}`);
       if (!put.ok || !inFile) fail("key-file", `the key route answered ${put.status} and ${keyFile} ${inFile ? "holds" : "doesn't hold"} it`);

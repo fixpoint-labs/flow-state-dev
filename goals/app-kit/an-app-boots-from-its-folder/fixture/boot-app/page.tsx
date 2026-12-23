@@ -5,7 +5,7 @@
  */
 import { createRoot } from "react-dom/client";
 import { FlowProvider } from "@flow-state-dev/react";
-import { PluginSettingsPage, UiSlot, useAppSettings } from "@flow-state-dev/app/react";
+import { PluginSettingsPage, UiSlot, useAppSettings, withStartSecret } from "@flow-state-dev/app/react";
 
 function Settings() {
   const { plugins, failure, refresh } = useAppSettings();
@@ -21,7 +21,7 @@ function Settings() {
 }
 
 createRoot(document.getElementById("root")!).render(
-  <FlowProvider userId="goal-operator">
+  <FlowProvider userId="goal-operator" fetcher={withStartSecret()}>
     <main>
       <h1>Boot</h1>
       <UiSlot kit="boot-app" slot="panels" />

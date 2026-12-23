@@ -51,26 +51,23 @@ function tarballs(scratch: string, say: (line: string) => void): string {
 
 const answers = (origin: string) => waitFor(() => fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok || undefined), 2_000);
 
-/** Run one admin action as the page does: its output, or a throw saying why it failed. */
-async function action(origin: string, name: string, input: Record<string, unknown> = {}): Promise<unknown> {
-  const done = await (await createClient({ userId: USER, baseUrl: origin }).flow("app-admin").send(name, input, { sessionId: oneOffSessionId() })).result({ timeoutMs: 30_000 });
+/**
+ * Run one admin action as the page does, with the start secret `start` wrote for this account in the
+ * app's data root: its output, or a throw saying why it failed.
+ */
+async function action(origin: string, secret: string, name: string, input: Record<string, unknown> = {}, flow = "app-admin"): Promise<unknown> {
+  const fetcher: typeof fetch = (url, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("x-fsd-start-secret", secret);
+    return fetch(url, { ...init, headers });
+  };
+  const done = await (await createClient({ userId: USER, baseUrl: origin, fetcher }).flow(flow).send(name, input, { sessionId: oneOffSessionId() })).result({ timeoutMs: 30_000 });
   if (done.status !== "completed") throw new Error(`${name}: ${done.status} ${JSON.stringify(done.error ?? null).slice(0, 600)}`);
   return done.output;
 }
 
-/**
- * The Settings screen's restart: the guarded admin action, with the start secret `start` wrote for this
- * account in the app's data root, as the page sends it.
- */
-async function restart(origin: string, secret: string): Promise<void> {
-  const fetcher: typeof fetch = (input, init) => {
-    const headers = new Headers(init?.headers);
-    headers.set("x-fsd-start-secret", secret);
-    return fetch(input, { ...init, headers });
-  };
-  const done = await (await createClient({ userId: USER, baseUrl: origin, fetcher }).flow("app-admin-guarded").send("restart", {}, { sessionId: oneOffSessionId() })).result({ timeoutMs: 30_000 });
-  if (done.status !== "completed") throw new Error(`restart: ${done.status} ${JSON.stringify(done.error ?? null).slice(0, 600)}`);
-}
+/** The Settings screen's restart: the guarded admin action. */
+const restart = (origin: string, secret: string) => action(origin, secret, "restart", {}, "app-admin-guarded");
 
 type SettingsView = { app: { folder: unknown; user: unknown } | null; changed: boolean; lastFailure: { message: string; rolledBack?: { file: string; settings: string[] | null }[] } | null };
 /** The Settings screen's settings view. */
@@ -168,16 +165,20 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
   .leg("b", "Settings: a model and a key changed on the Settings screen hold after its restart; a bad change falls back to the last good settings and says what failed", async ({ server, stub, machine, check, equal, includes, over, evidence, say }) => {
     const origin = server.origin;
     if (!check("served", origin !== "", "leg a left no server")) return;
+    const secret = machine.run(`cat ${TEAM}/.flow-state/data/teammates/start-secret`).out.trim();
+    // Another account on this machine reaches the port and not the file: its save and its key are refused.
+    const stranger = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: "sk-stranger" } }) });
+    check("needs-secret", stranger.status === 401, `a key sent without the start secret answered ${stranger.status}`);
     // The screen refuses a value its schema doesn't take, and says which.
-    const refused = await action(origin, "saveSettings", { scope: "folder", value: { runTimeoutMs: -5 } }).then(() => "", (e) => String(e));
+    const refused = await action(origin, secret, "saveSettings", { scope: "folder", value: { runTimeoutMs: -5 } }).then(() => "", (e) => String(e));
     check("refused", /runTimeoutMs/.test(refused), `the screen saved a negative runTimeoutMs, or its refusal didn't name it: ${refused.slice(0, 300)}`);
-    await action(origin, "saveSettings", { scope: "folder", value: { model: `openai/${CHANGED_MODEL}` } });
-    const keyPut = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ keys: { OPENAI_API_KEY: KEY_B } }) });
+    await action(origin, secret, "saveSettings", { scope: "folder", value: { model: `openai/${CHANGED_MODEL}` } });
+    const keyPut = await fetch(`${origin}/api/flows/app-admin-keys`, { method: "POST", headers: { "content-type": "application/json", origin, "x-fsd-start-secret": secret }, body: JSON.stringify({ keys: { OPENAI_API_KEY: KEY_B } }) });
     check("key-saved", keyPut.ok, `the keys route answered ${keyPut.status}: ${tail(await keyPut.text())}`);
     const waiting = await settingsView(origin);
     check("waits", waiting?.changed === true, `after the saves the screen didn't say a restart applies them: ${JSON.stringify(waiting)}`);
     say("restart from the screen");
-    await restart(origin, machine.run(`cat ${TEAM}/.flow-state/data/teammates/start-secret`).out.trim());
+    await restart(origin, secret);
     const after = await waitFor(async () => {
       const view = await settingsView(origin);
       return view?.changed === false ? view : undefined;
@@ -195,7 +196,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const good = machine.run(`cat ${TEAM}/.flow-state/settings.json`).out;
     machine.run(`node -e 'const f=process.argv[1],s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.teammates.runTimeoutMs=-5;require("fs").writeFileSync(f,JSON.stringify(s,null,2)+"\\n")' ${TEAM}/.flow-state/settings.json`);
     say("a bad settings file, then the screen's restart");
-    await restart(origin, machine.run(`cat ${TEAM}/.flow-state/data/teammates/start-secret`).out.trim());
+    await restart(origin, secret);
     const fellBack = await waitFor(async () => {
       const view = await settingsView(origin);
       return view?.lastFailure ? view : undefined;
