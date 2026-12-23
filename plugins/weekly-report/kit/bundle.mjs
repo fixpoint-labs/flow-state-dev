@@ -467,7 +467,7 @@ var index_default = defineKit({
   requires: [TEAMMATES],
   contributes: (input) => fills(
     { [TEAMMATES.slots.replyButtons]: { "weekly-report/keep": { title: "Add to weekly report", entry: ui("reply-button.tsx") } } },
-    mainScreen(input, { slug: "weekly-report", title: "Weekly Report", icon: "clipboard-check", page: ui("main-page.tsx"), fallback: { sheet: ui("report-sheet.tsx"), row: ui("launch.tsx") } })
+    mainScreen(input, { slug: "weekly-report", title: "Weekly Report", icon: "calendar", page: ui("main-page.tsx"), fallback: { sheet: ui("report-sheet.tsx"), row: ui("launch.tsx") } })
   ),
   install: () => ({ flows: [createFlow()] })
 });
