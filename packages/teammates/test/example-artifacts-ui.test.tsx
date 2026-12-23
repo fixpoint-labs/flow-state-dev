@@ -210,6 +210,29 @@ describe("artifacts screens", () => {
     expect(calls[1]!.prompt).toContain("Which week do you mean?");
   });
 
+  it("stops Maker before it saves, and has the request ready to send again", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say("Done.")];
+    const { resolver } = scriptedModel(steps);
+    const quick = resolver("any").generateStep!;
+    const slow = async (...input: Parameters<typeof quick>) => {
+      await new Promise((go) => setTimeout(go, 2_500));
+      return quick(...input);
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/slow", generate: slow, generateStep: slow }), { resolveId: (id: string) => id }) as typeof resolver;
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    steps[0] = callTool("saveArtifact", { artifact: id, newest: 1, kind: "document", title: "", note: "", content: "# Two" });
+    render(over(app, <Sheet item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    await press("Stop");
+    expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
+    await new Promise((go) => setTimeout(go, 3_500));
+    expect(screen.queryByRole("combobox", { name: "Version" })).toBeNull();
+    await press("Try again");
+    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("Shorter");
+  });
+
   it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {
     const [app, Card, Tab] = await Promise.all([openPlugin(SLUG), loadScreen<{ item: { value: { id: string; version: number } } }>(SLUG, "saved-card.tsx"), loadScreen<{ sessionId: string; SheetItem: (props: { children: ReactNode }) => ReactNode }>(SLUG, "conversation-tab.tsx")]);
     const { id } = await saved(app, { content: "# First words", session: "s-1" });
