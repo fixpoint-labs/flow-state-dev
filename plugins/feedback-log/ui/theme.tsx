@@ -2,7 +2,7 @@
 import { useMemo, useState } from "react";
 import { copy, dayWords, many, today, useLog, usePage, useTeamTasks } from "./api";
 import { themeMarkdown, toTabs } from "./csv";
-import { Choose, CustomerNames, Doubles, Proof, Quote, ThemePicker } from "./quote";
+import { Choose, CustomerNames, Doubles, Proof, Quote } from "./quote";
 import type { Link, RequestLine, ThemePage } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 
