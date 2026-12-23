@@ -39,10 +39,9 @@ const begin = handler({
       if (oldLines(text, earlier.filter((one) => one !== undefined)).every((old) => old) || earlier.some((one) => one?.trim() === text.trim())) return { id: input.id, at: 0, refused: "You added these notes before. Nothing in them is new." };
     }
     // The text first: notes on the list always have one.
-    const isNew = !notes.some((one) => one.id === input.id);
-    if (isNew) await keepText(ctx, input.id, text);
+    if (!notes.some((one) => one.id === input.id)) await keepText(ctx, input.id, text);
     const done = await change(ctx, { do: "read", ...input });
-    if (done.refused !== undefined) await dropTexts(ctx, isNew ? [input.id] : []);
+    if (done.refused !== undefined) await dropTexts(ctx, done.book.notes.some((one) => one.id === input.id) ? [] : [input.id]);
     else if (sample) await dropTexts(ctx, notes.map((one) => one.id));
     return started(input.id, done);
   },

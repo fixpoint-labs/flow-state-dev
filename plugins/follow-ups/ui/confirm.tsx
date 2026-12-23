@@ -85,8 +85,9 @@ export function News({ change, at, book, today, held, onDone, onOpen }: Props & 
   };
   const accept = (as?: "done" | "dropped") => answer({ do: "accept", change: change.id, ...(as === undefined ? {} : { as }) }, { done: "Closed", dropped: "Dropped", moved: "Moved" }[as ?? kind]);
   const first = promise.said[0];
-  // Later notes that spoke of it without settling it.
-  const since = promise.said.at(-1);
+  // What was said of it later, without settling it. From the same notes, only what came after the news is kept.
+  const last = promise.said.at(-1);
+  const since = last !== undefined && (last.day > change.said.day || last.note === change.said.note) ? last : undefined;
   return (
     <li className="fu-card" data-kind={kind} data-id={promise.id}>
       <div className="fu-top">
@@ -101,7 +102,7 @@ export function News({ change, at, book, today, held, onDone, onOpen }: Props & 
         {first === undefined ? null : <Quote said={first} today={today} onOpen={onOpen} label="Promised" />}
         <Quote said={change.said} today={today} onOpen={onOpen} label="Now" />
       </div>
-      {since === undefined || since.day <= change.said.day ? null : <Quote said={since} today={today} onOpen={onOpen} label="Said since" />}
+      {since === undefined ? null : <Quote said={since} today={today} onOpen={onOpen} label="Said since" />}
       <div className="fu-actions">
         <Button data-first aria-label={`${yes}: ${what}`} disabled={held.busy} onClick={() => void accept()}>
           {yes}

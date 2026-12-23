@@ -264,7 +264,7 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
   };
   const live = book.promises.filter(isLive);
   const news = new Map<string, { change: Omit<Change, "id">; start: number }>();
-  const again: { promise: string; said: Said }[] = [];
+  const again: { promise: string; said: Said; start: number }[] = [];
   for (const one of reading.updates) {
     const promise = openOn(book, note.day).find((open) => open.id === one.promise);
     const heard = said(one);
@@ -277,7 +277,7 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
         : one.change === "moved" && due !== null && due !== promise.due
           ? { promise: promise.id, kind: one.change, due, words, said: heard.said }
           : undefined;
-    if (change === undefined) again.push({ promise: promise.id, said: heard.said });
+    if (change === undefined) again.push({ promise: promise.id, said: heard.said, start: heard.place.start });
     else {
       // The last word counts: "slips to Thursday", and further down "just sent it".
       const before = news.get(promise.id);
@@ -285,6 +285,11 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
       if (later) news.set(promise.id, { change, start: heard.place.start });
     }
   }
+  // Of what was only said again, news leaves what came after it: "sent it", and further down "finance has nothing yet".
+  const after = (one: (typeof again)[number]) => {
+    const than = news.get(one.promise);
+    return than === undefined || one.said.day > than.change.said.day || (one.said.day === than.change.said.day && one.start > than.start);
+  };
   const changes = [...news.values()].map((one) => one.change);
   const fresh: Omit<Promised, "id">[] = [];
   for (const one of reading.promises) {
@@ -296,7 +301,7 @@ export function weigh(book: Book, note: Pick<Note, "id" | "day">, text: string, 
     if (live.some(twin) || fresh.some(twin)) continue;
     fresh.push({ who, what, to: nameIn(book, one.to), ...date(one, heard), status: "proposed", day: heard.said.day, said: [heard.said], moves: [], closed: null, nudged: [] });
   }
-  return { fresh, changes, again: again.filter((one) => !changes.some((change) => change.promise === one.promise)), left };
+  return { fresh, changes, again: again.filter(after).map(({ promise, said }) => ({ promise, said })), left };
 }
 
 // --- What can be done to the record --------------------------------------------------------------

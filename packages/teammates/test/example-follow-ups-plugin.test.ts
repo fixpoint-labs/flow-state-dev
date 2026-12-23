@@ -192,6 +192,13 @@ describe("what a reading may claim", () => {
     expect(after.promises[0]!.said.at(-1)).toMatchObject({ day: LATER, quote: liked });
   });
 
+  it("keeps what one document says after the news, not what it says before", () => {
+    const [before, after] = ["Dana is on the Q3 numbers.", "Sam: finance has no Q3 numbers yet."];
+    const { changes, again } = weighed(withNumbers, `${before}\n${DONE}\n${after}`, { updates: [update("p1", "mentioned", before), update("p1", "done", DONE), update("p1", "mentioned", after)] });
+    expect(changes).toMatchObject([{ kind: "done" }]);
+    expect(again.map((one) => one.said.quote)).toEqual([after]);
+  });
+
   it("never lets older notes speak against newer ones", () => {
     const old = weigh(withNumbers, { id: "n0", day: "2026-11-20" }, DONE, [false], reading({ updates: [update("p1", "done", DONE)] }));
     expect(old.changes).toEqual([]);

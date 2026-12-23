@@ -124,13 +124,17 @@ function weigh(book, note2, text, old, reading) {
     if (promise2.said.some((before) => before.day === heard.said.day && same(before.quote, heard.said.quote))) continue;
     const { due, words: words2 } = date(one, heard);
     const change2 = one.change === "done" || one.change === "dropped" ? { promise: promise2.id, kind: one.change, due: null, words: null, said: heard.said } : one.change === "moved" && due !== null && due !== promise2.due ? { promise: promise2.id, kind: one.change, due, words: words2, said: heard.said } : void 0;
-    if (change2 === void 0) again.push({ promise: promise2.id, said: heard.said });
+    if (change2 === void 0) again.push({ promise: promise2.id, said: heard.said, start: heard.place.start });
     else {
       const before = news2.get(promise2.id);
       const later = before === void 0 || heard.said.day > before.change.said.day || heard.said.day === before.change.said.day && heard.place.start > before.start;
       if (later) news2.set(promise2.id, { change: change2, start: heard.place.start });
     }
   }
+  const after = (one) => {
+    const than = news2.get(one.promise);
+    return than === void 0 || one.said.day > than.change.said.day || one.said.day === than.change.said.day && one.start > than.start;
+  };
   const changes = [...news2.values()].map((one) => one.change);
   const fresh = [];
   for (const one of reading.promises) {
@@ -142,7 +146,7 @@ function weigh(book, note2, text, old, reading) {
     if (live.some(twin) || fresh.some(twin)) continue;
     fresh.push({ who: who2, what, to: nameIn(book, one.to), ...date(one, heard), status: "proposed", day: heard.said.day, said: [heard.said], moves: [], closed: null, nudged: [] });
   }
-  return { fresh, changes, again: again.filter((one) => !changes.some((change2) => change2.promise === one.promise)), left };
+  return { fresh, changes, again: again.filter(after).map(({ promise: promise2, said: said3 }) => ({ promise: promise2, said: said3 })), left };
 }
 var isReading = (note2, now) => note2.state === "reading" && now - note2.at < TOO_LONG;
 var isStuck = (note2, now) => note2.state === "failed" || note2.state === "reading" && !isReading(note2, now);
@@ -553,10 +557,9 @@ var begin = handler({
       const earlier = await Promise.all(notes.map((one) => textOf(ctx, one.id)));
       if (oldLines(text, earlier.filter((one) => one !== void 0)).every((old) => old) || earlier.some((one) => one?.trim() === text.trim())) return { id: input.id, at: 0, refused: "You added these notes before. Nothing in them is new." };
     }
-    const isNew = !notes.some((one) => one.id === input.id);
-    if (isNew) await keepText(ctx, input.id, text);
+    if (!notes.some((one) => one.id === input.id)) await keepText(ctx, input.id, text);
     const done = await change(ctx, { do: "read", ...input });
-    if (done.refused !== void 0) await dropTexts(ctx, isNew ? [input.id] : []);
+    if (done.refused !== void 0) await dropTexts(ctx, done.book.notes.some((one) => one.id === input.id) ? [] : [input.id]);
     else if (sample) await dropTexts(ctx, notes.map((one) => one.id));
     return started(input.id, done);
   }
