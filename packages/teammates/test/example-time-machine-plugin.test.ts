@@ -5,6 +5,7 @@
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import {
   firstDay,
   historyOf,
@@ -28,7 +29,7 @@ import {
   tie,
 } from "../../../plugins/time-machine/ui/rules";
 import { sampleMonth } from "../../../plugins/time-machine/ui/sample";
-import { closePlugins, openPlugin, type OpenedPlugin, packExample } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "time-machine";
 afterEach(closePlugins);
@@ -254,6 +255,27 @@ describe("time-machine plugin", () => {
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
     }
+  });
+
+  it("reads what Teammates itself recorded: the message, the task it led to, and the question left open", async () => {
+    const ask = { kind: "question", prompt: "Run the backup first?" };
+    const { resolver } = scriptedModel([callTool("createTask", { assignee: "teammates.writer", title: "Move the list", goal: "Move it.", askUser: [ask] }), say("Filed.")]);
+    let app = await openPlugin(SLUG, { model: resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
+    const { requestId } = await workforce.send(session.id, "Move the list, please");
+    expect((await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result()).status).toBe("completed");
+
+    app = await app.restart();
+    const page = await app.client().sessions.state(session.id, { includeItems: true, itemTypes: ["data", "message", "suspension", "suspension_resume"] });
+    const past = historyOf([recordsOf(session.id, page.items ?? [], true)]);
+    expect(past.said.map((one) => one.words)).toEqual(["Move the list, please"]);
+    const [task] = past.tasks;
+    expect(task).toMatchObject({ title: "Move the list" });
+    const filed = stopsOf(past, []).find((stop) => stateAt(task!, stop.at) !== undefined)!.at;
+    expect(past.said[0]!.at).toBeLessThanOrEqual(filed);
+    expect(momentAt(past, [], filed - 1).work).toEqual([]);
+    expect(momentAt(past, [], Date.now())).toMatchObject({ open: [{ prompt: ask.prompt }], work: [{ state: "waiting", onYou: true }] });
   });
 
   it("keeps a user's links over a restart, one per failure, and loses none made at once", async () => {
