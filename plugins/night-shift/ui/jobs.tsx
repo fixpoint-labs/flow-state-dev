@@ -1,6 +1,6 @@
 /** The job list: add jobs and start them, answer what they ask, and take the checked results away. One screen, drawn by the page and by the sheet. */
 import { type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
-import { type Held, useHands, useJobs, useKept, useSeen } from "./api";
+import { type Held, putAside, takeAside, useHands, useJobs, useKept, useSeen } from "./api";
 import { Entry, Line, Sure } from "./entry";
 import { asCsv, asMarkdown } from "./export";
 import { inOrder, isMoving, type Job, LONGEST, MOST_JOBS, see, type Seen, tally } from "./rules";
@@ -12,7 +12,13 @@ import "./night-shift.css";
 /** Writes a job and picks who does it. The words and the pick are kept in this browser until the job is on the list. */
 function Composer({ held, primary, started, focus }: { held: Held; primary: boolean; started: boolean; focus: number }) {
   const hands = useHands();
-  const [text, setText] = useKept("night-shift.draft", "");
+  const [text, keepText] = useKept("night-shift.draft", "");
+  /** What the box holds now: two jobs that fail together both read it before it is drawn again. */
+  const holds = useRef(text);
+  const setText = (next: string) => {
+    holds.current = next;
+    keepText(next);
+  };
   const [picked, setPicked] = useKept("night-shift.to", "");
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -28,11 +34,8 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
     setText("");
     field.current?.focus();
     const added = await held.add({ text: sent, to, toName, codeWith });
-    if (field.current?.value !== "") return;
-    if (!added) return setText(sent);
-    const half = localStorage.getItem("night-shift.draft-next");
-    localStorage.removeItem("night-shift.draft-next");
-    if (half !== null) setText(half);
+    if (!added) putAside(sent);
+    if (holds.current === "") setText(takeAside() ?? "");
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -255,7 +258,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     if (!(await held.drop(job))) return;
     // What was half-written comes back once this one is on the list again.
     const half = localStorage.getItem("night-shift.draft") ?? "";
-    if (half.trim() !== "") localStorage.setItem("night-shift.draft-next", half);
+    if (half.trim() !== "") putAside(half);
     localStorage.setItem("night-shift.draft", job.text);
     localStorage.setItem("night-shift.to", job.codeWith === null ? job.to : `${job.to} ${job.codeWith}`);
     setFocus((n) => n + 1);

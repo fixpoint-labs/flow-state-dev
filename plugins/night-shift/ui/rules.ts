@@ -82,13 +82,17 @@ const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
 const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
 /** Letter for letter the same length, so a place found in one is the same place in the other. */
 const level = (text: string) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\u00a0/g, " ");
-/** The passage of `said` that `quote` copies, as `said` has it. Line breaks, Markdown marks and the shape of quotation marks don't count; any other difference does. */
+/** The passage of `said` that `quote` copies, as `said` has it: read as it was written, or as the list shows it. Line breaks and the shape of quotation marks and dashes don't count; any other difference does. */
 export function quoteFrom(said: string, quote: string): string | undefined {
-  const [source, wanted] = [oneLine(plain(said)), oneLine(plain(quote))];
-  // A word or two would be found in nearly any answer, and shows nothing.
-  if (wanted.length > LONGEST.quote || wanted.length < Math.min(12, source.length)) return undefined;
-  const at = level(source).indexOf(level(wanted));
-  return at === -1 ? undefined : source.slice(at, at + wanted.length);
+  const shown = oneLine(plain(said));
+  // What the source holds decides: a quote is only ever looked for, as it came and without its own marks.
+  for (const [source, wanted] of [[shown, oneLine(quote)], [shown, oneLine(plain(quote))], [oneLine(said), oneLine(quote)]] as const) {
+    // A word or two would be found in nearly any answer, and shows nothing.
+    if (wanted.length > LONGEST.quote || wanted.length < Math.min(12, source.length)) continue;
+    const at = level(source).indexOf(level(wanted));
+    if (at !== -1) return source.slice(at, at + wanted.length);
+  }
+  return undefined;
 }
 
 /** Done as far as the record goes: the user said so, or the checker did. */
@@ -237,8 +241,19 @@ export const wordsOf = (output: unknown): string => {
 
 /** The first plain line of an answer. */
 export const firstLine = (said: string): string => cut(plain(said).split("\n").map((line) => line.trim()).find((line) => line !== "") ?? "", LONGEST.line);
-/** An answer without the marks of Markdown that read badly as plain text. */
-export const plain = (said: string): string => said.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/^\s*[-*]\s+/gm, "• ").trim();
+/** An answer without the marks of Markdown that read badly as plain text. What is code stays as it is: `__init__` is a name, not bold. */
+export function plain(said: string): string {
+  const code: string[] = [];
+  const aside = (_mark: string, inner: string) => `\ue000${code.push(inner) - 1}\ue001`;
+  return said
+    .replace(/```[^\n]*\n([^]*?)```/g, aside)
+    .replace(/`([^`\n]+)`/g, aside)
+    .replace(/(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
+    .replace(/^#+\s+/gm, "")
+    .replace(/^\s*[-*]\s+/gm, "\u2022 ")
+    .replace(/\ue000(\d+)\ue001/g, (mark, at) => code[Number(at)] ?? mark)
+    .trim();
+}
 
 /** What became of `job`, from the record, its live task and the clock. */
 export function see(list: JobList, job: Job, live: Live | undefined, now: number): Seen {

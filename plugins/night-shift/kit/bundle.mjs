@@ -25,10 +25,13 @@ var oneLine = (text) => text.trim().replace(/\s+/g, " ");
 var cut = (text, most) => text.length > most ? `${text.slice(0, most - 1)}\u2026` : text;
 var level = (text) => text.replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2010-\u2014]/g, "-").replace(/\u00a0/g, " ");
 function quoteFrom(said, quote) {
-  const [source, wanted] = [oneLine(plain(said)), oneLine(plain(quote))];
-  if (wanted.length > LONGEST.quote || wanted.length < Math.min(12, source.length)) return void 0;
-  const at = level(source).indexOf(level(wanted));
-  return at === -1 ? void 0 : source.slice(at, at + wanted.length);
+  const shown = oneLine(plain(said));
+  for (const [source, wanted] of [[shown, oneLine(quote)], [shown, oneLine(plain(quote))], [oneLine(said), oneLine(quote)]]) {
+    if (wanted.length > LONGEST.quote || wanted.length < Math.min(12, source.length)) continue;
+    const at = level(source).indexOf(level(wanted));
+    if (at !== -1) return source.slice(at, at + wanted.length);
+  }
+  return void 0;
 }
 var isDone = (job2) => job2.ending !== null && (job2.settled || job2.signed?.as === "done");
 var isOpen = (job2) => job2.taskId !== null && job2.ending === null;
@@ -115,7 +118,11 @@ var wordsOf = (output) => {
   const words = answer2 ?? text;
   return typeof words === "string" ? words : "";
 };
-var plain = (said) => said.replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").replace(/^\s*[-*]\s+/gm, "\u2022 ").trim();
+function plain(said) {
+  const code = [];
+  const aside = (_mark, inner) => `\uE000${code.push(inner) - 1}\uE001`;
+  return said.replace(/```[^\n]*\n([^]*?)```/g, aside).replace(/`([^`\n]+)`/g, aside).replace(/(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2").replace(/^#+\s+/gm, "").replace(/^\s*[-*]\s+/gm, "\u2022 ").replace(/\ue000(\d+)\ue001/g, (mark2, at) => code[Number(at)] ?? mark2).trim();
+}
 
 // ../../plugins/night-shift/kit/store.ts
 var id = z.string().min(1).max(80);

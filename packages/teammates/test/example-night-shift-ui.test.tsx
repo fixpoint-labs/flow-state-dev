@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { JobList } from "../../../plugins/night-shift/ui/rules";
 import { JOBS, jobsModel, QUESTION } from "./example-night-shift-model";
 import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
@@ -263,6 +264,47 @@ describe("night-shift screens", () => {
     fireEvent.click(beside().getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(beside().getByRole("heading", { name: JOBS.done })).toBeTruthy(), SOON);
   }, 60_000);
+
+  it("stops a job that another window started, though this one still shows it as ready", async () => {
+    const { app, show } = await open();
+    let stale = false;
+    show({ ...app, fetcher: (input, init) => (stale && /night-shift/.test(String(input instanceof Request ? input.url : input)) && /views|stream/.test(String(input instanceof Request ? input.url : input)) ? Promise.reject(new Error("Held back")) : app.fetcher(input, init)) });
+    await drop(JOBS.slow);
+    stale = true;
+    const client = app.client();
+    const edit = async (one: Record<string, unknown>) => ((await (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "other-window" })).result({ pollMs: 50 })).output as { list: JobList }).list;
+    const job = (await edit({ do: "start" })).jobs[0]!;
+    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "teammates.job-checker" });
+    const sent = await client.flow(checker.flowId ?? checker.flowKind).send("createTask_tasks", { goal: job.text, assignee: job.to, labels: [`${job.id}:${job.next}`] }, { sessionId: checker.id });
+    const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
+    await edit({ do: "filed", id: job.id, turn: 1, taskId });
+    expect(entry(JOBS.slow).getByText("Ready")).toBeTruthy();
+    fireEvent.click(entry(JOBS.slow).getByRole("button", { name: "Remove" }));
+    await waitFor(async () => expect((await tasksOf(app)).map((task) => task.status)).toEqual(["cancelled"]), SOON);
+  }, 60_000);
+
+  it("gives back every job that couldn't be added, one after the other", async () => {
+    const { app, show } = await open();
+    let down = false;
+    show({ ...app, fetcher: (input, init) => (down && String(init?.body).includes('"do":"add"') ? Promise.reject(new Error("Failed to fetch")) : app.fetcher(input, init)) });
+    const box = (await screen.findByLabelText("What needs doing?", undefined, SOON)) as HTMLTextAreaElement;
+    await waitFor(() => expect((screen.getByLabelText("Who does it") as HTMLSelectElement).options.length).toBeGreaterThan(0), SOON);
+    const enter = (text?: string) => {
+      if (text !== undefined) fireEvent.change(box, { target: { value: text } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    };
+    down = true;
+    enter("First job");
+    enter("Second job");
+    await waitFor(() => expect(box.value).toBe("First job"), SOON);
+    await waitFor(() => expect(localStorage.getItem("night-shift.set-aside")).toContain("Second job"), SOON);
+    down = false;
+    enter();
+    await waitFor(() => expect(box.value).toBe("Second job"), SOON);
+    enter();
+    await screen.findByRole("heading", { name: "Second job" }, SOON);
+    expect(box.value).toBe("");
+  }, 30_000);
 
   it("works a job again when it was taken off the list and put back in the same words", async () => {
     const { app, show } = await open();

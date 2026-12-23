@@ -245,7 +245,8 @@ export function useJobs(): Held {
       }),
     drop: (job) =>
       during(job.id, async () => {
-        if (list.startedAt !== null) await stopJob(client, job);
+        // Even one that looks unstarted: another window may have started it since this one last read.
+        await stopJob(client, job);
         return (await edit({ do: "drop", id: job.id })) !== undefined;
       }),
     start: async () => {
@@ -274,6 +275,18 @@ export function useJobs(): Held {
     settle: (job, done) => during(job.id, async () => (await edit({ do: "settle", id: job.id, turn: job.turn, done })) !== undefined),
     clear: () => during("clear", async () => (await edit({ do: "clear" })) !== undefined),
   };
+}
+
+const SET_ASIDE = "night-shift.set-aside";
+const setAside = (): string[] => JSON.parse(localStorage.getItem(SET_ASIDE) ?? "[]") as string[];
+/** Keep a job's words for when the box is free again: it holds other words now. */
+export const putAside = (text: string): void => localStorage.setItem(SET_ASIDE, JSON.stringify([...setAside(), text]));
+/** The words that have waited longest, which then wait no more. */
+export function takeAside(): string | undefined {
+  const [first, ...rest] = setAside();
+  if (rest.length === 0) localStorage.removeItem(SET_ASIDE);
+  else localStorage.setItem(SET_ASIDE, JSON.stringify(rest));
+  return first;
 }
 
 /** `value`, kept in this browser under `key`. */

@@ -152,6 +152,11 @@ describe("a checked result", () => {
     // A word would be found anywhere, and shows nothing.
     expect(quoteFrom(said, "half")).toBeUndefined();
     expect(quoteFrom("Yes.", "Yes.")).toBe("Yes.");
+    // Marks that are part of the words are never dropped, and where a passage starts makes no difference.
+    expect(quoteFrom('Set `user__name` to "disabled" before restarting.', 'username to "disabled"')).toBeUndefined();
+    expect(quoteFrom("Call `__init__` before anything else.", "Call init before anything")).toBeUndefined();
+    expect(quoteFrom("Call `__init__` before anything else.", "Call __init__ before anything")).toBe("Call __init__ before anything");
+    expect(quoteFrom("The final expression is alpha - beta gamma delta.", "- beta gamma delta.")).toBe("- beta gamma delta.");
   });
 
   it("refuses a reading whose quote isn't in the answer, and takes one of a run that broke", () => {
