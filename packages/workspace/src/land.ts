@@ -36,8 +36,9 @@
  *   is gone from the remote (its pull request merged and the branch was
  *   deleted), it asks to merge into the remote's default branch instead.
  *
- * Every failure is a `WorkspaceRefusedError` whose message says what
- * happened and, where there is one, what clears it.
+ * Every refusal is a `WorkspaceRefusedError` whose message says what
+ * happened and, where there is one, what clears it. A git read that fails
+ * while the landing is judged is raised as git's own error, and nothing lands.
  */
 import { appendGitConfigEnv, GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
@@ -49,7 +50,7 @@ import { WorkspaceRefusedError } from "./refused";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
 import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
-import { firstLine } from "./worktree";
+import { firstLine, isAncestor } from "./worktree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
@@ -380,7 +381,7 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
   const base = target.baseCommit ?? undefined;
   if (head !== undefined && base !== undefined && (await has(base))) {
     const holds =
-      (await git(target.cwd, ["merge-base", "--is-ancestor", base, `refs/heads/${head}`]).then(() => true, () => false)) &&
+      (await isAncestor(git, target.cwd, base, `refs/heads/${head}`)) &&
       Number(await git(target.cwd, ["rev-list", "--count", `${base}..refs/heads/${head}`]).catch(() => "0")) > 0;
     if (holds) return { branch: head, moved: true };
   }
@@ -482,10 +483,9 @@ async function catchUpTo(git: Git, target: Pick<LandTarget, "cwd" | "branch" | "
   const tip = await rev("HEAD");
   if (from === undefined || tip === undefined || from === tip) return undefined;
   const on = head === undefined ? "a detached HEAD" : `"${head}"`;
-  const isAncestor = (a: string, b: string) => git(target.cwd, ["merge-base", "--is-ancestor", a, b]).then(() => true, () => false);
   // HEAD left behind the branch (a look at the base, a bisect): the branch already holds everything.
-  if (await isAncestor(tip, from)) return undefined;
-  if (!(await isAncestor(from, tip))) {
+  if (await isAncestor(git, target.cwd, tip, from)) return undefined;
+  if (!(await isAncestor(git, target.cwd, from, tip))) {
     throw new WorkspaceRefusedError(
       "off-branch",
       `The run's checkout in ${target.cwd} is on ${on}, not the run's branch "${target.branch}", and each has commits the other lacks, ` +
@@ -592,7 +592,7 @@ async function runOpenedPullRequest(
   const holds =
     open.head === catchUp.tip ||
     ((await git(target.cwd, ["cat-file", "-e", `${open.head}^{commit}`]).then(() => true, () => false)) &&
-      (await git(target.cwd, ["merge-base", "--is-ancestor", catchUp.tip, open.head]).then(() => true, () => false)));
+      (await isAncestor(git, target.cwd, catchUp.tip, open.head)));
   if (!holds) return undefined;
   // Its head being HEAD says nothing of whose it is: the run may have checked out someone else's.
   if ((target.ownPullRequests ?? []).includes(pullRequestKey(ref))) return open.url;
@@ -862,7 +862,7 @@ export async function operationsInProgress(git: Git, checkout: string): Promise<
 export type CheckoutMerge =
   | { kind: "merged"; commit: string }
   | { kind: "conflict"; files: string[] }
-  /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
+  /** `error` is what git raised, in the merge or in the check after it, or `null` when the merge exited 0 and the branch is still not in HEAD. */
   | { kind: "failed"; error: unknown };
 
 /** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
@@ -946,13 +946,16 @@ export async function mergeInCheckout(
       return { kind: "failed", error };
     }
   }
-  const commit = await git(checkout, ["rev-parse", "HEAD"]);
-  // Success means `from`'s commit is in HEAD now, whatever git printed.
-  if (!(await git(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
-    if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
-    return { kind: "failed", error: null };
+  // Success means `from`'s commit is in HEAD now, whatever git printed. Not knowing is undone too.
+  let unread: unknown = null;
+  try {
+    const commit = await git(checkout, ["rev-parse", "HEAD"]);
+    if (await isAncestor(git, checkout, fromCommit, commit)) return { kind: "merged", commit };
+  } catch (error) {
+    unread = error;
   }
-  return { kind: "merged", commit };
+  if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, unread);
+  return { kind: "failed", error: unread };
 }
 
 /**
@@ -1229,8 +1232,8 @@ async function openPullRequestsFrom(
 /**
  * The branch's tip (`rev`: the branch, or the commit a landing would move it
  * up to) against a pull request's `head` commit, read from git's own
- * objects; `undefined` when the branch can't be read. A head this
- * repository doesn't have is commits the tip lacks, so it is `diverged`.
+ * objects; `undefined` when the branch can't be read, or git can't tell. A
+ * head this repository doesn't have is commits the tip lacks, so it is `diverged`.
  */
 async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Promise<PullRequestTip | undefined> {
   const tip = await commitAt(git, cwd, rev);
@@ -1238,9 +1241,12 @@ async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Pro
   if (tip === head) return "pushed";
   const known = await git(cwd, ["cat-file", "-e", `${head}^{commit}`]).then(() => true, () => false);
   if (!known) return "diverged";
-  const holds = (ancestor: string, of: string) => git(cwd, ["merge-base", "--is-ancestor", ancestor, of]).then(() => true, () => false);
-  if (await holds(tip, head)) return "pushed";
-  return (await holds(head, tip)) ? "ahead" : "diverged";
+  try {
+    if (await isAncestor(git, cwd, tip, head)) return "pushed";
+    return (await isAncestor(git, cwd, head, tip)) ? "ahead" : "diverged";
+  } catch {
+    return undefined;
+  }
 }
 
 // FIX-2973.

@@ -718,7 +718,7 @@ export interface WorkspaceHost {
    *
    * Rejects with a `WorkspaceRefusedError` saying what happened: a checkout
    * not in a listed repository is `land-unsupported`, and the rest are
-   * `landRun`'s.
+   * `landRun`'s. A git read that failed rejects with git's own error.
    */
   land?(target: LandTarget, request: LandRequest): Promise<Landed>;
   /**
@@ -1349,14 +1349,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const named = branchRef === undefined ? {} : { branch: branchRef.slice("refs/heads/".length) };
     // Always fetched, on purpose: the cached tracking ref can say "ahead" while upstream has moved.
     const upstream = branchRef === undefined ? undefined : await fetchUpstream(repo, base, branchRef, left);
+    const gitLeft = (cwd: string, args: string[]) => git(cwd, args, left());
     // Equal, or local ahead: the person's branch, as it always was.
-    if (upstream === undefined || (await isAncestor(git, repo, upstream.commit, local, left()))) {
+    if (upstream === undefined || (await isAncestor(gitLeft, repo, upstream.commit, local))) {
       // The commit compared, not the name: the name can move while the fetch runs.
       return { ref, commitish: local, commit: local, ...named };
     }
     // Behind: cut at the commit, never the ref's name, so the run's branch
     // doesn't come out tracking the person's upstream.
-    if (await isAncestor(git, repo, local, upstream.commit, left())) {
+    if (await isAncestor(gitLeft, repo, local, upstream.commit)) {
       return { ref, commitish: upstream.commit, commit: upstream.commit, ...named };
     }
     throw new WorkspaceRefusedError(

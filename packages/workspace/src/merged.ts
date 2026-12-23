@@ -127,7 +127,7 @@ async function reflogCut(git: Git, branch: string): Promise<string | undefined> 
 export async function workMerged(options: WorkMergedOptions): Promise<MergedProof> {
   const timeoutMs = options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS;
   const git: Git = (args) => hostGitText(() => timeoutMs)(options.repository, args);
-  const ancestor = (a: string, b: string) => isAncestor((_cwd, args) => git(args), options.repository, a, b, timeoutMs);
+  const ancestor = (a: string, b: string) => isAncestor((_cwd, args) => git(args), options.repository, a, b);
   const kept = (code: UnmergedCode, reason: string, githubUnread = false): MergedProof => ({ merged: false, code, reason, githubUnread });
   const { branch } = options;
 
