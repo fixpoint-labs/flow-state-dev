@@ -71,3 +71,5 @@ packages/*/src/**/*.d.ts.map
 apps/kitchen-sink/.docs-tc-*/
 apps/kitchen-sink/graft/
 labs/teammates
+.flow-state/plugins/
+.flow-state/plugins-backup/
