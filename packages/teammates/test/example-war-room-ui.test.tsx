@@ -182,6 +182,27 @@ describe("war-room screens", () => {
     expect((await inbox()).map((task) => task.status).sort()).toEqual(["done", "waiting"]);
   }, 40_000);
 
+  it("closes again after another window reopened, and stops nobody when that second closing isn't stored", async () => {
+    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    let down = false;
+    const fetcher: typeof app.fetcher = (input, init) => (down && /\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init));
+    const at = windowOf(app, built, {}, fetcher);
+    const second = windowOf(app, built);
+    await openRoom(at);
+    await at.findByLabelText("Your answer to Tracer", {}, SOON);
+    fireEvent.click(at.getByRole("button", { name: "Close without a cause" }));
+    fireEvent.click(await second.findByRole("button", { name: "Reopen" }, SOON));
+    fireEvent.click(await card(second, "The release broke coupons").findByRole("button", { name: /^Look again/ }, SOON));
+    await at.findByLabelText("Your answer to Tracer", {}, SOON);
+    down = true;
+    fireEvent.click(at.getByRole("button", { name: "Close without a cause" }));
+    expect(await at.findByText(/didn’t confirm that change/, {}, SOON)).toBeTruthy();
+    // Long enough for a stop sent by mistake to land.
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { title: string; status: string }[] };
+    expect(tasks.filter((task) => task.title === "The release broke coupons").map((task) => task.status)).toContain("waiting");
+  }, 40_000);
+
   it("stops work that was still being handed out when the room closed, and a deleted room stays deleted", async () => {
     let go = () => {};
     const held = new Promise<void>((resolve) => (go = resolve));

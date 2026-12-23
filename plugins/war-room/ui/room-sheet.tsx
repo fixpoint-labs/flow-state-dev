@@ -5,7 +5,7 @@ import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
 import { type Held, opening, useDesk, type Desk, useKept, useRooms, useTasks } from "./api";
 import { type Card, cardsOf, TEAM, type Task } from "./cards";
 import { Clock, type Hands, Postmortem, Timeline, Wall } from "./room";
-import { freshId, lasted, LONGEST, MOST, openFor, type Room, ruledOut, said, score } from "./rules";
+import { freshId, lasted, LONGEST, MOST, openFor, type Room, ruledOut, said, score, theoryId } from "./rules";
 import { sampleAt, STEPS } from "./sample";
 import "./war-room.css";
 
@@ -174,7 +174,11 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
   // This window ended the room, and that is stored. Work handed out just before turns up after.
   const [ended, setEnded] = useState(false);
   useEffect(() => {
-    if (ended && closed) desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk && (room.own || (task.createdAt ?? 0) <= room.closedAt!)));
+    // Opened again, maybe in another window: the next closing has to be stored before it stops anyone.
+    if (!closed) setEnded(false);
+    if (!ended || !closed) return;
+    const others = new Set(held.rooms.filter((one) => one.id !== room.id).flatMap((one) => one.theories.map((theory) => theory.id)));
+    desk.stop(room, (tasks ?? []).filter((task) => task.ownerSessionId === room.desk && !others.has(theoryId(task.id)) && (room.own || (task.createdAt ?? 0) <= room.closedAt!)));
   }, [ended, closed, tasks]);
   const end = async (what: Parameters<Held["act"]>[1]) => {
     if (!act(what)) return;
@@ -216,10 +220,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
           )}
           {closed ? (
             <>
-              <Button key="reopen" onClick={() => {
-                  setEnded(false);
-                  act({ do: "reopen", key: freshId("e") });
-                }}>
+              <Button key="reopen" onClick={() => act({ do: "reopen", key: freshId("e") })}>
                 Reopen
               </Button>
               <Button key="all" onClick={onLeave}>
@@ -334,7 +335,7 @@ function AllOut({ room, desk }: { room: Room; desk: Desk }) {
   if (room.theories.length >= MOST.theories) return <p className="wr-next">None of these was it, and the room is full. Put one back, or close the room.</p>;
   return (
     <div className="wr-next">
-      <p>None of these was it. What was found still points somewhere.</p>
+      <p>{desk.answer === undefined || desk.answer === "" ? "None of these was it. What was found still points somewhere." : `No new theories yet. Chief of Staff said: ${desk.answer}`}</p>
       <Button look="primary" onClick={() => desk.handOut(room)}>
         Ask for new theories
       </Button>
