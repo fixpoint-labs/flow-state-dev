@@ -11,24 +11,32 @@ import { assignment, DESK, type Desk, inPlay, MOST, PATIENCE, type Story, titleO
 
 type Listed = { id: string; flow: string; standard: boolean };
 
-/** Put the story to its desk's teammate, in the conversation the two have about this story. */
-async function send(client: Client, story: Story, desk: Desk, reminder: boolean): Promise<{ flow: string; requestId: string }> {
+/** A turn's own id, known before it is sent. So any window can tell whether a start got through, and stop it. */
+const turnId = (story: Story, tries: number) => `${story.id}-${story.landing}-${tries}`;
+const sessionOf = (story: Story, desk: Desk) => `${story.id}-${desk}`;
+
+/** The teammate at a desk, as the roster lists it now. */
+async function atDesk(client: Client, desk: Desk): Promise<Listed> {
   const { worker, who } = DESK[desk];
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as Listed[];
   const found = roster.find((one) => one.id === worker && !one.standard) ?? roster.find((one) => one.id === worker);
   if (found === undefined) throw new Error(`${who} isn't on your team any more.`);
-  const sessionId = `${story.id}-${desk}`;
-  // When it has had this story before, it goes on in the same conversation and remembers it.
+  return found;
+}
+
+/** Make sure the desk's conversation about this story is there. When it has had the story before, it goes on in the same one and remembers it. */
+async function openConversation(client: Client, story: Story, desk: Desk): Promise<string> {
+  const { flow, id: worker } = await atDesk(client, desk);
+  const sessionId = sessionOf(story, desk);
   const known = (await client.view(viewRef("workforce-roster", "workerSessions"), { worker } as never)).value as { id: string }[];
   if (!known.some((one) => one.id === sessionId))
     await client
-      .flow(found.flow)
+      .flow(flow)
       .createSession({ sessionId, title: `The Newsroom: ${titleOf(story)}`, state: { workerId: worker } })
       .catch((error: { status?: number }) => {
         if (error.status !== 409) throw error; // 409: it is there after all.
       });
-  const sent = await client.flow(found.flow).send("respond", { message: assignment(story, reminder) }, { sessionId });
-  return { flow: found.flow, requestId: sent.id };
+  return flow;
 }
 
 /** Stop a turn that is still going. */
@@ -37,12 +45,26 @@ async function stopTurn(client: Client, flow: string, requestId: string): Promis
   if ((await turn.status()).status === "in_progress") await turn.abort();
 }
 
+/**
+ * Put the story to its desk's teammate, as the turn `tries` names. A window that closed may have sent
+ * it already, and sending an id again would run it again, so look first.
+ */
+async function send(client: Client, flow: string, story: Story, desk: Desk, tries: number): Promise<string> {
+  const requestId = turnId(story, tries);
+  const sessionId = sessionOf(story, desk);
+  const before = await client.sessions.requests(sessionId);
+  if (before.some((one) => one.id === requestId)) return requestId;
+  // Stopped and carried on at the same desk: its last turn may still be going, if nobody saw the stop.
+  for (const one of before) if (one.status === "in_progress" && one.id.startsWith(`${story.id}-`)) await stopTurn(client, flow, one.id);
+  return (await client.flow(flow).send("respond", { message: assignment(story, tries > 1) }, { sessionId, requestId })).id;
+}
+
 export function useDriver({ newsroom, edit }: Stories): void {
   const client = usePageClient();
   /** What this window is doing, one entry for each start and each turn it watches. */
   const doing = useRef(new Set<string>());
   /** The turns it saw start, and the story each is for, so one can be stopped when its story is gone. */
-  const turns = useRef(new Map<string, { flow: string; id: string }>());
+  const turns = useRef(new Map<string, { flow: string | undefined; id: string; desk: Desk }>());
   const stopped = useRef(new Set<string>());
   const [tick, setTick] = useState(0);
   const active = newsroom?.stories.some((one) => inPlay(one) && one.halt === null) === true;
@@ -64,28 +86,42 @@ export function useDriver({ newsroom, edit }: Stories): void {
     };
     const start = async (story: Story, desk: Desk, after: string | null) => {
       const { id, landing } = story;
+      const tries = after === null ? (story.run?.tries ?? 1) : (story.run?.tries ?? 0) + 1;
+      // The slow part comes before the claim, so little is left to do while it holds.
+      const flow = await openConversation(client, story, desk).catch((error: unknown) => new Error(errorText(error)));
+      const from = Date.now();
       if ((await edit({ do: "take", id, landing, after })) !== undefined) return;
       try {
-        const { flow, requestId } = await send(client, story, desk, after !== null);
+        if (flow instanceof Error) throw flow;
+        // The answer took so long that another window may have claimed it since.
+        if (Date.now() - from > PATIENCE) return;
+        const requestId = await send(client, flow, story, desk, tries);
         // Turned down when the story was removed, or moved on, while this was on its way.
         if ((await edit({ do: "sent", id, landing, flow, requestId })) !== undefined) await stopTurn(client, flow, requestId);
       } catch (error) {
         await edit({ do: "stall", id, landing, after: null, why: errorText(error) });
       }
     };
-    const stop = (flow: string, requestId: string) =>
+    const stop = (requestId: string, desk: Desk, sentTo: string | undefined) =>
       once(`${requestId} stop`, async () => {
         if (stopped.current.has(requestId)) return;
-        await stopTurn(client, flow, requestId);
-        stopped.current.add(requestId);
+        const flow = sentTo ?? (await atDesk(client, desk)).flow;
+        await stopTurn(client, flow, requestId).catch((error: { status?: number }) => {
+          if (error.status !== 404 || sentTo !== undefined) throw error;
+        });
         turns.current.delete(requestId);
+        // One nobody has said was sent may still be on its way. The story says so when it is, and this looks again.
+        if (sentTo !== undefined) stopped.current.add(requestId);
       });
-    for (const [requestId, { flow, id }] of turns.current) if (newsroom?.stories.some((one) => one.id === id) === false) stop(flow, requestId);
+    for (const [requestId, { flow, id, desk }] of turns.current) if (newsroom?.stories.some((one) => one.id === id) === false) stop(requestId, desk, flow);
     for (const story of newsroom?.stories ?? []) {
       const { id, landing, run, place } = story;
-      if (story.halt === null && run?.sent) turns.current.set(run.sent.requestId, { flow: run.sent.flow, id });
-      // Seen here and not on the button: the turn may have been sent after it was pressed.
-      if (story.halt?.by === "you" && run?.sent) stop(run.sent.flow, run.sent.requestId);
+      if (run !== null && place !== "done") {
+        const requestId = run.sent?.requestId ?? turnId(story, run.tries);
+        if (story.halt === null) turns.current.set(requestId, { flow: run.sent?.flow, id, desk: place });
+        // Seen here and not on the button: the turn may have been sent after it was pressed.
+        else if (story.halt.by === "you") stop(requestId, place, run.sent?.flow);
+      }
       if (place === "done" || story.halt !== null) continue;
       if (run === null || run.sent === null) {
         if (run === null || Date.now() - run.at > PATIENCE) once(`${id} ${landing} start`, () => start(story, place, null));

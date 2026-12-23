@@ -1,18 +1,19 @@
 /** The `the-newsroom` example plugin's screens, built as the page builds them, over the real host. The sidebar row starts the teammates. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
-import type { Newsroom } from "../../../plugins/the-newsroom/ui/rules";
+import { type Newsroom, PATIENCE } from "../../../plugins/the-newsroom/ui/rules";
 import { callTool, closePlugins, loadScreen, type OpenedPlugin, openPlugin, say } from "./example-plugin-host";
 
 const SLUG = "the-newsroom";
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => localStorage.clear());
 afterEach(async () => {
+  vi.restoreAllMocks();
   cleanup();
   await closePlugins();
 });
@@ -51,6 +52,18 @@ function staff(desks: Record<string, (turn: Turn) => GeneratorModelResult> = {})
   };
   const model: GeneratorModel = { modelId: "scripted/newsroom", generate: step, generateStep: step };
   return { model: Object.assign(() => model, { resolveId: (id: string) => id }) as ModelResolver, starts };
+}
+
+/** `model`, which answers nothing until `release`. Like a real one, it gives up when its turn is stopped. */
+function held(model: ModelResolver) {
+  let release = () => {};
+  const free = new Promise<void>((done) => (release = done));
+  const base = (model as unknown as () => GeneratorModel)();
+  const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+    await Promise.race([free, new Promise((_, no) => options.signal?.addEventListener("abort", () => no(options.signal!.reason), { once: true }))]);
+    return base.generateStep!(options);
+  };
+  return { model: Object.assign(() => ({ ...base, generate: step, generateStep: step }), { resolveId: (id: string) => id }) as ModelResolver, release: () => release() };
 }
 
 async function open(model?: ModelResolver) {
@@ -122,21 +135,7 @@ describe("the-newsroom screens", () => {
   }, 40_000);
 
   it("stops a story, leaves it alone, and carries on when told", async () => {
-    let release = () => {};
-    const held = new Promise<void>((done) => (release = done));
-    const { model } = staff();
-    const slow = Object.assign(
-      (() => {
-        const base = (model as unknown as () => GeneratorModel)();
-        const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
-          // Like a real one, it gives up when its turn is aborted.
-          await Promise.race([held, new Promise((_, no) => options.signal?.addEventListener("abort", () => no(options.signal!.reason), { once: true }))]);
-          return base.generateStep!(options);
-        };
-        return { ...base, generate: step, generateStep: step };
-      }) as never as ModelResolver,
-      { resolveId: (id: string) => id },
-    );
+    const { model: slow, release } = held(staff().model);
     const { app, window, stories } = await open(slow);
     const opened: string[] = [];
     window(undefined, (id) => opened.push(id));
@@ -153,6 +152,45 @@ describe("the-newsroom screens", () => {
     expect((await stories())[0]).toMatchObject({ place: "pitch", halt: { by: "you" } });
     fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
     await waitFor(async () => expect((await stories())[0]!.place).not.toBe("pitch"), LONG);
+  }, 40_000);
+
+  it("finds the turn a closed window had sent, and doesn't start the desk again", async () => {
+    const { model, starts } = staff();
+    const { model: slow, release } = held(model);
+    const { app, window, stories } = await open(slow);
+    const client = app.client();
+    const edit = async (one: object) => (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "closed-window" })).result();
+    const id = "newsroom-0b";
+    // All a window does up to the moment it closes: it claimed the desk and sent the turn, and never said so.
+    await edit({ do: "send", id, tip: "The library moved" });
+    await edit({ do: "take", id, landing: 1, after: null });
+    const worker = "teammates.the-newsroom-pitch";
+    const flow = ((await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[]).find((one) => one.id === worker)!.flow;
+    await client.flow(flow).createSession({ sessionId: `${id}-pitch`, state: { workerId: worker } });
+    await client.flow(flow).send("respond", { message: `A story is on your desk (story ${id}).` }, { sessionId: `${id}-pitch`, requestId: `${id}-1-1` });
+    const now = Date.now.bind(Date);
+    vi.spyOn(Date, "now").mockImplementation(() => now() + PATIENCE + 1_000);
+    window();
+    await waitFor(async () => expect((await stories())[0]!.run?.sent).toEqual({ flow, requestId: `${id}-1-1` }), LONG);
+    release();
+    await waitFor(async () => expect((await stories())[0]!.place).toBe("done"), LONG);
+    expect(starts.filter((desk) => desk === "pitchNewsroomStory")).toHaveLength(1);
+  }, 40_000);
+
+  it("ends the old turn when a stop is taken back before the sidebar row saw it", async () => {
+    const { model: slow, release } = held(staff().model);
+    const { app, window, stories } = await open(slow);
+    window();
+    await sendIn();
+    await screen.findByText("Pitch editor is finding the angle", undefined, LONG);
+    const { id, run } = (await stories())[0]!;
+    const { flow, requestId } = run!.sent!;
+    const edit = async (one: object) => (await app.client().flow(SLUG).send("edit", { edit: one }, { sessionId: "elsewhere" })).result();
+    await edit({ do: "stop", id });
+    await edit({ do: "resume", id });
+    await waitFor(async () => expect((await app.client().flow(flow).request(requestId).status()).status).toBe("aborted"), LONG);
+    release();
+    await waitFor(async () => expect((await stories())[0]!.place).toBe("done"), LONG);
   }, 40_000);
 
   it("opens on a labelled sample that sends itself back, stores nothing, and gives way to the first real story", async () => {
