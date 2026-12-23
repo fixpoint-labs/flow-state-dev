@@ -37,66 +37,70 @@ export function Changed({
         <p>{summaryOf(since)}</p>
         <Copy text={() => updateOf(since, from, now, nameOf, sample)} />
       </div>
-      <Part title="Waiting on you" count={since.open.length} none="Nothing.">
-        <Few of={since.open}>
-          {(one) => {
-            const task = history.tasks.find((other) => other.key === one.task);
-            return (
-              <Entry key={one.key} at={one.at} tone="you" onDay={onDay} main={short(one.prompt)} side={by(one.who, `asked ${span(now - one.at)} ago`)}>
-                {task === undefined ? null : (
-                  <p className="tm-side">
-                    For: <TaskTitle task={task} openTask={openTask} />
-                  </p>
-                )}
-              </Entry>
-            );
-          }}
-        </Few>
-      </Part>
-      {since.failed.length === 0 ? null : (
-        <Part title="Failed" count={since.failed.length}>
-          <Few of={since.failed}>
-            {({ failure, task, state }) => {
-              const lead = leadsOf(history, links, failure)[0];
+      <div className="tm-column">
+        <Part title="Waiting on you" count={since.open.length} none="Nothing.">
+          <Few of={since.open}>
+            {(one) => {
+              const task = history.tasks.find((other) => other.key === one.task);
               return (
-                <Entry key={failure.key} at={failure.at} tone="failed" onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, state === "failed" ? "" : `now: ${stateWords({ state, onYou: false }, task, now).toLowerCase()}`)}>
-                  {failure.why === undefined ? null : <p className="tm-why">{failure.why}</p>}
-                  <p className="tm-before">
-                    {lead === undefined ? null : (
-                      <span>
-                        {span(failure.at - lead.said.at)} before, you said: {quoteOf(lead.said)}
-                      </span>
-                    )}
-                    <Button onClick={() => onFollow(failure)}>{lead === undefined ? "Find what led to it" : "Go to that day"}</Button>
-                  </p>
+                <Entry key={one.key} at={one.at} tone="you" onDay={onDay} main={short(one.prompt)} side={by(one.who, `asked ${span(now - one.at)} ago`)}>
+                  {task === undefined ? null : (
+                    <p className="tm-side">
+                      For: <TaskTitle task={task} openTask={openTask} />
+                    </p>
+                  )}
                 </Entry>
               );
             }}
           </Few>
         </Part>
-      )}
-      {since.decided.length === 0 ? null : (
-        <Part title="Decided" count={since.decided.length}>
-          <Few of={since.decided}>{(one) => <Entry key={one.key} at={one.at} onDay={onDay} main={quoteOf(one)} side={contextOf(one, nameOf(one.who))} />}</Few>
-        </Part>
-      )}
-      {since.finished.length === 0 ? null : (
-        <Part title="Finished" count={since.finished.length}>
-          <Few of={since.finished}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, `took ${span(at - task.steps[0]!.at)}`)} />}</Few>
-        </Part>
-      )}
-      {since.work.length === 0 ? null : (
-        <Part title="Under way" count={since.work.length}>
-          <Few of={since.work}>
-            {(one) => <Entry key={one.task.key} at={one.task.steps[0]!.at} onDay={onDay} main={<TaskTitle task={one.task} openTask={openTask} />} side={by(one.task.who, stateWords(one, one.task, now))} />}
-          </Few>
-        </Part>
-      )}
-      {since.stopped.length === 0 ? null : (
-        <Part title="Stopped" count={since.stopped.length}>
-          <Few of={since.stopped}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who)} />}</Few>
-        </Part>
-      )}
+        {since.failed.length === 0 ? null : (
+          <Part title="Failed" count={since.failed.length}>
+            <Few of={since.failed}>
+              {({ failure, task, state }) => {
+                const lead = leadsOf(history, links, failure)[0];
+                return (
+                  <Entry key={failure.key} at={failure.at} tone="failed" onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, state === "failed" ? "" : `now: ${stateWords({ state, onYou: false }, task, now).toLowerCase()}`)}>
+                    {failure.why === undefined ? null : <p className="tm-why">{failure.why}</p>}
+                    <p className="tm-before">
+                      {lead === undefined ? null : (
+                        <span>
+                          {span(failure.at - lead.said.at)} before, you said: {quoteOf(lead.said)}
+                        </span>
+                      )}
+                      <Button onClick={() => onFollow(failure)}>{lead === undefined ? "Find what led to it" : "Go to that day"}</Button>
+                    </p>
+                  </Entry>
+                );
+              }}
+            </Few>
+          </Part>
+        )}
+        {since.decided.length === 0 ? null : (
+          <Part title="Decided" count={since.decided.length}>
+            <Few of={since.decided}>{(one) => <Entry key={one.key} at={one.at} onDay={onDay} main={quoteOf(one)} side={contextOf(one, nameOf(one.who))} />}</Few>
+          </Part>
+        )}
+      </div>
+      <div className="tm-column">
+        {since.finished.length === 0 ? null : (
+          <Part title="Finished" count={since.finished.length}>
+            <Few of={since.finished}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, `took ${span(at - task.steps[0]!.at)}`)} />}</Few>
+          </Part>
+        )}
+        {since.work.length === 0 ? null : (
+          <Part title="Under way" count={since.work.length}>
+            <Few of={since.work}>
+              {(one) => <Entry key={one.task.key} at={one.task.steps[0]!.at} onDay={onDay} main={<TaskTitle task={one.task} openTask={openTask} />} side={by(one.task.who, stateWords(one, one.task, now))} />}
+            </Few>
+          </Part>
+        )}
+        {since.stopped.length === 0 ? null : (
+          <Part title="Stopped" count={since.stopped.length}>
+            <Few of={since.stopped}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who)} />}</Few>
+          </Part>
+        )}
+      </div>
     </div>
   );
 }

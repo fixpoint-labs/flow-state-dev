@@ -2,6 +2,8 @@
 .tm-root {
   /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
   --tm-line: #1f7f84;
+  /* What the screen stands on: a sheet's own ground here, the page's below. */
+  --tm-ground: var(--card);
   container-type: inline-size;
 }
 :root[data-theme="night"] .tm-root {
@@ -187,32 +189,32 @@
 }
 .tm-finished {
   fill: var(--done);
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 1.5;
 }
 .tm-decided {
   fill: var(--tm-line);
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 1.5;
 }
 .tm-decided[data-followed] {
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 2;
 }
 .tm-failed circle {
   fill: var(--red);
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 1.5;
 }
 .tm-failed path {
   fill: none;
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 1.8;
   stroke-linecap: round;
 }
 /* The side the screen below doesn't tell of. */
 .tm-veil {
-  fill: var(--card);
+  fill: var(--tm-ground);
   opacity: 0.68;
 }
 .tm-hand {
@@ -221,7 +223,7 @@
 }
 .tm-grip {
   fill: var(--ink);
-  stroke: var(--card);
+  stroke: var(--tm-ground);
   stroke-width: 2;
   transition: r var(--quick);
 }
@@ -354,11 +356,27 @@
   font-size: 12px;
 }
 
+/* The date, search and slider together */
+.tm-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
 /* The lists */
 .tm-day,
 .tm-changed {
   display: grid;
   gap: var(--s5);
+}
+.tm-column {
+  display: grid;
+  gap: var(--s5);
+  align-content: start;
+  min-width: 0;
+}
+.tm-column:empty {
+  display: none;
 }
 .tm-summary {
   display: flex;
@@ -549,6 +567,55 @@
   .tm-link,
   .tm-later button {
     min-height: 32px;
+  }
+}
+
+/* The page: the whole main area, so the parts stand side by side and the slider stays in view. */
+.tm-page {
+  padding: 0 var(--s5, 24px) 40px;
+}
+.tm-page .tm-root {
+  --tm-ground: var(--bg);
+  padding-top: 20px;
+}
+@container (min-width: 860px) {
+  .tm-changed {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: var(--s6);
+  }
+  .tm-summary,
+  .tm-column:only-of-type {
+    grid-column: 1 / -1;
+  }
+  .tm-day {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--s6);
+  }
+  .tm-trace {
+    max-width: 760px;
+    margin-bottom: var(--s3);
+  }
+  .tm-head h2 {
+    font-size: 24px;
+  }
+  .tm-search {
+    flex-basis: 340px;
+  }
+  .tm-summary {
+    justify-content: flex-start;
+  }
+  .tm-summary p {
+    flex: 0 1 auto;
+  }
+}
+@media (min-height: 640px) and (min-width: 900px) {
+  .tm-page .tm-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: -20px;
+    padding: 20px 0 var(--s2);
+    background: var(--tm-ground);
   }
 }
 

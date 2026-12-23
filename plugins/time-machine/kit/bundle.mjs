@@ -55,16 +55,45 @@ var show = defineView({
 });
 var createFlow = () => defineFlow({ kind: "time-machine", actions: { link: { inputSchema: linkSchema, block: link } }, views: { show } })({ id: "time-machine" });
 
+// ../../plugins/time-machine/kit/main-screen.ts
+var MAIN_SCREEN_SLOTS = {
+  pages: "teammates.pages",
+  sidebars: "teammates.sidebars",
+  sectionItems: "teammates.sectionItems",
+  sheets: "teammates.sheets"
+};
+function hasPages(input) {
+  const { hasSlot } = input;
+  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
+}
+function mainScreen(input, screen) {
+  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
+  if (!hasPages(input)) {
+    return {
+      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
+      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
+    };
+  }
+  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
+  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
+  return {
+    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
+    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
+  };
+}
+
 // ../../plugins/time-machine/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
+var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "time-machine",
   requires: [TEAMMATES],
-  contributes: () => ({
-    // An item of Teammates' own Team section: one row, no heading of its own.
-    [TEAMMATES.slots.sectionItems]: { "workers/time-machine": { opens: "time-machine/main", entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.sheets]: { "time-machine/main": { title: "Time Machine", entry: ui("time-sheet.tsx") } }
+  contributes: (input) => mainScreen(input, {
+    slug: "time-machine",
+    title: "Time Machine",
+    icon: "history",
+    page: ui("main-page.tsx"),
+    fallback: { sheet: ui("time-sheet.tsx"), row: ui("launch.tsx") }
   }),
   install: () => ({ flows: [createFlow()] })
 });

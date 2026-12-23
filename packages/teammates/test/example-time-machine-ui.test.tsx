@@ -138,6 +138,35 @@ describe("time-machine screens", () => {
     expect(screen.getByText(/Nothing in the last 30 days has those words/)).toBeTruthy();
   });
 
+  it("keeps the day being looked at in the page's address, and follows it on Back", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    const opened: [string, string | undefined][] = [];
+    const page = (item?: string) => (
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item={item} openPage={(...to) => opened.push([to[0], to[1]])} />
+      </FlowProvider>
+    );
+    const shown = render(page());
+    await goBack();
+    const [[key, day] = []] = opened;
+    expect([opened.length, key, Number.isFinite(Number(day))]).toEqual([1, SLUG, true]);
+    // The app hands the address back: nothing moves again.
+    shown.rerender(page(day));
+    expect(screen.getByRole("region", { name: "What came before: Move the customer list" })).toBeTruthy();
+    // Back.
+    shown.rerender(page());
+    expect(screen.getByRole("button", { name: "What changed" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("heading", { name: /^Since / })).toBeTruthy();
+    cleanup();
+    // A link to the day opens on it, and one to nothing opens as usual.
+    render(page(day));
+    expect(await screen.findByRole("region", { name: "What came before: Move the customer list" }, later)).toBeTruthy();
+    cleanup();
+    render(page("no-day"));
+    expect(await screen.findByRole("heading", { name: /^Since / }, later)).toBeTruthy();
+    expect(opened).toHaveLength(1);
+  });
+
   it("copies an update, and shows it to copy by hand where the browser refuses", async () => {
     const { show } = await open();
     show();

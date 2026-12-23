@@ -42,7 +42,10 @@ export function Trace({
     if (focus) card.current?.focus({ preventScroll: true });
   }, [focus, failure.key, chosen]);
   useEffect(() => {
-    if (focus && arrived) card.current?.scrollIntoView?.({ block: "nearest" });
+    if (!focus || !arrived) return;
+    // Again on arrival: opening a day in a page takes the keyboard to the page.
+    card.current?.focus({ preventScroll: true });
+    card.current?.scrollIntoView?.({ block: "nearest" });
   }, [focus, arrived]);
   return (
     <section ref={card} tabIndex={-1} className="tm-trace" aria-label={`What came before: ${failure.title}`} data-arrived={arrived || undefined}>
