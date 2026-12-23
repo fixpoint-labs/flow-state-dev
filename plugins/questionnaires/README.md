@@ -7,7 +7,7 @@ Answers security reviews, tenders and grant forms from what you already approved
 ## What it does
 
 - **Load** an Excel or CSV file, or paste cells. It finds the question, Yes/No and answer columns on every sheet.
-- **Known questions fill themselves**, in the words you approved. Numbering, capitals and punctuation don't matter; any other difference does.
+- **Known questions fill themselves**, in the words you approved. Numbering, capitals and punctuation don't matter; any other difference does. Under another heading, the same words ask you first, since they may be about something else.
 - **Near ones ask.** You see your library's question beside the customer's, and say whether it's the same.
 - **The rest are drafted** from your documents, each with the exact sentence it rests on. A draft whose quote isn't in the document is thrown away. Numbers and words like "all" that the quote doesn't have are pointed out.
 - **What nobody wrote down** stays blank, with what to find out.
