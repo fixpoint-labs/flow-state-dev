@@ -26,6 +26,7 @@ export async function answer(client: Client, question: Question, reply: Reply): 
     const output = done.output as { ok?: boolean; error?: string } | undefined;
     if (done.status !== "completed" || output?.ok === false) throw new Error(output?.error ?? done.error?.message ?? "That answer wasn't taken. Try again.");
   } catch (error) {
+    if (error instanceof ClientHttpError && error.status === 0) throw new Error("Teammates didn't confirm that answer. Look again before you send it twice.");
     const body = error instanceof ClientHttpError ? (error.body as { error?: unknown; message?: unknown } | null) : null;
     const said = [body?.error, body?.message].find((words): words is string => typeof words === "string" && words !== "");
     throw said === undefined ? error : new Error(said);

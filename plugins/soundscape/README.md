@@ -8,7 +8,7 @@ Your team's work as quiet sound. Each teammate at work has a short tune. When so
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/soundscape --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.0.0.fsd-plugin`, approve it and restart.
-3. Turn your sound on. Press **Soundscape** in the sidebar, then **Hear a sample**, and close your eyes. One teammate finishes after 9 seconds, and one gets stuck after 15.
+3. Turn your sound on. Press **Soundscape** in the sidebar, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
 4. Press **Answer Writer** and hear the last note land. **Play my own team** goes on with the real thing.
 
 ## What you hear
@@ -17,7 +17,7 @@ Your team's work as quiet sound. Each teammate at work has a short tune. When so
 | --- | --- |
 | A tune of five notes | Someone is working, on a task or on a reply to you. Each teammate has their own tune. |
 | A chime | A task or a reply is finished. |
-| A tune without its last note, then quiet | It waits on you, or it failed in the last 12 hours. It comes back every 12 seconds, later every 20. |
+| A tune without its last note, then quiet | Something waits on you, or a task failed in the last 12 hours. It comes back every 12 seconds, later every 20. |
 | The last note alone | What was stuck goes on. |
 | A slow, warm chord and no tune | Nobody is working. |
 

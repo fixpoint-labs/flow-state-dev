@@ -8,9 +8,14 @@ import type { Voice } from "./work";
 const LONGEST_STEP = 7;
 const height = (step: number) => `${26 + (step / LONGEST_STEP) * 62}%`;
 
-export function Scene({ voices, playing }: { voices: readonly Voice[]; playing: boolean }) {
+/** The groups in one order that a change of state doesn't shuffle, with work that just went held for a moment. */
+const drawnOf = (voices: readonly Voice[], staying: readonly Voice[]) =>
+  [...voices.slice(0, HEARD), ...staying.filter((one) => !voices.some((voice) => voice.id === one.id))].sort((a, b) => a.id.localeCompare(b.id)).slice(0, HEARD + 1);
+
+export function Scene({ voices, staying, playing }: { voices: readonly Voice[]; staying: readonly Voice[]; playing: boolean }) {
   const frame = useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
+  const drawn = drawnOf(voices, staying);
   const stuck = voices.slice(0, HEARD).some((voice) => voice.state === "stuck");
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -19,14 +24,17 @@ export function Scene({ voices, playing }: { voices: readonly Voice[]; playing: 
         timers.delete(timer);
         const root = frame.current;
         if (root === null || document.hidden) return;
+        const group = [...root.querySelectorAll<HTMLElement>("[data-voice]")].find((one) => one.dataset.voice === note.voice);
         if (note.kind === "chime") {
           if (note.place !== 0) return;
+          const spark = root.querySelector<HTMLElement>("[data-chime]")!;
+          if (group !== undefined) spark.style.left = `${group.offsetLeft + group.parentElement!.offsetLeft + group.offsetWidth / 2 - 7}px`;
           const rise = reduced ? [{ opacity: 0.2 }, { opacity: 1 }, { opacity: 0 }] : [{ transform: "translateY(0)", opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: "translateY(-90px)", opacity: 0 }];
-          root.querySelector("[data-chime]")?.animate?.(rise, { duration: 1_800, easing: "ease-out" });
+          spark.animate?.(rise, { duration: 1_800, easing: "ease-out" });
           root.querySelector("[data-sun]")?.animate?.([{ filter: "brightness(1)" }, { filter: "brightness(1.35)" }, { filter: "brightness(1)" }], { duration: 1_600 });
           return;
         }
-        const bar = [...root.querySelectorAll<HTMLElement>("[data-voice]")].find((one) => one.dataset.voice === note.voice)?.querySelectorAll("i")[note.place];
+        const bar = group?.querySelectorAll("i")[note.place];
         const land = note.kind === "landing";
         const lit = { filter: "brightness(1.55) saturate(0.8)" };
         bar?.animate?.(
@@ -44,12 +52,12 @@ export function Scene({ voices, playing }: { voices: readonly Voice[]; playing: 
 
   return (
     // The list under it says the same in words.
-    <div ref={frame} className="ss-scene" data-playing={playing} data-stuck={stuck} aria-hidden="true">
+    <div ref={frame} className="ss-scene" data-playing={playing} data-stuck={stuck} data-many={drawn.length > 2} aria-hidden="true">
       <div className="ss-sun" data-sun />
       <span className="ss-chime" data-chime />
       <div className="ss-bars">
-        {voices.slice(0, HEARD).map((voice) => (
-          <div key={voice.id} className="ss-group" data-voice={voice.id} data-state={voice.state} data-failed={voice.failed}>
+        {drawn.map((voice) => (
+          <div key={voice.id} className="ss-group" data-voice={voice.id} data-state={voice.state}>
             <div className="ss-tune">
               {TUNES[voice.tune]!.map((step, place) => (
                 <i key={place} data-missing={voice.state === "stuck" && place === LAST} style={{ height: height(step) }} />
@@ -63,8 +71,10 @@ export function Scene({ voices, playing }: { voices: readonly Voice[]; playing: 
       </svg>
       {/* On the water, in front of what the bars stand behind. */}
       <div className="ss-names">
-        {voices.slice(0, HEARD).map((voice) => (
-          <span key={voice.id}>{voice.who}</span>
+        {drawn.map((voice) => (
+          <span key={voice.id} data-state={voice.state}>
+            {voice.who}
+          </span>
         ))}
       </div>
     </div>

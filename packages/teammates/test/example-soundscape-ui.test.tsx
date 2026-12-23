@@ -150,20 +150,56 @@ describe("soundscape screens", () => {
     expect(screen.getByText("3 working")).toBeTruthy();
     const sounds: string[] = [];
     thePlayer().onNote(({ kind: sound }) => sounds.push(sound));
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    await act(() => vi.advanceTimersByTimeAsync(7_000));
     expect(screen.getByText("2 working")).toBeTruthy();
     expect(sounds.filter((sound) => sound === "chime")).toHaveLength(3);
-    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
     expect(screen.getByText("1 stuck · 1 working")).toBeTruthy();
     expect(missing()).toBe(1);
+    screen.getByRole("button", { name: "Answer Writer" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Answer Writer" }));
     expect(sounds.filter((sound) => sound === "landing")).toHaveLength(1);
     expect(missing()).toBe(0);
+    // The button is gone, and the keyboard is on the next thing.
+    expect(document.activeElement?.className).toContain("ss-play");
     vi.useRealTimers();
     fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
     expect(await screen.findByText("Nobody is working right now.")).toBeTruthy();
     expect(screen.queryByText("Sample.")).toBeNull();
     expect(screen.getByText("Off")).toBeTruthy();
+  }, 30_000);
+
+  it("never sounds a stuck tune after its last note, whenever the answer comes", async () => {
+    const lands: number[] = [];
+    await open();
+    await screen.findByText("Nobody is working right now.");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+    for (let wait = 9_000; wait < 13_000; wait += 370) {
+      act(() => thePlayer().startSample());
+      const heard: { kind: string; at: number }[] = [];
+      const stop = thePlayer().onNote((note) => note.voice === "sample writer" && heard.push(note));
+      await act(() => vi.advanceTimersByTimeAsync(wait));
+      const before = heard.length;
+      act(() => thePlayer().answerSample());
+      const land = heard.slice(before).find((note) => note.kind === "landing")!;
+      expect(land.at).toBeGreaterThan(Math.max(...heard.slice(0, before).map((note) => note.at)));
+      lands.push(land.at);
+      stop();
+      act(() => thePlayer().endSample(false));
+    }
+    expect(lands).toHaveLength(11);
+  }, 30_000);
+
+  it("ends a sample that another window cut off, so the real team is heard again", async () => {
+    await open();
+    fireEvent.click(await button("Hear a sample"));
+    act(() => {
+      localStorage.setItem("soundscape.playing", JSON.stringify({ id: "other", at: Date.now() }));
+      window.dispatchEvent(new StorageEvent("storage", { key: "soundscape.playing" }));
+    });
+    expect(screen.queryByText("Sample.")).toBeNull();
+    fireEvent.click(await button("Play here instead"));
+    expect(await screen.findByText("Playing · nobody working")).toBeTruthy();
   }, 30_000);
 
   it("keeps volume and mute, agrees with another window, and gives way to it", async () => {

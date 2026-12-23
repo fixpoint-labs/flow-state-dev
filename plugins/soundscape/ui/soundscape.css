@@ -2,8 +2,8 @@
 .ss-root {
   --ss-sky: #f4b9c4;
   --ss-sky2: #fbe3dc;
-  --ss-dusk: #8f86a6;
-  --ss-dusk2: #bdb3c4;
+  --ss-dusk: #3d3759;
+  --ss-dusk2: #5a5075;
   --ss-bar: #7a68d8;
   --ss-sea: #263c4b;
   --ss-sun: #e4573d;
@@ -93,12 +93,14 @@
   filter: none;
   transition: background var(--settle);
 }
-.ss-scene[data-playing="true"] .ss-tune i,
-.ss-scene[data-stuck="true"] .ss-tune i {
+.ss-scene[data-playing="true"] .ss-tune i {
   background: var(--ss-bar);
 }
+.ss-scene[data-stuck="true"] .ss-tune i {
+  background: #b3a6f5;
+}
 .ss-scene[data-stuck="true"] .ss-group[data-state="working"] i {
-  background: color-mix(in srgb, var(--ss-bar) 45%, var(--ss-dusk2));
+  background: color-mix(in srgb, #b3a6f5 42%, var(--ss-dusk2));
 }
 /* The note that is missing. */
 .ss-scene .ss-tune i[data-missing="true"] {
@@ -245,13 +247,19 @@
   gap: 2px var(--s2);
 }
 .ss-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-weight: 600;
 }
 .ss-what {
   flex: 1 1 160px;
   min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
   overflow-wrap: anywhere;
   color: var(--ink2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .ss-link {
   padding: 0;
@@ -316,8 +324,7 @@
   margin-left: -12px;
 }
 .ss-entry-foot span + .ss-btn {
-  margin-left: 0;
-  margin-right: -12px;
+  margin-inline: -12px;
 }
 
 .ss-legend dl {
@@ -366,6 +373,27 @@
   .ss-scene {
     height: 220px;
   }
+  .ss-scene[data-stuck="true"] .ss-sun {
+    transform: translateY(95px);
+  }
+  .ss-bars,
+  .ss-names {
+    right: 12px;
+    left: 12px;
+  }
+  /* Three or more side by side: thin bars, and a name only where something waits. */
+  .ss-scene[data-many="true"] .ss-tune {
+    gap: 2px;
+  }
+  .ss-scene[data-many="true"] .ss-tune i[data-missing="true"] {
+    border-width: 1.5px;
+  }
+  .ss-scene[data-many="true"] .ss-names span {
+    overflow: visible;
+  }
+  .ss-scene[data-many="true"] .ss-names span[data-state="working"] {
+    visibility: hidden;
+  }
   .ss-controls {
     gap: var(--s2) var(--s2);
   }
@@ -383,5 +411,20 @@
   }
   .ss-count:empty {
     display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .ss-mute {
+    width: 44px;
+  }
+  .ss-volume input,
+  .ss-question .ss-field,
+  .ss-question form .ss-btn {
+    min-height: 44px;
+  }
+  .ss-link {
+    margin-block: -12px;
+    padding-block: 12px;
   }
 }

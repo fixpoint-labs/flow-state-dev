@@ -8,6 +8,8 @@ import { readWork, type Inbox, type Talk, type Teammate, type Voice } from "./wo
 const TEAM = "workforce-roster";
 /** Teammates restarting is no news; longer than this is. */
 const LOST_MS = 5_000;
+/** How often what is only a matter of time, an old failure, is looked at again. */
+const AGAIN_MS = 300_000;
 
 export const usePlayer = (): Heard => useSyncExternalStore(player().watch, player().get);
 
@@ -40,6 +42,11 @@ function Reading() {
       return next === undefined ? rest : { ...rest, [worker]: next };
     });
   }, []);
+  const [later, setLater] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setLater((before) => before + 1), AGAIN_MS);
+    return () => clearInterval(timer);
+  }, []);
   const ids = useMemo(() => [...new Set((team.value ?? []).map((one) => one.id))], [team.value]);
 
   // How a conversation's last turn ended decides whether it chimes. Unknown: no sound.
@@ -62,7 +69,7 @@ function Reading() {
   useEffect(() => {
     if (!ready || inbox.failed !== undefined) return;
     for (const voice of player().read(readWork({ inbox: read, team: members, talks: Object.values(talks).flat(), now: Date.now(), leftOut }))) settle.current(voice);
-  }, [ready, read, members, talks, leftOut, inbox.failed]);
+  }, [ready, read, members, talks, leftOut, inbox.failed, later]);
 
   const failed = inbox.failed !== undefined;
   useEffect(() => {

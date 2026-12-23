@@ -1,7 +1,7 @@
 /** The `soundscape` example plugin: what is packed, how work becomes voices, and how voices become music. Its screens: `example-soundscape-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { begin, chime, compose, HEARD, landing, LAST, semitones, TUNES, type Chord, type Note, type Score } from "../../../plugins/soundscape/ui/score";
-import { changes, inWords, markOf, readWork, TUNE_COUNT, tunesOf, type Inbox, type Voice } from "../../../plugins/soundscape/ui/work";
+import { changes, inWords, marksOf, readWork, TUNE_COUNT, tunesOf, type Inbox, type Voice } from "../../../plugins/soundscape/ui/work";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "soundscape";
@@ -65,9 +65,13 @@ describe("the team's work as voices", () => {
 
   it("stays quiet about what was left out until something new holds it", () => {
     const stuck = read({ tasks: [task("a")], items: [waits("a")] }).voices[0]!;
-    const leftOut = [markOf(stuck)];
+    const leftOut = marksOf(stuck);
     expect(read({ tasks: [task("a")], items: [waits("a")] }, { leftOut }).voices).toEqual([]);
     expect(read({ tasks: [task("a")], items: [waits("a", "q2")] }, { leftOut }).voices).toHaveLength(1);
+    // Two questions left out, and one of them answered elsewhere: nothing new, so still quiet.
+    const both: Inbox["items"][number] = { ...waits("a"), holds: [...waits("a").holds, ...waits("a", "q2").holds] };
+    const marks = marksOf(read({ tasks: [task("a")], items: [both] }).voices[0]!);
+    expect(read({ tasks: [task("a")], items: [waits("a", "q2")] }, { leftOut: marks }).voices).toEqual([]);
   });
 
   it("gives each teammate a tune of their own, the same every time", () => {
@@ -88,7 +92,7 @@ describe("the team's work as voices", () => {
     expect(words(changes(working, read({ tasks: [task("a", { status: "done" })] }), []))).toEqual([0, 1]);
     expect(words(changes(working, read({ tasks: [task("a", { status: "cancelled" })] }), []))).toEqual([0, 0]);
     expect(words(changes(stuck, read({ tasks: [task("a", { status: "cancelled" })] }), []))).toEqual([0, 0]);
-    expect(words(changes(stuck, read({ tasks: [task("a")], items: [waits("a")] }, { leftOut: [markOf(stuck.voices[0]!)] }), [markOf(stuck.voices[0]!)]))).toEqual([0, 0]);
+    expect(words(changes(stuck, read({ tasks: [task("a")], items: [waits("a")] }, { leftOut: marksOf(stuck.voices[0]!) }), marksOf(stuck.voices[0]!)))).toEqual([0, 0]);
   });
 });
 

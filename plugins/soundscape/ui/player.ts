@@ -5,7 +5,7 @@
  */
 import { begin, chime, compose, HEARD, landing, type Note, type Score } from "./score";
 import { createInstrument, type Instrument } from "./sound";
-import { changes, markOf, type Voice, type Work } from "./work";
+import { changes, marksOf, type Voice, type Work } from "./work";
 
 export interface Heard {
   readonly playing: boolean;
@@ -21,6 +21,10 @@ export interface Heard {
   readonly problem: string | undefined;
   /** Teammates stopped answering, so what the team is doing isn't known. */
   readonly lost: boolean;
+  /** Answered or finished work the picture still holds for a moment, so its last note and chime have a place. */
+  readonly staying: readonly Voice[];
+  /** The last change, for a screen reader. */
+  readonly said: string;
   /** Something on the page draws or plays the team's work, so it has to be read. */
   readonly wanted: boolean;
 }
@@ -30,6 +34,7 @@ const PLAYING = "soundscape.playing";
 /** A window that stopped saying it plays this long ago is gone. */
 const GONE = 12_000;
 const LEFT_OUT = 60;
+const STAY = 2_600;
 /** The sidebar row can be drawn again from scratch; only a longer absence means the plugin was removed. */
 const UNFED = 1_500;
 
@@ -69,7 +74,7 @@ const STOPPED = "The browser stopped the sound. Press Play to go on.";
 
 export function createPlayer() {
   const id = `${Math.random()}`;
-  let state: Heard = { playing: false, elsewhere: false, ...settings(), work: undefined, sample: undefined, problem: undefined, lost: false, wanted: false };
+  let state: Heard = { playing: false, elsewhere: false, ...settings(), work: undefined, sample: undefined, problem: undefined, lost: false, staying: [], said: "", wanted: false };
   const watchers = new Set<() => void>();
   const noteWatchers = new Set<(note: Note, inMs: number) => void>();
   let looking = 0;
@@ -82,12 +87,22 @@ export function createPlayer() {
   let hushed: boolean | undefined;
   let timer: ReturnType<typeof setInterval> | undefined;
   let beat = 0;
+  let recheck: ReturnType<typeof setTimeout> | undefined;
+  /** When the last note written so far for a voice starts. */
+  let written = new Map<string, number>();
+  /** Work answered in this window: when it goes, it went on. */
+  const answered = new Set<string>();
   let script: ReturnType<typeof setTimeout>[] = [];
 
   const clock = () => performance.now() / 1000;
   const set = (next: Partial<Heard>) => {
     state = { ...state, ...next };
     state = { ...state, wanted: state.playing || looking > 0 };
+    // Nobody reads from here on, so what is known goes stale: the next read starts afresh.
+    if (!state.wanted && (state.work !== undefined || state.staying.length > 0)) {
+      team = undefined;
+      state = { ...state, work: undefined, staying: [], said: "" };
+    }
     for (const watcher of [...watchers]) watcher();
   };
   const onContext = (at: number) => Math.max(ctx!.currentTime + 0.02, ctx!.currentTime + (at - clock()));
@@ -108,24 +123,53 @@ export function createPlayer() {
     if (ctx !== undefined && stuck !== hushed) instrument!.stuck(stuck, ctx.currentTime);
     hushed = stuck;
     // A hidden page's timers run once a second, so it writes further ahead.
-    const written = compose(score!, voices, now, now + (document.hidden ? 2.5 : 1));
-    score = written.score;
-    sound(written.notes);
-    if (ctx !== undefined) for (const chord of written.chords) instrument!.chord(chord, onContext(chord.at));
+    const { score: after, notes, chords } = compose(score!, voices, now, now + (document.hidden ? 2.5 : 1));
+    score = after;
+    for (const note of notes) written.set(note.voice, note.at);
+    sound(notes);
+    if (ctx !== undefined) for (const chord of chords) instrument!.chord(chord, onContext(chord.at));
+  };
+
+  /** Keep drawing work that just went, for `ms`. */
+  const hold = (gone: readonly Voice[], ms: number) => {
+    const kept = gone.map((voice): Voice => ({ ...voice, state: "working", questions: [] }));
+    set({ staying: [...state.staying.filter((one) => !kept.some((voice) => voice.id === one.id)), ...kept] });
+    setTimeout(() => set({ staying: state.staying.filter((one) => !kept.includes(one)) }), ms);
+  };
+  /** Land the missing notes of `landed` and chime for `finished`. A tune already written out ends first, so the last note is last. */
+  const payoff = (landed: readonly Voice[], finished: readonly Voice[]) => {
+    if (landed.length + finished.length === 0) return;
+    const now = clock() + 0.15;
+    const landsAt = new Map(landed.map((voice) => [voice.id, Math.max(now, (written.get(voice.id) ?? 0) + 0.6)]));
+    const gone = [...landed, ...finished.filter((voice) => !landsAt.has(voice.id))];
+    const said = gone.map((voice) => (finished.some((one) => one.id === voice.id) ? `${voice.who} finished: ${voice.what}.` : `${voice.who} goes on: ${voice.what}.`)).join(" ");
+    set({ said });
+    const notes = [
+      ...landed.map((voice) => landing(voice, landsAt.get(voice.id)!)),
+      ...finished.slice(0, 3).flatMap((voice, index) => chime(voice, (landsAt.get(voice.id) ?? now - 1.2) + 1.4 + index * 0.9)),
+    ];
+    hold(gone, Math.max(...notes.map((note) => note.at - now)) * 1000 + STAY);
+    sound(notes);
   };
 
   /** Draw `work`, and sound what changed since the last read. `ended` takes the conversations that are over. */
   const take = (work: Work): Voice[] => {
     const before = state.work;
-    set({ work });
-    if (before === undefined || !state.playing) return [];
-    const { landed, finished, ended } = changes(before, work, state.leftOut);
-    const at = clock() + 0.15;
+    const alive = new Set(work.voices.map((voice) => voice.id));
+    written = new Map([...written].filter(([voice]) => alive.has(voice) || before?.voices.some((one) => one.id === voice)));
+    const { landed, finished, ended } = before === undefined ? { landed: [], finished: [], ended: [] } : changes(before, work, state.leftOut);
+    const known = new Set(before?.voices.filter((voice) => voice.state === "stuck").map((voice) => voice.id));
+    const stuck = before === undefined ? [] : work.voices.filter((voice) => voice.state === "stuck" && !known.has(voice.id));
+    set({ work, ...(stuck.length === 0 ? {} : { said: stuck.map((voice) => `${voice.who} is stuck: ${voice.what}.`).join(" ") }) });
     // The ground first, so the note lands on it.
     tick();
-    sound(landed.map((voice) => landing(voice, at)));
-    sound(finished.slice(0, 3).flatMap((voice, index) => chime(voice, at + (landed.includes(voice) ? 1.4 : 0.2) + index * 0.9)));
-    return ended;
+    // Answered here and gone: it went on, even where its ending can't be read.
+    const here = ended.filter((voice) => voice.state === "stuck" && answered.has(voice.id));
+    // How a conversation ended takes one more read, and its bars wait for it.
+    if (ended.length > 0) hold(ended, STAY);
+    payoff([...landed, ...here], finished);
+    for (const voice of [...landed, ...here]) answered.delete(voice.id);
+    return ended.map((voice) => (here.includes(voice) ? { ...voice, state: "working" as const } : voice));
   };
 
   const unscript = () => {
@@ -147,7 +191,8 @@ export function createPlayer() {
   const pause = (more: Partial<Heard> = {}) => {
     if (!state.playing) return;
     unscript();
-    set({ playing: false, ...more });
+    // A sample that was cut off would go on without its story, so it is over.
+    set({ playing: false, ...(state.sample === undefined ? {} : { sample: undefined, work: team, staying: [] }), ...more });
     close();
     if (stored<{ id: string }>(PLAYING).id === id) localStorage.removeItem(PLAYING);
   };
@@ -185,7 +230,8 @@ export function createPlayer() {
     const elsewhere = other.id !== undefined && other.id !== id && Date.now() - (other.at ?? 0) < GONE;
     if (elsewhere && state.playing) pause({ elsewhere });
     else if (elsewhere !== state.elsewhere) set({ elsewhere });
-    if (elsewhere) setTimeout(checkElsewhere, GONE + 500);
+    clearTimeout(recheck);
+    if (elsewhere) recheck = setTimeout(checkElsewhere, GONE + 500);
   };
   window.addEventListener("storage", (event) => {
     if (event.key === SETTINGS) {
@@ -224,7 +270,7 @@ export function createPlayer() {
     mute: (muted: boolean) => save({ muted }),
     /** Don't sound `voice` until something new holds it. */
     leaveOut(voice: Voice) {
-      save({ leftOut: [...state.leftOut, markOf(voice)].slice(-LEFT_OUT) });
+      save({ leftOut: [...state.leftOut, ...marksOf(voice)].slice(-LEFT_OUT) });
       if (state.work !== undefined) set({ work: { ...state.work, voices: state.work.voices.filter((one) => one.id !== voice.id) } });
     },
     /** One read of the team's work. Returns the conversations that ended since the last. */
@@ -243,11 +289,11 @@ export function createPlayer() {
     },
     /** A conversation ended well: it chimes, after its missing note when it was stuck. */
     ended(voice: Voice, done: boolean) {
-      if (!state.playing || state.sample !== undefined) return;
-      const at = clock() + 0.15;
-      if (voice.state === "stuck") sound([landing(voice, at)]);
-      if (done) sound(chime(voice, at + (voice.state === "stuck" ? 1.4 : 0.1)));
+      if (!state.wanted || state.sample !== undefined) return;
+      payoff(voice.state === "stuck" ? [voice] : [], done ? [voice] : []);
     },
+    /** `voice` is being answered in this window, or `not` after all. */
+    answering: (voice: Voice, not = false) => void (not ? answered.delete(voice.id) : answered.add(voice.id)),
     /** Something reads the team's work. Once nothing does, as when the plugin was removed, the player stops. */
     feed() {
       feeds += 1;
@@ -264,15 +310,18 @@ export function createPlayer() {
     },
     startSample() {
       unscript();
-      set({ sample: "working", work: sampleWork([WRITER, RESEARCHER, CODER]), lost: false });
+      set({ sample: "working", work: sampleWork([WRITER, RESEARCHER, CODER]), staying: [], lost: false });
       play();
       volume(1);
       script = [
         setTimeout(() => {
-          if (state.playing) sound(chime(RESEARCHER, clock() + 0.1));
           set({ work: sampleWork([WRITER, CODER]) });
+          payoff([], [RESEARCHER]);
+        }, 5_000),
+        setTimeout(() => {
+          set({ sample: "stuck" });
+          take(sampleWork([{ ...WRITER, ...STUCK, since: Date.now() }, CODER]));
         }, 9_000),
-        setTimeout(() => set({ sample: "stuck", work: sampleWork([{ ...WRITER, ...STUCK, since: Date.now() }, CODER]) }), 15_000),
       ];
     },
     answerSample() {
@@ -283,7 +332,7 @@ export function createPlayer() {
     /** Back to the team, and still playing when `listen`. */
     endSample(listen: boolean) {
       unscript();
-      set({ sample: undefined, work: team });
+      set({ sample: undefined, work: team, staying: [], said: "" });
       if (!listen) pause();
       else if (!state.playing) play();
     },

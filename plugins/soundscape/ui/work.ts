@@ -80,7 +80,7 @@ const FAILED_FOR = 12 * 60 * 60 * 1000;
 /** How many tunes there are to give out (`TUNES` in score.ts). */
 export const TUNE_COUNT = 12;
 
-/** Each teammate's tune: always the same for the same teammate, and shared only once every tune is taken. */
+/** Each teammate's tune: the same every time for the same team, and shared only once every tune is taken. */
 export function tunesOf(ids: readonly string[]): Map<string, number> {
   const tunes = new Map<string, number>();
   const taken = new Set<number>();
@@ -97,8 +97,9 @@ export function tunesOf(ids: readonly string[]): Map<string, number> {
 const taskVoice = (board: string, id: string) => `task ${board} ${id}`;
 export const talkVoice = (sessionId: string) => `talk ${sessionId}`;
 
-/** What marks a stuck voice as left out. A new question on the same work is a new mark, so it is heard. */
-export const markOf = (voice: Voice): string => `${voice.id} ${voice.questions.map((question) => question.id).join(" ")} ${voice.since ?? ""}`;
+/** What marks a stuck voice as left out: each thing that holds it. A new question has a mark of its own, so it is heard. */
+export const marksOf = (voice: Voice): string[] => (voice.questions.length === 0 ? [`${voice.id} ${voice.since ?? ""}`] : voice.questions.map((question) => `${voice.id} ${question.id}`));
+const isLeftOut = (voice: Voice, leftOut: readonly string[]) => voice.state === "stuck" && marksOf(voice).every((mark) => leftOut.includes(mark));
 
 /** Every piece of work under way or stuck: stuck ones first, then the longest under way. */
 export function readWork(input: { inbox: Inbox; team: readonly Teammate[]; talks: readonly Talk[]; now: number; leftOut: readonly string[] }): Work {
@@ -150,8 +151,7 @@ export function readWork(input: { inbox: Inbox; team: readonly Teammate[]; talks
     });
   }
 
-  const left = new Set(input.leftOut);
-  const kept = [...voices.values()].filter((voice) => voice.state === "working" || !left.has(markOf(voice)));
+  const kept = [...voices.values()].filter((voice) => !isLeftOut(voice, input.leftOut));
   kept.sort((a, b) => (a.state === b.state ? (a.since ?? 0) - (b.since ?? 0) || a.id.localeCompare(b.id) : a.state === "stuck" ? -1 : 1));
   return { voices: kept, tasks: new Map(inbox.tasks.map((task) => [taskVoice(task.boardRef, task.id), task.status])) };
 }
@@ -169,7 +169,7 @@ export function changes(before: Work, after: Work, leftOut: readonly string[]): 
       continue;
     }
     // Still there and stuck, or left out by hand: nothing to hear.
-    if (next !== undefined || leftOut.includes(markOf(voice))) continue;
+    if (next !== undefined || isLeftOut(voice, leftOut)) continue;
     if (voice.id.startsWith("task ")) {
       const status = after.tasks.get(voice.id);
       if (voice.state === "stuck" && !voice.failed && (status === "done" || status === "waiting" || status === "queued")) landed.push(voice);
