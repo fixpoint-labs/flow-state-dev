@@ -30,9 +30,9 @@ export function checker() {
   const model = (id: string): GeneratorModel => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
       const words = (role: string) =>
-        options.messages
+        (options.messages as { role: string; content: unknown }[])
           .filter((m) => m.role === role)
-          .map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
+          .map((m) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)))
           .join("\n");
       const system = words("system");
       const kind = system.includes("Someone wrote a plan") ? "read" : system.includes("You review a plan") ? "review" : undefined;
