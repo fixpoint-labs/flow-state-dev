@@ -58,6 +58,29 @@ describe("evidence-board screens", () => {
     expect((await stored(app)).question).toBe("");
   });
 
+  it("stays at its beginning while a slow read brings the board in, and lets go once the user does something", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    let answer = () => {};
+    const slow = new Promise<void>((done) => (answer = done));
+    const { container } = show(async (...sent: Parameters<typeof app.fetcher>) => {
+      await slow;
+      return app.fetcher(...sent);
+    });
+    // What Teammates does to a sheet that grows: it goes to the end, as a conversation does.
+    const toEnd = () => {
+      container.scrollTop = 500;
+      fireEvent.scroll(container);
+      return container.scrollTop;
+    };
+    await new Promise((done) => setTimeout(done, 400));
+    answer();
+    await screen.findByRole("heading", { name: "Why was it slow?" });
+    expect(toEnd()).toBe(0);
+    fireEvent.wheel(container);
+    expect(toEnd()).toBe(500);
+  });
+
   it("builds a board from the keyboard alone: a question, a theory, a clue that holds it up", async () => {
     const { show } = await open();
     show();
