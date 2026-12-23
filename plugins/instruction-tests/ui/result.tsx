@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Actions, type Live, useClock, useTested } from "./api";
 import { modelName } from "./models";
-import { type Answer, type Call, checkWords, countsOf, diff, failures, markdown, missing, MORE, moved, ownOf, progress, resultOf, ROUNDS, type Run, sameVersion, SIDES, silent, slips, stateOf, stillMissed, summaryOf, tally, tellingPair, type Tested, titleOf, VERDICT, type Verdict, verdictOf, worstFirst } from "./rules";
+import { type Answer, type Call, checkWords, countsOf, diff, failures, markdown, missing, MORE, moved, ownOf, progress, resultOf, type Run, sameVersion, SIDES, silent, slips, stateOf, stillMissed, summaryOf, tally, tellingPair, type Tested, titleOf, VERDICT, type Verdict, verdictOf, worstFirst } from "./rules";
 import { Announce, Button, Loading, Problem, Sure } from "./shared/parts";
 import { Words } from "./words";
 
@@ -92,7 +92,7 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
       {state === "done" ? (
         <>
           <Announce>{titleOf(run)}</Announce>
-          {nothing ? null : <p className="it-dim">{`From ${ROUNDS[0]} to ${run.tests.some((test) => test.more) ? MORE : ROUNDS[1]} answers each way. That shows large effects. It can miss a small one, and now and then chance alone looks like one.`}</p>}
+          {nothing ? null : <Few run={run} />}
           {moved && run.outcome === null ? <p className="it-note">{run.name} was changed since this test. Edit the change to test it on what {run.name} has now.</p> : null}
           {here ? null : <p className="it-note">{run.name} isn't on your team any more.</p>}
           {doubtful === 0 || nothing || run.outcome !== null ? null : <p className="it-note">{doubtful === 1 ? "One request is too close to call or unclear. Read its answers" : `${doubtful} requests are too close to call or unclear. Read their answers`} before you apply this.</p>}
@@ -149,6 +149,17 @@ function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEd
   );
 }
 
+/** What a result on so few answers can and can't show. */
+function Few({ run }: { run: Run }) {
+  const each = run.tests.flatMap((test) => SIDES.map((side) => test[side].length));
+  const [least, most] = [Math.min(...each), Math.max(...each)];
+  return (
+    <p className="it-dim">
+      This rests on {least === most ? least : `${least} to ${most}`} answers from each version.{" "}
+      {least >= MORE ? "Small differences can still be chance." : "That is few: a check that sometimes fails anyway can look better or worse by chance, and a small effect can be missed. Where it matters, open the request and press “Get more answers”."}
+    </p>
+  );
+}
 /** How long nothing may land before a running test says so. */
 const SLOW = 60_000;
 const whyFailed = (run: Run): string => {
