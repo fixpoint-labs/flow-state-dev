@@ -7,7 +7,7 @@ import { createClient } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { REPO_ROOT, stopProcessGroup } from "../../lib/index.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { itemsOf, serveTeammatesFolder, sleep, teammatesFolder } from "../lab.mts";
+import { itemsOf, serveTeammatesFolder, teammatesFolder } from "../lab.mts";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), "threads-poc-")), workdir = join(dir, "workdir"), log = join(dir, "model.jsonl");
 const OUT = process.env.POC_OUT!; mkdirSync(OUT, { recursive: true });

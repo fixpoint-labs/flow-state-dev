@@ -78,6 +78,9 @@ It comes down to finding one again: the button alone hides it behind a long scro
   | **Who reads it** | The plugin's button, tab, sheet and briefs. No other app |
   | **Values that exist today** | None. Entries stay if the plugin is removed, and show again if it is added back |
 
+- **A thread stays with the reply it was started from.** Retrying a failed turn makes a new reply with its own
+  id, so that one offers *Start thread*. The old thread keeps its quote and stays in the tab. It doesn't
+  move: the new reply may say something else.
 - **The session is made with your first message**, which carries the whole reply as a quote. Closing an
   unsent sheet leaves no thread.
 - **A thread is named by your first line in it.** The tab lists those of the teammate on screen.
