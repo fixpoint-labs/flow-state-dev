@@ -51,7 +51,11 @@ beside this spec. Every choice below can still be changed: nothing is released.
 - **Another item doesn't rebuild the page.** Opening anything else does. A draft belongs in a record.
 - **`waiting` is a view's name.** Teammates reads it as it reads everything else, so the count is
   live and works before the page was ever opened. A view that can't be read is reported on the
-  console and draws nothing.
+  console and draws nothing. It is read again every 10 seconds while the page is in front, because
+  what waits can depend on the time or on files, which change nothing in the store. So the view has
+  to be cheap.
+- **A page's own sidebar comes with it**, by a link or Back as by its tab. Another one picked after
+  that stays.
 - **Picking a tab whose sidebar and page are both open folds the list.** Team's tab does the same.
 - **On a narrow window, opening something from the list closes the list.** It lies over the page.
 - **A kit can ask whether a slot exists.** Filling a slot nothing declares is refused, so a plugin

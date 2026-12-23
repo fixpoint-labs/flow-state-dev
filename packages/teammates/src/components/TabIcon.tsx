@@ -6,7 +6,7 @@ import {
   QuoteIcon, ReceiptIcon, RouteIcon, ScaleIcon, SearchIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, TargetIcon,
   UserRoundIcon, WalletIcon, WrenchIcon, type LucideIcon,
 } from "lucide-react";
-import type { TAB_ICONS } from "../lib/tab-icons";
+import type { TAB_ICONS } from "../../server/tab-icons.ts";
 
 type TabIconName = (typeof TAB_ICONS)[number];
 

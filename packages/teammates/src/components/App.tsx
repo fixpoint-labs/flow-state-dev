@@ -403,6 +403,12 @@ export function App() {
   const page = typeof screen === "object" ? screen : undefined;
   // The left side opens what the main area holds, and marks the page that is open there.
   const navigation = useMemo<TeammatesSidebarProps>(() => ({ openPage: links.openPage, openTeammate: links.openTeammate, ...(page === undefined ? {} : { page }) }), [links, page]);
+  // A page and the sidebar that opens it are one place: however the page came to be open (Back, a link, a button under
+  // a reply), its list is beside it. Another sidebar picked while it stays open is the user's.
+  const listOfPage = page === undefined ? undefined : tabs.find((tab) => tab.opens === page.key)?.key;
+  useEffect(() => {
+    if (listOfPage !== undefined) setOpenSidebar(listOfPage);
+  }, [listOfPage, setOpenSidebar]);
   const pickTab = (tab: RailTab) => {
     if (tab.kind === "page") return openPage(tab.key);
     setOpenSidebar(tab.key);

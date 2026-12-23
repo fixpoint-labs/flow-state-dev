@@ -28,9 +28,9 @@ the record they were on.**
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/app-kit/a-plugin-page-in-teammates/` · model n/a (scripted) · headless Chromium |
-| **Signal** | `a:tab` · `a:record` · `a:back` · `a:waiting` |
+| **Signal** | `a:tab` · `a:record` · `a:back` · `a:waiting` · `a:outside` · `a:many` |
 | **Anti-game** | The address is opened in a new window; two records are opened before Back; the count is read before and after an approval |
-| **Controls that must fail** | `forget-record` must fail `a:record` and `a:back` · `first-count` must fail `a:waiting` |
+| **Controls that must fail** | `no-recount` must fail `a:outside` · `no-more` must fail `a:many` · `forget-record` must fail `a:record` and `a:back` · `first-count` must fail `a:waiting` |
 
 ## What changes
 
