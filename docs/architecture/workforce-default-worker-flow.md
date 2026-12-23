@@ -210,6 +210,13 @@ Note what this leaves standing: the skills library registers the app's catalog t
 that half is fenced normally. The exemption is per-contribution, not per-mixin — which is why
 one mixin can be on both sides of the fence at once.
 
+**One session can go without some of its worker's tools, controls included (FIX-3370).** Whoever opens
+the session names them in its readonly `disabledTools` state (`startSession(worker, { disabledTools })`,
+or `createSession({ state })`), and the answering generator, which the coordinator shares, hands that
+list to its own `disabledTools`. It only takes tools away, so a browser may set it. It isn't passed on
+to the sessions this one starts, and the app's own actions still work. An app's own worker flow stores
+the state and ignores it until it does the same.
+
 **The consumer-level opt-outs are no longer load-bearing as a fence.** FIX-1364's memory recipe
 (`mem.with({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
 can still be reasonable defaults on cost or behaviour grounds, but a worker's `tools:` no longer

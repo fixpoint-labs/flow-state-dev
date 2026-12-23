@@ -543,6 +543,18 @@ export interface GeneratorConfig<
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
   /**
+   * Names of tools to turn off for this run. Applied last, over everything the
+   * model would be offered: `tools`, what mixins bring (their `controlTools`
+   * included), `providerTools` and `search` (named `web_search`, or
+   * `google_search` on Google). It can only take tools away.
+   *
+   * Read once, when the run starts. A name that matches no tool turns nothing
+   * off and logs a warning. To let whoever opens a session choose, declare the
+   * list as session state and read it here:
+   * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
+   */
+  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
+  /**
    * Enable provider-native web search. When `true`, uses defaults.
    * When an object, maps normalized config to the provider's native search tool.
    * The provider is detected at execution time from the resolved model.
@@ -983,6 +995,14 @@ function logUnparseableCandidate(
     `[generator:${source}] "${blockName}" output failed schema validation: ${error.message}\n` +
     `[generator:${source}] candidate (${typeof candidate === 'string' ? 'string' : 'non-string'}): ${dump}`,
   );
+}
+
+/** Say which `disabledTools` names match nothing this run could offer: a misspelled one leaves its tool on. */
+function warnOfUnmatchedDisabledTools(blockName: string, disabled: ReadonlySet<string>, tools: readonly { name: string }[]): void {
+  const names = new Set(tools.map((tool) => tool.name));
+  const unmatched = [...disabled].filter((name) => !names.has(name));
+  if (unmatched.length === 0) return;
+  console.warn(`[generator] "${blockName}" disabledTools names no tool it has: ${unmatched.map((name) => `"${name}"`).join(", ")}. Nothing was turned off for it.`);
 }
 
 async function attemptDefaultRepair(candidate: unknown): Promise<unknown> {
@@ -3054,19 +3074,25 @@ export function generator<
       );
 
       // Resolve provider-native tools (search + explicit providerTools).
-      const resolvedProviderTools: ProviderTool[] = [
+      const allProviderTools: ProviderTool[] = [
         ...(normalizedConfig.providerTools ?? [])
       ];
       if (normalizedConfig.search) {
         const searchConfig = normalizedConfig.search === true ? {} : normalizedConfig.search;
         const searchTool = model.resolveSearchTool?.(searchConfig);
         if (searchTool) {
-          resolvedProviderTools.push({ __providerTool: true, ...searchTool });
+          allProviderTools.push({ __providerTool: true, ...searchTool });
         }
       }
+      const disabledTools = new Set(
+        await resolveValueOrFn<readonly string[], TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx)
+      );
+      const isOn = (tool: { name: string }): boolean => !disabledTools.has(tool.name);
+      const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
+      warnOfUnmatchedDisabledTools(blockName, disabledTools, [...resolvedToolBlocks, ...allProviderTools]);
       // Dedupe by object identity first: mixin presets can contribute the
       // SAME tool instance twice (e.g. a tool present in both a skills catalog
       // and a feature-flag preset), which is harmless — it's one tool. Only
@@ -3080,7 +3106,7 @@ export function generator<
       // `foo/bar`) are NOT rejected — `computeToolAliases` disambiguates those.
       const seenToolRefs = new Set<GeneratorTool>();
       const toolBlocks: GeneratorTool[] = [];
-      for (const t of resolvedToolBlocks) {
+      for (const t of resolvedToolBlocks.filter(isOn)) {
         if (seenToolRefs.has(t)) continue;
         seenToolRefs.add(t);
         toolBlocks.push(t);
@@ -3192,7 +3218,7 @@ export function generator<
           let activeTools: string[] | undefined;
           let freshToolDescription: string | undefined;
           if (hasDynamicTools) {
-            const freshTools = await resolveTools(normalizedConfig.tools, input, ctx);
+            const freshTools = (await resolveTools(normalizedConfig.tools, input, ctx)).filter(isOn);
             activeTools = freshTools.map((t) => t.name);
             if (autoDescribe) {
               freshToolDescription = buildToolDescriptionContext(freshTools);
