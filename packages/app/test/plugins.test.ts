@@ -361,6 +361,29 @@ describe("pack", () => {
     expect(existsSync(join(box.root, "out"))).toBe(false);
   });
 
+  // FIX-3368: the author hears about a bad icon, since a page only falls back to its own mark.
+  it.each([
+    ["missing", "icon.svg", undefined, /"icon\.svg" is flowState\.icon.*no such file/],
+    ["past 32 KB", "icon.svg", `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(33 * 1024)}</svg>`, /"icon\.svg".*34 KB.*at most 32 KB/],
+    ["of another type", "icon.gif", "GIF89a", /"icon\.gif".*\.svg or a \.png/],
+    ["not the PNG its name says", "icon.png", "<svg></svg>", /"icon\.png".*isn't a PNG/],
+    ["an SVG a browser won't draw as an image", "icon.svg", "<svg></svg>", /"icon\.svg".*xmlns/],
+    ["outside the plugin", "../icon.svg", undefined, /"\.\.\/icon\.svg".*path in the plugin/],
+  ])("refuses an icon that is %s, naming it, and writes no archive", async (_why, icon, content, message) => {
+    const dir = plugin(content === undefined ? {} : { [icon]: content }, { flowState: { icon } });
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(message);
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  it("packs the icon, and refuses one that files would leave out", async () => {
+    const icon = { "art/icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+    // A name with `./` isn't how the archive lists it.
+    await expect(packPlugin(plugin(icon, { flowState: { icon: "./art/icon.svg" } }), join(box.root, "out"))).rejects.toThrow(/path in the plugin/);
+    await expect(packPlugin(plugin(icon, { files: ["notes"], flowState: { icon: "art/icon.svg" } }), join(box.root, "out"))).rejects.toThrow(/"art\/icon\.svg" is flowState\.icon.*"files" leaves it out/);
+    const packed = await packPlugin(plugin(icon, { flowState: { icon: "art/icon.svg" } }), join(box.root, "out"));
+    expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" })).toContain("art/icon.svg");
+  });
+
   // Pack moves plugin.json before it lists the folder; a link there must not write or read outside it.
   it("refuses a package.json that is a link before the move writes through it, and leaves the target as it was", async () => {
     const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
