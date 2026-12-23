@@ -1,6 +1,7 @@
-/** The board's flow: `show` is what the screens read, `edit` the one way they change it. */
+/** The board's flow: `show` is what the screens read, `waiting` the count on its tab, `edit` the one way they change it. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z } from "zod";
+import { waiting as countOf } from "../ui/rules";
 import { boardSchema, editBoard, editSchema, readBoard, resources } from "./store";
 
 const editInput = z.object({ edits: z.array(editSchema).min(1).max(60) });
@@ -20,4 +21,10 @@ const show = defineView({
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: boardSchema, resources, execute: (_input, ctx) => readBoard(ctx) as never }),
 });
 
-export const createFlow = () => defineFlow({ kind: "evidence-board", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show } })({ id: "evidence-board" });
+const waiting = defineView({
+  scope: "user",
+  description: "How many doubts and overtaken decisions on the evidence board wait for the user.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => countOf(readBoard(ctx)) }),
+});
+
+export const createFlow = () => defineFlow({ kind: "evidence-board", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, waiting } })({ id: "evidence-board" });

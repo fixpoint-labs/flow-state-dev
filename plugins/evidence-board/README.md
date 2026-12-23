@@ -10,7 +10,7 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/evidence-board --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Evidence Board** in the sidebar. A sample is open. Set the doubted evidence aside and the favored answer changes.
+3. Open **Evidence Board** from the left rail. A Teammates without plugin pages shows it in the sidebar instead, and opens it over the conversation. A sample is open. Set the doubted evidence aside and the favored answer changes.
 4. Type a question of your own, press **Start**, then **Have Analyst start**. Or add the answers and evidence yourself.
 
 ## What it does
@@ -18,10 +18,10 @@ Use it for a choice between options, or for a "why did this happen" with several
 - **Weighs.** Strong evidence counts 3, weak evidence 1, for or against each answer. The highest sum above zero is favored, and every sum is shown. Press a cell to change what a piece of evidence does to an answer.
 - **Says what the answer depends on.** It names the evidence that would change the answer if it turned out wrong.
 - **Lists what is missing:** answers without evidence, evidence without a source, doubts to settle, and a favorite nobody has argued against.
-- **Remembers the decision.** Press **Decide** and say why. If later evidence no longer backs it, the board and the sidebar say so.
+- **Remembers the decision.** Press **Decide** and say why. If the evidence turns against it later, the board says so, and counts it among what waits for you.
 - **Copy write-up** gives you the question, the decision, the reasons and the sources in Markdown.
 
-**Weigh the evidence**, under any teammate's reply, takes that reply to a question: Analyst checks it, or you add it as weak evidence.
+**Weigh the evidence**, under a teammate's reply, takes that reply to a question: Analyst checks it, or you add it as weak evidence.
 
 ## Analyst
 

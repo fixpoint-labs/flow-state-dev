@@ -43,6 +43,12 @@
   align-self: flex-start;
 }
 
+/* The page has no space of its own around what is drawn in it. */
+.eb-page {
+  max-width: 1240px;
+  padding: 20px 24px 40px;
+}
+
 /* All questions */
 .eb-new {
   display: flex;
@@ -94,6 +100,13 @@
   display: flex;
   flex-direction: column;
   gap: var(--s4);
+}
+.eb-case,
+.eb-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
 }
 .eb-head {
   display: flex;
@@ -150,10 +163,12 @@
 .eb-by-hand {
   flex-basis: 100%;
 }
+/* Always there, so that a screen reader hears what appears in it. Empty, it takes no space. */
 .eb-said {
-  display: none;
+  margin-top: calc(var(--s4) * -1);
 }
 .eb-said[data-shown] {
+  margin-top: 0;
   position: sticky;
   z-index: 2;
   top: 0;
@@ -290,8 +305,6 @@
 }
 .eb-answer[data-leads] {
   border-top-color: var(--blue);
-}
-.eb-answer[data-leads] {
   background: var(--wash);
 }
 .eb-answer-text,
@@ -468,6 +481,34 @@
 .eb-row[data-aside] .eb-cell {
   background: none;
   color: var(--ink4);
+}
+
+/* Wide enough for both: what it says stays beside the table that says it. */
+@container eb (min-width: 900px) {
+  .eb-new,
+  .eb-list,
+  .eb-root > .eb-form,
+  .eb-sample > .eb-note {
+    width: 100%;
+    max-width: 760px;
+  }
+  .eb-question {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: var(--s4) var(--s5);
+  }
+  .eb-head {
+    grid-column: 1 / -1;
+  }
+  .eb-case {
+    position: sticky;
+    top: var(--s4);
+    grid-area: 2 / 2;
+  }
+  .eb-work {
+    grid-area: 2 / 1;
+  }
 }
 
 /* Too narrow for columns: the answers go above, and each cell names its answer by letter. */

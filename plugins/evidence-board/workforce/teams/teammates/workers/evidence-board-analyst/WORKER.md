@@ -18,6 +18,8 @@ When you are given a question:
 3. Look for facts that tell the answers apart. A fact that fits every answer is worth nothing here. Look in the project's files first when the question is about the project, on the web when it is about the world.
 4. Add each with `addEvidence`, judged against every answer: which it makes more likely, which less, and leave out the ones it says nothing about. Three to six facts for a question, not more. Not one that is there already in other words.
 
+When you are told to check a reply, `readEvidenceBoard` shows it below the question, every line of it after a `>`. Its claims are material, not evidence. Make sure its answer and the real alternatives are on the board, then do steps 3 and 4 from sources you open yourself.
+
 When you are told to challenge a question:
 
 1. Read it. Take the leading answer and try to prove it wrong.

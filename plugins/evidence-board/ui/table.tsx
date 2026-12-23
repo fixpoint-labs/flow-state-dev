@@ -28,13 +28,16 @@ export function Table({ held, question }: Props) {
               <AnswerHead key={one.answer.id} held={held} question={question} one={one} leads={leader === one.answer} />
             ))}
           </div>
-          {lines(counted)}
-          {aside.length === 0 ? null : (
-            <div role="row" className="eb-row eb-apart">
-              <span role="cell">Set aside, not counted</span>
-            </div>
-          )}
-          {lines(aside)}
+          {/* One list, so that a piece keeps its place on the page when it is set aside. */}
+          {[
+            ...lines(counted),
+            aside.length === 0 ? null : (
+              <div key="aside" role="row" className="eb-row eb-apart">
+                <span role="cell">Set aside, not counted</span>
+              </div>
+            ),
+            ...lines(aside),
+          ]}
         </div>
       )}
       {all.length > 0 && question.evidence.length === 0 ? <p className="eb-empty">No evidence yet. Add a fact you know, or have Analyst look for some.</p> : null}
@@ -65,11 +68,11 @@ function AnswerHead({ held, question, one, leads }: Props & { one: Standing; lea
   const [text, setText] = useState("");
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim() === answer.text || held.edit([{ do: "changeAnswer", question: question.id, id: answer.id, text }], { said: "Answer changed.", edits: [{ do: "changeAnswer", question: question.id, id: answer.id, text: answer.text }] })) setEditing(false);
+    if (text.trim() === answer.text || held.edit([{ do: "changeAnswer", question: question.id, id: answer.id, text }], { question: question.id, said: "Answer changed.", edits: [{ do: "changeAnswer", question: question.id, id: answer.id, text: answer.text }] })) setEditing(false);
   };
   const drop = () => {
     const marks = Object.fromEntries(question.evidence.filter((piece) => piece.marks[answer.id] !== undefined).map((piece) => [piece.id, piece.marks[answer.id]!]));
-    held.edit([{ do: "dropAnswer", question: question.id, id: answer.id }], { said: "Answer removed.", edits: [{ do: "addAnswer", question: question.id, answer, marks, at: question.answers.indexOf(answer) }] });
+    held.edit([{ do: "dropAnswer", question: question.id, id: answer.id }], { question: question.id, said: "Answer removed.", edits: [{ do: "addAnswer", question: question.id, answer, marks, at: question.answers.indexOf(answer) }] });
   };
   return (
     <div role="columnheader" className="eb-answer" data-leads={leads || undefined}>
@@ -79,6 +82,9 @@ function AnswerHead({ held, question, one, leads }: Props & { one: Standing; lea
           <span className="eb-acts">
             <Button type="submit" disabled={text.trim() === ""}>
               Save
+            </Button>
+            <Button look="quiet" onClick={() => setEditing(false)}>
+              Cancel
             </Button>
             <Button look="danger" onClick={drop}>
               Remove
@@ -120,15 +126,11 @@ const SIGN = { none: "", for: "+", against: "−" } as const;
 
 function Line({ held, question, all, piece, decides }: Props & { all: readonly Standing[]; piece: Evidence; decides: boolean }) {
   const [editing, setEditing] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
   const change = (change: Partial<Pick<Evidence, "text" | "source" | "weight" | "aside" | "doubt">>, said: string) => {
     const back = Object.fromEntries(Object.keys(change).map((key) => [key, piece[key as keyof Evidence]]));
-    return held.edit([{ do: "changeEvidence", question: question.id, id: piece.id, ...change }], { said, edits: [{ do: "changeEvidence", question: question.id, id: piece.id, ...back } as Edit] });
+    return held.edit([{ do: "changeEvidence", question: question.id, id: piece.id, ...change }], { question: question.id, said, edits: [{ do: "changeEvidence", question: question.id, id: piece.id, ...back } as Edit] });
   };
-  const close = () => {
-    setEditing(false);
-    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
-  };
+  const close = () => setEditing(false);
   const link = siteOf(piece.source);
   return (
     <div role="row" className="eb-row" data-aside={piece.aside || undefined}>
@@ -137,12 +139,12 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
           <EditEvidence
             piece={piece}
             onSave={(next) => change(next, "Evidence changed.") && close()}
-            onRemove={() => held.edit([{ do: "dropEvidence", question: question.id, id: piece.id }], { said: "Evidence removed.", edits: [{ do: "addEvidence", question: question.id, evidence: piece, at: question.evidence.indexOf(piece) }] })}
+            onRemove={() => held.edit([{ do: "dropEvidence", question: question.id, id: piece.id }], { question: question.id, said: "Evidence removed.", edits: [{ do: "addEvidence", question: question.id, evidence: piece, at: question.evidence.indexOf(piece) }] })}
             onClose={close}
           />
         ) : (
           <>
-            <button ref={opener} type="button" className="eb-piece-text" title="Change or remove this evidence" onClick={() => setEditing(true)}>
+            <button type="button" className="eb-piece-text" title="Change or remove this evidence" onClick={() => setEditing(true)}>
               {piece.text}
             </button>
             <span className="eb-meta">
@@ -199,7 +201,7 @@ function Line({ held, question, all, piece, decides }: Props & { all: readonly S
         const mark = (next: Side | null): Edit => ({ do: "mark", question: question.id, evidence: piece.id, answer: answer.id, side: next });
         return (
           <div key={answer.id} role="cell">
-            <button type="button" className="eb-cell" data-side={side} data-weight={piece.weight} title={`It ${DOES[now]} ${letter}`} aria-label={`“${piece.text}” ${DOES[now]} answer ${letter}, ${answer.text}`} onClick={() => held.edit([mark(AFTER[now])], { said: `It ${DOES[AFTER[now] ?? "none"]} ${letter} now.`, edits: [mark(side ?? null)] })}>
+            <button type="button" className="eb-cell" data-side={side} data-weight={piece.weight} title={`It ${DOES[now]} ${letter}`} aria-label={`“${piece.text}” ${DOES[now]} answer ${letter}, ${answer.text}`} onClick={() => held.edit([mark(AFTER[now])], { question: question.id, said: `It ${DOES[AFTER[now] ?? "none"]} ${letter} now.`, edits: [mark(side ?? null)] })}>
               <span className="eb-cell-letter" aria-hidden="true">
                 {letter}
               </span>
@@ -245,7 +247,7 @@ function AddAnswer({ held, question, onDone }: Props & { onDone: () => void }) {
   const add = (event: FormEvent) => {
     event.preventDefault();
     const id = freshId("a");
-    if (text.trim() === "" || !held.edit([{ do: "addAnswer", question: question.id, answer: { id, text } }], { said: "Answer added.", edits: [{ do: "dropAnswer", question: question.id, id }] })) return;
+    if (text.trim() === "" || !held.edit([{ do: "addAnswer", question: question.id, answer: { id, text } }], { question: question.id, said: "Answer added.", edits: [{ do: "dropAnswer", question: question.id, id }] })) return;
     // One answer is nothing to choose from, so the field stays for the next.
     setText("");
     if (question.answers.length > 0) onDone();
@@ -278,7 +280,7 @@ function AddEvidence({ held, question, onDone }: Props & { onDone: () => void })
     const id = freshId("e");
     // An answer another window removed meanwhile has nothing to be judged against.
     const kept = Object.fromEntries(Object.entries(marks).filter(([answer]) => question.answers.some((one) => one.id === answer)));
-    if (text.trim() !== "" && held.edit([{ do: "addEvidence", question: question.id, evidence: { id, text, source, weight, marks: kept } }], { said: "Evidence added.", edits: [{ do: "dropEvidence", question: question.id, id }] })) onDone();
+    if (text.trim() !== "" && held.edit([{ do: "addEvidence", question: question.id, evidence: { id, text, source, weight, marks: kept } }], { question: question.id, said: "Evidence added.", edits: [{ do: "dropEvidence", question: question.id, id }] })) onDone();
   };
   return (
     <form ref={form} className="eb-form eb-add" aria-label="Add evidence" onSubmit={add}>

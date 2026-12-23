@@ -31,13 +31,14 @@ export interface Evidence {
   /** Why somebody thinks it shouldn't count. */
   readonly doubt: { readonly by: string; readonly why: string } | null;
 }
-/** What the user settled on, and what led then, so that a later change of the evidence can be told. */
+/** What the user settled on, and how it stood that day, so that a later change of the evidence can be told. */
 export interface Decision {
   readonly answer: string;
   readonly note: string;
   /** The day, as `2026-12-23`. */
   readonly on: string;
-  readonly led: string;
+  /** By how much it led in what the user saw: above zero when the evidence favored it, zero when nothing did. */
+  readonly margin: number;
 }
 export interface Question {
   readonly id: string;
@@ -45,6 +46,8 @@ export interface Question {
   readonly answers: readonly Answer[];
   readonly evidence: readonly Evidence[];
   readonly decision: Decision | null;
+  /** A teammate's reply that Analyst is to check, as it was written. */
+  readonly reply: { readonly from: string; readonly text: string } | null;
 }
 export interface Board {
   /** The newest first. */
@@ -56,7 +59,7 @@ export interface Board {
 /** How many of each the board holds. */
 export const MOST = { questions: 20, answers: 5, evidence: 30 } as const;
 /** How long each text may be, in characters. */
-export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 300, why: 160, note: 600 } as const;
+export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 300, why: 160, note: 600, reply: 6_000 } as const;
 /** What a piece of evidence adds to an answer it supports, or takes from one it argues against. */
 export const COUNTS: Readonly<Record<Weight, number>> = { strong: 3, weak: 1 };
 export const EMPTY: Board = { questions: [], version: 0 };
@@ -76,7 +79,8 @@ export type Edit =
   | ({ readonly do: "changeEvidence"; readonly question: string; readonly id: string } & Partial<Pick<Evidence, "text" | "source" | "weight" | "aside" | "doubt">>)
   | { readonly do: "dropEvidence"; readonly question: string; readonly id: string }
   | { readonly do: "mark"; readonly question: string; readonly evidence: string; readonly answer: string; readonly side: Side | null }
-  | { readonly do: "decide"; readonly question: string; readonly decision: Omit<Decision, "led"> | null };
+  | { readonly do: "decide"; readonly question: string; readonly decision: Decision | null }
+  | { readonly do: "bringReply"; readonly question: string; readonly reply: NonNullable<Question["reply"]> };
 
 /** An edit the board refuses, in words for the user or the teammate that made it. */
 export class Refused extends Error {}
@@ -159,8 +163,10 @@ function changed(question: Question, edit: WithinQuestion): Question {
     case "decide": {
       if (edit.decision === null) return { ...question, decision: null };
       const answer = found(answers, edit.decision.answer, "answer");
-      return { ...question, decision: { answer: answer.id, note: optional(edit.decision.note, LONGEST.note, "The reason"), on: edit.decision.on, led: standings(question).leader?.id ?? "" } };
+      return { ...question, decision: { ...edit.decision, answer: answer.id, note: optional(edit.decision.note, LONGEST.note, "The reason") } };
     }
+    case "bringReply":
+      return { ...question, reply: edit.reply };
   }
 }
 
@@ -169,7 +175,7 @@ export function apply(board: Board, edits: readonly Edit[]): Board {
   let { questions } = board;
   for (const edit of edits) {
     if (edit.do === "open" || edit.do === "restore") {
-      const question: Question = edit.do === "restore" ? edit.question : { id: edit.id, text: words(edit.text, LONGEST.question, "The question"), answers: [], evidence: [], decision: null };
+      const question: Question = edit.do === "restore" ? edit.question : { id: edit.id, text: words(edit.text, LONGEST.question, "The question"), answers: [], evidence: [], decision: null, reply: null };
       if (questions.some((one) => one.id === question.id)) continue;
       if (questions.length >= MOST.questions) throw new Refused(`The board holds ${MOST.questions} questions. Remove one first.`);
       questions = put(questions, question, edit.do === "restore" ? edit.at : 0);
@@ -211,7 +217,10 @@ export function verdict(question: Question): string {
   const { all, leader, tied } = standings(question);
   if (all.length === 0) return "No answers to weigh yet";
   if (tied) return "The evidence is split";
-  if (leader === null) return question.evidence.some((piece) => Object.keys(piece.marks).length > 0) ? "No answer holds up yet" : "No evidence yet";
+  if (leader === null) {
+    if (question.evidence.length > 0 && question.evidence.every((piece) => piece.aside)) return "All the evidence is set aside";
+    return question.evidence.some((piece) => !piece.aside && Object.keys(piece.marks).length > 0) ? "No answer holds up yet" : "No evidence yet";
+  }
   return `Favors “${leader.text}”`;
 }
 
@@ -248,7 +257,7 @@ export function missing(question: Question): readonly string[] {
   if (counted.length === 0) return found;
   const bare = all.filter((one) => one.supports + one.against === 0);
   if (bare.length > 0) found.push(`No evidence yet on ${bare.map((one) => one.letter).join(", ")}.`);
-  if (leader !== null && all.find((one) => one.answer === leader)!.against === 0) found.push("Nothing argues against the leading answer. Has anyone looked?");
+  if (leader !== null && all.find((one) => one.answer === leader)!.against === 0) found.push(`Nothing argues against “${leader.text}”. Has anyone looked?`);
   const doubts = counted.filter((piece) => piece.doubt !== null).length;
   if (doubts > 0) found.push(`${plain(doubts, "doubt is", "doubts are")} waiting for you.`);
   const bareSource = counted.filter((piece) => piece.source === "").length;
@@ -256,13 +265,31 @@ export function missing(question: Question): readonly string[] {
   return found;
 }
 
-/** What the evidence says now, when that no longer backs the decision as it did on the day. Empty while it does. */
+/** By how much `answer` is ahead of the best other one, or of zero when they are all below it. It leads when this is above zero. */
+export function margin(question: Question, answer: string): number {
+  const { all } = standings(question);
+  const own = all.find((one) => one.answer.id === answer)!.score;
+  return own - Math.max(0, ...all.filter((one) => one.answer.id !== answer).map((one) => one.score));
+}
+
+/** What the evidence says now, when it has turned against the decision since. Empty when it hasn't, and for a decision that went against it from the start. */
 export function overtaken(question: Question): string {
   const { decision } = question;
+  if (decision === null || decision.margin < 0) return "";
+  const now = margin(question, decision.answer);
+  if (now > 0 || (now === 0 && decision.margin === 0)) return "";
   const { leader, tied } = standings(question);
-  if (decision === null || leader?.id === decision.answer || (leader?.id ?? "") === decision.led) return "";
-  return leader !== null ? `The evidence now favors “${leader.text}”` : tied ? "The evidence is split now" : "The evidence no longer backs any answer";
+  return leader !== null ? `The evidence now favors “${leader.text}”` : tied ? "The evidence is split now" : "No answer holds up now";
 }
+/** Which answer the evidence favors, when the user decided on another. Empty otherwise. */
+export function favorsOther(question: Question): string {
+  const { leader } = standings(question);
+  return question.decision !== null && leader !== null && leader.id !== question.decision.answer ? `The evidence favors “${leader.text}”.` : "";
+}
+
+/** What waits for the user: doubts to settle in open questions, and decisions the evidence has turned against. */
+export const waiting = ({ questions }: Board): number =>
+  questions.reduce((sum, one) => sum + (one.decision === null ? one.evidence.filter((piece) => !piece.aside && piece.doubt !== null).length : overtaken(one) === "" ? 0 : 1), 0);
 
 /** What changed about who leads between two boards, in words. Empty when nothing did. */
 export function news(before: Board, after: Board): string {
@@ -294,8 +321,8 @@ export function writeUp(question: Question): string {
   const [counted, aside] = [question.evidence.filter((piece) => !piece.aside), question.evidence.filter((piece) => piece.aside)];
   return [
     `# ${question.text}`,
-    ...(chosen === undefined ? ["", leader === null ? `**Not decided.** ${verdict(question)}.` : `**Not decided.** The evidence favors: ${leader.text}`] : ["", `**Decided ${decision!.on}:** ${chosen.text}`, ...(decision!.note === "" ? [] : ["", decision!.note])]),
-    ...(dependsOn(question) === "" ? [] : ["", `**What the evidence depends on:** ${dependsOn(question)}`]),
+    ...(chosen === undefined ? ["", leader === null ? `**Not decided.** ${verdict(question)}.` : `**Not decided.** The evidence favors: ${leader.text}`] : ["", `**Decided ${decision!.on}:** ${chosen.text}`, ...(decision!.note === "" ? [] : ["", decision!.note]), ...(overtaken(question) === "" ? [] : ["", `**Changed since:** ${overtaken(question)}.`])]),
+    ...(dependsOn(question) === "" ? [] : ["", `**What that depends on:** ${[favorsOther(question), dependsOn(question)].filter(Boolean).join(" ")}`]),
     ...(missing(question).length === 0 ? [] : ["", `**Still open:** ${missing(question).join(" ")}`]),
     "",
     "## Answers weighed",

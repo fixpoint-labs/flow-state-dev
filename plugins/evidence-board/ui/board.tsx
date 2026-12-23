@@ -1,40 +1,39 @@
-/** The Evidence Board (`teammates.sheets`): the user's questions, one of them opened, or a reply waiting to be put to one. */
-import { type FormEvent, useState } from "react";
+/** The Evidence Board: the user's questions, one of them opened, or a reply waiting to be put to one. The page and the sheet both draw it. */
+import { type FormEvent, type Ref, useMemo, useState } from "react";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
+import { useFocusKept } from "./focus";
 import { heldReply } from "./held-reply";
 import { FromReply } from "./from-reply";
 import { QuestionView, Said } from "./question";
 import { freshId, LONGEST, overtaken, type Question, verdict } from "./rules";
 import { SAMPLE } from "./sample";
-import { type Links, useStartAtTop } from "./shared/page";
+import type { Links } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
 import "./evidence-board.css";
 
-export default function BoardSheet({ item, openTeammate }: Links & { item?: string }) {
+/** The whole board. `open` is the id of the question on screen, or of the reply that was brought. */
+export function Board({ open, onOpen, top, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void; top?: Ref<HTMLDivElement> } & Links) {
   const held = useStoredBoard();
-  const top = useStartAtTop();
-  const [reply, setReply] = useState(() => heldReply(item));
-  const [shown, setShown] = useState<string>();
-  const question = held.board.questions.find((one) => one.id === shown);
-  const show = (id: string | undefined) => {
-    setReply(undefined);
-    setShown(id);
-  };
+  const keepsFocus = useFocusKept();
+  const reply = useMemo(() => heldReply(open), [open]);
+  const question = held.board.questions.find((one) => one.id === open);
   return (
-    // A new element for each screen, so that each starts at its beginning.
-    <div key={reply === undefined ? (question?.id ?? "") : "reply"} className="eb-root" ref={top}>
-      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn't answering." : "The board didn't load."}</Problem>}
-      {!held.loaded ? (
-        held.failed === undefined ? (
-          <Loading label="Loading the board" />
-        ) : null
-      ) : reply !== undefined ? (
-        <FromReply held={held} reply={reply} onDone={show} />
-      ) : question !== undefined ? (
-        <QuestionView key={question.id} held={held} question={question} onBack={() => show(undefined)} openTeammate={openTeammate} />
-      ) : (
-        <Home held={held} onShow={show} />
-      )}
+    <div ref={keepsFocus}>
+      {/* A new element for each screen, so that each starts at its beginning. */}
+      <div key={open ?? ""} className="eb-root" ref={top}>
+        {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn't answering." : "The board didn't load."}</Problem>}
+        {!held.loaded ? (
+          held.failed === undefined ? (
+            <Loading label="Loading the board" />
+          ) : null
+        ) : reply !== undefined ? (
+          <FromReply held={held} reply={reply} onDone={onOpen} />
+        ) : question !== undefined ? (
+          <QuestionView held={held} question={question} onBack={() => onOpen(undefined)} openTeammate={openTeammate} />
+        ) : (
+          <Home held={held} onShow={onOpen} />
+        )}
+      </div>
     </div>
   );
 }

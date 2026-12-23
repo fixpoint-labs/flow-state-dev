@@ -1,6 +1,6 @@
 /** A teammate's reply on its way to the board: as one piece of evidence, or for Analyst to check. */
 import { useState } from "react";
-import { type Held, today, useAnalyst } from "./api";
+import { type Held, useAnalyst } from "./api";
 import type { HeldReply } from "./held-reply";
 import { freshId, LONGEST } from "./rules";
 import { useLive } from "./shared/page";
@@ -16,6 +16,9 @@ export function opening(text: string, most: number): string {
   return plain.length <= most ? plain : `${plain.slice(0, most - 1).replace(/\s\S*$/, "")}…`;
 }
 
+/** What the user had marked, when it is part of this reply and not of something else on the page. */
+const marked = ({ picked, text }: HeldReply): string => (opening(text, Infinity).includes(opening(picked, Infinity)) ? picked : "");
+
 export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldReply; onDone: (question: string | undefined) => void }) {
   const { questions } = held.board;
   const open = questions.filter((question) => question.decision === null);
@@ -24,19 +27,19 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
   const [target, setTarget] = useState(open[0]?.id ?? "");
   const [fresh] = useState(() => freshId("q"));
   const [title, setTitle] = useState("");
-  const [text, setText] = useState(() => opening(reply.picked || reply.text, LONGEST.evidence));
+  const [text, setText] = useState(() => opening(marked(reply) || reply.text, LONGEST.evidence));
   const id = target === "" ? fresh : target;
   const analyst = useAnalyst(id);
   const ready = target !== "" || title.trim() !== "";
   const opens = target === "" ? [{ do: "open" as const, id, text: title }] : [];
   const add = () => {
-    if (held.edit([...opens, { do: "addEvidence", question: id, evidence: { id: freshId("e"), text, source: `${from}'s reply, ${today()}` } }])) onDone(id);
+    if (held.edit([...opens, { do: "addEvidence", question: id, evidence: { id: freshId("e"), text, source: `${from}'s reply` } }])) onDone(id);
   };
   const check = () => {
-    const asked = target === "" ? title.trim() : questions.find((one) => one.id === target)!.text;
-    // Sent once the question is stored, so that Analyst finds it.
-    if (opens.length > 0 && !held.edit(opens)) return;
-    analyst.checkReply(asked, from, reply.text, held.settled());
+    const text = reply.text.length <= LONGEST.reply ? reply.text : `${reply.text.slice(0, LONGEST.reply - 20)}… (cut here)`;
+    if (!held.edit([...opens, { do: "bringReply", question: id, reply: { from, text } }])) return;
+    // Sent once it is stored, so that Analyst finds it.
+    analyst.checkReply(held.settled());
     onDone(id);
   };
   return (
@@ -83,7 +86,7 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
           </Button>
         </div>
       </div>
-      {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
+      {held.problem === undefined ? null : <Problem>{held.problem.said}</Problem>}
       <Button look="quiet" className="eb-start" onClick={() => onDone(undefined)}>
         Not now
       </Button>

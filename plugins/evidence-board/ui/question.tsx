@@ -1,7 +1,7 @@
 /** One question: what the evidence says and depends on, the table that weighs it, and the way to a decision. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type Held, today, useAnalyst } from "./api";
-import { dependsOn, LONGEST, missing, overtaken, type Question, standings, verdict, writeUp } from "./rules";
+import { dependsOn, favorsOther, LONGEST, margin, missing, overtaken, type Question, standings, verdict, writeUp } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 import { Table } from "./table";
@@ -14,7 +14,7 @@ export function QuestionView({ held, question, sample = false, onBack, openTeamm
   const close = () => setForm(undefined);
   const remove = () => {
     const at = held.board.questions.indexOf(question);
-    held.edit([{ do: "remove", question: question.id }], { said: "Question removed.", edits: [{ do: "restore", question, at }] });
+    held.edit([{ do: "remove", question: question.id }], { question: question.id, said: "Question removed.", edits: [{ do: "restore", question, at }] });
     onBack?.();
   };
   return (
@@ -43,25 +43,29 @@ export function QuestionView({ held, question, sample = false, onBack, openTeamm
           </div>
         )}
       </header>
-      <Summary question={question} />
-      {form === "decide" ? (
-        <Decide held={held} question={question} onDone={close} />
-      ) : (
-        <div className="eb-acts">
-          {decision === null ? (
-            <Button look={question.evidence.length > 0 ? "primary" : undefined} disabled={answers.length === 0} onClick={() => setForm("decide")}>
-              Decide
-            </Button>
-          ) : (
-            <Button onClick={() => held.edit([{ do: "decide", question: question.id, decision: null }], { said: "Reopened.", edits: [{ do: "decide", question: question.id, decision: { answer: decision.answer, note: decision.note, on: decision.on } }] })}>Reopen</Button>
-          )}
-          <CopyWriteUp question={question} />
-          {sample ? null : <AnalystButtons question={question} />}
-        </div>
-      )}
-      {sample ? null : <AnalystSays question={question} openTeammate={openTeammate} />}
-      <Said held={held} />
-      <Table held={held} question={question} />
+      <div className="eb-case">
+        <Summary question={question} />
+        {form === "decide" ? (
+          <Decide held={held} question={question} onDone={close} />
+        ) : (
+          <div className="eb-acts">
+            {decision === null ? (
+              <Button look={question.evidence.length > 0 ? "primary" : undefined} disabled={answers.length === 0} onClick={() => setForm("decide")}>
+                Decide
+              </Button>
+            ) : (
+              <Button onClick={() => held.edit([{ do: "decide", question: question.id, decision: null }], { question: question.id, said: "Reopened.", edits: [{ do: "decide", question: question.id, decision }] })}>Reopen</Button>
+            )}
+            <CopyWriteUp question={question} />
+            {sample ? null : <AnalystButtons question={question} />}
+          </div>
+        )}
+        {sample ? null : <AnalystSays question={question} openTeammate={openTeammate} />}
+      </div>
+      <div className="eb-work">
+        <Said held={held} question={question.id} />
+        <Table held={held} question={question} />
+      </div>
     </article>
   );
 }
@@ -81,7 +85,7 @@ function Summary({ question }: { question: Question }) {
       {decision === null || decision.note === "" ? null : <p>{decision.note}</p>}
       {decision === null ? null : <p className="eb-soft">{inWords(decision.on)}</p>}
       {changed === "" ? null : <p className="eb-again">{changed}. You may want to look at this again.</p>}
-      {dependsOn(question) === "" ? null : <p>{dependsOn(question)}</p>}
+      {dependsOn(question) === "" ? null : <p>{[changed === "" ? favorsOther(question) : "", dependsOn(question)].filter(Boolean).join(" ")}</p>}
       {open.length === 0 ? null : (
         <ul className="eb-open" aria-label="Still open">
           {open.map((one) => (
@@ -97,7 +101,7 @@ function Reword({ held, question, onDone }: Props & { onDone: () => void }) {
   const [text, setText] = useState(question.text);
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim() === question.text || held.edit([{ do: "reword", question: question.id, text }], { said: "Reworded.", edits: [{ do: "reword", question: question.id, text: question.text }] })) onDone();
+    if (text.trim() === question.text || held.edit([{ do: "reword", question: question.id, text }], { question: question.id, said: "Reworded.", edits: [{ do: "reword", question: question.id, text: question.text }] })) onDone();
   };
   return (
     <form className="eb-line" onSubmit={save}>
@@ -118,7 +122,7 @@ function Decide({ held, question, onDone }: Props & { onDone: () => void }) {
   const [note, setNote] = useState("");
   const save = (event: FormEvent) => {
     event.preventDefault();
-    if (held.edit([{ do: "decide", question: question.id, decision: { answer, note, on: today() } }], { said: "Decided.", edits: [{ do: "decide", question: question.id, decision: null }] })) onDone();
+    if (held.edit([{ do: "decide", question: question.id, decision: { answer, note, on: today(), margin: margin(question, answer) } }], { question: question.id, said: "Decided.", edits: [{ do: "decide", question: question.id, decision: null }] })) onDone();
   };
   return (
     <form className="eb-form eb-decide" aria-label="Decide" onSubmit={save}>
@@ -184,11 +188,11 @@ function AnalystButtons({ question }: { question: Question }) {
   const { find, challenge } = useAnalyst(question.id);
   return (
     <>
-      <Button disabled={find.busy} aria-busy={find.busy} onClick={() => find.start(question.text)}>
+      <Button disabled={find.busy} aria-busy={find.busy} onClick={() => find.start()}>
         {find.busy ? "Analyst is looking…" : question.answers.length < 2 ? "Have Analyst start" : "Find evidence"}
       </Button>
       {standings(question).leader === null && !challenge.busy ? null : (
-        <Button disabled={challenge.busy} aria-busy={challenge.busy} title="Analyst tries to prove the leading answer wrong" onClick={() => challenge.start(question.text)}>
+        <Button disabled={challenge.busy} aria-busy={challenge.busy} title="Analyst tries to prove the leading answer wrong" onClick={() => challenge.start()}>
           {challenge.busy ? "Analyst is challenging it…" : "Challenge the answer"}
         </Button>
       )}
@@ -223,15 +227,17 @@ function AnalystSays({ question, openTeammate }: { question: Question } & Links)
 }
 
 /** What the last change did, with the way back, or why it didn't happen. */
-export function Said({ held }: { held: Held }) {
+export function Said({ held, question }: { held: Held; question?: string }) {
+  // A change to another question would read as if it were about this one.
+  const undo = question === undefined || held.undo?.question === question ? held.undo : undefined;
   return (
     <>
-      {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-      <div role="status" className="eb-said" data-shown={held.undo !== undefined || undefined}>
-        {held.undo === undefined ? null : (
+      {held.problem === undefined ? null : <Problem onRetry={held.problem.again} retry="Save again">{held.problem.said}</Problem>}
+      <div role="status" className="eb-said" data-shown={undo !== undefined || undefined}>
+        {undo === undefined ? null : (
           <>
-            <span>{held.undo.said}</span>
-            <Button onClick={held.takeBack}>Undo</Button>
+            <span>{undo.said}</span>
+            {undo.edits.length === 0 ? null : <Button onClick={held.takeBack}>Undo</Button>}
           </>
         )}
       </div>

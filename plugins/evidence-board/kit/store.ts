@@ -17,12 +17,14 @@ const text = (most: number) => z.string().max(most);
 
 const answer = z.object({ id, text: text(LONGEST.answer), by });
 const evidence = z.object({ id, text: text(LONGEST.evidence), source: text(LONGEST.source), weight, by, marks, aside: z.boolean(), doubt });
+const reply = z.object({ from: by, text: text(LONGEST.reply) });
 const question = z.object({
   id,
   text: text(LONGEST.question),
   answers: z.array(answer).max(MOST.answers),
   evidence: z.array(evidence).max(MOST.evidence),
-  decision: z.object({ answer: id, note: text(LONGEST.note), on: day, led: z.string().max(60) }).nullable(),
+  decision: z.object({ answer: id, note: text(LONGEST.note), on: day, margin: z.number() }).nullable(),
+  reply: reply.nullable(),
 });
 
 /** The board as it is stored. Its type is the rules' `Board`. */
@@ -46,7 +48,8 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("changeEvidence"), question: id, id, text: z.string().optional(), source: z.string().optional(), weight: weight.optional(), aside: z.boolean().optional(), doubt: doubt.optional() }),
   z.object({ do: z.literal("dropEvidence"), question: id, id }),
   z.object({ do: z.literal("mark"), question: id, evidence: id, answer: id, side: side.nullable() }),
-  z.object({ do: z.literal("decide"), question: id, decision: z.object({ answer: id, note: z.string(), on: day }).nullable() }),
+  z.object({ do: z.literal("decide"), question: id, decision: z.object({ answer: id, note: z.string(), on: day, margin: z.number() }).nullable() }),
+  z.object({ do: z.literal("bringReply"), question: id, reply }),
 ]);
 
 /** What a block that reads or changes the board declares. */
