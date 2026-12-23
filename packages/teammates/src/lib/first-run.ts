@@ -15,7 +15,7 @@ export function delegatesOf(worker: RosterEntry, workers: readonly RosterEntry[]
   return declared === "all" ? others : others.filter((w) => declared.includes(w.id));
 }
 
-/** A plugin's folder name as the sidebar says it: "war-room" as "War Room". */
+/** A plugin's folder name as the sidebar says it: "field-crew" as "Field Crew". */
 const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 
 /**

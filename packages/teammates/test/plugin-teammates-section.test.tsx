@@ -32,10 +32,10 @@ function renderApp(plugins: Record<string, string>) {
 
 describe("the teammates plugins added", () => {
   it("are under their plugin's name after the user's own team, each once", async () => {
-    renderApp({ "teammates.writer": "war-room" });
+    renderApp({ "teammates.writer": "field-crew" });
     await waitFor(() => expect(names(section())).toEqual(["Writer"]));
-    expect(within(section()).getByRole("list", { name: "War Room" })).toBeTruthy();
-    expect(within(section()).getByRole("heading", { name: "War Room" })).toBeTruthy();
+    expect(within(section()).getByRole("list", { name: "Field Crew" })).toBeTruthy();
+    expect(within(section()).getByRole("heading", { name: "Field Crew" })).toBeTruthy();
     expect(names(sidebar())).toEqual(["Lead", "Researcher", "Writer"]);
   });
 
@@ -46,7 +46,7 @@ describe("the teammates plugins added", () => {
   });
 
   it("say on the folded header that one of them waits on you", async () => {
-    renderApp({ "teammates.writer": "war-room" });
+    renderApp({ "teammates.writer": "field-crew" });
     await waitFor(() => expect(names(section())).toEqual(["Writer"]));
     fireEvent.click(section().querySelector<HTMLElement>('[data-worker="Writer"]')!);
     const box = await screen.findByLabelText("Message Writer");
@@ -62,7 +62,7 @@ describe("the teammates plugins added", () => {
   });
 
   it("are stepped to where the sidebar draws them: after everyone else", async () => {
-    renderApp({ "teammates.researcher": "war-room" });
+    renderApp({ "teammates.researcher": "field-crew" });
     await waitFor(() => expect(names(section())).toEqual(["Researcher"]));
     await screen.findByLabelText("Message Lead");
     fireEvent.keyDown(document.body, { key: "ArrowDown", altKey: true });

@@ -58,11 +58,11 @@ describe("the sidebar's groups", () => {
   });
 
   it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
-    const from = { "t.scout": "war-room", "t.lead": "newsroom", "t.gone": "old-plugin" };
+    const from = { "t.scout": "field-crew", "t.lead": "newsroom", "t.gone": "old-plugin" };
     const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
     expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
     // A plugin with nobody on the roster has no group.
-    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Newsroom", ["t.lead"]], ["War Room", ["t.scout"]]]);
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Newsroom", ["t.lead"]], ["Field Crew", ["t.scout"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {

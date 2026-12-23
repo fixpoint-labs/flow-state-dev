@@ -21,6 +21,6 @@ beside this spec. It can still be changed: nothing is released.
 - **By where it came from, not by a setting.** A plugin can't choose to sit in Team.
 - **Your copy of a plugin's teammate stays under the plugin.** Changing its settings doesn't move it.
 - **A teammate of the same name in your own folder is yours**, since that is the one that runs.
-- **The heading is the plugin's name, in words**: `war-room` is War Room.
+- **The heading is the plugin's name, in words**: `field-crew` is Field Crew.
 - **Alt+↑ and Alt+↓ now follow what the sidebar shows**, Experts included. They followed the roster's
   own order before.
