@@ -11,14 +11,15 @@ import { TaskAnchorsProvider } from "./task-anchors";
 import { Switcher } from "./Switcher";
 import { TeammatePanel } from "./TeammatePanel";
 import { WorkersList } from "./WorkersList";
-import { useSidebars } from "./SidebarSections";
+import { PageScreen } from "./PageScreen";
+import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
+import { DEFAULT_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { readAddress, writeAddress, type Address, type AddressWrite } from "../lib/address";
-import type { TeammatesLinks } from "./fill-props";
+import type { OpenPage, TeammatesLinks, TeammatesSidebarProps } from "./fill-props";
 import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
@@ -52,11 +53,12 @@ import { useLineRenderers } from "./lines";
  * lines drawn from that feed.
  *
  * The left side is a list panel (`WorkersList`) showing one sidebar: Team, or
- * one a plugin adds. A rail beside it picks the sidebar and holds the
+ * one a plugin adds. A rail beside it holds the tabs (a sidebar, or a page a
+ * plugin adds) and the
  * teammates you pinned from a conversation's header, once there is more than
- * the default sidebar to show (a plugin's sidebar, or a pin), or the panel is
- * folded or the window narrow. Settings opens in the conversation's place (the
- * address's `screen`). The right panel has its own rail of tabs; clicking the
+ * the default sidebar to show (a plugin's tab, or a pin), or the panel is
+ * folded or the window narrow. Settings (the address's `screen`) and a
+ * plugin's page (`page` and `item`) open in the conversation's place. The right panel has its own rail of tabs; clicking the
  * open one folds the panel. Pins, the open sidebar and both folds are kept in
  * this browser (`lib/rail`).
  *
@@ -66,7 +68,7 @@ import { useLineRenderers } from "./lines";
  * picked there folds it again for the task's sheet.
  *
  * Keys (`useAppKeys`): ⌘K switches to any teammate or hires one, Alt+↑/↓
- * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the sidebars, `/` puts the cursor in the composer, `?` lists
+ * steps through the teammates, ⌥0 opens the first pin and ⌥1–⌥9 the rail's tabs, `/` puts the cursor in the composer, `?` lists
  * the keys. Opening a teammate, however it is opened, puts the cursor in its
  * composer.
  */
@@ -82,7 +84,7 @@ const KEYS = [
   ["⌘K / Ctrl+K", "Switch to any teammate, or hire one"],
   ["Alt+↑ / Alt+↓", "The previous or next teammate"],
   ["Alt+0", "The first teammate pinned to the rail"],
-  ["Alt+1 … Alt+9", "The sidebars on the rail, in order"],
+  ["Alt+1 … Alt+9", "The tabs on the rail, in order"],
   ["/", "Put the cursor in the composer"],
   ["?", "This list"],
   ["Enter", "Send, in the composer"],
@@ -107,8 +109,8 @@ export function App() {
   const [workers, setWorkers] = useState<RosterEntry[]>([]);
   const [sessions, setSessions] = useState<Record<string, string>>({});
   const [selected, setSelected] = useState<string>();
-  // A screen open in the conversation's place: Settings.
-  const [screen, setScreen] = useState<string>();
+  // A screen open in the conversation's place: Settings, or a plugin's page.
+  const [screen, setScreen] = useState<Screen>();
   // A task or a message, open in a popup over the conversation.
   const [popup, setPopup] = useState<Popup>();
   const [switching, setSwitching] = useState(false);
@@ -239,11 +241,16 @@ export function App() {
     const sessionId = conversations.current[id];
     if (sessionId !== undefined) focusComposer(sessionId);
   }, []);
-  const openScreen = useCallback((next: string) => {
+  const openScreen = useCallback((next: Screen) => {
     how.current = "push";
     setPopup(undefined);
     setScreen(next);
   }, []);
+  // A plugin's page, opened from one of its screens or the rail: the cursor goes to it, as it does to a teammate's composer.
+  const openPage = useCallback((key: string, item?: string) => {
+    openScreen({ key, ...(item === undefined ? {} : { item }) });
+    focusWhenDrawn("[data-page]");
+  }, [openScreen]);
   const openPopup = useCallback((next: Popup) => {
     how.current = "push";
     setPopup(next);
@@ -276,6 +283,8 @@ export function App() {
       start: (text) => {
         how.current = "push";
         setPopup(undefined);
+        // The task may have been opened over a plugin's page: its conversation takes the page's place.
+        setScreen(undefined);
         setSelected(filer);
         followUps.current += 1;
         setPrefill({ sessionId: session, text, n: followUps.current });
@@ -298,7 +307,7 @@ export function App() {
       if (task === undefined && screen === undefined) how.current = "replace";
       return;
     }
-    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, screen }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId, task: task?.taskId, ...(screen === "settings" ? { screen } : { page: screen?.key, item: screen?.item }) }, how.current);
     how.current = "replace";
   }, [ready, selected, popup, screen]);
   // Back and Forward: draw what the address names now.
@@ -339,9 +348,9 @@ export function App() {
   const sidebar = useSidebar();
   const rail = useRailPins();
   const [openSidebar, setOpenSidebar] = useOpenSidebar();
-  const sidebars = useSidebars();
+  const tabs = useRailTabs();
   // The rail shows once it has more than the default sidebar to offer, or as the way back into a folded or narrow panel.
-  const railShown = sidebars.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
+  const railShown = tabs.length > 1 || rail.pins.some((id) => teammates.some((w) => w.id === id)) || sidebar.collapsed || sidebar.narrow;
   // On a narrow window an opened list panel lies over the conversation, so its column keeps the rail's width.
   const sidebarColumn = sidebar.collapsed || sidebar.narrow ? SIDEBAR_WIDTH.rail : railShown ? SIDEBAR_WIDTH.open : SIDEBAR_WIDTH.panel;
   const { folded: panelFolded, narrow: panelNarrow, setFolded: setPanelFolded } = usePanelFolded();
@@ -371,9 +380,28 @@ export function App() {
         fromPanel(selectWorker)(id);
       },
       openTask: fromPanel((task) => openPopup({ kind: "task", ...task })),
+      openPage: fromPanel(openPage),
     }),
-    [openPopup, fromPanel, selectWorker],
+    [openPopup, fromPanel, selectWorker, openPage],
   );
+  const page = typeof screen === "object" ? screen : undefined;
+  // The left side opens what the main area holds, and marks the page that is open there.
+  const navigation = useMemo<TeammatesSidebarProps>(() => ({ openPage: links.openPage, openTeammate: links.openTeammate, ...(page === undefined ? {} : { page }) }), [links, page]);
+  // A page and the sidebar that opens it are one place: however the page came to be open (Back, a link, a button under
+  // a reply), its list is beside it. Another sidebar picked while it stays open is the user's.
+  const listOfPage = page === undefined ? undefined : tabs.find((tab) => tab.opens === page.key)?.key;
+  // A page with no list of its own never has another page's beside it: the team's is.
+  const strayList = page !== undefined && listOfPage === undefined && tabs.some((tab) => tab.key === openSidebar && tab.opens !== undefined);
+  useEffect(() => {
+    if (listOfPage !== undefined) setOpenSidebar(listOfPage);
+    else if (strayList) setOpenSidebar(DEFAULT_SIDEBAR);
+  }, [listOfPage, strayList, setOpenSidebar]);
+  const pickTab = (tab: RailTab) => {
+    if (tab.kind === "page") return openPage(tab.key);
+    setOpenSidebar(tab.key);
+    // A sidebar that names its page opens it too, unless it is open already, on whatever item. The cursor stays on the list's side.
+    if (tab.opens !== undefined && page?.key !== tab.opens) openScreen({ key: tab.opens });
+  };
   const panelOverRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // Opened over the conversation, the cursor goes into it: onto the panel's place, which stays while its tabs settle.
@@ -382,8 +410,8 @@ export function App() {
   useAppKeys({
     palette: () => setSwitching((open) => !open),
     step: (by) => {
-      // The teammates in the order the sidebar draws them: the team list, then Experts. The ends hold.
-      const drawn = [...groups.team, ...groups.delegates];
+      // The teammates in the order the sidebar draws them: the team list, then Experts, then each plugin's. The ends hold.
+      const drawn = [...groups.team, ...groups.delegates, ...groups.plugins.flatMap((each) => each.workers)];
       const at = drawn.findIndex((w) => w.id === selected);
       const next = drawn[at === -1 ? (by === 1 ? 0 : drawn.length - 1) : at + by];
       if (next !== undefined) selectWorker(next.id);
@@ -395,10 +423,12 @@ export function App() {
         if (first !== undefined) selectWorker(first);
         return;
       }
-      const picked = sidebars[n - 1];
+      const picked = tabs[n - 1];
       if (picked === undefined) return;
-      setOpenSidebar(picked.key);
-      sidebar.open();
+      pickTab(picked);
+      if (picked.kind === "sidebar") sidebar.open();
+      // From the keyboard the cursor goes to what opened: the composer it was in may be gone.
+      if (picked.opens !== undefined) focusWhenDrawn("[data-page]");
     },
   });
 
@@ -445,11 +475,14 @@ export function App() {
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
             pins={rail.pins}
             rail={railShown}
-            openSidebar={{ sidebars, open: openSidebar, onPick: setOpenSidebar }}
+            openSidebar={{ tabs, open: openSidebar, onPick: pickTab }}
+            navigation={navigation}
           />
           <MainArea>
             {screen === "settings" ? (
               <SettingsScreen />
+            ) : page !== undefined ? (
+              <PageScreen page={page} />
             ) : worker && sessionId ? (
               <Conversation
                 // One conversation per session: a draft typed to one worker never carries over to another.
@@ -505,6 +538,14 @@ export function App() {
             open={switching}
             onOpenChange={setSwitching}
             teammates={teammates}
+            tabs={tabs}
+            onPickTab={(tab) => {
+              setSwitching(false);
+              setKeysOpen(false);
+              setPopup(undefined);
+              pickTab(tab);
+              if (tab.kind === "sidebar") sidebar.open();
+            }}
             onPick={(id) => {
               // A pick goes somewhere: the key list or a popup, if one was open under the switcher, closes too.
               setSwitching(false);
@@ -591,8 +632,14 @@ function MainArea({ children }: { children: ReactNode }) {
 /** The right side's widths: its rail alone, and the panel with its rail beside it. */
 const PANEL_WIDTH = { rail: "3rem", open: "25rem" } as const;
 
-/** The screen an address names, when it is one the page has. */
-const screenOf = (address: Address) => (address.screen === "settings" ? address.screen : undefined);
+/** What is open in the conversation's place: Settings, or a plugin's page. */
+type Screen = "settings" | OpenPage;
+
+/** The screen an address names, when it is one the page has; a plugin's page is looked for when it is drawn. */
+const screenOf = (address: Address): Screen | undefined => {
+  if (address.screen === "settings") return address.screen;
+  return address.page === undefined ? undefined : { key: address.page, ...(address.item === undefined ? {} : { item: address.item }) };
+};
 
 /** The task popup an address names, when the conversation it names is one of the teammates'. */
 function taskIn(address: Address, conversations: Record<string, string>): Popup | undefined {

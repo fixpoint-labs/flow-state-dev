@@ -1,7 +1,7 @@
 /**
  * What Teammates draws a plugin's UI fills with, for the slots that hand a fill props (`kit.mts`,
- * which re-exports these types for plugin authors): a right-panel tab, a
- * button under a reply, and a sheet.
+ * which re-exports these types for plugin authors): a page, a sidebar or a section of one, a
+ * right-panel tab, a button under a reply, and a sheet.
  */
 import type { ComponentType, ReactNode } from "react";
 
@@ -16,6 +16,32 @@ export interface TeammatesLinks {
   readonly openTeammate: (workerId: string) => void;
   /** Open a task over the conversation: `sessionId` is the conversation that filed it, `taskId` its id there. From a sheet, it takes that sheet's place. */
   readonly openTask: (task: { readonly sessionId: string; readonly taskId: string }) => void;
+  /** Open a page of the `pages` slot by its key, for one `item` or none, in the conversation's place, closing the sheet that is open. The page's address names both, so Back, a reload and a link open it again. */
+  readonly openPage: (key: string, item?: string) => void;
+}
+
+/** The page that is open in the main area, and the item it was opened for, when it was opened for one. */
+export interface OpenPage {
+  readonly key: string;
+  readonly item?: string;
+}
+
+/**
+ * What a `pages` fill is drawn with: {@link TeammatesLinks}, and the item it was opened for. Opened
+ * on another item, the same page is drawn again with it. It has the main area under its title to
+ * itself, edge to edge, and is gone once something else opens there: keep a draft in a record.
+ */
+export interface TeammatesPageProps extends TeammatesLinks {
+  readonly item?: string;
+}
+
+/**
+ * What a `sidebars` or `sections` fill is drawn with. The left side is for finding things, so what
+ * it opens lands in the main area: a page or a teammate, never a sheet. `page` is the page open
+ * there now, for marking its row; absent while a conversation is open.
+ */
+export interface TeammatesSidebarProps extends Pick<TeammatesLinks, "openPage" | "openTeammate"> {
+  readonly page?: OpenPage;
 }
 
 /**

@@ -6,7 +6,7 @@
 import { createContext, useContext } from "react";
 import type { TeammatesLinks } from "./fill-props";
 
-const Links = createContext<TeammatesLinks>({ openSheet: () => undefined, openTeammate: () => undefined, openTask: () => undefined });
+const Links = createContext<TeammatesLinks>({ openSheet: () => undefined, openTeammate: () => undefined, openTask: () => undefined, openPage: () => undefined });
 
 export const FillLinksProvider = Links.Provider;
 export const useFillLinks = () => useContext(Links);

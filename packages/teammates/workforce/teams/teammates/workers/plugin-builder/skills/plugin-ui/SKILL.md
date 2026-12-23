@@ -1,6 +1,6 @@
 ---
 name: plugin-ui
-description: Write a plugin's UI fills, the React components a panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
+description: Write a plugin's UI fills, the React components a page, panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
 ---
 
 # UI fills
@@ -25,17 +25,19 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 
 | Slot | Props |
 |---|---|
+| `pages` | `{ item? }` and the links below: the record it was opened on. It has the main area under its title to itself, edge to edge: give it its own padding (`20px 24px`). Read `item` as the one thing that is open, and change it with `openPage`, never with state of your own: the address, Back and a reload then all work |
+| `sidebars`, `sections` | `{ page?, openPage, openTeammate }`: `page` is `{ key, item? }`, the page open now, for marking its row with `aria-current="page"` |
 | `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
 | `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
-| `sidebars`, `sections`, `sectionItems` | none |
+| `sectionItems` | none |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
 
 Write the props you use as a local type: the component can't import Teammates' own.
 
 ### Links
 
-A panel tab, a reply's button and a sheet each get three calls that open something. Whatever your
+A page, a panel tab, a reply's button and a sheet each get four calls that open something. Whatever your
 screen names, a teammate, a task or an item, make it a button that opens it:
 
 - `openTeammate(workerId)` opens that teammate's conversation and closes the sheet. An id that isn't
@@ -43,6 +45,13 @@ screen names, a teammate, a task or an item, make it a button that opens it:
 - `openTask({ sessionId, taskId })` opens a task over the conversation. `sessionId` is the
   conversation that filed it: `ownerSessionId` in the `workforce-roster` `inbox` view.
 - `openSheet(key, item?)` opens a sheet. From a sheet, it takes that sheet's place.
+- `openPage(key, item?)` opens a page in the main area, on one record or none, and closes the sheet.
+  A page opened on another record stays mounted and gets the new `item`; opening anything else
+  unmounts it, so keep a half-written draft in a record. `item` is one short id, shown in the address.
+  A record that takes the list's place opens at its top, and the list comes back where it was left;
+  one shown beside its list leaves the page where it is.
+
+A page and a sheet get the same props, so one component can be both.
 
 ## Reading and changing data (ui/api.ts)
 

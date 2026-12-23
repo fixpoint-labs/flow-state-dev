@@ -1,12 +1,13 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon, UsersIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
-import type { ItemLine } from "@flow-state-dev/react";
-import { useConversation, useTasks } from "../app";
+import { useView, type ItemLine } from "@flow-state-dev/react";
+import { useAppClient, useConversation, useTasks } from "../app";
 import type { Look } from "../lib/looks";
 import { teammateAttention, supported, useAttention, useNotifyToggle, type TeammateAttention } from "../lib/attention";
 import { useStable } from "../lib/stable";
-import { displayName, roleWord, showRoleLabel } from "../lib/roster";
+import type { sidebarGroups } from "../lib/first-run";
+import { displayName, roleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
 import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
@@ -18,11 +19,17 @@ import { Avatar } from "./Avatar";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import { HireForm, TeammateDialog, type SettingsChoices } from "./TeammateForms";
 import { SidebarBodiesContext, type SidebarBodies } from "./sidebar-bodies";
-import { PluginSidebars, SidebarSections, type RailSidebar } from "./SidebarSections";
+import { PluginSidebars, SidebarSections } from "./SidebarSections";
+import type { TeammatesSidebarProps } from "./fill-props";
 import { DEFAULT_SIDEBAR } from "../lib/rail";
+import type { RailTab } from "./rail-tabs";
 import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
+import { RAIL_BUTTON, RAIL_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
+
+/** No page is open and nothing opens one. */
+const NO_NAVIGATION: TeammatesSidebarProps = { openPage: () => undefined, openTeammate: () => undefined };
 
 /** The lines that count toward unread: every line the lab draws but your own. */
 export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) => line.kind !== "user" && drawsLine(line)).length;
@@ -31,10 +38,11 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * The left side: the list panel, and a rail beside it once there is more than one thing to show.
  *
  * The rail (`rail`) holds the Teammates mark, the teammates you pinned (`pins`, from a
- * conversation's header; ⌥0 opens the first), one icon per sidebar (Team, then each plugin's
- * below a divider; ⌥1–⌥9), and Settings and the panel's fold at its foot. A sidebar's icon or a
+ * conversation's header; ⌥0 opens the first), its tabs (Team, then each plugin's sidebar or page
+ * below a divider; ⌥1–⌥9; those that don't fit are under *More*), and Settings and the panel's fold at its foot. Team's tab or a
  * pin carries a dot when something it holds waits on you. Clicking the open sidebar folds the
- * panel; any other opens it on that sidebar. Without the rail, Settings and the fold sit in the
+ * panel; any other opens it on that sidebar, with the page it names in the main area. A page's tab
+ * opens the page and leaves the panel as it is. Without the rail, Settings and the fold sit in the
  * panel's header.
  *
  * The list panel shows the open sidebar. The default one, Team, is the team, one entry per teammate,
@@ -49,7 +57,8 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * me* adds a desktop notification while the tab is in the background.
  *
  * The teammates with no delegates of their own move out of the team list into an Experts
- * section under it you can fold away, drawn as the same entries (`groups`). Every section is a
+ * section under it you can fold away, and the ones plugins added into a *From plugins* section, under
+ * each plugin's name, all drawn as the same entries (`groups`). Every section is a
  * fill of the `teammates` kit's slots (`SidebarSections`), drawn by the path a plugin's section
  * is, which draw this list's rows (`SidebarBodies`). An item a section lists opens its sheet
  * through `onOpenSheet`. Every row stays mounted while its sidebar is hidden or the panel
@@ -80,6 +89,7 @@ export function WorkersList({
   pins = [],
   rail = true,
   openSidebar,
+  navigation = NO_NAVIGATION,
 }: {
   /** The teammates: the workers you can talk to. */
   workers: RosterEntry[];
@@ -93,8 +103,8 @@ export function WorkersList({
   /** The hire form is open; the switcher's *Hire a teammate* opens it too. */
   hiring: boolean;
   onHiring: (open: boolean) => void;
-  /** The teammates split for the sidebar: `delegates` in the Experts section, `team` in the team list. Without it, everyone is in the team list. */
-  groups?: { delegates: readonly RosterEntry[]; team: readonly RosterEntry[] };
+  /** The teammates split for the sidebar: `team` in the team list, `delegates` in the Experts section, `plugins` in From plugins. Without it, everyone is in the team list. */
+  groups?: ReturnType<typeof sidebarGroups>;
   /** What a new teammate's model is picked from. */
   choices?: SettingsChoices;
   /** The lab's model: where the hire form's settings start. */
@@ -115,8 +125,10 @@ export function WorkersList({
   pins?: readonly string[];
   /** The rail shows: there is more than the default sidebar to pick, a pin, or the panel is folded. */
   rail?: boolean;
-  /** The sidebars the rail picks from (`useSidebars`), the one the panel shows, and how to pick one; without it the panel stays on Team. */
-  openSidebar?: { readonly sidebars: readonly RailSidebar[]; readonly open: string; readonly onPick: (sidebar: string) => void };
+  /** The rail's tabs (`useRailTabs`), the sidebar the panel shows, and how to pick a tab; without it the panel stays on Team. */
+  openSidebar?: { readonly tabs: readonly RailTab[]; readonly open: string; readonly onPick: (tab: RailTab) => void };
+  /** What a plugin's sidebar, section or item opens in the main area, and the page open there now. */
+  navigation?: TeammatesSidebarProps;
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -131,17 +143,37 @@ export function WorkersList({
   const waiting = workers.some((w) => waitsOn(w.id));
   const nudge = waiting && !notify.on && supported();
   const teamName = teamNameOf(workers);
-  const { delegates, team } = groups ?? { delegates: [], team: workers };
-  // A folded Experts section hides its entries' pills: its header carries one for them.
-  const delegateWaits = delegates.some((d) => waitsOn(d.id));
-  const sidebars = openSidebar?.sidebars ?? [];
-  const open = openSidebar && sidebars.some((sidebar) => sidebar.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
+  const { delegates, team, plugins } = groups ?? { delegates: [], team: workers, plugins: [] };
+  // A section with nobody in it isn't drawn. Folded, it hides its entries' pills: its header carries one for them.
+  const frame = (entries: readonly RosterEntry[]) => ({ hidden: entries.length === 0, folded: entries.some((w) => waitsOn(w.id)) ? <YouPill className="ml-auto normal-case tracking-normal" /> : null });
+  const tabs = openSidebar?.tabs ?? [];
+  const open = openSidebar && tabs.some((tab) => tab.kind === "sidebar" && tab.key === openSidebar.open) ? openSidebar.open : DEFAULT_SIDEBAR;
+  const page = navigation.page;
   const pinned = pins.flatMap((id) => workers.filter((w) => w.id === id));
-  // A pick from the rail: the panel opens on that sidebar, or folds when it was already showing it.
-  const pick = (key: string) => {
-    if (key === open && !collapsed) onToggle?.();
+  // What opens in the main area shows: a panel lying over it closes.
+  const sidebarNavigation = useMemo<TeammatesSidebarProps>(() => {
+    if (!overlay) return navigation;
+    return {
+      ...navigation,
+      openPage: (key, item) => {
+        navigation.openPage(key, item);
+        onClose?.();
+      },
+      openTeammate: (id) => {
+        navigation.openTeammate(id);
+        onClose?.();
+      },
+    };
+  }, [navigation, overlay, onClose]);
+  // A pick from the rail: a page opens in the main area. The panel opens on a sidebar, or folds when it was
+  // already showing it, and its page with it.
+  const pick = (tab: RailTab) => {
+    if (tab.kind === "page") {
+      openSidebar?.onPick(tab);
+      if (overlay) onClose?.();
+    } else if (tab.key === open && !collapsed && (tab.opens === undefined || page?.key === tab.opens)) onToggle?.();
     else {
-      openSidebar?.onPick(key);
+      openSidebar?.onPick(tab);
       if (collapsed) onToggle?.();
     }
   };
@@ -151,6 +183,7 @@ export function WorkersList({
         <li key={w.id}>
           <WorkerItem
             worker={w}
+            role={roleLabel(w, label)}
             nameOf={nameOf}
             look={lookOf(w.id)}
             isCoding={isCoding}
@@ -199,7 +232,7 @@ export function WorkersList({
     </RailTip>
   );
   // What the built-in sections' bodies draw: the same rows, from the sidebar's groups.
-  const bodies: SidebarBodies = { team, delegates, teamName, drawTeammates: list };
+  const bodies: SidebarBodies = { team, delegates, plugins, teamName, drawTeammates: list };
   return (
     // Every rail button's hover preview, Settings and the fold in the panel's header too, shares one delay.
     <RailTips>
@@ -213,7 +246,7 @@ export function WorkersList({
             <span title="Teammates" className="mb-1 flex size-9 items-center justify-center text-foreground">
               <TeammatesLogo className="size-6" />
             </span>
-            {/* Pins and sidebars scroll when there are more than fit; Settings and the fold stay in reach below them. */}
+            {/* Many pins scroll; Settings and the fold stay in reach below them. */}
             <div data-rail-entries className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto">
               {pinned.length === 0 ? null : (
                 <>
@@ -247,30 +280,13 @@ export function WorkersList({
                 </>
               )}
               <RailDivider />
-              <ul aria-label="Sidebars" className="flex flex-col items-center gap-1">
-                {sidebars.map((sidebar, at) => {
-                  const on = sidebar.key === open && !collapsed;
-                  return (
-                    <li key={sidebar.key} className="flex flex-col items-center gap-1">
-                      {/* Plugin sidebars sit below a divider, after the default one. */}
-                      {at === 1 ? <RailDivider dashed /> : null}
-                      <RailTip side="right" label={sidebar.title} hint={sidebar.default ? "Your teammates and what each is doing" : undefined} note={at < 9 ? `⌥${at + 1}` : undefined}>
-                      <button
-                        type="button"
-                        data-rail-sidebar={sidebar.key}
-                        aria-label={sidebar.title}
-                        aria-pressed={on}
-                        onClick={() => pick(sidebar.key)}
-                        className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
-                      >
-                        {sidebar.default ? <UsersIcon aria-hidden className="size-4" /> : <span aria-hidden className="font-mono text-sm font-semibold">{sidebar.title.trim().charAt(0).toUpperCase()}</span>}
-                        {sidebar.default ? <RailDot waits={workers.some((w) => waitsOn(w.id))} asks={false} /> : null}
-                      </button>
-                      </RailTip>
-                    </li>
-                  );
-                })}
-              </ul>
+              {/* A page's tab is on while its page is open; a sidebar's, while the panel shows it. */}
+              <RailTabs
+                tabs={tabs}
+                isOn={(tab) => (tab.kind === "page" ? page?.key === tab.key : tab.key === open && !collapsed)}
+                onPick={pick}
+                needsYou={workers.some((w) => waitsOn(w.id))}
+              />
             </div>
             {settingsButton}
             {foldButton}
@@ -306,7 +322,8 @@ export function WorkersList({
             <div hidden={open !== DEFAULT_SIDEBAR} data-default-sidebar>
               <SidebarBodiesContext.Provider value={bodies}>
                 <SidebarSections
-                  frames={{ contributors: { hidden: delegates.length === 0, folded: delegateWaits ? <YouPill className="ml-auto normal-case tracking-normal" /> : null } }}
+                  frames={{ contributors: frame(delegates), plugins: frame(plugins.flatMap((each) => each.workers)) }}
+                  navigation={sidebarNavigation}
                   onOpenSheet={(sheet) => {
                     onOpenSheet(sheet);
                     if (overlay) onClose?.();
@@ -314,7 +331,7 @@ export function WorkersList({
                 />
               </SidebarBodiesContext.Provider>
             </div>
-            <PluginSidebars open={open} />
+            <PluginSidebars open={open} navigation={sidebarNavigation} />
           </div>
           <div className="flex flex-col gap-3 border-t border-border px-4 py-3 text-xs text-text-2">
             <button
@@ -373,24 +390,6 @@ export function WorkersList({
   );
 }
 
-/** A thin rule between the rail's groups; dashed before the plugin sidebars. */
-function RailDivider({ dashed = false }: { dashed?: boolean }) {
-  return <span aria-hidden className={cn("my-1 block w-6 border-t border-border", dashed && "border-dashed border-border-strong")} />;
-}
-
-/** A rail entry's corner dot: the attention colour when something waits on you, else the brand's when there is something new. */
-function RailDot({ waits, asks }: { waits: boolean; asks: boolean }) {
-  if (waits) return <span aria-label="needs you" data-needs-you className="absolute top-0.5 right-0.5 block size-2.5 rounded-full bg-attention ring-2 ring-sidebar" />;
-  if (asks) return <span aria-label="something new" data-rail-new className="absolute top-0.5 right-0.5 block size-2 rounded-full bg-brand ring-2 ring-sidebar" />;
-  return null;
-}
-
-/** A rail entry: one 36px square. */
-const RAIL_BUTTON =
-  "flex size-9 shrink-0 items-center justify-center rounded-md border border-transparent text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-/** The rail entry that is open now. */
-const RAIL_ON = "border-border bg-card text-foreground shadow-(--shadow-card)";
-
 /** The sun/moon switch between Paper and Night; it owns the theme's state, so a switch redraws only itself. */
 function ThemeSwitch() {
   const { theme, toggle } = useTheme();
@@ -433,6 +432,7 @@ function PlusIcon() {
 
 function WorkerItem({
   worker,
+  role,
   nameOf,
   look,
   isCoding,
@@ -444,6 +444,8 @@ function WorkerItem({
   onReport,
 }: {
   worker: RosterEntry;
+  /** What stands beside its name, when that says more than the name and the list's heading. */
+  role: string | undefined;
   nameOf: (id: string) => string;
   look: Look;
   isCoding: (id: string) => boolean;
@@ -491,9 +493,9 @@ function WorkerItem({
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-2">
           <span className={cn("max-w-full shrink-0 truncate text-sm font-medium text-foreground", unread > 0 && "font-semibold")}>{displayName(worker)}</span>
-          {showRoleLabel(worker) ? (
+          {role !== undefined ? (
             <span className="min-w-0 truncate text-xs font-medium tracking-[0.06em] text-text-3 uppercase" data-role>
-              {roleWord(worker)}
+              {role}
             </span>
           ) : null}
         </span>
