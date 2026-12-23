@@ -134,7 +134,7 @@ describe("a draft's claims", () => {
   });
 
   it("never run from one cell, item or paragraph into the next, but may run over a wrapped line", () => {
-    expect(outline("| Seats | 40 |\n| --- | --- |", ["Seats 40"]).missed).toEqual(["Seats 40"]);
+    expect(outline("| Desks | 40 |\n| --- | --- |", ["Desks 40"]).missed).toEqual(["Desks 40"]);
     expect(outline("- holds 500 jobs\n- retries three times", ["500 jobs retries three times", "500 jobs - retries three times"]).claims).toEqual([]);
     expect(outline("It holds 500\njobs at once.", ["holds 500 jobs"]).claims[0]!.says).toBe("holds 500\njobs");
   });
