@@ -154,12 +154,17 @@ describe("an installed plugin", () => {
     expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
   });
 
-  it("holding a file that isn't text is refused, so the copy never damages it", async () => {
+  it("with a PNG icon keeps it byte for byte, so its other files can still be changed", async () => {
     const s = scratch();
     await installed(s, "weather", "weather-1.0.0.fsd-plugin");
-    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "icon.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00]));
-    await expect(startDraft(s.repo, s.scopes, "my-weather", { plugin: "weather", scope: "folder" })).rejects.toThrow(/icon\.png, which isn't text/);
-    expect(existsSync(join(s.drafts, "my-weather"))).toBe(false);
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0xfe, 0x00]);
+    mkdirSync(join(s.repo, ".flow-state", "plugins", "weather", "art"));
+    writeFileSync(join(s.repo, ".flow-state", "plugins", "weather", "art", "icon.png"), png);
+    const draft = await startDraft(s.repo, s.scopes, "weather", { plugin: "weather", scope: "folder" });
+    expect(draft.files).toEqual(["art/icon.png", "kit/index.ts", "package.json"]);
+    expect(readFileSync(join(s.drafts, "weather", "art", "icon.png")).equals(png)).toBe(true);
+    // The model gets words, never an image's bytes read as words.
+    await expect(readDraftFile(s.repo, "weather", "art/icon.png")).rejects.toThrow(/isn't text/);
   });
 
   it("shipped with its kit built and no source is refused, since the draft would lose its code", async () => {
