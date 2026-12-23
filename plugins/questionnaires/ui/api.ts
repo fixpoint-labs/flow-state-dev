@@ -74,10 +74,10 @@ export function useAct() {
 }
 export type Act = ReturnType<typeof useAct>;
 
-/** The rows a questionnaire came in, read once when they are needed. */
+/** What a questionnaire came in, read once when it is needed. */
 export function useOriginal() {
   const client = usePageClient();
-  return useCallback(async (id: string) => (await client.view(viewRef(FLOW, "original"), { id } as never)).value as { tabs: string[][][] }, [client]);
+  return useCallback(async (id: string) => (await client.view(viewRef(FLOW, "original"), { id } as never)).value as { tabs: string[][][]; file: string | null }, [client]);
 }
 /** Send a PDF, whose text the server reads. */
 export function useSendPdf() {

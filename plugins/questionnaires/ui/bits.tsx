@@ -126,10 +126,11 @@ export async function copyText(text: string): Promise<void> {
   if (!done) throw new Error("Your browser didn't allow copying. Download the CSV instead.");
   return undefined;
 }
-export function download(name: string, text: string): void {
+const TYPES = { csv: "text/csv;charset=utf-8", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsm: "application/vnd.ms-excel.sheet.macroEnabled.12" } as const;
+export function download(name: string, content: string | Uint8Array, as: keyof typeof TYPES = "csv"): void {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  link.download = `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Questionnaire"}.csv`;
+  link.href = URL.createObjectURL(new Blob([content as BlobPart], { type: TYPES[as] }));
+  link.download = `${name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "Questionnaire"}.${as}`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
 }

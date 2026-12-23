@@ -1,37 +1,12 @@
 /** The `questionnaires` plugin's own rules: which questions are the same, what an answer claims, and reading and filling a customer's file. */
-import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { readWord, readWorkbook } from "../../../plugins/questionnaires/ui/files";
+import { partsOf, readWord, readWorkbook, unpack } from "../../../plugins/questionnaires/ui/files";
 import { beyond, closest, EMPTY, fillKnown, findKnown, FRESH, keep, later, type Library, quoteFrom, wordingOf } from "../../../plugins/questionnaires/ui/rules";
-import { choiceOf, columnsOf, fillRows, findColumns, outOf, parseCsv, parsePasted, questionsOf, toCsv } from "../../../plugins/questionnaires/ui/table";
+import { fillWorkbook } from "../../../plugins/questionnaires/ui/fill-workbook";
+import { choiceOf, columnsOf, fillRows, findColumns, looseOf, outOf, parseCsv, parsePasted, questionsOf, toCsv } from "../../../plugins/questionnaires/ui/table";
+import { cell, workbook, zip } from "./example-questionnaires-host";
 
 const kept = (question: string, before: string | null = null): Library => keep(EMPTY, { id: "a", wordings: [wordingOf(question, before)], choice: null, answer: "Yes.", owner: "", source: null, reviewBy: "2099-01-01", version: null } as never, 0);
-/** A zip archive, as Excel and Word write one. */
-function zip(parts: Record<string, string>): Uint8Array {
-  const [files, list]: [Buffer[], Buffer[]] = [[], []];
-  let at = 0;
-  for (const [name, text] of Object.entries(parts)) {
-    const data = deflateRawSync(Buffer.from(text));
-    const file = Buffer.alloc(30);
-    file.writeUInt32LE(0x04034b50, 0);
-    file.writeUInt16LE(name.length, 26);
-    const entry = Buffer.alloc(46);
-    entry.writeUInt32LE(0x02014b50, 0);
-    entry.writeUInt16LE(8, 10);
-    entry.writeUInt32LE(data.length, 20);
-    entry.writeUInt16LE(name.length, 28);
-    entry.writeUInt32LE(at, 42);
-    files.push(file, Buffer.from(name), data);
-    list.push(entry, Buffer.from(name));
-    at += 30 + name.length + data.length;
-  }
-  const end = Buffer.alloc(22);
-  end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(Object.keys(parts).length, 10);
-  end.writeUInt32LE(at, 16);
-  return new Uint8Array(Buffer.concat([...files, ...list, end]));
-}
-
 describe("which question it is", () => {
   it("reads through numbering, case and punctuation, and nothing more", () => {
     const library = kept("Do you encrypt data at rest?");
@@ -93,7 +68,7 @@ describe("a customer's file", () => {
       { row: 5, choice: null, answer: "Not approved yet." },
     ] as never[];
     const out = outOf(items, (item) => item.row === 3);
-    const filled = fillRows(cells, columns, out);
+    const filled = fillRows(cells, columns, [], out);
     expect(filled[3]).toEqual(["1", "Do you use SSO?", "Yes", "Through SAML."]);
     expect(filled[5]).toEqual(["2", "Who has access to production?", "", ""]);
     // One line per row, gaps included, so a paste lines up.
@@ -124,7 +99,7 @@ describe("a customer's file", () => {
   it("takes the heading of a one-column list for a heading", () => {
     const list = parseCsv("Question\nDo you use SSO?\nCompany name\n");
     expect(questionsOf(list, findColumns(list)!).map((one) => one.question)).toEqual(["Do you use SSO?", "Company name"]);
-    expect(fillRows(list, { question: 0, choice: null, answer: null }, [{ row: 1, choice: null, answer: "Yes." }])).toEqual([["Question", "Answer"], ["Do you use SSO?", "Yes."], ["Company name", ""], ...list.slice(3).map(() => ["", ""])]);
+    expect(fillRows(list, { question: 0, choice: null, answer: null }, [], [{ row: 1, choice: null, answer: "Yes." }])).toEqual([["Question", "Answer"], ["Do you use SSO?", "Yes."], ["Company name", ""], ...list.slice(3).map(() => ["", ""])]);
   });
   it("reads pasted lines and cells, and the ways people say yes", () => {
     expect(parsePasted("Do you?\nWill you?\n")).toEqual([["Do you?"], ["Will you?"]]);
@@ -145,6 +120,66 @@ describe("a customer's file", () => {
     expect(sheets[0]!.rows[1]).toEqual(["", "Do you use SSO?", "", "Yes <all>"]);
     expect(sheets[0]!.rows[2]).toEqual(["Unplaced", "Do you use SSO?"]);
     await expect(readWorkbook(new Uint8Array(40))).rejects.toThrow(/can't be opened/);
+  });
+  it("finds the questions in forms as large customers make them", async () => {
+    const sheets = await readWorkbook(zip(workbook()));
+    const { rows, marks } = sheets[1]!;
+    const columns = findColumns(rows)!;
+    expect(columns).toEqual({ question: 1, choice: 2, answer: 3 });
+    const asked = questionsOf(rows, columns, marks);
+    // The country is filled in by the form. The headings over each section name it, and are no questions.
+    expect(asked.map((one) => [one.section, one.question])).toEqual([["", "Company name"], ["Required questions", "Is customer data encrypted at rest?"], ["Required questions", "Are backups encrypted?"], ["Access", "Do you use SSO?"], ["Access", "Do you review access?"], ["Access", "How do you remove access?"]]);
+    expect(marks.options(4, 2)).toEqual(["Yes", "No", "Partial"]);
+    // Words go where there is no list to choose from.
+    expect(looseOf(rows, columns, marks, asked)).toEqual([1, 9]);
+    // A number for each question isn't the question, and a column of sections is read as one.
+    const list = [["Control ID", "Domain", "Security question", "Vendor response"], ["C-1", "Access", "Is MFA on?", ""], ["C-2", "", "Is SSO on?", ""]];
+    expect(questionsOf(list, findColumns(list)!)).toMatchObject([{ section: "Access", question: "Is MFA on?" }, { section: "Access", question: "Is SSO on?" }]);
+  });
+  it("writes answers into the customer's file and changes nothing else in it", async () => {
+    const before = workbook();
+    const { rows, marks } = (await readWorkbook(zip(before)))[1]!;
+    const columns = findColumns(rows)!;
+    const loose = looseOf(rows, columns, marks, questionsOf(rows, columns, marks));
+    const out = [
+      { row: 1, choice: null, answer: "Fennel & Co <UK>" },
+      { row: 4, choice: "Yes", answer: "=1+1" },
+      { row: 5, choice: "Partly", answer: "Nightly ones." },
+      { row: 7, choice: "N/A", answer: "No accounts." },
+      { row: 8, choice: null, answer: "" },
+      { row: 9, choice: null, answer: "By hand." },
+    ] as const;
+    const made = await fillWorkbook(zip(before), [{ name: "Security", columns, loose, out }]);
+    const after = await unpack(partsOf(made.bytes), () => true);
+    // Everything else is there as it was, in its place.
+    expect([...after.keys()]).toEqual(Object.keys(before));
+    expect([...after.keys()].filter((name) => after.get(name) !== before[name])).toEqual(["xl/workbook.xml", "xl/worksheets/sheet2.xml"]);
+    const words = (text: string) => `t="inlineStr"><is><t xml:space="preserve">${text}</t></is></c>`;
+    expect(after.get("xl/worksheets/sheet2.xml")).toBe(
+      before["xl/worksheets/sheet2.xml"]!
+        .replace('<c r="C2" s="7"/>', `<c r="C2" s="7" ${words("Fennel &amp; Co &lt;UK&gt;")}`)
+        // Text, which no spreadsheet runs.
+        .replace('<c r="C5" s="9"/>', `<c r="C5" s="9" ${words("Yes")}<c r="D5" ${words("=1+1")}`)
+        // In the words its list has.
+        .replace(`<row r="6" spans="1:2">${cell("A6", "ENC-02")}${cell("B6", "Are backups encrypted?")}`, `<row r="6">${cell("A6", "ENC-02")}${cell("B6", "Are backups encrypted?")}<c r="C6" ${words("Partial")}<c r="D6" ${words("Nightly ones.")}`)
+        .replace(cell("C8", "Insert your answer here."), `${cell("C8", "Insert your answer here.")}<c r="D8" ${words("N/A. No accounts.")}`)
+        // An older answer that nobody approved this time doesn't go out.
+        .replace(cell("C9", "Yes") + cell("D9", "Last year’s words"), '<c r="C9" s="4"/><c r="D9" s="4"/>')
+        .replace(cell("B10", "How do you remove access?"), `${cell("B10", "How do you remove access?")}<c r="C10" ${words("By hand.")}`),
+    );
+    // The form's own formulas read the answers.
+    expect(after.get("xl/workbook.xml")).toContain('<calcPr calcId="1" fullCalcOnLoad="1"/>');
+    // "N/A" isn't on the list, so the user hears of it.
+    expect(made.left).toEqual([{ sheet: "Security", cell: "C8", why: "list" }]);
+  });
+  it("never writes over a formula, or one answer into a cell that covers several questions", async () => {
+    const sheet = `<x:worksheet><x:sheetData><x:row r="1">${["Question", "Answer"].map((text, at) => cell(`${"AB"[at]}1`, text)).join("").replace(/<(\/?)(\w)/g, "<$1x:$2")}</x:row><x:row r="3"><x:c r="B3"><x:f>A9</x:f></x:c></x:row></x:sheetData><x:mergeCells><x:mergeCell ref="B4:B5"/></x:mergeCells></x:worksheet>`;
+    const book = zip({ ...workbook(), "xl/worksheets/sheet2.xml": sheet });
+    const out = [1, 2, 3, 4].map((row) => ({ row, choice: null, answer: `Row ${row + 1}` }));
+    const made = await fillWorkbook(book, [{ name: "Security", columns: { question: 0, choice: null, answer: 1 }, loose: [], out }]);
+    expect(made.left).toEqual([{ sheet: "Security", cell: "B3", why: "formula" }, { sheet: "Security", cell: "B5", why: "merged" }]);
+    // Rows the file left out are put in, in order.
+    expect((await readWorkbook(made.bytes))[1]!.rows.map((row) => row[1] ?? "")).toEqual(["Answer", "Row 2", "", "Row 4"]);
   });
   it("reads a Word document a paragraph at a time", async () => {
     const text = await readWord(zip({ "word/document.xml": "<w:document><w:body><w:p><w:r><w:t>Backups are </w:t></w:r><w:r><w:t>daily.</w:t></w:r></w:p><w:p><w:r><w:t>Keys rotate.</w:t></w:r></w:p></w:body></w:document>" }));

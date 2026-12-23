@@ -59,18 +59,20 @@ export const questionnaireSchema = z.object({
   due: z.string().nullable().default(null),
   at: z.number(),
   sentAt: z.number().nullable().default(null),
-  tabs: z.array(z.object({ name: z.string(), columns })),
+  file: z.string().nullable().default(null),
+  tabs: z.array(z.object({ name: z.string(), columns, loose: z.array(z.number()) })),
   items: z.array(item),
   run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null),
 });
-const originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
+/** `file`: the Excel file itself, in base64. */
+const originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))), file: z.string().nullable().default(null) });
 const textSchema = z.object({ name: z.string(), text: z.string() });
 
 const perUser = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
 export const resources = {
   library: defineResource({ scope: "user", flowIsolation: false, ref: "questionnaires-library", stateSchema: librarySchema, default: EMPTY as z.infer<typeof librarySchema> }),
   questionnaires: defineResourceCollection({ ...perUser, pattern: "questionnaires-forms/*", stateSchema: questionnaireSchema }),
-  /** The rows each questionnaire came in, for giving it back as it was. Read only then. */
+  /** What each questionnaire came in: its rows, and its Excel file, for giving it back as it was. Read only then. */
   originals: defineResourceCollection({ ...perUser, pattern: "questionnaires-originals/*", stateSchema: originalSchema }),
   texts: defineResourceCollection({ ...perUser, pattern: "questionnaires-texts/*", stateSchema: textSchema }),
 } as const;

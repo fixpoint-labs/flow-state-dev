@@ -48,6 +48,8 @@ async function clearSample(ctx: BlockContext): Promise<void> {
 }
 
 const cells = z.array(z.array(z.string().max(32_767)).max(100)).max(3_000);
+/** Characters of base64: a file of 4 MB. */
+const LARGEST_FILE = 5_600_000;
 const load = act(
   "load",
   z.object({
@@ -55,8 +57,10 @@ const load = act(
     name: z.string().min(1).max(LONGEST.name),
     customer: z.string().max(LONGEST.name),
     due: day.nullable(),
+    /** The Excel file it came in, in base64. */
+    file: z.object({ name: z.string().max(300), data: z.string().max(LARGEST_FILE).regex(/^[A-Za-z0-9+/]*={0,2}$/) }).nullable(),
     tabs: z
-      .array(z.object({ name: z.string().max(LONGEST.name), columns, rows: cells, questions: z.array(z.object({ row: z.number().int().min(0), section: z.string().max(300), question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable() })) }))
+      .array(z.object({ name: z.string().max(LONGEST.name), columns, loose: z.array(z.number().int().min(0)).max(3_000), rows: cells, questions: z.array(z.object({ row: z.number().int().min(0), section: z.string().max(300), question: z.string().min(1).max(LONGEST.question), before: z.string().max(LONGEST.question).nullable() })) }))
       .min(1)
       .max(30),
   }),
@@ -69,10 +73,10 @@ const load = act(
     if ((await questionnaires.list()).length >= MOST.questionnaires) throw new Refused(`You have ${MOST.questionnaires} questionnaires. Remove an old one first.`);
     const items: Item[] = input.tabs.flatMap((tab, index) => tab.questions.map((one) => ({ tab: index, ...one }))).map((one, index) => ({ id: itemId(index), ...rules.FRESH, ...one }));
     // The rows first: a questionnaire is never there without what it is given back on.
-    await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows) }, { replace: true });
+    await originals.create(input.id, { tabs: input.tabs.map((tab) => tab.rows), file: input.file?.data ?? null }, { replace: true });
     await questionnaires.create(
       input.id,
-      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, tabs: input.tabs.map(({ name, columns: at }) => ({ name, columns: at })), items: rules.fillKnown(items, await freshLibrary(ctx), today()), run: null },
+      { id: input.id, name: input.name.trim(), customer: input.customer.trim(), due: input.due, at: Date.now(), sentAt: null, file: input.file?.name ?? null, tabs: input.tabs.map(({ name, columns: at, loose }) => ({ name, columns: at, loose })), items: rules.fillKnown(items, await freshLibrary(ctx), today()), run: null },
       { replace: true },
     );
   },
@@ -314,7 +318,7 @@ const samples = {
     const made = sample(Date.now(), today());
     await changeLibrary(ctx, () => made.library);
     for (const one of made.texts) await held(ctx).texts.create(one.id, { name: one.name, text: one.text }, { replace: true });
-    for (const [which, tabs] of made.originals) await held(ctx).originals.create(which, { tabs }, { replace: true });
+    for (const [which, tabs] of made.originals) await held(ctx).originals.create(which, { tabs, file: null }, { replace: true });
     for (const one of made.questionnaires) await held(ctx).questionnaires.create(one.id, one, { replace: true });
   }),
   clearSample: act("clearSample", z.object({}), async (_input, ctx) => clearSample(ctx)),
@@ -380,7 +384,7 @@ const views = {
     const library = held(ctx).library.state;
     return (await allQuestionnaires(ctx)).reduce((sum, one) => sum + (one.sentAt === null ? rules.tally(one.items, library, today()).check : one.items.filter((item) => rules.changedSince(item, library) !== null).length), 0);
   }),
-  original: read("original", "The rows a questionnaire came in. Read when it is downloaded.", z.object({ id }), z.object({ tabs: z.array(z.array(z.array(z.string()))) }), async (input, ctx) => (await held(ctx).originals.getOptional(input.id))?.state ?? { tabs: [] }),
+  original: read("original", "What a questionnaire came in: its rows, and its Excel file in base64. Read when it is downloaded.", z.object({ id }), z.object({ tabs: z.array(z.array(z.array(z.string()))), file: z.string().nullable() }), async (input, ctx) => (await held(ctx).originals.getOptional(input.id))?.state ?? { tabs: [], file: null }),
 };
 
 export const createFlow = () =>

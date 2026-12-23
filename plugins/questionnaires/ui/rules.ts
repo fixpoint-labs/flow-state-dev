@@ -110,6 +110,8 @@ export interface Columns {
 export interface Tab {
   readonly name: string;
   readonly columns: Columns;
+  /** The rows whose Yes/No cell takes words too, by their place in the sheet. */
+  readonly loose: readonly number[];
 }
 export interface Questionnaire {
   readonly id: string;
@@ -118,6 +120,8 @@ export interface Questionnaire {
   readonly due: string | null;
   readonly at: number;
   readonly sentAt: number | null;
+  /** The name of the Excel file it came in, when that is kept for writing the answers into. */
+  readonly file: string | null;
   readonly tabs: readonly Tab[];
   readonly items: readonly Item[];
   /** The look for answers under way. `beat` moves as it goes, so one that died is told apart. */

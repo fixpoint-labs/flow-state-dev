@@ -5,8 +5,9 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { One } from "../../../plugins/questionnaires/ui/api";
+import { readWorkbook } from "../../../plugins/questionnaires/ui/files";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
-import { answer, lookingModel, POLICY, read, run, SLUG } from "./example-questionnaires-host";
+import { answer, lookingModel, POLICY, read, run, SLUG, workbook, zip } from "./example-questionnaires-host";
 
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => sessionStorage.clear());
@@ -85,6 +86,36 @@ describe("questionnaires screens", () => {
     expect(screen.queryByText("Not approved words", { selector: ".qn-preview" })).toBeNull();
   }, 30_000);
 
+  it("takes a customer's Excel file and gives the same file back with the answers in it", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx")]);
+    await run(app.client(), "saveAnswer", answer("rest", "Is customer data encrypted at rest?", "With AES-256.", { choice: "Yes" }));
+    let made: Blob | undefined;
+    const [create, revoke] = [URL.createObjectURL, URL.revokeObjectURL];
+    Object.assign(URL, { createObjectURL: (blob: Blob) => ((made = blob), "blob:x"), revokeObjectURL: () => {} });
+    try {
+      const page = render(
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <Sheet />
+        </FlowProvider>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Load a questionnaire" }));
+      const file = new File([zip(workbook()) as BlobPart], "Northwind review.xlsx");
+      Object.defineProperty(file, "arrayBuffer", { value: async () => zip(workbook()).buffer });
+      fireEvent.change(page.container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+      // The sheet of instructions asks something too, and has no place for an answer.
+      expect(((await screen.findByRole("checkbox", { name: "Read me" })) as HTMLInputElement).checked).toBe(false);
+      press("Load 6 questions");
+      fireEvent.click(await screen.findByRole("button", { name: "Copy or download" }, { timeout: 8_000 }));
+      press("Download the filled-in Excel file");
+      expect(await screen.findByText(/^Downloaded\./, {}, { timeout: 8_000 })).toBeTruthy();
+      const { rows } = (await readWorkbook(new Uint8Array(await made!.arrayBuffer())))[1]!;
+      // The one approved answer, and nothing for the rest.
+      expect(rows.slice(4, 6).map((row) => row.slice(2, 4))).toEqual([["Yes", "With AES-256."], []]);
+    } finally {
+      Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke });
+    }
+  }, 30_000);
+
   it("offers the nearest answer where nothing was found, and keeps words typed and left", async () => {
     const { resolver } = lookingModel(({ question, entry }) => (question.startsWith("Do you hold") ? { nearest: entry("Are you SOC 2 certified?"), missing: "Whether there is a report." } : {}));
     const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx")]);
@@ -92,7 +123,7 @@ describe("questionnaires screens", () => {
     await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Type II, every year."));
     const questions = ["Do you hold a SOC 2 report?", "Who is your auditor?"];
     const cells = [["Question", "Answer"], ...questions.map((one) => [one, ""])];
-    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, rows: cells, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
+    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, file: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, loose: [], rows: cells, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
     await run(client, "look", { questionnaire: "f1" });
     const page = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>

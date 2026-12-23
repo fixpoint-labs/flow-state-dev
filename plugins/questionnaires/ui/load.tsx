@@ -2,35 +2,41 @@
 import { useId, useMemo, useState } from "react";
 import { type Home, useAct } from "./api";
 import { Field, plural, useDoing } from "./bits";
-import { readWorkbook } from "./files";
+import { readWorkbook, toBase64 } from "./files";
 import type { Go } from "./places";
 import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
 import { Button } from "./shared/parts";
 import { newId } from "./shared/page";
-import { findColumns, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
+import { findColumns, headerAt, looseOf, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
 
 interface Sheet extends Read {
   readonly columns: Columns;
   readonly on: boolean;
 }
+const LARGEST_FILE = 4 * 1024 * 1024;
 const letter = (column: number): string => (column < 26 ? "" : String.fromCharCode(64 + Math.floor(column / 26))) + String.fromCharCode(65 + (column % 26));
 /** With several sheets, a heading alone could stand on more than one. */
 const headed = (sheet: string, section: string): string => [sheet, section].filter(Boolean).join(" · ").slice(0, 300);
 /** A sheet is taken when it seems to hold questions; the user can take the others. */
-const toSheets = (read: readonly Read[]): Sheet[] =>
-  read.flatMap((one) => {
+const toSheets = (read: readonly Read[]): Sheet[] => {
+  const found = read.flatMap((one) => {
     const rows = one.rows.slice(0, TALLEST).map((row) => row.slice(0, WIDEST));
     const columns = findColumns(rows);
     if (columns === undefined) return [];
-    const asked = questionsOf(rows, columns);
-    return [{ ...one, rows, columns, on: asked.length > 0 && (read.length === 1 || asked.some((question) => question.question.includes("?")) || columns.choice !== null || columns.answer !== null) }];
+    return [{ ...one, rows, columns, count: questionsOf(rows, columns, one.marks).length }];
   });
+  // Where one sheet has a place for answers, the ones without are instructions and lists.
+  const placed = found.some((one) => one.count > 0 && (one.columns.choice !== null || one.columns.answer !== null));
+  return found.map(({ count, ...one }) => ({ ...one, on: count > 0 && (placed ? one.columns.choice !== null || one.columns.answer !== null : read.length === 1 || one.rows.some((row) => row[one.columns.question]?.includes("?"))) }));
+};
 
 export function Load({ into, home, refresh, go }: { into: "form" | "library"; home: Home; refresh: () => void; go: Go }) {
   const act = useAct();
   const { doing, run, setProblem, said } = useDoing();
   const [text, setText] = useState("");
   const [sheets, setSheets] = useState<Sheet[]>();
+  /** The Excel file, to write the answers into. */
+  const [book, setBook] = useState<{ name: string; bytes: Uint8Array }>();
   const [name, setName] = useState("");
   const [customer, setCustomer] = useState("");
   const [due, setDue] = useState("");
@@ -52,15 +58,20 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
     if (chosen === undefined) return;
     void run("read", async () => {
       const bare = chosen.name.replace(/\.\w+$/, "").slice(0, LONGEST.name);
-      if (/\.xlsx$|\.xlsm$/i.test(chosen.name)) take(await readWorkbook(new Uint8Array(await chosen.arrayBuffer())), bare);
+      if (/\.xlsx$|\.xlsm$/i.test(chosen.name)) {
+        const bytes = new Uint8Array(await chosen.arrayBuffer());
+        take(await readWorkbook(bytes), bare);
+        setBook({ name: chosen.name.slice(-300), bytes });
+      }
       else if (/\.(csv|tsv|txt|md)$/i.test(chosen.name)) {
         const words = await chosen.text();
+        setBook(undefined);
         take([{ name: bare, rows: /\.csv$/i.test(chosen.name) ? parseCsv(words) : parsePasted(words) }], bare);
       } else throw new Error("Choose an .xlsx or .csv file. From Word or a web page, copy the questions and paste them.");
     });
   };
 
-  const asked = useMemo(() => (sheets ?? []).map((sheet) => ({ sheet, questions: sheet.on ? questionsOf(sheet.rows, sheet.columns).map((one) => ({ ...one, section: headed((sheets ?? []).filter((other) => other.on).length > 1 ? sheet.name : "", one.section) })) : [] })), [sheets]);
+  const asked = useMemo(() => (sheets ?? []).map((sheet) => ({ sheet, questions: sheet.on ? questionsOf(sheet.rows, sheet.columns, sheet.marks).map((one) => ({ ...one, section: headed((sheets ?? []).filter((other) => other.on).length > 1 ? sheet.name : "", one.section) })) : [] })), [sheets]);
   const answered = asked.flatMap(({ questions }) => questions.filter((one) => one.answer !== "" || one.choice !== null));
   const count = into === "form" ? asked.reduce((sum, one) => sum + one.questions.length, 0) : answered.length;
   const tooLong = asked.some(({ questions }) => questions.some((one) => one.question.length > LONGEST.question || (into === "library" && one.answer.length > LONGEST.answer)));
@@ -86,7 +97,8 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
         name: name.trim() || "Questionnaire",
         customer,
         due: isDay(due) ? due : null,
-        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section, question, before })) })),
+        file: book === undefined || book.bytes.length > LARGEST_FILE ? null : { name: book.name, data: toBase64(book.bytes) },
+        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, loose: looseOf(sheet.rows, sheet.columns, sheet.marks, questions), rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section, question, before })) })),
       });
       refresh();
       // With nothing to look in, the look would only say so once per question.
@@ -125,7 +137,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
           <label htmlFor={`${file}-text`}>{into === "form" ? "Paste cells from a spreadsheet, or one question a line" : "Paste the question and answer columns from a spreadsheet"}</label>
           <textarea id={`${file}-text`} className="qn-field qn-paste" rows={8} value={text} onChange={(event) => setText(event.target.value)} />
           <div className="qn-actions">
-            <Button look="primary" disabled={text.trim() === "" || doing !== undefined} onClick={() => take([{ name: "Pasted", rows: parsePasted(text) }], "")}>
+            <Button look="primary" disabled={text.trim() === "" || doing !== undefined} onClick={() => (setBook(undefined), take([{ name: "Pasted", rows: parsePasted(text) }], ""))}>
               Continue
             </Button>
             <label className="qn-btn qn-file">
@@ -186,6 +198,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
         </section>
       )}
       {tooLong ? <p className="qn-warn">One of these cells is too long for a question or an answer. Check the columns.</p> : count > MOST.items ? <p className="qn-warn">One load can hold {MOST.items}. Take fewer sheets at a time.</p> : null}
+      {into === "form" && book !== undefined && book.bytes.length > LARGEST_FILE ? <p className="qn-quiet">This file is over 4 MB, so the answers can’t be written into it. You can copy them back.</p> : null}
       {into === "form" && home.library.documents.length > 0 && !home.library.sample ? <p className="qn-quiet">What your library can’t answer goes to {home.model}, with your documents, for a draft.</p> : null}
       {into === "form" && (home.library.sample || home.library.documents.length + home.library.answers.length === 0) ? (
         <p className="qn-quiet">
@@ -209,7 +222,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
 }
 
 function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boolean; count: number; onChange: (change: Partial<Sheet>) => void }) {
-  const options = useMemo(() => columnNames(sheet.rows, sheet.columns), [sheet.rows, sheet.columns]);
+  const options = useMemo(() => columnNames(sheet.rows), [sheet.rows]);
   const pick = (label: string, key: keyof Columns) => (
     <Field label={label}>
       {(id) => (
@@ -248,9 +261,8 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
   );
 }
 /** Each column by its letter and its first words. */
-function columnNames(rows: Rows, columns: Columns): string[] {
-  const first = questionsOf(rows, columns)[0]?.row ?? 1;
-  const heading = rows.slice(0, first).findLast((row) => row.filter((cell) => cell !== "").length > 1);
+function columnNames(rows: Rows): string[] {
+  const heading = rows[headerAt(rows)];
   const width = Math.max(...rows.map((row) => row.length));
   return Array.from({ length: width }, (_, column) => {
     const words = heading?.[column] || rows.find((row) => (row[column] ?? "") !== "")?.[column] || "empty";
