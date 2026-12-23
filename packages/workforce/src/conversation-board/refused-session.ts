@@ -33,14 +33,13 @@
  */
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import type { Task, TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
+import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import {
   clearNotice,
   NOTICE_DUE_MS,
   noticeKey,
   owedNotices,
   payBoardDebts,
-  taskFiler,
   undeliverableRecord
 } from "@flow-state-dev/orchestration/internal";
 import { DISPATCH_ENTRY } from "./board-entries";
@@ -122,24 +121,17 @@ async function payWhatIsOwed(ctx: BlockContext, detail: string, payMessages: Pay
   };
   const ledger = await conversationLedgerAt(ctx);
   if (ledger !== undefined) {
-    // The board's own filer rule, as the delivery and the pass name a task's filer.
-    const filerOf = taskFiler;
-    await settleOwedNotices(ctx, ledger, detail, filerOf);
-    owe((await payBoardDebts(ctx, ledger, { filerOf, resend: false, leases: false })).nextDue);
+    await settleOwedNotices(ctx, ledger, detail);
+    owe((await payBoardDebts(ctx, ledger, { resend: false, leases: false })).nextDue);
   }
   if (payMessages !== undefined) owe(await payMessages(ctx));
   return next;
 }
 
-async function settleOwedNotices(
-  ctx: BlockContext,
-  ledger: TaskCollectionRef,
-  detail: string,
-  filerOf: (task: Task) => string | undefined
-): Promise<void> {
+async function settleOwedNotices(ctx: BlockContext, ledger: TaskCollectionRef, detail: string): Promise<void> {
   const tasks = ledger.list();
   for (const task of tasks) {
-    for (const notice of owedNotices(task, ledger.collectionId, tasks, filerOf)) {
+    for (const notice of owedNotices(task, ledger.collectionId, tasks)) {
       // A final failure was reported before this ran, by Workforce's
       // refused-turn report (`../error-reporter/refused-failures`).
       await ledger.patchMetadata(task.id, { ...clearNotice(notice), ...undeliverableRecord(notice, detail, Date.now()) });

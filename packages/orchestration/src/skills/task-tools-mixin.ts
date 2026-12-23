@@ -1711,10 +1711,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         }
         // The dependents the cancel took along, named here: a filer's own cancel suppresses their notices.
         const cancelledRow = collection.get(input.id);
-        // By the board's own filer rule, the one the cascade suppressed their notices by.
-        const filerOf = collection.filerOf?.bind(collection);
         await collection.loadCancelledBy?.(input.id);
-        const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
+        const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list());
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };
       }
 
@@ -2125,7 +2123,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           // What it cancelled before failing is named below; the rest waits for the next touch.
         }
         await collection.loadCancelledBy?.(t.id);
-        cancelled = cancelledDependents(t, collection.list(), collection.filerOf?.bind(collection));
+        cancelled = cancelledDependents(t, collection.list());
       }
       // The chain's latest result: a durable board reads its finished follow-ups by index.
       await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);

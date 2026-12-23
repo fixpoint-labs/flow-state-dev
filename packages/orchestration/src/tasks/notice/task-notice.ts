@@ -272,20 +272,14 @@ export function holdsAnEnding(row: Task): boolean {
  * The notices a row still owes, oldest attempt first, rebuilt from markers and the row.
  *
  * @param rows The board's rows, to name a failure's or cancel's cancelled dependents.
- * @param filerOf The board's filer resolver (see {@link cancelledDependents}).
  */
-export function owedNotices(
-  row: Task,
-  boardId: string,
-  rows?: readonly Task[],
-  filerOf?: (row: Task) => string | undefined
-): TaskNotice[] {
+export function owedNotices(row: Task, boardId: string, rows?: readonly Task[]): TaskNotice[] {
   const notices: TaskNotice[] = [];
   for (const [key, value] of Object.entries(row.metadata ?? {})) {
     if (!isSendable(key, value)) continue;
     const cancelled =
       rows !== undefined && (value.ending === "errored" || value.ending === "cancelled")
-        ? cancelledDependents(row, rows, filerOf)
+        ? cancelledDependents(row, rows)
         : [];
     notices.push({
       boardId,
@@ -397,17 +391,19 @@ export function resentRecord(row: Task, notice: Pick<TaskNotice, "attempt" | "en
 }
 
 /**
+ * Who filed a row: `Task.filer`'s session. The one rule a cascade's notice
+ * suppression and a notice's naming both use.
+ */
+export function taskFiler(row: Task): string | undefined {
+  return row.filer?.sessionId;
+}
+
+/**
  * The dependents `row`'s ending cancelled that share its filer, transitively (`causedBy`). They
  * owe no notice, so this one names them.
- *
- * @param filerOf The same filer rule the cascade used. Default: `Task.filer`.
  */
-export function cancelledDependents(
-  row: Task,
-  rows: readonly Task[],
-  filerOf: (row: Task) => string | undefined = (task) => task.filer?.sessionId
-): string[] {
-  const filer = filerOf(row);
+export function cancelledDependents(row: Task, rows: readonly Task[]): string[] {
+  const filer = taskFiler(row);
   const found: string[] = [];
   const seen = new Set([row.id]);
   for (let level = [row.id]; level.length > 0; ) {
@@ -415,7 +411,7 @@ export function cancelledDependents(
     level = [];
     for (const other of rows) {
       if (seen.has(other.id) || other.status !== "cancelled" || other.causedBy === undefined || !causes.has(other.causedBy)) continue;
-      if (filerOf(other) !== filer) continue;
+      if (taskFiler(other) !== filer) continue;
       seen.add(other.id);
       found.push(other.id);
       level.push(other.id);

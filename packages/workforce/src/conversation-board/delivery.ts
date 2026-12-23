@@ -28,7 +28,7 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { DeclaredDelivery, Task, TaskNotice } from "@flow-state-dev/orchestration/tasks";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY } from "../workers/keys";
-import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
+import { DISPATCH_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 
@@ -36,7 +36,6 @@ import { taskTitle } from "@flow-state-dev/orchestration/tasks";
 export function conversationDelivery(): DeclaredDelivery {
   return {
     passEntry: DISPATCH_ENTRY,
-    noticeEntry: () => TASK_SETTLED_ENTRY,
     address: (ctx, filer) => {
       if (filer === ctx.session.identity.id) return { session: { id: filer } };
       const { state } = ctx.session;
