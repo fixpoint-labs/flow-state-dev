@@ -6,8 +6,9 @@
  * doesn't load, or throws while drawing, draws nothing: an error in its place would repeat down the
  * conversation. The console has it once.
  */
-import { Component, createContext, useContext, useEffect, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { Component, createContext, Suspense, useContext, useEffect, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { RootOptions } from "react-dom/client";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "../lib/plugin-fills";
 import { useFillLinks } from "./fill-links";
@@ -34,20 +35,20 @@ const unloaded = new Set<string>();
 /** The fills that threw and were reported. A rebuilt fill is a new component, so it is reported again. */
 const threw = new WeakSet<ComponentType<any>>();
 
-/** Draws nothing in place of a fill that throws, and reports that fill the first time. */
+/** Draws nothing in place of a fill that throws, and reports that fill the first time. Nor of one that waits (React's `use`), for as long as it does. */
 class QuietBoundary extends Component<{ fill: UiSlotFill & { state: "ready" }; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  override componentDidCatch(error: Error) {
+  override componentDidCatch(error: unknown) {
     const { fill } = this.props;
     if (threw.has(fill.component)) return;
     threw.add(fill.component);
-    report(fill, `stopped: ${error.message}`, error);
+    report(fill, `stopped: ${errorText(error)}`, error);
   }
   override render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? null : <Suspense>{this.props.children}</Suspense>;
   }
 }
 

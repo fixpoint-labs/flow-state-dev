@@ -11,8 +11,7 @@
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
-import { FlowProvider, ItemRenderer } from "@flow-state-dev/react";
-import { useClient } from "@flow-state-dev/react/internal";
+import { FlowProvider, ItemRenderer, useClient } from "@flow-state-dev/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedUiFill } from "../src/ui/contract";
 

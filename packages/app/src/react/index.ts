@@ -1,7 +1,7 @@
 /**
  * `@flow-state-dev/app/react` — the page's half of UI slots: `UiSlot` draws a
  * slot's fills, `useUiSlot` reads them for a page that lays them out itself
- * and `UiFill` draws one of them,
+ * and `UiFill` draws one of them, with `UiFillArea` around the part they come and go in,
  * `UiRenderers` turns the renderers slot into the registry `FlowProvider`
  * takes, `RendererPropsProvider` hands those renderers props of the page's
  * own, and `provideHostLibraries` adds a `@flow-state-dev/*` package to the
@@ -53,6 +53,7 @@ export {
   type AppliedAnswer,
   type TurnOnAnswer,
 } from "../admin/contract";
+export { UiFillArea } from "./ui-fill-area";
 export { withStartSecret, readStartSecret } from "./start-secret";
 export {
   PluginManager,
