@@ -230,6 +230,9 @@ describe("document-table plugin", () => {
 
   it.each([
     [Object.assign(new Error("API key budget exceeded. Current spend: $100.48, key sk-secret12345"), { statusCode: 402 }), /spending limit/],
+    [Object.assign(new Error("You exceeded your current quota, please check your plan and billing details."), { statusCode: 429 }), /spending limit/],
+    [Object.assign(new Error("You exceeded your current quota. Limit: 10 per minute. Please retry in 23s. See billing."), { statusCode: 429 }), /too many requests/],
+    [Object.assign(new Error("thinking.budget_tokens is not allowed"), { statusCode: 400 }), /didn't answer/],
     [Object.assign(new Error("Unauthorized"), { statusCode: 401 }), /missing or was refused/],
     [new Error("prompt is too long: 250000 tokens"), /too long for the model/],
     [new Error("socket hang up"), /didn't answer/],

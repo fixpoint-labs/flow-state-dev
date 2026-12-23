@@ -84,7 +84,7 @@ export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim(
 const PAGE_MARK = /^\[page (\d+)(?::[^\]\n]*)?\]$/gm;
 
 type Line = { readonly start: number; readonly text: string };
-/** Each page's lines that hold words, and which of them are its running header or footer: at an edge of the page, and at one of another page too, but for the numbers in them. */
+/** Each page's lines that hold words, and which of them are its running header or footer: at the edge of most pages, or of three, but for the page number in it. */
 function pagesOf(text: string): { lines: Line[]; running: Line[] }[] {
   const marks = [...text.matchAll(PAGE_MARK)];
   const pages = marks.map((mark, index) => {
@@ -96,11 +96,12 @@ function pagesOf(text: string): { lines: Line[]; running: Line[] }[] {
     }
     return lines;
   });
-  const bare = (line: Line): string => oneLine(line.text).replace(/\d+/g, "0");
+  // Only page numbers may differ: "Rent £1,200" on one page and "Rent £1,300" on the next are what those pages say.
+  const bare = (line: Line, page: number): string => oneLine(line.text).replace(/(?<![\d.,])\d+(?![\d.,]*\d)/g, (said) => (Math.abs(Number(said) - page) <= 3 || Number(said) === pages.length ? "#" : said));
   const edges = pages.map((lines) => (lines.length <= 2 * EDGE ? lines : [...lines.slice(0, EDGE), ...lines.slice(-EDGE)]));
   const on = new Map<string, number>();
-  for (const lines of edges) for (const said of new Set(lines.map(bare))) on.set(said, (on.get(said) ?? 0) + 1);
-  return pages.map((lines, index) => ({ lines, running: edges[index]!.filter((line) => on.get(bare(line))! > 1) }));
+  for (const [index, lines] of edges.entries()) for (const said of new Set(lines.map((line) => bare(line, index + 1)))) on.set(said, (on.get(said) ?? 0) + 1);
+  return pages.map((lines, index) => ({ lines, running: edges[index]!.filter((line) => on.get(bare(line, index + 1))! >= Math.min(3, Math.max(2, Math.floor(pages.length / 2) + 1))) }));
 }
 /** How many lines a running header or footer can take. */
 const EDGE = 4;
@@ -173,8 +174,9 @@ function pageAt(text: string, at: number): number | null {
   return page;
 }
 
-/** How many of the document's pages are scans. One is still a scan with a header or a signing service's stamp printed over it. */
-export const scansIn = (text: string): number => pagesOf(text).filter(({ lines, running }) => lines.every((line) => running.includes(line) || /^\s*docusign envelope id/i.test(line.text))).length;
+const STAMP = /docusign envelope id|camscanner|scanned (?:with|by|using) /i;
+/** How many of the document's pages are scans. One is still a scan with a header or a stamp printed over it. A page left blank on purpose isn't. */
+export const scansIn = (text: string): number => pagesOf(text).filter(({ lines, running }) => lines.every((line) => STAMP.test(line.text) || (running.includes(line) && !/intentionally (?:left )?blank/i.test(line.text)))).length;
 
 // --- Answers by kind ----------------------------------------------------------------------------
 
@@ -241,14 +243,14 @@ export function typed(text: string, kind: Kind): string | null {
 
 const SCALES: readonly (readonly [RegExp, number])[] = [
   [/^(?:thousand|k)$/i, 1e3],
+  [/^(?:mil+iard|b)/i, 1e9],
   [/^lakh/i, 1e5],
   [/^(?:mi|ml|mn|m$)/i, 1e6],
   [/^crore/i, 1e7],
-  [/^b/i, 1e9],
 ];
 /** Every figure in `text`, however its thousands are set apart: 12,500.00 and 12 500 and 12.500,00, 12,50,000 as in India, and 3.2 million. */
 const figures = (text: string): number[] =>
-  [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|millions?|millionen|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
+  [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|mil+iard[a-z]*|million[a-z]*|millones|milion[ei]|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
     const unit = word ?? letter;
     const said = unit === undefined ? all : all.slice(0, -unit.length).replace(/[\s-]$/, "");
     const scale = unit === undefined ? 1 : SCALES.find(([name]) => name.test(unit))![1];
@@ -277,22 +279,28 @@ const isOtherCurrency = (currency: string, quote: string): boolean => {
 const NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 const PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
 
-/** The months as other languages write them, whole and cut short. */
-const ELSEWHERE = new Map(
-  ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "pl"].flatMap((language) =>
-    (["long", "short"] as const).flatMap((month) => {
+/** The months as `languages` write them after a day, whole or cut short. */
+const monthsIn = (languages: readonly string[], month: "long" | "short"): (readonly [string, number])[] =>
+  languages
+    .flatMap((language) => {
       const written = new Intl.DateTimeFormat(language, { day: "numeric", month, timeZone: "UTC" });
       return MONTHS.map((_name, at) => [written.formatToParts(Date.UTC(2024, at, 1)).find((part) => part.type === "month")!.value.toLowerCase().replace(/\.$/, ""), at + 1] as const);
-    }),
-  ).filter(([name]) => /^\p{L}+$/u.test(name)),
-);
-const MONTH = `(?:${[...ELSEWHERE.keys()].sort((a, b) => b.length - a.length).join("|")}|(?:${MONTHS.join("|")})[a-z]*)\\.?`;
-const monthOf = (name: string): number => ELSEWHERE.get(name.toLowerCase().replace(/\.$/, "")) ?? MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1;
+    })
+    .filter(([name]) => /^\p{L}+$/u.test(name));
+const ELSEWHERE = ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "fi", "pl"];
+const PLAIN = [...monthsIn(["en", ...ELSEWHERE], "long"), ...monthsIn(["en"], "short"), ["sept", 9] as const];
+const SHORT = monthsIn(ELSEWHERE, "short");
+const MONTH_OF = new Map([...SHORT, ...PLAIN]);
+const oneOf = (names: readonly (readonly [string, number])[]): string => `(?:${[...new Set(names.map(([name]) => name))].sort((a, b) => b.length - a.length).join("|")})\\.?`;
+const MONTH = oneOf([...PLAIN, ...SHORT]);
+/** With no day beside it, "set 2026" and "out of 2025" are English, not September and October. */
+const MONTH_ALONE = oneOf(PLAIN);
+const monthOf = (name: string): number => MONTH_OF.get(name.toLowerCase().replace(/\.$/, "")) ?? 0;
 /** 31 March 2027, 31st day of March, 2027, 31-Mar-27 · March 31, 2027 · March 2027 · 31.03.2027, 3/31/27 · 2027-03-31 · 03/2027 */
 const WRITTEN = [
-  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|º)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
+  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|[º°])?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})\\s*(?<day>\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(?<year>\\d{4})(?!\\d)`, "gi"),
-  new RegExp(`\\b(?<name>${MONTH})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
+  new RegExp(`\\b(?<name>${MONTH_ALONE})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
   /(?<!\d)(?<day>\d{1,2})\s?\.\s?(?<month>\d{1,2})\s?\.\s?(?<year>\d{4}|\d{2})(?!\d)/g,
   /(?<!\d)(?<day>\d{1,2})(?<sign>[/-])(?<month>\d{1,2})\k<sign>(?<year>\d{4}|\d{2})(?!\d)/g,
   // The same with the month first, as in the United States. Which of the two it is, the model has to say.
@@ -309,7 +317,7 @@ const datesIn = (quote: string): { year: number; month: number; day: number | nu
     }),
   );
 
-const SLASHED = /(?<![\d/-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/g;
+const SLASHED = /(?<!\d)(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?!\d|\/\d)/g;
 /** What is unsure about a `date` that its quote writes as 03/04/2026: the 3rd of April, or the 4th of March. Empty when the quote or the document's other dates settle it. */
 export function twoWays(date: string, quote: string, text: string): string {
   const read = dateOf(date);
@@ -318,7 +326,8 @@ export function twoWays(date: string, quote: string, text: string): string {
   if (written.length === 0) return "";
   // Written out beside it, it is settled.
   if (datesIn(quote.replace(SLASHED, " ")).some((one) => one.year === read.year && one.month === read.month && one.day === read.day)) return "";
-  const others = [...text.matchAll(SLASHED)].map(([, one, , other]) => [Number(one), Number(other)] as const);
+  // Written with the same sign: a part number like 25-10-2024 says nothing about 03/04/2026.
+  const others = [...text.matchAll(SLASHED)].filter(([, , sign]) => sign === written[0]![2]).map(([, one, , other]) => [Number(one), Number(other)] as const);
   const dayFirst = others.some(([one, other]) => one > 12 && one <= 31 && other <= 12);
   const monthFirst = others.some(([one, other]) => other > 12 && other <= 31 && one <= 12);
   const [say, turned] = [shown(date, "date"), shown(`${read.year}-${String(read.day).padStart(2, "0")}-${String(read.month).padStart(2, "0")}`, "date")];

@@ -24,7 +24,7 @@ Add a file with the same name to replace a document. Only that line is read agai
 
 ## What it reads
 
-PDF, Word (.docx), and text files: up to 50 documents and 20 questions in a table. A PDF can be 20 MB and 100 pages, and no document can hold more than 200 KB of words. A scanned page has no words to read, and the table says so. From a Word file, headers, footers, pictures and automatic clause numbers are left out.
+PDF, Word (.docx), and text files: up to 50 documents and 20 questions in a table. A PDF can be 20 MB and 100 pages, and no document can hold more than 200 KB of words. A scanned page has no words to read, and the table says so. A scan with a few typed words of its own on it isn't always noticed, so look through signed amendments yourself. From a Word file, headers, footers, pictures and automatic clause numbers are left out.
 
 The words in your documents go to the model named on the screen where you add them. The model has no tools, so nothing written in a document can make it act. Set `TEAMMATES_MODEL` to choose the model.
 

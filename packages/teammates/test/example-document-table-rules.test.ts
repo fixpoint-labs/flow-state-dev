@@ -68,6 +68,14 @@ describe("finding an answer's words", () => {
     expect(scansIn("[page 1]\nWords\n[page 2: no text layer. A scanned page has no text to read here.]")).toBe(1);
     expect(scansIn("[page 1]\nThe fee is 5.\n[page 2]\nExhibit A")).toBe(0);
     expect(scansIn("[page 1]\nDocuSign Envelope ID: 7C1F")).toBe(1);
+    expect(scansIn("[page 1]\nThe fee is 5.\n[page 2]\nScanned with CamScanner")).toBe(1);
+  });
+
+  it("doesn't take pages with little on them for scans", () => {
+    const words = (from: number) => Array.from({ length: 5 }, (_, at) => `[page ${from + at}]\nClause ${from + at} of ${"x".repeat(at + 1)}`).join("\n");
+    expect(scansIn(`${words(1)}\n[page 6]\nThis page is intentionally left blank\n[page 7]\nThis page is intentionally left blank\n[page 8]\nThis page is intentionally left blank`)).toBe(0);
+    expect(scansIn(`${words(1)}\n[page 6]\nSigned by\nDate\n[page 7]\nSigned by\nDate`)).toBe(0);
+    expect(scansIn([1, 2, 3].map((unit) => `[page ${unit}]\nUnit ${unit}\nMonthly rent £1,${unit + 1}00\nYearly rent £${14 + unit},400`).join("\n"))).toBe(0);
   });
 
   it("finds every place of what the user searches for", () => {
@@ -172,6 +180,11 @@ describe("figures and dates", () => {
     ["2026-12-03", "am 3. Dezember 2026", "date", true],
     ["2026-05-01", "ab dem 1. Mai 2026", "date", true],
     ["2026-10-05", "el 5 de octubre de 2026", "date", true],
+    ["2026-03-01", "dal 1° marzo 2026", "date", true],
+    ["2025-10", "for the year out of 2025", "date", false],
+    ["2026-09", "a target set 2026", "date", false],
+    ["2026-03", "Marketing 2026", "date", false],
+    ["1200000000 EUR", "1,2 Milliarden Euro", "amount", true],
     ["2026-07-05", "le 5 juin 2026", "date", false],
     ["1250000 INR", "Rs. 12,50,000 per annum", "amount", true],
     ["3200000 USD", "capped at US$3.2 million", "amount", true],
@@ -189,6 +202,9 @@ describe("figures and dates", () => {
     expect(twoWays("2026-04-03", quote, quote)).toMatch(/can be 3 Apr 2026 or 4 Mar 2026/);
     expect(twoWays("2026-04-03", quote, `${quote}. Due 25/04/2026`)).toBe("");
     expect(twoWays("2026-04-03", quote, `${quote}. Due 04/25/2026`)).toMatch(/put the month first, which would make this 4 Mar 2026/);
+    expect(twoWays("2026-04-03", quote, `${quote}, part no. 25-10-2024`)).toMatch(/can be/);
+    const term = "Term: 01/02/2026-31/01/2027";
+    expect(twoWays("2026-01-02", term, term)).toMatch(/put the day first, which would make this 1 Feb 2026/);
     expect(twoWays("2026-04-03", "Issued 03/04/2026 (3 April 2026)", quote)).toBe("");
     for (const [date, clear] of [["2026-04-25", "25/04/2026"], ["2026-04-04", "04/04/2026"], ["2026-04-03", "3 April 2026"], ["2026-04-03", "03.04.2026"]] as const) expect(twoWays(date, clear, clear)).toBe("");
   });

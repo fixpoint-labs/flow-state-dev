@@ -29,11 +29,11 @@ function pagesOf(text) {
     }
     return lines;
   });
-  const bare = (line) => oneLine(line.text).replace(/\d+/g, "0");
+  const bare = (line, page) => oneLine(line.text).replace(/(?<![\d.,])\d+(?![\d.,]*\d)/g, (said) => Math.abs(Number(said) - page) <= 3 || Number(said) === pages.length ? "#" : said);
   const edges = pages.map((lines) => lines.length <= 2 * EDGE ? lines : [...lines.slice(0, EDGE), ...lines.slice(-EDGE)]);
   const on = /* @__PURE__ */ new Map();
-  for (const lines of edges) for (const said of new Set(lines.map(bare))) on.set(said, (on.get(said) ?? 0) + 1);
-  return pages.map((lines, index) => ({ lines, running: edges[index].filter((line) => on.get(bare(line)) > 1) }));
+  for (const [index, lines] of edges.entries()) for (const said of new Set(lines.map((line) => bare(line, index + 1)))) on.set(said, (on.get(said) ?? 0) + 1);
+  return pages.map((lines, index) => ({ lines, running: edges[index].filter((line) => on.get(bare(line, index + 1)) >= Math.min(3, Math.max(2, Math.floor(pages.length / 2) + 1))) }));
 }
 var EDGE = 4;
 function essence(text, marks, without = []) {
@@ -83,7 +83,8 @@ function pageAt(text, at) {
   }
   return page;
 }
-var scansIn = (text) => pagesOf(text).filter(({ lines, running }) => lines.every((line) => running.includes(line) || /^\s*docusign envelope id/i.test(line.text))).length;
+var STAMP = /docusign envelope id|camscanner|scanned (?:with|by|using) /i;
+var scansIn = (text) => pagesOf(text).filter(({ lines, running }) => lines.every((line) => STAMP.test(line.text) || running.includes(line) && !/intentionally (?:left )?blank/i.test(line.text))).length;
 function amountOf(answer2) {
   const found = /^(-?[\d,]*\.?\d+)\s*([A-Z]{3}|%)?$/.exec(answer2.trim());
   if (found === null) return void 0;
@@ -139,12 +140,12 @@ function typed(text, kind3) {
 }
 var SCALES = [
   [/^(?:thousand|k)$/i, 1e3],
+  [/^(?:mil+iard|b)/i, 1e9],
   [/^lakh/i, 1e5],
   [/^(?:mi|ml|mn|m$)/i, 1e6],
-  [/^crore/i, 1e7],
-  [/^b/i, 1e9]
+  [/^crore/i, 1e7]
 ];
-var figures = (text) => [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|millions?|millionen|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
+var figures = (text) => [...text.matchAll(/(?:(\d{1,2}(?:,\d{2})+,\d{3}(?:\.\d{1,2})?(?!\d))|\d{1,3}(?:([,.'\s\u2019])\d{3})(?:\2\d{3})*(?:[.,]\d{1,2})?(?!\d)|\d+(?:[.,]\d+)?)(?:[\s-]?(thousand|lakhs?|mil+iard[a-z]*|million[a-z]*|millones|milion[ei]|mio|mln|mn|crores?|billion|bn)\b|([km])\b)?/gi)].flatMap(([all, indian, apart, word, letter]) => {
   const unit = word ?? letter;
   const said = unit === void 0 ? all : all.slice(0, -unit.length).replace(/[\s-]$/, "");
   const scale = unit === void 0 ? 1 : SCALES.find(([name]) => name.test(unit))[1];
@@ -165,20 +166,22 @@ var isOtherCurrency = (currency, quote) => {
 };
 var NEGATIVE = /(?<![\w)])[-\u2212](?:[€£$]|[A-Z]{3}\s?)?\d[\d.,]*/g;
 var PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
-var ELSEWHERE = new Map(
-  ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "pl"].flatMap(
-    (language) => ["long", "short"].flatMap((month) => {
-      const written = new Intl.DateTimeFormat(language, { day: "numeric", month, timeZone: "UTC" });
-      return MONTHS.map((_name, at) => [written.formatToParts(Date.UTC(2024, at, 1)).find((part) => part.type === "month").value.toLowerCase().replace(/\.$/, ""), at + 1]);
-    })
-  ).filter(([name]) => new RegExp("^\\p{L}+$", "u").test(name))
-);
-var MONTH = `(?:${[...ELSEWHERE.keys()].sort((a, b) => b.length - a.length).join("|")}|(?:${MONTHS.join("|")})[a-z]*)\\.?`;
-var monthOf = (name) => ELSEWHERE.get(name.toLowerCase().replace(/\.$/, "")) ?? MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1;
+var monthsIn = (languages, month) => languages.flatMap((language) => {
+  const written = new Intl.DateTimeFormat(language, { day: "numeric", month, timeZone: "UTC" });
+  return MONTHS.map((_name, at) => [written.formatToParts(Date.UTC(2024, at, 1)).find((part) => part.type === "month").value.toLowerCase().replace(/\.$/, ""), at + 1]);
+}).filter(([name]) => new RegExp("^\\p{L}+$", "u").test(name));
+var ELSEWHERE = ["fr", "de", "es", "it", "pt", "nl", "da", "nb", "sv", "fi", "pl"];
+var PLAIN = [...monthsIn(["en", ...ELSEWHERE], "long"), ...monthsIn(["en"], "short"), ["sept", 9]];
+var SHORT = monthsIn(ELSEWHERE, "short");
+var MONTH_OF = new Map([...SHORT, ...PLAIN]);
+var oneOf = (names) => `(?:${[...new Set(names.map(([name]) => name))].sort((a, b) => b.length - a.length).join("|")})\\.?`;
+var MONTH = oneOf([...PLAIN, ...SHORT]);
+var MONTH_ALONE = oneOf(PLAIN);
+var monthOf = (name) => MONTH_OF.get(name.toLowerCase().replace(/\.$/, "")) ?? 0;
 var WRITTEN = [
-  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|\xBA)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
+  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th|er|[\xBA\xB0])?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
   new RegExp(`\\b(?<name>${MONTH})\\s*(?<day>\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(?<year>\\d{4})(?!\\d)`, "gi"),
-  new RegExp(`\\b(?<name>${MONTH})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
+  new RegExp(`\\b(?<name>${MONTH_ALONE})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
   /(?<!\d)(?<day>\d{1,2})\s?\.\s?(?<month>\d{1,2})\s?\.\s?(?<year>\d{4}|\d{2})(?!\d)/g,
   /(?<!\d)(?<day>\d{1,2})(?<sign>[/-])(?<month>\d{1,2})\k<sign>(?<year>\d{4}|\d{2})(?!\d)/g,
   // The same with the month first, as in the United States. Which of the two it is, the model has to say.
@@ -192,14 +195,14 @@ var datesIn = (quote) => WRITTEN.flatMap(
     return { year: Number(year) + (year.length === 2 ? 2e3 : 0), month: name === void 0 ? Number(month) : monthOf(name), day: day === void 0 ? null : Number(day) };
   })
 );
-var SLASHED = /(?<![\d/-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?![\d/-])/g;
+var SLASHED = /(?<!\d)(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d{2})(?!\d|\/\d)/g;
 function twoWays(date, quote, text) {
   const read2 = dateOf(date);
   if (read2 === void 0 || read2.day === null || read2.day > 12 || read2.day === read2.month) return "";
   const written = [...quote.matchAll(SLASHED)].filter(([, one, , other, year]) => [`${read2.day} ${read2.month}`, `${read2.month} ${read2.day}`].includes(`${Number(one)} ${Number(other)}`) && read2.year % 100 === Number(year) % 100);
   if (written.length === 0) return "";
   if (datesIn(quote.replace(SLASHED, " ")).some((one) => one.year === read2.year && one.month === read2.month && one.day === read2.day)) return "";
-  const others = [...text.matchAll(SLASHED)].map(([, one, , other]) => [Number(one), Number(other)]);
+  const others = [...text.matchAll(SLASHED)].filter(([, , sign]) => sign === written[0][2]).map(([, one, , other]) => [Number(one), Number(other)]);
   const dayFirst = others.some(([one, other]) => one > 12 && one <= 31 && other <= 12);
   const monthFirst = others.some(([one, other]) => other > 12 && other <= 31 && one <= 12);
   const [say, turned] = [shown(date, "date"), shown(`${read2.year}-${String(read2.day).padStart(2, "0")}-${String(read2.month).padStart(2, "0")}`, "date")];
@@ -271,6 +274,7 @@ var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3
 var NAMES = { "openai/gpt-6-luna": "GPT-6 Luna by OpenAI", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5 by Anthropic", "google/gemini-3.8-flash": "Gemini 3.8 Flash by Google" };
 var usable = () => process.env.TEAMMATES_MODEL?.trim() || KNOWN.find((model) => describeModelRoute(model).available);
 var readingModel = () => usable() ?? KNOWN[0];
+var BUSY = "The model is taking too many requests just now. Try again in a minute.";
 function whyFailed(error) {
   const said = [];
   const statuses = [];
@@ -284,9 +288,11 @@ function whyFailed(error) {
   };
   look(error, 0);
   const says = (words) => words.test(said.join("\n"));
-  if (statuses.includes(402) || says(/budget|quota|credit balance|insufficient (?:funds|credit)|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
+  const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
+  if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
+  if (spent || says(/quota|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
   if (statuses.includes(401) || statuses.includes(403) || says(/api key|no key|unauthori[sz]ed|authentication|no model is configured/i)) return "The model key is missing or was refused. Check it in Settings, then try again.";
-  if (statuses.includes(429) || says(/rate limit|too many requests/i)) return "The model is taking too many requests just now. Try again in a minute.";
+  if (statuses.includes(429)) return BUSY;
   if (says(/context length|context_length|context window|maximum context|(?:prompt|input) is too long/i)) return "It's too long for the model to read in one go. Split it into parts.";
   return "The model didn't answer.";
 }

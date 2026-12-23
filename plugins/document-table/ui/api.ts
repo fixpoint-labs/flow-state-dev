@@ -78,6 +78,15 @@ export interface Adding {
 }
 const NOTHING: Adding = { left: 0, of: 0, said: [] };
 
+let coming = 0;
+const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+/** `more` files on their way in, or fewer. This window alone holds them, whatever table it shows, so leaving it would drop them: it asks first. */
+const expecting = (more: number): void => {
+  coming += more;
+  if (coming > 0) window.addEventListener("beforeunload", ask);
+  else window.removeEventListener("beforeunload", ask);
+};
+
 /** Why a file didn't get in. The server says it in words beside the status. */
 const refusalOf = (error: unknown): string => {
   const said = (error as { body?: { error?: unknown; message?: unknown } } | null)?.body;
@@ -185,6 +194,7 @@ export function useTable(id: string) {
       if (files.length === 0) return;
       setProblem(undefined);
       setAdding((now) => ({ left: now.left + files.length, of: (now.left === 0 ? 0 : now.of) + files.length, said: now.left === 0 ? [] : now.said }));
+      expecting(files.length);
       const waiting = [...files];
       const names = new Set<string>();
       const one = async (file: File) => {
@@ -200,6 +210,7 @@ export function useTable(id: string) {
         } catch (error) {
           why = `wasn't added. ${refusalOf(error)}`;
         }
+        expecting(-1);
         setAdding((now) => ({ ...now, left: now.left - 1, said: why === undefined ? now.said : [...now.said, { name: file.name, why }] }));
         refresh();
       };
@@ -212,14 +223,6 @@ export function useTable(id: string) {
     },
     [client, id, readAll, refresh, send],
   );
-  const busy = adding.left > 0;
-  // Files on their way in are held by this page alone: leaving would drop them without a word.
-  useEffect(() => {
-    if (!busy) return undefined;
-    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [busy]);
   const hush = useCallback(() => setAdding((now) => ({ ...now, said: [] })), []);
 
   const change = useMemo(
