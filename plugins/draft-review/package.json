@@ -1,0 +1,11 @@
+{
+  "name": "draft-review",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Comment on a teammate's draft, send every comment at once, and see each one answered beside the change it caused.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
