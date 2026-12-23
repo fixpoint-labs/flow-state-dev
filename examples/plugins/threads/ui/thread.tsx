@@ -22,7 +22,7 @@ import {
   type ItemLine,
 } from "@flow-state-dev/react";
 import "./threads.css";
-import { readItem, splitQuote, useThreadAction, useThreads, withQuote, WORKER_FLOW, type Reply, type Thread } from "./api";
+import { readItem, useReply, useThreadAction, useThreads, withoutQuote, withQuote, WORKER_FLOW, type Reply, type Thread } from "./api";
 import { NotYet, ThreadsIcon } from "./parts";
 
 const TURNS = viewRef("workforce-roster", "sessionTurns");
@@ -79,19 +79,18 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
   const [problem, setProblem] = useState<string>();
 
   const renderers = useMemo(() => ({ ...page.renderers, suspension: Waiting }), [page.renderers]);
-  const drawn = useMemo(() => {
-    let quote: string | undefined;
-    const lines = conversationLines(feed?.items ?? [], turns as never, { renderers }).map((line): ItemLine => {
-      if (line.kind !== "user") return line;
-      const part = line.item.content.find((each) => each.type === "output_text") as { text: string } | undefined;
-      const split = part === undefined ? undefined : splitQuote(part.text);
-      if (split === undefined) return line;
-      quote ??= split.quote;
-      return { ...line, item: { ...line.item, content: line.item.content.map((each) => (each === (part as unknown) ? { ...each, text: split.message } : each)) } as typeof line.item };
-    });
-    return { lines, quote };
-  }, [feed?.items, turns, renderers]);
-  const quote = drawn.quote ?? reply?.text;
+  const lines = useMemo(
+    () =>
+      conversationLines(feed?.items ?? [], turns as never, { renderers }).map((line): ItemLine =>
+        line.kind === "user" ? { ...line, item: { ...line.item, content: line.item.content.map((part) => (part.type === "output_text" ? { ...part, text: withoutQuote(part.text) } : part)) } } : line,
+      ),
+    [feed?.items, turns, renderers],
+  );
+  const kept = useReply(replyId, thread !== undefined);
+  const quote = reply?.text ?? kept ?? undefined;
+  const first = lines.length === 0;
+  // Until its messages are read, a thread can't tell whether its next one is the first, which carries the reply.
+  const ready = thread === undefined || (feed?.items !== undefined && (!first || quote !== undefined));
 
   // The first message's answer can start before this sheet follows the session it went to.
   const early = useRef<{ sessionId: string; response: Response } | undefined>(undefined);
@@ -102,20 +101,24 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
   }, [feed]);
 
   const send = () =>
+    ready &&
     void draft.submit(async (message) => {
       setProblem(undefined);
       let to = thread;
       if (to === undefined) {
-        const made = await flow.createSession({ state: { workerId: reply!.workerId } });
-        // Recorded before anything is sent, so the first turn is briefed. Another window may have won.
-        to = await open({ replyId, workerId: reply!.workerId, mainId: reply!.sessionId, sessionId: made.id, title: message.split("\n")[0]! });
-        if (to.sessionId !== made.id) await client.sessions.delete(made.id).catch(() => undefined);
+        const { text, sessionId: mainId, workerId } = reply!;
+        const made = await flow.createSession({ state: { workerId } });
+        try {
+          // Recorded before anything is sent, so the first turn is briefed. Another window may have won.
+          to = await open({ replyId, workerId, mainId, sessionId: made.id, title: message.split("\n")[0]!, reply: text });
+        } finally {
+          if (to?.sessionId !== made.id) await client.sessions.delete(made.id).catch(() => undefined);
+        }
       } else if (to.closedAt !== null) {
-        to = await open(to);
+        to = await open({ ...to, reply: quote ?? "" });
       }
       refresh();
-      const first = drawn.lines.length === 0 && reply !== undefined;
-      const response = await flow.send("respond", { message: first ? withQuote(reply.text, message) : message }, { sessionId: to.sessionId, stream: true });
+      const response = await flow.send("respond", { message: first && quote !== undefined ? withQuote(quote, message) : message }, { sessionId: to.sessionId, stream: true });
       if (!response.ok) throw new Error(`The message was refused (${response.status}).`);
       if (feed?.sessionId === to.sessionId) feed.followResponse(response);
       else early.current = { sessionId: to.sessionId, response };
@@ -149,7 +152,7 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
             Show earlier messages
           </button>
         ) : quote === undefined ? null : (
-          <details className="threads-quote" open={drawn.lines.length === 0}>
+          <details className="threads-quote" open={first}>
             <summary>About this reply</summary>
             <blockquote>
               <ItemsRenderer lines={[quoted(quote)]} />
@@ -157,8 +160,13 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
           </details>
         )}
         <div className="threads-lines">
-          <ItemsRenderer lines={drawn.lines} toolGroupRenderer={Steps} />
-          {running.length > 0 && drawn.lines.at(-1)?.kind !== "assistant" ? (
+          {ready || feed?.error ? null : (
+            <p className="threads-note" role="status">
+              Loading this thread…
+            </p>
+          )}
+          <ItemsRenderer lines={lines} toolGroupRenderer={Steps} />
+          {running.length > 0 && lines.at(-1)?.kind !== "assistant" ? (
             <p className="threads-answering" role="status">
               Answering…
             </p>
@@ -206,7 +214,7 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
                 Stop
               </button>
             ) : null}
-            <button type="button" data-primary disabled={!draft.canSend || draft.sending} onClick={send}>
+            <button type="button" data-primary disabled={!ready || !draft.canSend || draft.sending} onClick={send}>
               Send
             </button>
           </div>

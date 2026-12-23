@@ -77,7 +77,11 @@ async function boot() {
     resolvePrincipal: () => ({ userId: "alice", orgId: "test-org" }),
   });
   cleanups.push(() => (flowState as unknown as { dispose?: () => Promise<void> }).dispose?.());
-  const fetcher = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+  const inProcess = createInProcessFetch(flowState as never) as unknown as typeof fetch;
+  /** While set, a message to the teammate is refused, as by a server that is going away. */
+  const down = { now: false };
+  const fetcher: typeof fetch = async (input, init) =>
+    down.now && init?.method === "POST" && String(input).includes("respond") ? new Response("{}", { status: 503 }) : inProcess(input, init);
 
   /** Two replies of Chief of Staff's, one of Plugin Manager's, the tab and the sheet, as Teammates places them. */
   function Page() {
@@ -108,7 +112,7 @@ async function boot() {
     );
   }
   render(<Page />);
-  return { sent };
+  return { sent, down };
 }
 
 it("takes one reply into a thread, sends it along, and finds the thread again from the reply and the tab", async () => {
@@ -143,4 +147,27 @@ it("takes one reply into a thread, sends it along, and finds the thread again fr
   fireEvent.click(sheet.getByRole("button", { name: "Close thread" }));
   await tab.findByText("Closed · 1", {}, { timeout: 4_000 });
   expect(reply("older").getByRole("button").textContent).toBe("Open thread");
+}, 20_000);
+
+it("keeps the reply when the first message is refused, however the thread is opened again", async () => {
+  const { sent, down } = await boot();
+  const reply = within(screen.getByRole("region", { name: "older" }));
+  const type = async (message: string) => {
+    const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+    fireEvent.change(box, { target: { value: message } });
+    fireEvent.keyDown(box, { key: "Enter" });
+  };
+
+  down.now = true;
+  fireEvent.click(await reply.findByRole("button", { name: "Start thread" }));
+  await type("Why not two plans?");
+  await screen.findByRole("alert", {}, { timeout: 4_000 });
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+  down.now = false;
+  fireEvent.click(await reply.findByRole("button", { name: "Open thread" }, { timeout: 4_000 }));
+  expect(await within(await screen.findByRole("dialog")).findByText(/keep one plan/, {}, { timeout: 4_000 })).toBeTruthy();
+  await type("Why not two plans?");
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
+  expect(sent[0]).toContain("> Price: keep one plan.\n\nWhy not two plans?");
 }, 20_000);

@@ -19,10 +19,13 @@ export const threadSchema = z.object({
 });
 export type Thread = z.infer<typeof threadSchema>;
 
-/** What `open` takes: a thread, before the list dates it. */
-export const openSchema = threadSchema.omit({ createdAt: true, closedAt: true });
+/** As it is kept: with the reply's words, which its first message quotes. They are read on their own, since the list is read often. */
+const keptSchema = threadSchema.extend({ reply: z.string() });
 
-const stateSchema = z.object({ threads: z.array(threadSchema) });
+/** What `open` takes: a thread, before the list dates it. */
+export const openSchema = keptSchema.omit({ createdAt: true, closedAt: true });
+
+const stateSchema = z.object({ threads: z.array(keptSchema) });
 type State = z.infer<typeof stateSchema>;
 
 /** Declared by every block and mixin that touches the list. */
@@ -32,16 +35,21 @@ export const threadResources = {
 
 const listOf = (ctx: BlockContext) => (ctx.resources as unknown as { threadsPlugin: UpdateStateRunner<State> & { readonly state: State } }).threadsPlugin;
 
+const listed = ({ reply: _reply, ...thread }: z.infer<typeof keptSchema>): Thread => thread;
+
 /** The user's threads, oldest first. */
-export const readThreads = (ctx: BlockContext): Thread[] => listOf(ctx).state.threads;
+export const readThreads = (ctx: BlockContext): Thread[] => listOf(ctx).state.threads.map(listed);
+
+/** The words of the reply a thread is about; `null` when it has no thread. */
+export const readReply = (ctx: BlockContext, replyId: string): string | null => listOf(ctx).state.threads.find((thread) => thread.replyId === replyId)?.reply ?? null;
 
 /** The reply's thread, opened: a new entry, or the one it has, whose session stays whatever `input` names. */
 export async function openThread(ctx: BlockContext, input: z.infer<typeof openSchema>): Promise<Thread> {
   const now = Date.now();
   const opened = await updateStateWith(listOf(ctx), ({ threads }) => {
     const had = threads.find((thread) => thread.replyId === input.replyId);
-    const thread: Thread = had === undefined ? { ...input, createdAt: now, closedAt: null } : { ...had, closedAt: null };
-    return { state: { threads: had === undefined ? [...threads, thread] : threads.map((each) => (each === had ? thread : each)) }, result: thread };
+    const thread = had === undefined ? { ...input, createdAt: now, closedAt: null } : { ...had, closedAt: null };
+    return { state: { threads: had === undefined ? [...threads, thread] : threads.map((each) => (each === had ? thread : each)) }, result: listed(thread) };
   });
   return opened!;
 }
@@ -52,8 +60,8 @@ export async function closeThread(ctx: BlockContext, replyId: string): Promise<T
   const closed = await updateStateWith(listOf(ctx), ({ threads }) => {
     const had = threads.find((thread) => thread.replyId === replyId);
     if (had === undefined) return { state: { threads }, result: null };
-    const thread: Thread = { ...had, closedAt: had.closedAt ?? now };
-    return { state: { threads: threads.map((each) => (each === had ? thread : each)) }, result: thread };
+    const thread = { ...had, closedAt: had.closedAt ?? now };
+    return { state: { threads: threads.map((each) => (each === had ? thread : each)) }, result: listed(thread) };
   });
   return closed ?? null;
 }

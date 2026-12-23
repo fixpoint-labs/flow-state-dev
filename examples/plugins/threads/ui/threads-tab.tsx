@@ -10,7 +10,7 @@ type Props = { workerId: string; SheetItem: ComponentType<{ sheet: string; item:
 
 const TURNS = viewRef("workforce-roster", "sessionTurns");
 
-/** What an open thread is doing now: answering, or waiting on the user. */
+/** What a thread is doing now: answering, or waiting on the user. */
 function State({ sessionId }: { sessionId: string }) {
   const turns = (useView(TURNS, { sessionId } as never).value ?? []) as readonly { status: string }[];
   if (turns.some((turn) => turn.status === "suspended")) return <span className="threads-state" data-state="waiting">Needs you</span>;
@@ -39,7 +39,7 @@ export default function ThreadsTab({ workerId, SheetItem }: Props) {
             <span className="threads-title">{thread.title}</span>
             <span className="threads-meta">
               <time dateTime={new Date(thread.createdAt).toISOString()}>{startedOn(thread.createdAt)}</time>
-              {thread.closedAt === null ? <State sessionId={thread.sessionId} /> : null}
+              <State sessionId={thread.sessionId} />
             </span>
           </SheetItem>
         </li>

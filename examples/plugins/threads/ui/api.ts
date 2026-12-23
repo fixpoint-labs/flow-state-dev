@@ -28,6 +28,7 @@ export const readItem = (item: string): { replyId: string; reply?: Reply } => {
 };
 
 const LIST = viewRef("threads", "list");
+const REPLY = viewRef("threads", "reply");
 
 /** The user's threads, live: one read, however many ask. */
 export function useThreads() {
@@ -35,10 +36,13 @@ export function useThreads() {
   return { threads: value as readonly Thread[] | undefined, stale, refresh };
 }
 
+/** The words of the reply a thread is about. They never change. */
+export const useReply = (replyId: string, enabled: boolean) => useView(REPLY, { replyId } as never, { enabled, pollIntervalMs: null }).value as string | null | undefined;
+
 /** Run one of the list's actions. Rejects with why it was refused. */
 export function useThreadAction(action: "open" | "close") {
   const { execute } = useAction({ flowKind: "threads", action, result: true });
-  return async (input: Partial<Thread>): Promise<Thread> => {
+  return async (input: Partial<Thread> & { reply?: string }): Promise<Thread> => {
     const result = await execute(input, `threads-${crypto.randomUUID()}`);
     if (result.status !== "completed") throw new Error(result.error?.message ?? `The thread list answered ${result.status}.`);
     return result.output as Thread;
@@ -50,11 +54,10 @@ const ABOUT = "About this reply of yours:";
 /** A thread's first message: the whole reply as a quote, then what the user wrote. */
 export const withQuote = (reply: string, message: string) => `${ABOUT}\n\n${reply.split("\n").map((line) => `> ${line}`).join("\n")}\n\n${message}`;
 
-/** A message {@link withQuote} wrote, taken apart; `undefined` for any other. */
-export function splitQuote(text: string): { quote: string; message: string } | undefined {
-  if (!text.startsWith(`${ABOUT}\n\n> `)) return undefined;
+/** What the user wrote, without the quote {@link withQuote} put before it. */
+export function withoutQuote(text: string): string {
+  if (!text.startsWith(`${ABOUT}\n\n> `)) return text;
   const lines = text.slice(ABOUT.length + 2).split("\n");
   const end = lines.findIndex((line) => !line.startsWith("> "));
-  if (end === -1) return undefined;
-  return { quote: lines.slice(0, end).map((line) => line.slice(2)).join("\n"), message: lines.slice(end + 1).join("\n") };
+  return lines.slice(end + 1).join("\n");
 }

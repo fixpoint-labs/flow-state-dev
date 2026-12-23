@@ -121,7 +121,7 @@ describe("examples/plugins/threads: the thread list", () => {
   it("keeps one thread per reply: the first session recorded wins, and closing keeps the entry", async () => {
     const { as } = await host();
     const alice = as("alice");
-    const entry = { replyId: "r1", workerId: LEAD, mainId: "main", title: "Why a week?" };
+    const entry = { replyId: "r1", workerId: LEAD, mainId: "main", title: "Why a week?", reply: "Move it a week." };
 
     const [one, two] = await Promise.all([act(alice, "open", { ...entry, sessionId: "s1" }), act(alice, "open", { ...entry, sessionId: "s2" })]);
     expect(one!.sessionId).toBe(two!.sessionId);
@@ -138,8 +138,11 @@ describe("examples/plugins/threads: the thread list", () => {
   it("answers another user as if the thread, the reply and the list never existed", async () => {
     const { as } = await host();
     const [alice, bob] = [as("alice"), as("bob")];
-    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: "main", sessionId: "s1", title: "Private words" });
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: "main", sessionId: "s1", title: "Private words", reply: "Private reply" });
 
+    const reply = async (client: Client) => (await client.view(viewRef("threads", "reply"), { replyId: "r1" } as never)).value;
+    expect(await reply(alice)).toBe("Private reply");
+    expect(await reply(bob)).toBeNull();
     expect(await listed(bob)).toEqual([]);
     expect(await act(bob, "close", { replyId: "r1" })).toEqual(await act(bob, "close", { replyId: "never" }));
     expect((await listed(alice))[0]!.closedAt).toBeNull();
@@ -151,9 +154,9 @@ describe("examples/plugins/threads: the briefs", () => {
     const { as, seen } = await host();
     const alice = as("alice");
     const [main, thread, plain, elsewhere, another] = [await conversation(alice), await conversation(alice), await conversation(alice), await conversation(alice), await conversation(alice)];
-    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Pricing" });
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Pricing", reply: "Two ideas." });
     // `elsewhere` has a thread too, so it takes work from its own and from no other.
-    await act(alice, "open", { replyId: "r2", workerId: LEAD, mainId: elsewhere, sessionId: another, title: "Dates" });
+    await act(alice, "open", { replyId: "r2", workerId: LEAD, mainId: elsewhere, sessionId: another, title: "Dates", reply: "Two dates." });
 
     await say(alice, main, "an ordinary line");
     expect((await turnWith(seen, "an ordinary line")).brief).toBeNull();

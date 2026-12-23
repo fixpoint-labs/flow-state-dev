@@ -298,6 +298,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
         itemsOf(bob, thread),
         bob.view(sessionTurnsViewRef(), { sessionId: thread }).then((answer) => answer.value),
         bob.flow("threads").send("close", { replyId: reply }, { sessionId: `goal-${randomUUID()}` }).then((request) => request.result()).then(({ status, output }) => ({ status, output })),
+        bob.view(viewRef("threads", "reply"), { replyId: reply } as never).then((answer) => answer.value),
         bob.view(list, {} as never).then((answer) => answer.value),
       ]);
       return answers.map((answer) => (answer.status === "fulfilled" ? JSON.stringify(answer.value) : `refused ${(answer.reason as { status?: number }).status}: ${(answer.reason as Error).message}`).replaceAll(thread, "<thread>").replaceAll(reply, "<reply>"));
