@@ -4,16 +4,16 @@
  * `sample`, `new`, `book.<id>`, `edit.<id>` or `run.<id>`. The page keeps it in the address.
  */
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf } from "./api";
+import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
 import { Book, reached } from "./book";
 import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, writingFrom, writingOf } from "./editor";
 import { Notes } from "./notes";
-import { needsYou, type Run, type Runbook, tookAll } from "./rules";
+import { type Run, type Runbook, currentOf, tookAll } from "./rules";
 import { RunScreen } from "./run";
 import { sampleOf } from "./sample";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, day, long, standing } from "./words";
+import { count, day, long, oldestFirst, standing } from "./words";
 import "./runbooks.css";
 
 export type Open = (item?: string) => void;
@@ -25,23 +25,29 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
   const [saved, setSaved] = useState<Runbook>();
   const title = useRef<HTMLHeadingElement>(null);
   const shown = useRef(item);
+  const root = useRef<HTMLDivElement>(null);
   // Another screen starts at its top. The keyboard goes to its title when the button that opened it is gone.
   useEffect(() => {
     if (shown.current === item) return;
     shown.current = item;
     refresh();
     title.current?.scrollIntoView({ block: "center" });
-    if (document.activeElement === document.body) title.current?.focus({ preventScroll: true });
+    // Teammates puts the keyboard on the whole page when its item changes. What there is to do is one step further in.
+    const timer = setTimeout(() => {
+      const on = document.activeElement;
+      if (on === document.body || (on !== root.current && on?.contains(root.current))) (root.current?.querySelector<HTMLElement>("[data-first]") ?? title.current)?.focus({ preventScroll: true });
+    }, 50);
+    return () => clearTimeout(timer);
   }, [item, refresh]);
 
-  const root = (children: ReactNode) => (
-    <div className="rb-root">
+  const screen = (children: ReactNode) => (
+    <div className="rb-root" ref={root}>
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your runbooks didn’t load." : "Teammates isn’t answering, so this may be out of date."}</Problem>}
       {children}
     </div>
   );
   const page = (name: string, back: string | undefined, backTo: string, children: ReactNode) =>
-    root(
+    screen(
       <>
         <header className="rb-head">
           <Button look="quiet" onClick={() => onOpen(back)}>
@@ -55,7 +61,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
       </>,
     );
 
-  if (value === undefined) return root(failed === undefined ? <Loading /> : null);
+  if (value === undefined) return screen(failed === undefined ? <Loading /> : null);
   const [on = "", id = ""] = item.split(".", 2);
   const done = (runbook: Runbook) => {
     setSaved(runbook);
@@ -67,7 +73,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
   };
   const gone = (what: string) => page("Runbooks", undefined, "Runbooks", <p className="rb-aside">This {what} is no longer kept.</p>);
 
-  if (on === "sample") return root(<Sample onClose={() => onOpen()} />);
+  if (on === "sample") return screen(<Sample onClose={() => onOpen()} />);
   if (on === "notes") return page("Start from notes", undefined, "Runbooks", <Notes hands={hands} replaces={keptWriting("new")?.name} onDraft={(draft) => draftTo(draft, hands)} onBlank={() => onOpen("new")} />);
   if (on === "new") return page("New runbook", undefined, "Runbooks", <Write key="new" of={undefined} hands={hands} runs={[]} onSaved={done} onCancel={() => onOpen()} />);
   if (on === "run") {
@@ -75,14 +81,14 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     const book = run === undefined ? undefined : value.runbooks.find((one) => one.id === run.runbook);
     return page(run === undefined ? "Run" : `${run.runbookName} ${run.name}`, book === undefined ? undefined : `book.${book.id}`, book?.name ?? "Runbooks", <StoredRun key={id} id={id} runs={value.runs} links={links} />);
   }
-  if (on === "book" || on === "edit") {
+  if (on === "book" || on === "edit" || on === "start") {
     const read = value.runbooks.find((one) => one.id === id);
     // Just saved here, and maybe not read back yet.
     const book = saved?.id === id && saved.version > (read?.version ?? 0) ? saved : read;
     if (book === undefined) return gone("runbook");
     const runs = value.runs.filter((run) => run.runbook === id);
     if (on === "edit") return page("Edit the runbook", `book.${id}`, book.name, <Write key={id} of={book} hands={hands} runs={runs} onSaved={done} onCancel={() => onOpen(`book.${id}`)} />);
-    return page(book.name, undefined, "Runbooks", <Book key={id} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
+    return page(book.name, undefined, "Runbooks", <Book key={item} starting={on === "start"} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
   }
 
   const kept = keptWriting("new");
@@ -102,7 +108,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     </div>
   );
   if (value.runbooks.length === 0 && value.runs.length === 0) {
-    return root(
+    return screen(
       <>
         {unsaved}
         <Welcome
@@ -119,12 +125,12 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
             </>
           }
         >
-          Write a process down once: a release, a new client, month end. You and your teammates each do your steps, in order. It waits for your approval, and every run is on record.
+          Write a process down once: a release, a new client, month end. You and your teammates each do your steps, in order. It waits for your approval, and you can compare each run with the last.
         </Welcome>
       </>,
     );
   }
-  return root(
+  return screen(
     <>
       {unsaved}
       <Shelves shelf={value} now={now} onOpen={onOpen} />
@@ -143,24 +149,30 @@ function Write({ of, ...rest }: { of: Runbook | undefined; hands: readonly Hand[
   const [first] = useState(() => {
     const kept = keptWriting(of?.id ?? "new");
     if (of === undefined) return kept ?? blankWriting();
-    return kept?.seen === of.version ? kept : writingOf(of);
+    return kept ?? writingOf(of);
   });
-  return <Editor first={first} {...rest} />;
+  return (
+    <>
+      {of !== undefined && first.seen !== of.version ? <Problem>This runbook was changed in another window after you began, so this can’t be saved. Copy what you need, discard it, then edit again.</Problem> : null}
+      <Editor first={first} {...rest} />
+    </>
+  );
 }
 
 function StoredRun({ id, runs, links }: { id: string; runs: readonly Run[]; links: Links }) {
   const { held, failed, refresh } = useRunOf(id);
   if (held === undefined) return failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This run didn’t load.</Problem>;
   if (held === null) return <p className="rb-aside">This run is no longer kept.</p>;
-  return <RunScreen held={held} last={before(runs, held.run)} links={links} />;
+  return <RunScreen held={held} last={before(runs, held.run)} others={runs.filter((run) => run.runbook === held.run.runbook && run.id !== id)} links={links} />;
 }
 const before = (runs: readonly Run[], run: Run): Run | undefined => runs.filter((one) => one.runbook === run.runbook && one.id !== run.id && one.startedAt < run.startedAt && one.ended?.how === "done").sort((a, b) => b.startedAt - a.startedAt)[0];
 
 /** Runs that wait for the user, then the others under way, then every runbook. */
 function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Open }) {
-  const open = shelf.runs.filter((run) => run.ended === null);
-  const yours = open.filter((run) => needsYou(run, now));
-  const others = open.filter((run) => !needsYou(run, now));
+  const isYours = useYours(shelf, now);
+  const open = oldestFirst(shelf.runs);
+  const yours = open.filter(isYours);
+  const others = open.filter((run) => !isYours(run));
   const list = (name: string, runs: readonly Run[], mark: boolean) =>
     runs.length === 0 ? null : (
       <section className="rb-section">
@@ -173,7 +185,7 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
                   {run.runbookName} <span>{run.name}</span>
                 </strong>
                 <small>
-                  {standing(run, now)}: {run.steps[reached(run)]?.title}
+                  {standing(run, now)}: {run.steps[reached(run)]?.title}. Open for {long(now - run.entries[currentOf(run)]!.openedAt!)}.
                 </small>
                 <Progress run={run} />
               </button>
@@ -196,6 +208,9 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
                 <th scope="col">Steps</th>
                 <th scope="col">Last finished</th>
                 <th scope="col">It took</th>
+                <th scope="col">
+                  <span className="rb-hidden">Start</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -212,6 +227,11 @@ function Shelves({ shelf, now, onOpen }: { shelf: Shelf; now: number; onOpen: Op
                     <td>{book.steps.length}</td>
                     <td>{last === undefined ? <span className="rb-none">never</span> : day(last.ended!.at)}</td>
                     <td>{last === undefined ? "" : long(tookAll(last, now).all)}</td>
+                    <td>
+                      <Button aria-label={`Start a run of ${book.name}`} onClick={() => onOpen(`start.${book.id}`)}>
+                        Start
+                      </Button>
+                    </td>
                   </tr>
                 );
               })}
@@ -254,9 +274,9 @@ function Sample({ onClose }: { onClose: () => void }) {
       {place === "book" ? (
         <Book sample unsaved={false} runbook={made.runbook} runs={runs} now={now} onEdit={() => {}} onRemoved={() => {}} onRun={(id) => setPlace(id === held.run.id ? "run" : id)} />
       ) : past !== undefined && past.id !== held.run.id ? (
-        <RunScreen key={past.id} held={{ run: past, busy: false, problem: undefined, fixed: true, act: async () => false }} last={undefined} links={{}} />
+        <RunScreen key={past.id} held={{ run: past, busy: false, problem: undefined, fixed: true, act: async () => false }} last={undefined} others={[]} links={{}} />
       ) : (
-        <RunScreen held={held} last={before(runs, held.run)} links={{}} />
+        <RunScreen held={held} last={before(runs, held.run)} others={made.runs.slice(1)} links={{}} />
       )}
     </>
   );

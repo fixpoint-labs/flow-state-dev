@@ -49,6 +49,7 @@ export interface Result {
 }
 /** One time a step was handed to its teammate. */
 export interface Attempt {
+  readonly at: number;
   /** What the user said when they sent the last one back. */
   readonly note: string;
   /** The conversation its task is filed in. */
@@ -59,7 +60,7 @@ export interface Attempt {
   /** The finished task this one goes on from. */
   readonly after: string | null;
   /** Why it couldn't be filed. */
-  readonly trouble: string;
+  readonly trouble: { readonly why: string; readonly at: number } | null;
   readonly result: Result | null;
   readonly check: Check | null;
 }
@@ -74,9 +75,13 @@ export interface Entry {
   readonly step: string;
   readonly openedAt: number | null;
   readonly attempts: readonly Attempt[];
-  /** The user took a teammate's step over. */
-  readonly mine: boolean;
+  /** When the user took a teammate's step over. */
+  readonly mine: number | null;
+  /** How long it waited for the user before: until they gave it back, or had it started again. */
+  readonly held: number;
   readonly done: Done | null;
+  /** Each time it was done before and opened again. */
+  readonly before: readonly Done[];
   /** The user's note for next time. */
   readonly lesson: string;
 }
@@ -128,8 +133,12 @@ const filled = (text: string, values: Readonly<Record<string, string>>): string 
 
 // --- Runs ------------------------------------------------------------------------------------
 
-const attempt = (note = "", from?: Attempt): Attempt => ({ note, sessionId: from?.sessionId ?? "", claim: null, taskId: null, after: from?.taskId ?? null, trouble: "", result: null, check: null });
-const isMine = (step: Step, entry: Entry): boolean => step.owner === null || entry.mine;
+/** One more hand-over. `after`: the finished task it goes on from, which is in the same conversation. */
+const attempt = (at: number, note = "", after: string | null = null, sessionId = ""): Attempt => ({ at, note, sessionId, claim: null, taskId: null, after, trouble: null, result: null, check: null });
+/** The attempts the user sent back, each with the note that followed it. */
+export const sentBack = (entry: Entry): readonly { readonly result: string; readonly note: string }[] =>
+  entry.attempts.flatMap((one, i) => (one.result?.how === "completed" && entry.attempts[i + 1]?.after != null ? [{ result: one.result.text, note: entry.attempts[i + 1]!.note }] : []));
+const isMine = (step: Step, entry: Entry): boolean => step.owner === null || entry.mine !== null;
 
 /** Open the first step that isn't done, or end the run. */
 function moveOn(run: Run, now: number): Run {
@@ -137,7 +146,7 @@ function moveOn(run: Run, now: number): Run {
   if (at === -1) return { ...run, ended: { at: now, how: "done", why: "" } };
   const entry = run.entries[at]!;
   if (entry.openedAt !== null) return run;
-  return withEntry(run, at, { ...entry, openedAt: now, attempts: run.steps[at]!.owner === null ? [] : [attempt()] });
+  return withEntry(run, at, { ...entry, openedAt: now, attempts: run.steps[at]!.owner === null ? [] : [attempt(now)] });
 }
 const withEntry = (run: Run, at: number, entry: Entry): Run => ({ ...run, entries: run.entries.map((one, i) => (i === at ? entry : one)) });
 const withAttempt = (run: Run, at: number, last: Attempt): Run => {
@@ -156,7 +165,7 @@ export function begin(runbook: Runbook, start: { id: string; name: string; value
   const name = fits(oneLine(start.name), LONGEST.name, "The name");
   if (name === "") throw new Refused("Give this run a name.");
   const steps = runbook.steps.map((step) => ({ ...step, title: filled(step.title, values), how: filled(step.how, values), proof: filled(step.proof, values) }));
-  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: false, done: null, lesson: "" }));
+  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "" }));
   return moveOn({ id: start.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, ended: null, version: 1 }, now);
 }
 
@@ -169,6 +178,7 @@ export type RunEdit =
   | { readonly do: "back"; readonly at: number; readonly turn: number; readonly note: string }
   | { readonly do: "again"; readonly at: number; readonly turn: number }
   | { readonly do: "takeOver"; readonly at: number }
+  | { readonly do: "giveBack"; readonly at: number }
   | { readonly do: "submit"; readonly at: number; readonly evidence: string }
   | { readonly do: "reopen"; readonly at: number }
   | { readonly do: "lesson"; readonly at: number; readonly text: string }
@@ -185,7 +195,7 @@ export const currentOf = (run: Run): number => (run.ended !== null ? -1 : run.en
 export function canReopen(run: Run, at: number): boolean {
   if (run.entries[at]?.done == null || run.ended?.how === "stopped") return false;
   const next = run.entries[at + 1];
-  return next === undefined || (next.done === null && !next.mine && next.attempts.every((one) => one.claim === null && one.taskId === null && one.trouble === ""));
+  return next === undefined || (next.done === null && next.mine === null && next.held === 0 && next.attempts.every((one) => one.claim === null && one.taskId === null && one.trouble === null));
 }
 
 /** `run` after `edit`. Throws `Refused` when the edit isn't allowed; answers the same run when it comes too late to matter. */
@@ -203,7 +213,8 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
   if (edit.do === "reopen") {
     if (!canReopen(run, edit.at)) throw new Refused("The run has moved on, so this step can’t be opened again.");
     const next = run.entries[edit.at + 1];
-    const opened = withEntry({ ...run, ended: null }, edit.at, { ...run.entries[edit.at]!, done: null });
+    const entry = run.entries[edit.at]!;
+    const opened = withEntry({ ...run, ended: null }, edit.at, { ...entry, done: null, before: [...entry.before, entry.done!] });
     return next === undefined ? opened : withEntry(opened, edit.at + 1, { ...next, openedAt: null, attempts: [] });
   }
   if (run.ended !== null) {
@@ -222,25 +233,27 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
   switch (edit.do) {
     // A window or the server speaking of a step that has moved on changes nothing.
     case "claim": {
-      if (late || entry.mine || last === undefined || last.taskId !== null || last.trouble !== "") return run;
+      if (late || entry.mine !== null || last === undefined || last.taskId !== null || last.trouble !== null) return run;
       if (last.claim !== null && last.claim.by !== edit.by && now - last.claim.at < CLAIM_MS) return run;
       // The first window's conversation stays, so the next one finds a task that was already filed there.
       return withAttempt(run, at, { ...last, sessionId: last.sessionId === "" ? edit.sessionId : last.sessionId, claim: { by: edit.by, at: now } });
     }
     case "filed":
-      return late || last === undefined || last.taskId !== null ? run : withAttempt(run, at, { ...last, taskId: edit.taskId, trouble: "" });
+      return late || last === undefined || last.taskId !== null ? run : withAttempt(run, at, { ...last, taskId: edit.taskId, trouble: null });
     case "trouble":
-      return late || last === undefined || last.taskId !== null || last.claim?.by !== edit.by ? run : withAttempt(run, at, { ...last, claim: null, trouble: edit.why.slice(0, LONGEST.note) || "It couldn’t be started." });
+      return late || last === undefined || last.taskId !== null || last.claim?.by !== edit.by ? run : withAttempt(run, at, { ...last, claim: null, trouble: { why: edit.why.slice(0, LONGEST.note) || "It couldn’t be started.", at: now } });
     case "heard": {
       // Only the task this step filed can speak for it, and only in the conversation it was filed in.
       if (late || last === undefined || last.sessionId !== edit.sessionId || (last.taskId !== null && last.taskId !== edit.taskId)) return run;
-      if (last.result !== null) return run;
-      return withAttempt(run, at, { ...last, taskId: edit.taskId, trouble: "", result: { ...edit.result, text: edit.result.text.slice(0, LONGEST.result) } });
+      // A failed task can be tried again from the task itself, and then has news once more.
+      if (last.result?.how === "completed") return run;
+      const { text } = edit.result;
+      return withAttempt(run, at, { ...last, taskId: edit.taskId, trouble: null, result: { ...edit.result, text: text.length > LONGEST.result ? `${text.slice(0, LONGEST.result)}\n\n(The result was longer. It is cut here.)` : text } });
     }
     case "checked": {
       if (late || last === undefined || last.result?.how !== "completed" || last.check !== null) return run;
       const said = withAttempt(run, at, { ...last, check: edit.check });
-      if (!edit.check.met || edit.check.failed || step.approval || entry.mine) return said;
+      if (!edit.check.met || edit.check.failed || step.approval || entry.mine !== null) return said;
       return moveOn(withEntry(said, at, { ...said.entries[at]!, done: { at: now, by: "check", evidence: "" } }), now);
     }
     default:
@@ -251,23 +264,28 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
   if (late) throw new Refused("This step has changed since. Look again before you decide.");
   switch (edit.do) {
     case "approve":
-      if (entry.mine || last?.result?.how !== "completed") throw new Refused("There is no result to approve yet.");
+      if (entry.mine !== null || last?.result?.how !== "completed") throw new Refused("There is no result to approve yet.");
       return finish("you");
     case "back": {
-      if (entry.mine || last?.result?.how !== "completed") throw new Refused("There is no result to send back yet.");
+      if (entry.mine !== null || last?.result?.how !== "completed") throw new Refused("There is no result to send back yet.");
       const note = fits(edit.note.trim(), LONGEST.note, "The note");
       if (note === "") throw new Refused("Say what to change.");
-      return withEntry(run, at, { ...entry, attempts: [...entry.attempts, attempt(note, last)] });
+      return withEntry(run, at, { ...entry, attempts: [...entry.attempts, attempt(now, note, last.taskId, last.sessionId)] });
     }
     case "again": {
-      if (entry.mine || last === undefined) throw new Refused("There is nothing to try again.");
-      if (last.trouble !== "") return withAttempt(run, at, { ...last, trouble: "", claim: null });
+      if (entry.mine !== null || last === undefined) throw new Refused("There is nothing to try again.");
+      // The same hand-over, so a task that was filed with only its answer lost is found again.
+      if (last.trouble !== null) return withEntry(run, at, { ...entry, held: entry.held + (now - last.trouble.at), attempts: [...entry.attempts.slice(0, -1), { ...last, trouble: null, claim: null }] });
       if (last.result === null || last.result.how === "completed") throw new Refused("There is nothing to try again.");
-      return withEntry(run, at, { ...entry, attempts: [...entry.attempts, attempt(last.note)] });
+      // Going on from a result that was sent back, it still does.
+      return withEntry(run, at, { ...entry, attempts: [...entry.attempts, attempt(now, last.note, last.after, last.after === null ? "" : last.sessionId)] });
     }
     case "takeOver":
-      if (step.owner === null || entry.mine) throw new Refused("This step is yours already.");
-      return withEntry(run, at, { ...entry, mine: true });
+      if (step.owner === null || entry.mine !== null) throw new Refused("This step is yours already.");
+      return withEntry(run, at, { ...entry, mine: now });
+    case "giveBack":
+      if (entry.mine === null) throw new Refused(`This step is ${step.owner === null ? "yours" : `${step.ownerName}’s already`}.`);
+      return withEntry(run, at, { ...entry, mine: null, held: entry.held + (now - entry.mine), attempts: [...entry.attempts, attempt(now)] });
     case "submit": {
       if (!isMine(step, entry)) throw new Refused(`This step is ${step.ownerName}’s. Choose “Do it myself” first.`);
       const evidence = fits(edit.evidence.trim(), LONGEST.evidence, "The proof");
@@ -287,7 +305,7 @@ export function phaseOf(run: Run, at: number, now: number): Phase {
   if (isMine(run.steps[at]!, entry)) return "yours";
   const last = entry.attempts.at(-1);
   if (last === undefined) return "starting";
-  if (last.trouble !== "") return "stuck";
+  if (last.trouble !== null) return "stuck";
   if (last.taskId === null) return "starting";
   if (last.result === null) return "working";
   if (last.result.how !== "completed") return "failed";
@@ -299,28 +317,41 @@ export const needsYou = (run: Run, now: number): boolean => run.ended === null &
 
 // --- What a result has to hold ---------------------------------------------------------------
 
+/** `text` without its layout: line breaks, list and heading marks, bold, code marks and the shape of quotes and dashes. Every letter, case and symbol of the words stays. */
 const plain = (text: string): string =>
   text
-    .replace(/[*_`#>|]/g, "")
+    .replace(/^\s*(#{1,6}\s|>|[-*•]\s|\d+[.)]\s|\|)|\|\s*$/gm, " ")
+    .replace(/\*\*|`/g, "")
     .replace(/[“”„]/g, '"')
     .replace(/[‘’]/g, "'")
     .replace(/[–—]/g, "-")
     .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+    .trim();
 /** `words` are really in `text`, give or take its layout. */
 export function holds(text: string, words: string): boolean {
   const looked = plain(words);
   return looked.length >= 3 && plain(text).includes(looked);
 }
+/** `words` are enough, and really there, to show something: whole words, and more than a stray one. A short result has to be quoted whole. */
+function shows(result: string, words: string): boolean {
+  const all = plain(result);
+  const looked = plain(words);
+  if (looked === "" || looked.length < Math.min(12, all.length)) return false;
+  return ` ${all} `.split(looked).some((before, i, parts) => i < parts.length - 1 && !/[\p{L}\p{N}]$/u.test(before) && !/^[\p{L}\p{N}]/u.test(parts[i + 1]!));
+}
 /** What the model said about `result`, kept only as far as the result bears it out. */
 export function ruled(result: string, said: { met: boolean; quote: string; missing: string }): Check {
   const quote = oneLine(said.quote.replace(/^\s*#+\s|\*\*/gm, "")).slice(0, 400);
-  const there = holds(result, quote);
+  const there = shows(result, quote);
   if (said.met && there) return { met: true, quote, missing: "", failed: false };
   const missing = said.met ? "The words that should show it aren’t in the result." : oneLine(said.missing).slice(0, 400) || "The result doesn’t show it.";
   return { met: false, quote: "", missing, failed: false };
 }
+/** The user approved a result whose proof wasn't found: what was missing. */
+export const overruled = (step: Step, entry: Entry): string | undefined => {
+  const check = entry.attempts.at(-1)?.check;
+  return entry.done?.by === "you" && !isMine(step, entry) && check != null && !check.met && !check.failed ? check.missing : undefined;
+};
 export const UNCHECKED: Check = { met: false, quote: "", missing: "", failed: true };
 
 // --- What a teammate is given ----------------------------------------------------------------
@@ -328,8 +359,8 @@ export const UNCHECKED: Check = { met: false, quote: "", missing: "", failed: tr
 /** The label a step's task carries, to find it again. */
 export const labelOf = (run: Run, at: number, turn: number): string => `runbooks:${run.id}:${run.steps[at]!.id}:${turn}`;
 
-/** The task for step `at`: the user's own words, and nothing a teammate wrote. */
-export function goalOf(run: Run, at: number): string {
+/** The task for step `at`: the user's own words, and nothing a teammate wrote. `lesson` is the user's note on it from an earlier run. */
+export function goalOf(run: Run, at: number, lesson = ""): string {
   const step = run.steps[at]!;
   const note = run.entries[at]!.attempts.at(-1)?.note ?? "";
   const parts = [
@@ -337,6 +368,7 @@ export function goalOf(run: Run, at: number): string {
     step.title,
     step.how,
     `It is done when this can be seen in your answer: ${step.proof}`,
+    lesson === "" ? "" : `After an earlier run the user noted for next time: ${lesson}`,
     note === "" ? "" : `The user read an earlier result and sent it back with this note: ${note}`,
     "Answer with the full result itself, not a report that you did it: the user reads it here and nowhere else. If you can’t do the step, or part of it, say which part and why. Never claim something you didn’t do.",
   ];
@@ -375,14 +407,16 @@ export function tookOf(run: Run, at: number, now: number): Took | undefined {
   if (entry?.openedAt == null) return undefined;
   const until = entry.done?.at ?? run.ended?.at ?? now;
   const all = Math.max(0, until - entry.openedAt);
-  const back = entry.attempts.filter((one) => one.note !== "" && one.after !== null).length;
+  const back = sentBack(entry).length;
   if (isMine(run.steps[at]!, entry) && entry.attempts.length === 0) return { all, you: all, back };
-  // A decision starts when a result lands, and ends with the next hand-over or the end of the step.
-  const you = entry.attempts.reduce((sum, one, i) => {
-    if (one.result === null) return sum;
-    const next = entry.attempts[i + 1];
-    return sum + Math.max(0, (next === undefined ? until : (next.claim?.at ?? until)) - one.result.at);
+  // A decision starts when a result or a fault lands, and ends with the next hand-over or the end of the step. A step taken over is the user's from then on.
+  const end = entry.mine ?? until;
+  const waited = entry.attempts.reduce((sum, one, i) => {
+    // Nobody waited for the user when the check moved the run on.
+    const from = entry.done?.by === "check" && i === entry.attempts.length - 1 ? undefined : (one.result?.at ?? one.trouble?.at);
+    return from === undefined ? sum : sum + Math.max(0, (entry.attempts[i + 1]?.at ?? end) - from);
   }, 0);
+  const you = waited + entry.held + (until - end);
   return { all, you: Math.min(all, you), back };
 }
 /** The same for a whole run. */
@@ -392,12 +426,12 @@ export function tookAll(run: Run, now: number): Took {
 }
 
 /** What earlier runs say about a step: the user's note for next time, and what was sent back. The newest run that has any. */
-export function learned(runs: readonly Run[], step: string): { from: string; lines: readonly string[] } | undefined {
+export function learned(runs: readonly Run[], step: string): { from: string; note: string; lines: readonly string[] } | undefined {
   for (const run of [...runs].sort((a, b) => b.startedAt - a.startedAt)) {
     const entry = run.entries.find((one) => one.step === step);
     if (entry === undefined) continue;
-    const lines = [...(entry.lesson === "" ? [] : [entry.lesson]), ...entry.attempts.filter((one) => one.note !== "" && one.after !== null).map((one) => `Sent back: ${one.note}`)];
-    if (lines.length > 0) return { from: run.name, lines };
+    const lines = [...(entry.lesson === "" ? [] : [entry.lesson]), ...sentBack(entry).map((one) => `Sent back: ${one.note}`)];
+    if (lines.length > 0) return { from: run.name, note: entry.lesson, lines };
   }
   return undefined;
 }
@@ -409,9 +443,10 @@ export const brief = (run: Run): Run => ({
   entries: run.entries.map((entry) => ({
     ...entry,
     done: entry.done === null ? null : { ...entry.done, evidence: "" },
-    attempts: entry.attempts.map((one) => ({ ...one, check: one.check === null ? null : { ...one.check, quote: "", missing: "" }, result: one.result === null ? null : { ...one.result, text: "" } })),
+    before: [],
+    attempts: entry.attempts.map((one) => ({ ...one, check: one.check === null ? null : { ...one.check, quote: "", missing: "" }, trouble: one.trouble === null ? null : { ...one.trouble, why: "" }, result: one.result === null ? null : { ...one.result, text: "" } })),
   })),
 });
 
 /** The finished runs to drop once there are more than are kept, oldest first. */
-export const outlived = (runs: readonly Run[]): readonly Run[] => runs.filter((run) => run.ended !== null).sort((a, b) => b.startedAt - a.startedAt).slice(MOST.finished);
+export const outlived = (runs: readonly Run[]): readonly Run[] => runs.filter((run) => run.ended !== null).sort((a, b) => b.ended!.at - a.ended!.at).slice(MOST.finished);

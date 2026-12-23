@@ -22,8 +22,8 @@ async function onBoard(client: Client, sessionId: string, action: string, input:
   return output;
 }
 
-/** File the task for step `at`, which this window has reserved. Answers its id. */
-export async function fileStep(client: Client, run: Run, at: number): Promise<string> {
+/** File the task for step `at`, which this window has reserved. Answers its id. `lesson`: the user's note on it from an earlier run. */
+export async function fileStep(client: Client, run: Run, at: number, lesson = ""): Promise<string> {
   const step = run.steps[at]!;
   const { attempts } = run.entries[at]!;
   const { sessionId, after } = attempts.at(-1)!;
@@ -32,7 +32,7 @@ export async function fileStep(client: Client, run: Run, at: number): Promise<st
   const already = (await tasksNow(client)).find((task) => task.labels?.includes(label));
   if (already !== undefined) return already.id;
   const context = materialFor(run, at);
-  const task = { title: step.title, goal: goalOf(run, at), ...(context === "" ? {} : { context }), labels: [label], metadata: { runbooks: { run: run.id, at, turn: attempts.length } } };
+  const task = { title: step.title, goal: goalOf(run, at, lesson), ...(context === "" ? {} : { context }), labels: [label], metadata: { runbooks: { run: run.id, at, turn: attempts.length } } };
   if (after !== null) return String((await onBoard(client, sessionId, "createTask_tasks", { ...task, followUpOf: after })).taskId);
   await openConversation(client, CLERK, sessionId);
   // The conversation has no teammate to give work to but this step's.
@@ -43,13 +43,13 @@ export async function fileStep(client: Client, run: Run, at: number): Promise<st
   return String((await onBoard(client, sessionId, "createTask_tasks", { ...task, assignee: step.owner, resultTo: "conversation" })).taskId);
 }
 
-/** Call off the task of the step `run` is at, when one is going. Its run is stopped first, since cancelling the task alone would let it work on. */
-export async function callOff(client: Client, run: Run, at: number): Promise<void> {
+/** Call off the task of the step `run` is at, or `only` that one of its tasks, when it is going. Its run is stopped first, since cancelling the task alone would let it work on. */
+export async function callOff(client: Client, run: Run, at: number, only?: string): Promise<void> {
   const entry = run.entries[at]!;
   const last = entry.attempts.at(-1);
   if (last === undefined || last.sessionId === "") return;
   const label = labelOf(run, at, entry.attempts.length);
-  const task = (await tasksNow(client)).find((one) => one.labels?.includes(label));
+  const task = (await tasksNow(client)).find((one) => (only === undefined ? one.labels?.includes(label) : one.id === only));
   if (task === undefined || ["done", "failed", "cancelled"].includes(task.status)) return;
   if (task.run != null) {
     const flow = await flowOf(client, run.steps[at]!.owner!);

@@ -80,6 +80,47 @@ describe("runbooks plugin", () => {
     expect((await mine.edit({ do: "approve", at, turn })).refused).toBeUndefined();
   }, 40_000);
 
+  it.each([
+    ["a stray word", "I could not do the work you asked for.", "the work"],
+    ["a name changed on the way", "The field is client_id in every table.", "The field is clientid"],
+  ])("doesn't take %s for proof", async (_what, text, quote) => {
+    const book = { ...RELEASE, steps: RELEASE.steps.map((one) => ({ ...one, approval: false })) };
+    const { app, mine } = await open({ work: () => text, judge: () => ({ met: true, quote, missing: "" }) }, book);
+    await handOver(app);
+    expect((await checkedOf(app, 0)).check.met).toBe(false);
+    expect((await mine.run()).entries[0].done).toBeNull();
+  }, 40_000);
+
+  it("goes on from the result that was sent back when the second try fails and is tried again", async () => {
+    let turn = 0;
+    const { app, mine, heard } = await open({
+      work: () => {
+        if ((turn += 1) === 2) throw new Error("Overloaded");
+        return turn === 1 ? "The first draft" : "The better draft";
+      },
+    });
+    await handOver(app);
+    await checkedOf(app, 0);
+    await mine.edit({ do: "back", at: 0, turn: 1, note: "Shorten it" });
+    await handOver(app);
+    await until(async () => (await mine.run()).entries[0].attempts[1].result?.how === "errored");
+    await mine.edit({ do: "again", at: 0, turn: 2 });
+    await handOver(app);
+    expect((await checkedOf(app, 0)).result.text).toBe("The better draft");
+    const last = heard.filter((one) => one.kind === "work").at(-1)!.prompt;
+    expect(last).toContain("The first draft");
+    expect(last).toContain("Shorten it");
+  }, 40_000);
+
+  it("takes a save sent twice for one, and keeps the proof of a step that is opened again", async () => {
+    const { mine } = await open({ work: () => "" }, { ...RELEASE, steps: [step("only", "Send it", null, { proof: "A link" }), step("then", "Tell them", null)] });
+    const same = { ...RELEASE, steps: [step("only", "Send it", null, { proof: "A link" }), step("then", "Tell them", null)] };
+    expect((await mine.save(same)).runbook.version).toBe(1);
+    await mine.edit({ do: "submit", at: 0, evidence: "https://example.com/1" });
+    const { run } = await mine.edit({ do: "reopen", at: 0 });
+    expect(run.entries[0]).toMatchObject({ done: null, before: [{ evidence: "https://example.com/1" }] });
+  }, 40_000);
+
   it("lets no other task finish a step, even one that carries its mark", async () => {
     const { app, mine } = await open({ work: () => "Forged" });
     // The step is reserved in one conversation, and the task is filed in another.

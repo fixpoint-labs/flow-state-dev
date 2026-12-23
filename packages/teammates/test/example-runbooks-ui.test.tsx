@@ -119,6 +119,38 @@ describe("runbooks screens", () => {
     await waitFor(async () => expect((await hands(app.client()).run()).entries[0].done).toMatchObject({ by: "you", evidence: "I made the list" }), LONG);
   }, 60_000);
 
+  it("shows the user's note from the last run on the step, and tells the teammate", async () => {
+    const { resolver, heard } = scriptedTeam({ work: () => "The list" });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    await mine.save();
+    await mine.start("run-old", { version: "1.7" });
+    await mine.edit({ do: "lesson", at: 0, text: "Leave out internal changes" }, "run-old");
+    await mine.edit({ do: "stop", why: "" }, "run-old");
+    await mine.start();
+    await openWindow(app);
+    await press(/Product release 1\.8/);
+    expect(await screen.findByText(/Leave out internal changes/, { selector: ".rb-last" }, LONG)).toBeTruthy();
+    await screen.findByText("Found in the result", {}, LONG);
+    expect(heard.find((one) => one.kind === "work")!.prompt).toContain("Leave out internal changes");
+  }, 60_000);
+
+  it("says so when a result is approved without its proof, on the step and in the record", async () => {
+    const { resolver } = scriptedTeam({ work: () => "I looked into it.", judge: () => ({ met: false, quote: "", missing: "There is no list." }) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save();
+    await hands(app.client()).start();
+    await openWindow(app);
+    await press(/Product release 1\.8/);
+    await screen.findByText("Proof not found", {}, LONG);
+    await press("Approve anyway");
+    expect(await screen.findByText(/approved without its proof/, {}, LONG)).toBeTruthy();
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (copied = text) } });
+    await press("Copy the record");
+    await waitFor(() => expect(copied).toContain("Approved without its proof: There is no list."));
+  }, 60_000);
+
   it("gives a step to its teammate once, however many windows are open", async () => {
     const { resolver, heard } = scriptedTeam({ work: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });

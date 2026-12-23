@@ -42,7 +42,7 @@ export function Notes({ hands, replaces, onDraft, onBlank }: { hands: readonly H
       <label className="rb-label">
         <span>How did it go last time?</span>
         <small>A checklist, an email, a chat, or a few lines from memory. Say what was forgotten too.</small>
-        <textarea className="rb-field" rows={12} value={notes} autoFocus disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Pulled the list of changes, wrote the notes. Forgot to warn support, so they got questions they couldn’t answer. Published Tuesday…"} />
+        <textarea className="rb-field" rows={12} value={notes} autoFocus data-first disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Pulled the list of changes, wrote the notes. Forgot to warn support, so they got questions they couldn’t answer. Published Tuesday…"} />
       </label>
       {over ? <Problem>That is {(notes.length - LONGEST.notes).toLocaleString("en")} characters too long.</Problem> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}

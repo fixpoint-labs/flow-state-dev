@@ -49,14 +49,16 @@
   gap: var(--s2);
 }
 .rb-bar {
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.rb-bar .rb-note {
+  flex-basis: 100%;
+}
+.rb-page .rb-bar {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  padding: var(--s3) 0;
-  border-top: 1px solid var(--line);
-  background: var(--card);
-}
-.rb-page .rb-bar {
   background: var(--bg);
 }
 .rb-section {
@@ -164,6 +166,9 @@
 }
 .rb-field {
   resize: vertical;
+}
+.rb-field[aria-invalid="true"] {
+  border-color: var(--red);
 }
 select.rb-field {
   height: 38px;
@@ -364,6 +369,7 @@ li[data-phase="done"] > .rb-mark {
   color: var(--bg);
 }
 li[aria-current="step"] > .rb-mark {
+  margin-top: 8px;
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
@@ -396,7 +402,7 @@ button.rb-step-line:hover strong {
 }
 li[aria-current="step"] > .rb-step {
   padding: var(--s3) var(--s4) var(--s4);
-  margin-top: calc(var(--s3) * -1);
+  margin-top: -4px;
   border: 1px solid var(--line2);
   border-radius: var(--radius-lg);
   background: var(--card);
@@ -417,6 +423,22 @@ li[data-phase="locked"] .rb-step-line strong {
   gap: var(--s3);
   padding-top: var(--s2);
   animation: rb-appear var(--move) both;
+}
+.rb-last {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rb-last b {
+  margin-right: var(--s1);
+  font-weight: 600;
+}
+.rb-root [tabindex="-1"]:focus-visible,
+.rb-step-line:focus,
+.rb-standing:focus {
+  outline: none;
 }
 .rb-proof {
   color: var(--ink2);
@@ -487,7 +509,13 @@ li[data-phase="locked"] .rb-step-line strong {
 .rb-li > span:first-child {
   color: var(--ink3);
 }
-.rb-prose [data-found] {
+.rb-prose tr[data-found] td {
+  background: var(--donebg);
+}
+.rb-prose td {
+  white-space: normal;
+}
+.rb-prose :not(tr)[data-found] {
   margin-inline: calc(var(--s2) * -1);
   padding: 2px var(--s2);
   border-radius: var(--radius-sm);
@@ -561,7 +589,8 @@ li[data-phase="locked"] .rb-step-line strong {
   color: var(--ink2);
   font-size: 13px;
 }
-.rb-lesson-line .rb-btn {
+.rb-lesson-line .rb-btn,
+.rb-step-body > .rb-actions > .rb-btn[data-look="quiet"]:first-child {
   margin-left: calc(var(--s3) * -1);
 }
 .rb-remove {

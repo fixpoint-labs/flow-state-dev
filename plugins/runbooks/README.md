@@ -7,7 +7,8 @@ Write a process down once, and run it the same way every time: a release, a new 
 - **Start from notes.** Paste how it went last time and get a draft. Each step shows the words it came from, and says so when it has none.
 - **Teammates do their steps as real tasks.** Their result comes back to the run, and is compared with the proof you asked for. "Found in the result" always quotes words that are really there.
 - **You decide.** Approve a result, send it back with a note, or do the step yourself. A step of your own that needs proof can't be ticked off without it.
-- **Every run is kept.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. Copy any run as a record.
+- **Next time is better.** Leave a note on a step, and the next run shows it there, along with what you sent back. A teammate who does the step is told your note.
+- **Compare runs.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. If you approve a result without its proof, the record says so. Copy any run as a record.
 
 ## Try it in two minutes
 

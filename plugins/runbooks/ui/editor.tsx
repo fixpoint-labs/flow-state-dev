@@ -1,7 +1,7 @@
 /** Writing a runbook. Nothing is stored until Save; until then it is kept in this browser. */
 import { useEffect, useRef, useState } from "react";
 import { type Answered, type Draft, type Hand } from "./api";
-import { blanks, checked, LONGEST, learned, MOST, type Run, type Runbook, type Step } from "./rules";
+import { blanks, checked, learned, MOST, type Run, type Runbook, type Step } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { newId, useRun } from "./shared/page";
@@ -48,7 +48,10 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [said, setSaid] = useState("");
-  const list = useRef<HTMLOListElement>(null);
+  /** The step that kept it from being saved. */
+  const [wrong, setWrong] = useState<string>();
+  const [leaving, setLeaving] = useState<boolean>();
+  const form = useRef<HTMLFormElement>(null);
   const focus = useRef<string>(undefined);
   const touched = useRef(false);
 
@@ -62,9 +65,9 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   // After a step is added, moved or removed, the keyboard goes where the user is working.
   useEffect(() => {
     if (focus.current === undefined) return;
-    list.current?.querySelector<HTMLElement>(focus.current)?.focus();
+    form.current?.querySelector<HTMLElement>(focus.current)?.focus();
     focus.current = undefined;
-  }, [writing.steps, open]);
+  });
 
   const { steps } = writing;
   const setStep = (id: string, next: Partial<Step>) => change({ steps: steps.map((step) => (step.id === id ? { ...step, ...next } : step)) });
@@ -98,8 +101,13 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
       checked({ id, name, about, steps });
     } catch (error) {
       setProblem(errorText(error));
-      const wrong = steps.find((step) => step.title.trim() === "" || (step.owner !== null && step.proof.trim() === ""));
-      if (wrong !== undefined && name.trim() !== "") setOpen(wrong.id);
+      const bad = steps.find((step) => step.title.trim() === "" || (step.owner !== null && step.proof.trim() === ""));
+      if (name.trim() === "") focus.current = '[data-field="name"]';
+      else if (bad !== undefined) {
+        setOpen(bad.id);
+        setWrong(bad.id);
+        focus.current = `[data-step="${bad.id}"] [data-field="${bad.title.trim() === "" ? "title" : "proof"}"]`;
+      }
       return;
     }
     setBusy(true);
@@ -111,7 +119,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
         onSaved(runbook);
       }
     } catch (error) {
-      setProblem(`That wasn’t saved. What you wrote is still here. ${errorText(error)}`);
+      setProblem(`That may not have been saved. What you wrote is still here. ${errorText(error)}`);
     } finally {
       setBusy(false);
     }
@@ -122,6 +130,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   const unsourced = drafted ? steps.filter((step) => writing.from![step.id] === "").length : 0;
   return (
     <form
+      ref={form}
       className="rb-form"
       onSubmit={(event) => {
         event.preventDefault();
@@ -137,18 +146,18 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
       ) : null}
       <label className="rb-label">
         <span>Name</span>
-        <input className="rb-field" value={writing.name} maxLength={LONGEST.name} autoFocus={writing.name === ""} placeholder="Month end, New client, Product release" onChange={(event) => change({ name: event.target.value })} />
+        <input className="rb-field" value={writing.name} autoFocus={writing.name === ""} data-first={writing.name === "" || undefined} data-field="name" placeholder="Month end, New client, Product release" onChange={(event) => change({ name: event.target.value })} />
       </label>
       <label className="rb-label">
         <span>When is it for?</span>
-        <input className="rb-field" value={writing.about} maxLength={LONGEST.proof} placeholder="Optional, one line" onChange={(event) => change({ about: event.target.value })} />
+        <input className="rb-field" value={writing.about} placeholder="Optional, one line" onChange={(event) => change({ about: event.target.value })} />
       </label>
 
       <div className="rb-heading">
         <h3>Steps</h3>
         <small>They run in this order, one at a time.</small>
       </div>
-      <ol className="rb-edit" ref={list}>
+      <ol className="rb-edit">
         {steps.map((step, at) => (
           <EditStep
             key={step.id}
@@ -157,6 +166,9 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
             last={at === steps.length - 1}
             only={steps.length === 1}
             open={open === step.id}
+            wrong={wrong === step.id}
+            full={steps.length >= MOST.steps}
+            onAddBelow={() => add(at + 1)}
             hands={hands}
             from={writing.from?.[step.id]}
             lessons={writing.seen === 0 ? undefined : learned(runs, step.id)}
@@ -183,21 +195,32 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
           </>
         )}
       </p>
-      {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="rb-actions rb-bar">
+        {problem === undefined ? null : <Problem>{problem}</Problem>}
         <Button type="submit" look="primary" disabled={busy}>
           {busy ? "Saving" : writing.seen === 0 ? "Save the runbook" : "Save changes"}
         </Button>
-        <Button
-          look="quiet"
-          disabled={busy}
-          onClick={() => {
-            dropWriting(which(writing));
-            onCancel();
-          }}
-        >
-          Discard
-        </Button>
+        {leaving ? (
+          <>
+            <Button
+              look="danger"
+              autoFocus
+              onClick={() => {
+                dropWriting(which(writing));
+                onCancel();
+              }}
+            >
+              Discard what you wrote
+            </Button>
+            <Button look="quiet" onClick={() => setLeaving(false)}>
+              Keep it
+            </Button>
+          </>
+        ) : (
+          <Button look="quiet" autoFocus={leaving === false} disabled={busy} onClick={() => (touched.current || keptWriting(which(writing)) !== undefined ? setLeaving(true) : onCancel())}>
+            Discard
+          </Button>
+        )}
         {writing.seen > 0 ? <span className="rb-aside">Runs under way keep the steps they started with.</span> : null}
       </div>
       <Announce>{said}</Announce>
@@ -205,7 +228,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   );
 }
 
-function EditStep(props: { step: Step; at: number; last: boolean; only: boolean; open: boolean; hands: readonly Hand[]; from: string | undefined; lessons: { from: string; lines: readonly string[] } | undefined; onOpen: () => void; onChange: (next: Partial<Step>) => void; onMove: (by: number) => void; onRemove: () => void }) {
+function EditStep(props: { step: Step; at: number; last: boolean; only: boolean; open: boolean; wrong: boolean; full: boolean; onAddBelow: () => void; hands: readonly Hand[]; from: string | undefined; lessons: { from: string; lines: readonly string[] } | undefined; onOpen: () => void; onChange: (next: Partial<Step>) => void; onMove: (by: number) => void; onRemove: () => void }) {
   const { step, at, open, hands, from, lessons, onChange } = props;
   const gone = step.owner !== null && !hands.some((one) => one.id === step.owner);
   const number = at + 1;
@@ -241,7 +264,7 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
         <div className="rb-edit-body">
           <label className="rb-label">
             <span>What has to be done?</span>
-            <input className="rb-field" value={step.title} maxLength={LONGEST.title} placeholder="Start with a verb" onChange={(event) => onChange({ title: event.target.value })} />
+            <input className="rb-field" value={step.title} data-field="title" aria-invalid={props.wrong && step.title.trim() === ""} placeholder="Start with a verb" onChange={(event) => onChange({ title: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Who does it?</span>
@@ -265,11 +288,11 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
           <label className="rb-label">
             <span>What proves it’s done?</span>
             <small>{step.owner === null ? "Optional. If you write one, the step can’t be ticked off without it." : `${step.ownerName}’s result is checked against this.`}</small>
-            <input className="rb-field" value={step.proof} maxLength={LONGEST.proof} placeholder={step.owner === null ? "A link to the sent message" : "Every change, each with its link"} onChange={(event) => onChange({ proof: event.target.value })} />
+            <input className="rb-field" data-field="proof" aria-invalid={props.wrong && step.owner !== null && step.proof.trim() === ""} value={step.proof} placeholder={step.owner === null ? "A link to the sent message" : "Every change, each with its link"} onChange={(event) => onChange({ proof: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Details</span>
-            <textarea className="rb-field" rows={3} value={step.how} maxLength={LONGEST.how} placeholder="Optional. Where to look, what to avoid." onChange={(event) => onChange({ how: event.target.value })} />
+            <textarea className="rb-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid." onChange={(event) => onChange({ how: event.target.value })} />
           </label>
           {step.owner === null ? null : (
             <label className="rb-check">
@@ -280,7 +303,10 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
               </span>
             </label>
           )}
-          <div>
+          <div className="rb-actions">
+            <Button disabled={props.full} onClick={props.onAddBelow}>
+              Add a step below
+            </Button>
             <Button look="danger" disabled={props.only} onClick={props.onRemove}>
               Remove this step
             </Button>

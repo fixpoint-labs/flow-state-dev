@@ -9,7 +9,9 @@ export default function ReplyButtonEntry({ text, ReplyButton, ...links }: { text
   const show = mainScreenOpener(links, "runbooks");
   if (show === undefined || text.length > LONGEST.notes || text.split("\n").filter((line) => LISTED.test(line)).length < 3) return null;
   const open = () => {
-    localStorage.setItem(NOTES, text);
+    // Half-written notes stay, with the reply after them.
+    const kept = localStorage.getItem(NOTES)?.trim() ?? "";
+    localStorage.setItem(NOTES, kept === "" || kept.includes(text.trim()) ? kept || text : `${kept}\n\n${text}`);
     show("notes");
   };
   return <ReplyButton onClick={open}>Make a runbook</ReplyButton>;

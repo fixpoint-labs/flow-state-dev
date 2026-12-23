@@ -1,5 +1,5 @@
 /** How runbooks and runs are said: durations, dates, and Markdown to take away. */
-import { currentOf, type Entry, phaseOf, type Phase, type Run, type Runbook, type Step, tookAll, tookOf } from "./rules";
+import { currentOf, type Entry, overruled, phaseOf, type Phase, type Run, type Runbook, type Step, sentBack, type Took, tookAll, tookOf } from "./rules";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -13,8 +13,11 @@ export function long(ms: number): string {
 export const day = (at: number): string => new Date(at).toLocaleDateString("en", { day: "numeric", month: "short", ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 export const moment = (at: number): string => `${day(at)}, ${new Date(at).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
 export const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+/** How much of a time waited for the user, after the time itself. */
+export const waited = ({ all, you }: Took): string => (you < MINUTE ? "" : you > all * 0.95 ? "nearly all of it waiting for you" : `${long(you)} of it waiting for you`);
+export const oldestFirst = (runs: readonly Run[]): readonly Run[] => runs.filter((run) => run.ended === null).sort((a, b) => a.entries[currentOf(a)]!.openedAt! - b.entries[currentOf(b)]!.openedAt!);
 /** Who does a step, as the user reads it. */
-export const whoOf = (step: Step, entry?: Entry): string => (step.owner === null || entry?.mine === true ? "You" : step.ownerName);
+export const whoOf = (step: Step, entry?: Entry): string => (step.owner === null || entry?.mine != null ? "You" : step.ownerName);
 
 /** One line on where a run stands. */
 export function standing(run: Run, now: number): string {
@@ -49,19 +52,22 @@ export function runMarkdown(run: Run, now: number): string {
   const all = tookAll(run, now);
   return [
     `# ${run.runbookName}: ${run.name}`,
-    `Started ${moment(run.startedAt)}. ${run.ended === null ? `Under way: ${standing(run, now)}.` : run.ended.how === "done" ? `Finished ${moment(run.ended.at)}.` : `Stopped ${moment(run.ended.at)}${run.ended.why === "" ? "." : `: ${run.ended.why}`}`} It took ${long(all.all)}, ${long(all.you)} of it waiting for you.`,
+    `Started ${moment(run.startedAt)}. ${run.ended === null ? `Under way: ${standing(run, now)}.` : run.ended.how === "done" ? `Finished ${moment(run.ended.at)}.` : `Stopped ${moment(run.ended.at)}${run.ended.why === "" ? "." : `: ${run.ended.why}`}`} It took ${[long(all.all), waited(all)].filter(Boolean).join(", ")}.`,
     ...run.steps.map((step, at) => {
       const entry = run.entries[at]!;
       const last = entry.attempts.at(-1);
       const took = tookOf(run, at, now);
-      const mine = step.owner === null || entry.mine;
+      const mine = step.owner === null || entry.mine !== null;
+      const over = overruled(step, entry);
       const how = entry.done === null ? "Not done" : `${mine ? "Done by you" : entry.done.by === "you" ? `Done by ${step.ownerName}, approved by you` : `Done by ${step.ownerName}, proof found in the result`} on ${moment(entry.done.at)}${took === undefined ? "" : `, took ${long(took.all)}`}`;
       return [
         `## ${at + 1}. ${step.title}`,
         `${how}.`,
         step.proof === "" ? "" : `Done when: ${step.proof}`,
-        last?.check?.met === true && !entry.mine ? `Found in the result: “${last.check.quote}”` : "",
-        ...entry.attempts.filter((one) => one.note !== "" && one.after !== null).map((one) => `Sent back: ${one.note}`),
+        last?.check?.met === true && !mine ? `Found in the result: “${last.check.quote}”` : "",
+        over === undefined ? "" : `Approved without its proof: ${over}`,
+        ...sentBack(entry).map((one) => `Sent back: ${one.note}`),
+        ...entry.before.map((one) => `Done ${moment(one.at)}, then opened again.${one.evidence === "" ? "" : `\n\n${quoted(one.evidence)}`}`),
         entry.done !== null && mine && entry.done.evidence !== "" ? quoted(entry.done.evidence) : "",
         entry.done !== null && !mine && last?.result != null ? quoted(last.result.text) : "",
         entry.lesson === "" ? "" : `For next time: ${entry.lesson}`,

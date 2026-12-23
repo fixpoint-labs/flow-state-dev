@@ -1,14 +1,14 @@
 /** One run: its steps in order, the one it is at open, with what has to be decided. */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
-import { canReopen, currentOf, type Entry, LONGEST, phaseOf, type Phase, type Run, type Step, tookAll, tookOf } from "./rules";
+import { canReopen, currentOf, type Entry, learned, overruled, phaseOf, type Phase, type Run, sentBack, type Step, tookAll, tookOf } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { type Links, usePageClient } from "./shared/page";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
-import { long, moment, runMarkdown, standing, whoOf } from "./words";
+import { long, moment, runMarkdown, standing, waited, whoOf } from "./words";
 import { Copy } from "./copy";
 
 interface At {
@@ -18,36 +18,44 @@ interface At {
   readonly at: number;
   readonly now: number;
   readonly links: Links;
+  /** The other runs of this runbook. */
+  readonly others: readonly Run[];
 }
 
-export function RunScreen({ held, last, links }: { held: Held; /** The finished run before this one. */ last: Run | undefined; links: Links }) {
+export function RunScreen({ held, last, others, links }: { held: Held; /** The finished run before this one. */ last: Run | undefined; others: readonly Run[]; links: Links }) {
   const { run, problem } = held;
   const now = useNow();
-  const [stopping, setStopping] = useState(false);
+  const [stopping, setStopping] = useState<boolean>();
+  const root = useRef<HTMLOListElement>(null);
+  const head = useRef<HTMLParagraphElement>(null);
+  // What was pressed is often gone afterwards. The keyboard then goes to the step that is open now, or to how the run ended.
+  useEffect(() => {
+    if (run.version > 1 && document.activeElement === document.body) (root.current?.querySelector<HTMLElement>("[aria-current] .rb-step-line") ?? head.current)?.focus({ preventScroll: true });
+  }, [run.version]);
   const took = tookAll(run, now);
   const at = currentOf(run);
   return (
     <>
       <header className="rb-run-head">
-        <p className="rb-standing" data-yours={at !== -1 && ["yours", "decide", "failed", "stuck"].includes(phaseOf(run, at, now)) ? true : undefined} data-done={run.ended?.how === "done" || undefined}>
+        <p ref={head} tabIndex={-1} className="rb-standing" data-yours={at !== -1 && ["yours", "decide", "failed", "stuck"].includes(phaseOf(run, at, now)) ? true : undefined} data-done={run.ended?.how === "done" || undefined}>
           {standing(run, now)}
         </p>
         <p className="rb-aside">
-          Started {moment(run.startedAt)}.{run.ended === null || took.you < 60_000 ? "" : ` It waited for you for ${long(took.you)} of that.`}
+          Started {moment(run.startedAt)}.{run.ended === null || waited(took) === "" ? "" : ` It took ${long(took.all)}, ${waited(took)}.`}
           {run.ended?.how === "stopped" && run.ended.why !== "" ? ` Stopped because: ${run.ended.why}` : ""}
         </p>
       </header>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      <ol className="rb-steps">
+      <ol className="rb-steps" ref={root}>
         {run.steps.map((step, i) => {
           const before = last === undefined ? undefined : last.entries.findIndex((one) => one.step === step.id);
-          return <StepPart key={step.id} held={held} step={step} entry={run.entries[i]!} at={i} now={now} links={links} before={last === undefined || before === undefined || before === -1 || last.entries[before]!.done === null ? undefined : tookOf(last, before, now)?.all} />;
+          return <StepPart key={step.id} held={held} step={step} entry={run.entries[i]!} at={i} now={now} links={links} others={others} before={last === undefined || before === undefined || before === -1 || last.entries[before]!.done === null ? undefined : tookOf(last, before, now)?.all} />;
         })}
       </ol>
       <div className="rb-actions">
         <Copy text={() => runMarkdown(run, now)}>Copy the record</Copy>
         {run.ended === null && !stopping ? (
-          <Button look="quiet" onClick={() => setStopping(true)}>
+          <Button look="quiet" autoFocus={stopping === false} onClick={() => setStopping(true)}>
             Stop this run
           </Button>
         ) : null}
@@ -78,6 +86,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
   const here = !["done", "locked", "left"].includes(phase);
   const words = [
     whoOf(step, entry),
+    overruled(step, entry) === undefined ? "" : "approved without its proof",
     phase === "done" && took !== undefined ? long(took.all) : "",
     phase === "done" && took !== undefined && took.back > 0 ? `sent back ${took.back === 1 ? "once" : `${took.back} times`}` : "",
     phase === "locked" && step.approval ? "then your approval" : "",
@@ -98,7 +107,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
       </span>
       <div className="rb-step">
         {here ? (
-          <div className="rb-step-line">{line}</div>
+          <div className="rb-step-line" tabIndex={-1}>{line}</div>
         ) : (
           <button type="button" className="rb-step-line" aria-expanded={shown} onClick={() => setShown(!shown)}>
             {line}
@@ -113,6 +122,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
                 <span>Done when</span> {step.proof}
               </p>
             )}
+            {here || phase === "locked" ? <LastTime {...props} /> : null}
             <Body {...props} phase={phase} />
             {phase === "locked" || held.fixed ? null : <Lesson {...props} />}
           </div>
@@ -122,11 +132,22 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
   );
 }
 
+/** What the user learned from this step before, where it helps: on the step itself. */
+function LastTime({ others, step }: At) {
+  const before = learned(others, step.id);
+  return before === undefined ? null : (
+    <p className="rb-last">
+      <b>From {before.from}</b> {before.lines.join(" · ")}
+    </p>
+  );
+}
+
 function Body(props: At & { phase: Phase }) {
   const { held, step, entry, at, phase, links } = props;
   const last = entry.attempts.at(-1);
   const turn = entry.attempts.length;
   const act = held.act;
+  const mine = step.owner === null || entry.mine !== null;
   const name = step.owner !== null && links.openTeammate !== undefined ? <button type="button" className="rb-link" onClick={() => links.openTeammate!(step.owner!)}>{step.ownerName}</button> : step.ownerName;
   switch (phase) {
     case "locked":
@@ -137,13 +158,14 @@ function Body(props: At & { phase: Phase }) {
       return (
         <>
           <Results {...props} />
+          <Before entry={entry} />
           {entry.done!.evidence === "" ? null : (
             <div className="rb-paper" aria-label="Your proof">
               <Prose text={entry.done!.evidence} />
             </div>
           )}
           <p className="rb-verdict" data-by={entry.done!.by}>
-            {entry.done!.by === "check" ? "Went on by itself: the proof was found in the result." : step.owner === null || entry.mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you, ${moment(entry.done!.at)}.`}
+            {entry.done!.by === "check" ? "Went on by itself: the proof was found in the result." : mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you${overruled(step, entry) === undefined ? "" : " without its proof"}, ${moment(entry.done!.at)}.`}
             {canReopen(held.run, at) && !held.fixed ? (
               <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "reopen", at })}>
                 Open again
@@ -155,21 +177,35 @@ function Body(props: At & { phase: Phase }) {
     case "yours":
       return (
         <>
-          {entry.mine ? <Results {...props} /> : null}
+          {entry.mine === null ? null : <Results {...props} />}
+          <Before entry={entry} />
           <Say
             label={step.proof === "" ? "Anything to keep in the record?" : "Your proof"}
             hint={step.proof === "" ? "Optional." : "A link, a number, or the text itself."}
             send="Mark as done"
             optional={step.proof === ""}
-            most={LONGEST.evidence}
+            first={entry.before.at(-1)?.evidence}
             keep={`${held.run.id}.${step.id}`}
             busy={held.busy}
             onSend={(evidence) => act({ do: "submit", at, evidence })}
           />
+          {entry.mine === null ? null : (
+            <div className="rb-actions">
+              <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "giveBack", at })}>
+                Give it back to {step.ownerName}
+              </Button>
+            </div>
+          )}
         </>
       );
     case "starting":
-      return <Doing>Giving it to {name}.</Doing>;
+      return (
+        <>
+          <Results {...props} />
+          <Doing>Giving it to {name}.</Doing>
+          <TakeOver held={held} at={at} />
+        </>
+      );
     case "working":
       return <Working {...props} name={name} taskId={last!.taskId!} sessionId={last!.sessionId} />;
     case "checking":
@@ -181,7 +217,7 @@ function Body(props: At & { phase: Phase }) {
       );
     case "stuck":
     case "failed": {
-      const why = phase === "stuck" ? last!.trouble : last!.result!.how === "cancelled" ? "The task was cancelled." : last!.result!.text;
+      const why = phase === "stuck" ? last!.trouble!.why : last!.result!.how === "cancelled" ? "The task was cancelled." : last!.result!.text;
       return (
         <>
           <div className="rb-verdict" data-by="problem">
@@ -204,6 +240,26 @@ function Body(props: At & { phase: Phase }) {
       return <Decide {...props} />;
   }
 }
+
+const TakeOver = ({ held, at }: { held: Held; at: number }) => (
+  <div className="rb-actions">
+    <Button look="quiet" disabled={held.busy} onClick={() => void held.act({ do: "takeOver", at })}>
+      Do it myself
+    </Button>
+  </div>
+);
+/** The times it was done before it was opened again. */
+const Before = ({ entry }: { entry: Entry }) =>
+  entry.before.map((one) => (
+    <details key={one.at} className="rb-earlier" open={entry.done === null}>
+      <summary>Done {moment(one.at)}, then opened again</summary>
+      {one.evidence === "" ? null : (
+        <div className="rb-paper">
+          <Prose text={one.evidence} />
+        </div>
+      )}
+    </details>
+  ));
 
 /** A model's word and the user's never look the same: this one is a found quote, or a doubt. */
 function Verdict({ entry }: { entry: Entry }) {
@@ -228,16 +284,15 @@ function Verdict({ entry }: { entry: Entry }) {
 
 function Results({ entry, step }: At) {
   const last = entry.attempts.at(-1);
-  const earlier = entry.attempts.slice(0, -1).filter((one) => one.result?.how === "completed");
   return (
     <>
-      {earlier.map((one, i) => (
+      {sentBack(entry).map((one, i) => (
         <details key={i} className="rb-earlier">
           <summary>
-            Result {i + 1}, sent back: {entry.attempts[entry.attempts.indexOf(one) + 1]!.note}
+            Result {i + 1}, sent back: {one.note}
           </summary>
           <div className="rb-paper">
-            <Prose text={one.result!.text} />
+            <Prose text={one.result} />
           </div>
         </details>
       ))}
@@ -255,9 +310,10 @@ function Results({ entry, step }: At) {
 
 function Decide(props: At) {
   const { held, step, entry, at } = props;
-  const [back, setBack] = useState(false);
+  const [back, setBack] = useState<boolean>();
   const turn = entry.attempts.length;
-  const met = entry.attempts.at(-1)?.check?.met === true;
+  const check = entry.attempts.at(-1)?.check;
+  const doubt = check != null && !check.met && !check.failed;
   return (
     <>
       <Results {...props} />
@@ -273,10 +329,10 @@ function Decide(props: At) {
         />
       ) : (
         <div className="rb-actions">
-          <Button look="primary" disabled={held.busy} onClick={() => void held.act({ do: "approve", at, turn })}>
-            {met || !entry.attempts.at(-1)?.check ? "Approve" : "Approve anyway"}
+          <Button look={doubt ? undefined : "primary"} disabled={held.busy} onClick={() => void held.act({ do: "approve", at, turn })}>
+            {doubt ? "Approve anyway" : "Approve"}
           </Button>
-          <Button disabled={held.busy} onClick={() => setBack(true)}>
+          <Button look={doubt ? "primary" : undefined} autoFocus={back === false} disabled={held.busy} onClick={() => setBack(true)}>
             Send back
           </Button>
           <Button look="quiet" disabled={held.busy} onClick={() => void held.act({ do: "takeOver", at })}>
@@ -295,12 +351,17 @@ const Doing = ({ children }: { children: React.ReactNode }) => (
   </p>
 );
 
-function Working({ held, at, step, name, taskId, sessionId }: At & { name: React.ReactNode; taskId: string; sessionId: string }) {
+function Working(props: At & { name: React.ReactNode; taskId: string; sessionId: string }) {
+  const { held, at, step, name, taskId, sessionId, now } = props;
   const client = usePageClient();
   const inbox = useInbox(true);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const wait = waitsOf(inbox, taskId)[0];
+  // Ended, but never heard here: Runbooks was off at the time.
+  const over = ["done", "failed", "cancelled"].includes(inbox?.tasks.find((one) => one.id === taskId)?.status ?? "");
+  const [overAt, setOverAt] = useState<number>();
+  useEffect(() => setOverAt(over ? Date.now() : undefined), [over]);
   const answer = async (to: Wait, said: string | boolean): Promise<boolean> => {
     setBusy(true);
     setProblem(undefined);
@@ -316,7 +377,10 @@ function Working({ held, at, step, name, taskId, sessionId }: At & { name: React
   };
   return (
     <>
-      {wait === undefined ? (
+      <Results {...props} />
+      {overAt !== undefined && now - overAt > 10_000 ? (
+        <Problem>{step.ownerName}’s task ended, but the result didn’t arrive here. You can read it in the task, or do the step yourself.</Problem>
+      ) : wait === undefined ? (
         <Doing>{name} is on it. You can close this, and the result will be here.</Doing>
       ) : (
         <div className="rb-question">
@@ -326,7 +390,7 @@ function Working({ held, at, step, name, taskId, sessionId }: At & { name: React
           {wait.takes === "elsewhere" ? (
             <p className="rb-aside">Answer it in Teammates’ Inbox. The run goes on from there.</p>
           ) : wait.takes === "words" ? (
-            <Say label="Your answer" send="Send" busy={busy} onSend={(text) => answer(wait, text)} />
+            <Say key={wait.id} label="Your answer" send="Send" busy={busy} onSend={(text) => answer(wait, text)} />
           ) : (
             <div className="rb-actions">
               <Button look="primary" disabled={busy} onClick={() => void answer(wait, true)}>
@@ -340,23 +404,19 @@ function Working({ held, at, step, name, taskId, sessionId }: At & { name: React
         </div>
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      <div className="rb-actions">
-        <Button look="quiet" disabled={held.busy} onClick={() => void held.act({ do: "takeOver", at })}>
-          Do it myself
-        </Button>
-      </div>
+      <TakeOver held={held} at={at} />
     </>
   );
 }
 
-/** The user's note for next time, shown beside the step in the editor. */
+/** The user's note for next time: shown on this step in the next run, and beside it in the editor. */
 function Lesson({ held, entry, at }: At) {
-  const [open, setOpen] = useState(false);
-  if (open) return <Say label="For next time" hint="You see it beside this step when you edit the runbook." send="Keep" optional first={entry.lesson} busy={held.busy} onSend={async (text) => (await held.act({ do: "lesson", at, text })) && (setOpen(false), true)} onCancel={() => setOpen(false)} />;
+  const [open, setOpen] = useState<boolean>();
+  if (open) return <Say label="For next time" hint="The next run shows it on this step, and a teammate who does the step is told." send="Keep" optional first={entry.lesson} busy={held.busy} onSend={async (text) => (await held.act({ do: "lesson", at, text })) && (setOpen(false), true)} onCancel={() => setOpen(false)} />;
   return (
     <div className="rb-lesson-line">
       {entry.lesson === "" ? null : <span>For next time: {entry.lesson}</span>}
-      <Button look="quiet" onClick={() => setOpen(true)}>
+      <Button look="quiet" autoFocus={open === false} onClick={() => setOpen(true)}>
         {entry.lesson === "" ? "Add a note for next time" : "Change"}
       </Button>
     </div>
@@ -364,9 +424,9 @@ function Lesson({ held, entry, at }: At) {
 }
 
 /** One field and its button. With `keep`, what is half written stays in this browser. */
-function Say(props: { label: string; hint?: string; send: string; first?: string; optional?: boolean; danger?: boolean; most?: number; keep?: string; busy: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
+function Say(props: { label: string; hint?: string; send: string; first?: string; optional?: boolean; danger?: boolean; keep?: string; busy: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
   const key = props.keep === undefined ? undefined : `runbooks.said.${props.keep}`;
-  const [text, setText] = useState(() => props.first ?? (key === undefined ? "" : (localStorage.getItem(key) ?? "")));
+  const [text, setText] = useState(() => (key === undefined ? null : localStorage.getItem(key)) ?? props.first ?? "");
   const set = (next: string) => {
     setText(next);
     if (key === undefined) return;
@@ -384,7 +444,7 @@ function Say(props: { label: string; hint?: string; send: string; first?: string
       <label className="rb-label">
         <span>{props.label}</span>
         {props.hint === undefined ? null : <small>{props.hint}</small>}
-        <textarea className="rb-field" rows={2} autoFocus={props.onCancel !== undefined} value={text} maxLength={props.most ?? LONGEST.note} onChange={(event) => set(event.target.value)} />
+        <textarea className="rb-field" rows={2} autoFocus={props.onCancel !== undefined} value={text} onChange={(event) => set(event.target.value)} />
       </label>
       <div className="rb-actions">
         <Button type="submit" look={props.danger ? "danger" : props.onCancel === undefined ? "primary" : undefined} disabled={props.busy || (props.optional !== true && text.trim() === "")}>

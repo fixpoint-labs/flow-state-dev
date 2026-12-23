@@ -6,20 +6,22 @@ import { z } from "zod";
 import { applyRun, begin, checked, type Heard, MOST, outlived, Refused, type Run, type Runbook, type RunEdit } from "../ui/rules";
 
 export const idSchema = z.string().regex(/^[\w-]{1,60}$/);
-export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.string(), owner: z.string().nullable(), ownerName: z.string(), proof: z.string(), approval: z.boolean() });
+export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.string(), owner: z.string().nullable().default(null), ownerName: z.string(), proof: z.string(), approval: z.boolean() });
 export const runbookSchema = z.object({ id: idSchema, name: z.string(), about: z.string(), steps: z.array(stepSchema), updatedAt: z.number(), version: z.number() });
 const shelfSchema = z.object({ runbooks: z.array(runbookSchema) });
 const resultSchema = z.object({ how: z.enum(["completed", "errored", "cancelled"]), text: z.string(), at: z.number() });
 export const checkSchema = z.object({ met: z.boolean(), quote: z.string(), missing: z.string(), failed: z.boolean() });
+const doneSchema = z.object({ at: z.number(), by: z.enum(["you", "check"]), evidence: z.string() });
 const attemptSchema = z.object({
+  at: z.number(),
   note: z.string(),
   sessionId: z.string(),
-  claim: z.object({ by: z.string(), at: z.number() }).nullable(),
-  taskId: z.string().nullable(),
-  after: z.string().nullable(),
-  trouble: z.string(),
-  result: resultSchema.nullable(),
-  check: checkSchema.nullable(),
+  claim: z.object({ by: z.string(), at: z.number() }).nullable().default(null),
+  taskId: z.string().nullable().default(null),
+  after: z.string().nullable().default(null),
+  trouble: z.object({ why: z.string(), at: z.number() }).nullable().default(null),
+  result: resultSchema.nullable().default(null),
+  check: checkSchema.nullable().default(null),
 });
 export const runSchema = z.object({
   id: idSchema,
@@ -31,15 +33,17 @@ export const runSchema = z.object({
   entries: z.array(
     z.object({
       step: idSchema,
-      openedAt: z.number().nullable(),
+      openedAt: z.number().nullable().default(null),
       attempts: z.array(attemptSchema),
-      mine: z.boolean(),
-      done: z.object({ at: z.number(), by: z.enum(["you", "check"]), evidence: z.string() }).nullable(),
+      mine: z.number().nullable().default(null),
+      held: z.number(),
+      done: doneSchema.nullable().default(null),
+      before: z.array(doneSchema),
       lesson: z.string(),
     }),
   ),
   startedAt: z.number(),
-  ended: z.object({ at: z.number(), how: z.enum(["done", "stopped"]), why: z.string() }).nullable(),
+  ended: z.object({ at: z.number(), how: z.enum(["done", "stopped"]), why: z.string() }).nullable().default(null),
   version: z.number(),
 });
 
@@ -55,6 +59,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("back"), at, turn, note: z.string() }),
   z.object({ do: z.literal("again"), at, turn }),
   z.object({ do: z.literal("takeOver"), at }),
+  z.object({ do: z.literal("giveBack"), at }),
   z.object({ do: z.literal("submit"), at, evidence: z.string() }),
   z.object({ do: z.literal("reopen"), at }),
   z.object({ do: z.literal("lesson"), at, text: z.string() }),
@@ -100,9 +105,12 @@ export const saveRunbook = (ctx: BlockContext, draft: Omit<Runbook, "updatedAt" 
     update(held(ctx).runbooks, ({ runbooks }) => {
       const before = runbooks.find((one) => one.id === draft.id);
       if (before === undefined && seen !== 0) throw new Refused("This runbook was removed in another window. Copy your steps, then start a new one.");
-      if (before !== undefined && before.version !== seen) throw new Refused("This runbook was changed in another window. Copy what you need, then open it again.");
+      const next = checked(draft);
+      // Sent again after its answer was lost.
+      if (before !== undefined && JSON.stringify(checked(before)) === JSON.stringify(next)) return { state: { runbooks }, result: { runbook: before } };
+      if (before !== undefined && before.version !== seen) throw new Refused("This runbook was changed in another window. Copy what you need, discard this, then edit it again.");
       if (before === undefined && runbooks.length >= MOST.runbooks) throw new Refused(`You can keep ${MOST.runbooks} runbooks. Remove one first.`);
-      const runbook: Runbook = { ...checked(draft), updatedAt: Date.now(), version: seen + 1 };
+      const runbook: Runbook = { ...next, updatedAt: Date.now(), version: seen + 1 };
       return { state: { runbooks: before === undefined ? [...runbooks, runbook] : runbooks.map((one) => (one.id === runbook.id ? runbook : one)) }, result: { runbook } };
     }),
   );
