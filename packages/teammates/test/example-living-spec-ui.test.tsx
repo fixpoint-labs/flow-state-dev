@@ -165,11 +165,12 @@ describe("living-spec screens", () => {
     const { app, show } = await open();
     await seed(app);
     let down = false;
-    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     await screen.findByText("Holds 10,000 rows.", {}, later);
     down = true;
     fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
-    expect(await screen.findByText(/didn’t confirm that change/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn’t confirm that change.*Teammates isn't answering/, {}, later)).toBeTruthy();
+    expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     await waitFor(() => expect(screen.getByText("Holds 10,000 rows.")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   }, 20_000);
