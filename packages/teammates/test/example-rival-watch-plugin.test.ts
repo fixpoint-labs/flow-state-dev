@@ -113,6 +113,12 @@ describe("rival-watch plugin", () => {
     expect(kept.pages[0]!.trouble!.said).toBe("The page asks visitors to sign in.");
     expect(kept.changes).toEqual([]);
 
+    // Prices a script fills in now haven't been taken away.
+    rival.set("/pricing", pricing().replace(/\$\d+/g, "<span data-price></span>"));
+    const priceless = (await run(app, "check", { which: "all" })).watch;
+    expect(priceless.pages[0]!.trouble).toMatchObject({ kind: "gone", said: expect.stringContaining("no prices any more") });
+    expect(priceless.changes).toEqual([]);
+
     rival.set("/pricing", "<h1>Tallyfern</h1><p>Please confirm that you are a person before you can go on to the page you asked for.</p>");
     const lost = (await run(app, "check", { which: "all" })).watch;
     expect(lost.pages[0]!.trouble!.kind).toBe("gone");
@@ -300,7 +306,7 @@ describe("rival-watch rules", () => {
   });
 
   it("keeps every changed price, however much else changed", () => {
-    const page = (word: string, price: string) => [...Array.from({ length: 9 }, (_, i) => [`Plan part ${"abcdefghi"[i]}`, `${word} ${"abcdefghi"[i]} storage`]).flat(), "Enterprise", price];
+    const page = (word: string, price: string) => [...Array.from({ length: 15 }, (_, i) => [`Plan part ${"abcdefghijklmno"[i]}`, `${word} ${"abcdefghijklmno"[i]} storage`]).flat(), "Enterprise", price];
     const { edits, more } = keepEdits(compare(page("Basic", "$40"), page("Flexible", "$55")).edits);
     expect(edits[0]).toMatchObject({ above: "Enterprise", before: ["$40"], after: ["$55"] });
     expect(more).toBe(4);
@@ -316,6 +322,8 @@ describe("rival-watch rules", () => {
     expect(page("$16")).toEqual(["Pro", "$20 a month", "$16 a month, billed yearly", "Team", "$49", "10 users: $90"]);
     expect(compare(page("$16"), page("$19")).edits).toMatchObject([{ above: "Pro", before: ["$16 a month, billed yearly"], after: ["$19 a month, billed yearly"] }]);
     expect(linesOf("<p>$19<sup>99</sup></p><p>$19<sup>1</sup></p><p>Now <span aria-hidden='true'>→</span> open</p>")).toEqual(["$19.99", "$19 1", "Now open"]);
+    // Tags side by side stand apart on screen, without a space in the text.
+    expect(linesOf("<h3><span>Essentials</span><span>Recommended</span></h3><p><b>$25</b><span>per user</span></p><p>1<sup>st</sup> in <b>Goog</b>le</p>")).toEqual(["Essentials Recommended", "$25 per user", "1st in Google"]);
     const table = (cell: string) => ["Starter | Growth", "Contacts | 100 | 1000", `API access | ${cell} | ✓`];
     expect(compare(table("✓"), table("—")).edits).toMatchObject([{ above: "Starter | Growth" }]);
   });
@@ -337,6 +345,11 @@ describe("rival-watch rules", () => {
     const { edits } = keepEdits([{ before: ["Team $49"], after: [...talk, "Team $59"], above: "", below: "", cut: { before: 0, after: 0 } }]);
     expect(edits[0]!.after).toContain("Team $59");
     expect(edits[0]!.after.length + edits[0]!.cut.after).toBe(13);
+    // A table drawn without a table says "Included" for each cell, which must not push out what is included.
+    const cells = Array.from({ length: 10 }, (_, i) => ["Free", "Included", `New feature ${"abcdefghij"[i]}`]).flat();
+    const told = keepEdits([{ before: [], after: cells, above: "", below: "", cut: { before: 0, after: 0 } }]).edits[0]!;
+    expect(told.after.filter((line) => line.startsWith("New feature"))).toHaveLength(10);
+    expect(told.cut.after).toBe(20);
   });
 
   it("tells a changed price whatever the model makes of it", () => {

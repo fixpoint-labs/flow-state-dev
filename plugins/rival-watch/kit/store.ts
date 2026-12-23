@@ -3,7 +3,7 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, apply, compare, fit, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
+import { type Act, apply, compare, fit, keepEdits, KINDS, lostMost, lostPrices, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
 import type { Read } from "./page";
 
 const lines = z.array(z.string());
@@ -140,10 +140,11 @@ export async function keepReading(ctx: BlockContext, page: string, read: Read | 
       return { state: next, result: outcome };
     }
     const moved = text.where !== null && text.where !== read.where;
-    if (moved || lostMost(text.lines, read.lines)) {
+    const short = lostMost(text.lines, read.lines);
+    if (moved || short || lostPrices(text.lines, read.lines)) {
       const outcome: Outcome = moved
         ? { kind: "trouble", trouble: { kind: "moved", said: `This address now leads to another page: ${fit(read.where, 120)}.` } }
-        : { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
+        : { kind: "trouble", trouble: { kind: "gone", said: short ? "Most of this page's text is gone. It may be an error page, or they may have cut it." : "This page's text has no prices any more. A script may fill them in now, which can't be read here, or they may have taken them off." } };
       return { state: { ...text, doubted: read.lines, doubtedWhere: read.where, headings: [...new Set([...text.headings, ...read.headings])].slice(-400) }, result: outcome };
     }
     const { text: next, outcome } = settle(text, page, read, now);

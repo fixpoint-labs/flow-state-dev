@@ -223,6 +223,10 @@ export function linesOf(html: string): string[] {
     lines.push(text);
     text = "";
   };
+  /** Text from another tag. A price and its unit, or a name and its badge, stand apart on screen without a space between them. */
+  const say = (more: string) => {
+    text += /\d$/.test(text) && /^[a-z]{2}/i.test(more) && !/^(st|nd|rd|th)\b/i.test(more) ? ` ${more}` : /\p{Ll}$/u.test(text) && /^\p{Lu}/u.test(more) ? ` ${more}` : more;
+  };
   /** The part being left out, and how many of its own kind are open inside it. */
   let skipping: { name: string; depth: number } | undefined;
   /** The outermost part that isn't on show. It stays when it holds a price: yearly prices wait behind a switch. */
@@ -240,10 +244,10 @@ export function linesOf(html: string): string[] {
   for (let at = 0; at < html.length; ) {
     const open = html.indexOf("<", at);
     if (open < 0) {
-      if (skipping === undefined) text += html.slice(at);
+      if (skipping === undefined) say(html.slice(at));
       break;
     }
-    if (skipping === undefined) text += html.slice(at, open);
+    if (skipping === undefined) say(html.slice(at, open));
     if (html.startsWith("<!--", open)) {
       const end = html.indexOf("-->", open + 4);
       at = end < 0 ? html.length : end + 3;
@@ -281,7 +285,7 @@ export function linesOf(html: string): string[] {
     }
     if (aside?.name === name && !empty && (aside.depth += closes ? -1 : 1) === 0) settle();
     // Small figures set high: the cents of a price, or the number of a footnote.
-    if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : " ";
+    if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : /^\d/.test(html.slice(at, at + 1)) ? " " : "";
     if (name === "tr" || name === "table") row = !closes && name === "tr";
     if (row && (name === "td" || name === "th")) text += closes ? "" : " | ";
     // A whole page laid out in a cell is still told line by line.

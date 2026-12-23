@@ -19,7 +19,7 @@ Use it for the Monday meeting (filter to the last 7 days, **Copy as Markdown**),
 - Dates, counters that moved a little, lines that only moved, punctuation, and lines that keep coming and going are left out. **Minor changes left out** lists each with the reason.
 - A line with a price, a percentage, a limit or a plan is never left out by a rule, and a changed price is always logged, whatever the model makes of it.
 - A price is compared with the price of the same plan, also when prices move to other plans. Prices that wait behind a monthly and yearly switch are read too.
-- An error page or a sign-in page is never logged. When a page loses most of its text, or its address starts to lead to another page, you are asked first.
+- An error page or a sign-in page is never logged. When a page loses most of its text or all of its prices, or its address starts to lead to another page, you are asked first.
 - The date is when the change was found. Before and now show the time of both readings, because nobody can know the hour in between.
 
 ## Good to know

@@ -99,7 +99,7 @@ export interface Watch {
 export const NOTHING: Watch = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
 
 /** How much is kept: pages, changes and small changes in all, edits in a change, lines in an edit, and lines of a page. */
-export const MOST = { pages: 10, changes: 120, small: 40, edits: 6, priceEdits: 20, linesInEdit: 10, lines: 2000 } as const;
+export const MOST = { pages: 10, changes: 120, small: 40, edits: 12, priceEdits: 20, linesInEdit: 10, lines: 2000 } as const;
 export const LONGEST = { rival: 40, url: 500, about: 200, headline: 80, why: 180, response: 320, request: 600, answer: 6000, line: 400 } as const;
 /** The hour each morning's check is due, in the user's own time zone. */
 export const HOUR = 8;
@@ -177,7 +177,7 @@ export function tooSmall(before: string, after: string): string | undefined {
   if (before === "" || after === "") return undefined;
   if (isCounter(before) && keyOf(before.replace(NUMBER, "#")) === keyOf(after.replace(NUMBER, "#"))) {
     const [was, is] = [numbersIn(before), numbersIn(after)];
-    const crept = was.every((one, i) => one === is[i] || (one >= 1000 && Math.abs(is[i]! - one) / one < 0.1));
+    const crept = was.every((one, i) => one === is[i] || ((one >= 1000 || /\d[km]\b/i.test(before)) && Math.abs(is[i]! - one) / one < 0.1));
     if (crept) return "A counter moved a little";
   }
   return undefined;
@@ -384,6 +384,9 @@ export function compare(before: readonly string[], after: readonly string[], com
 /** Whether `after` lost so much of `before` that it may be a block or error page rather than news. */
 export const lostMost = (before: readonly string[], after: readonly string[]): boolean => wordsIn(before) >= 20 && wordsIn(after) < wordsIn(before) * 0.4;
 
+/** Whether every price left the text while the page is still there: more likely a script fills them in now than that nothing has a price. */
+export const lostPrices = (before: readonly string[], after: readonly string[]): boolean => before.filter((line) => HAS_AMOUNT.test(line)).length >= 2 && !after.some((line) => HAS_AMOUNT.test(line));
+
 const PRICE = new RegExp(`${AMOUNT}|\\bfree\\b`, "iu");
 /** Whether `line` names a price, free included. */
 export const hasPrice = (line: string): boolean => PRICE.test(line);
@@ -391,7 +394,9 @@ export const hasPrice = (line: string): boolean => PRICE.test(line);
 export const tellingLines = (lines: readonly string[], heading?: string, headings: readonly string[] = []): string[] => {
   const isName = namesFrom(headings);
   const plans = plansOf(lines, isName);
-  const prices = lines.flatMap((line, i) => (isPriceLine(line) && !isQuote(line) && !(isName(line) && HAS_AMOUNT.test(lines[i + 1] ?? "")) ? [plans.has(i) ? `${fit(lines[plans.get(i)!]!, 40)}: ${line}` : line] : []));
+  const all = lines.flatMap((line, i) => (isPriceLine(line) && HAS_AMOUNT.test(line) && !isQuote(line) ? [{ line, plan: plans.has(i) ? lines[plans.get(i)!]! : "" }] : []));
+  const named = all.filter(({ plan }) => isName(plan));
+  const prices = (named.length > 0 ? named : all).map(({ line, plan }) => (plan === "" ? line : `${fit(plan, 40)}: ${line}`));
   const short = lines.slice(Math.max(0, heading === undefined ? 0 : lines.indexOf(heading))).filter((line) => line.length <= 90);
   return [...new Set(prices.length > 0 ? prices : short.slice(0, 4))].slice(0, 6);
 };
@@ -402,11 +407,13 @@ export function keepEdits(all: readonly Edit[]): { edits: Edit[]; more: number }
   const edits = [...new Map(all.map((edit) => [JSON.stringify([edit.above, edit.before, edit.after]), edit])).values()];
   const money = edits.filter(changesAmount).length;
   const most = Math.max(MOST.edits, Math.min(money, MOST.priceEdits));
-  const weight = (edit: Edit) => (changesAmount(edit) ? 2 : isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0);
+  const weight = (edit: Edit) => (changesAmount(edit) ? 3 : [...edit.before, ...edit.after].some((line) => HAS_AMOUNT.test(line)) ? 2 : isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0);
   /** The most telling lines, in their own order. */
-  const cut = (lines: readonly string[]) => {
-    if (lines.length <= MOST.linesInEdit) return lines;
-    const rank = (line: string) => (hasPrice(line) ? 0 : isWeighty(line) ? 1 : 2);
+  const cut = (all: readonly string[]) => {
+    if (all.length <= MOST.linesInEdit) return all;
+    // A table drawn without a table repeats "Included" and "Free" for each of its cells.
+    const lines = [...new Set(all)];
+    const rank = (line: string) => (HAS_AMOUNT.test(line) ? 0 : !line.includes(" ") ? 3 : isWeighty(line) ? 1 : 2);
     const best = lines.map((line, i) => ({ line, i })).sort((x, y) => rank(x.line) - rank(y.line) || x.i - y.i).slice(0, MOST.linesInEdit);
     return best.sort((x, y) => x.i - y.i).map(({ line }) => line);
   };

@@ -79,7 +79,7 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
           </span>
           {trouble.kind === "failed" ? null : (
             <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn(".rw-entry[data-open] > button", "#rw-pages")}>
-              {trouble.kind === "gone" ? "Yes, the page is that short now" : "Yes, compare with that page"}
+              {trouble.kind === "gone" ? "Yes, log it as it is now" : "Yes, compare with that page"}
             </Button>
           )}
         </p>

@@ -184,7 +184,7 @@ describe("rival-watch screens", () => {
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Pages"));
     expect(await first.findByText(/Most of this page's text is gone/, {}, SLOW)).toBeTruthy();
     expect(headline(first)).toBeUndefined();
-    press(first, "Yes, the page is that short now");
+    press(first, "Yes, log it as it is now");
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
 
     rival.redirect("/pricing", "/other");

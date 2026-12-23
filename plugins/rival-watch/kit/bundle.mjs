@@ -11,7 +11,7 @@ import { z as z2 } from "zod";
 // ../../plugins/rival-watch/ui/rules.ts
 var KINDS = ["price", "plan", "product", "message", "other"];
 var NOTHING = { pages: [], changes: [], small: [], about: "", timeZone: "UTC", paused: false, checking: 0, version: 0 };
-var MOST = { pages: 10, changes: 120, small: 40, edits: 6, priceEdits: 20, linesInEdit: 10, lines: 2e3 };
+var MOST = { pages: 10, changes: 120, small: 40, edits: 12, priceEdits: 20, linesInEdit: 10, lines: 2e3 };
 var LONGEST = { rival: 40, url: 500, about: 200, headline: 80, why: 180, response: 320, request: 600, answer: 6e3, line: 400 };
 var HOUR = 8;
 var CHECK_ENDS = 12e4;
@@ -57,7 +57,7 @@ function tooSmall(before, after) {
   if (before === "" || after === "") return void 0;
   if (isCounter(before) && keyOf(before.replace(NUMBER, "#")) === keyOf(after.replace(NUMBER, "#"))) {
     const [was, is] = [numbersIn(before), numbersIn(after)];
-    const crept = was.every((one2, i) => one2 === is[i] || one2 >= 1e3 && Math.abs(is[i] - one2) / one2 < 0.1);
+    const crept = was.every((one2, i) => one2 === is[i] || (one2 >= 1e3 || /\d[km]\b/i.test(before)) && Math.abs(is[i] - one2) / one2 < 0.1);
     if (crept) return "A counter moved a little";
   }
   return void 0;
@@ -215,12 +215,15 @@ ${of.has(i) ? keys[of.get(i)] : ""}` : key);
   return { edits, small, comings: Object.fromEntries(kept) };
 }
 var lostMost = (before, after) => wordsIn(before) >= 20 && wordsIn(after) < wordsIn(before) * 0.4;
+var lostPrices = (before, after) => before.filter((line) => HAS_AMOUNT.test(line)).length >= 2 && !after.some((line) => HAS_AMOUNT.test(line));
 var PRICE = new RegExp(`${AMOUNT}|\\bfree\\b`, "iu");
 var hasPrice = (line) => PRICE.test(line);
 var tellingLines = (lines2, heading, headings = []) => {
   const isName = namesFrom(headings);
   const plans = plansOf(lines2, isName);
-  const prices = lines2.flatMap((line, i) => isPriceLine(line) && !isQuote(line) && !(isName(line) && HAS_AMOUNT.test(lines2[i + 1] ?? "")) ? [plans.has(i) ? `${fit(lines2[plans.get(i)], 40)}: ${line}` : line] : []);
+  const all = lines2.flatMap((line, i) => isPriceLine(line) && HAS_AMOUNT.test(line) && !isQuote(line) ? [{ line, plan: plans.has(i) ? lines2[plans.get(i)] : "" }] : []);
+  const named = all.filter(({ plan }) => isName(plan));
+  const prices = (named.length > 0 ? named : all).map(({ line, plan }) => plan === "" ? line : `${fit(plan, 40)}: ${line}`);
   const short = lines2.slice(Math.max(0, heading === void 0 ? 0 : lines2.indexOf(heading))).filter((line) => line.length <= 90);
   return [...new Set(prices.length > 0 ? prices : short.slice(0, 4))].slice(0, 6);
 };
@@ -228,10 +231,11 @@ function keepEdits(all) {
   const edits = [...new Map(all.map((edit) => [JSON.stringify([edit.above, edit.before, edit.after]), edit])).values()];
   const money = edits.filter(changesAmount).length;
   const most = Math.max(MOST.edits, Math.min(money, MOST.priceEdits));
-  const weight = (edit) => changesAmount(edit) ? 2 : isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0;
-  const cut = (lines2) => {
-    if (lines2.length <= MOST.linesInEdit) return lines2;
-    const rank = (line) => hasPrice(line) ? 0 : isWeighty(line) ? 1 : 2;
+  const weight = (edit) => changesAmount(edit) ? 3 : [...edit.before, ...edit.after].some((line) => HAS_AMOUNT.test(line)) ? 2 : isWeighty([...edit.before, ...edit.after].join(" ")) ? 1 : 0;
+  const cut = (all2) => {
+    if (all2.length <= MOST.linesInEdit) return all2;
+    const lines2 = [...new Set(all2)];
+    const rank = (line) => HAS_AMOUNT.test(line) ? 0 : !line.includes(" ") ? 3 : isWeighty(line) ? 1 : 2;
     const best = lines2.map((line, i) => ({ line, i })).sort((x, y) => rank(x.line) - rank(y.line) || x.i - y.i).slice(0, MOST.linesInEdit);
     return best.sort((x, y) => x.i - y.i).map(({ line }) => line);
   };
@@ -561,6 +565,9 @@ function linesOf(html) {
     lines2.push(text);
     text = "";
   };
+  const say = (more) => {
+    text += /\d$/.test(text) && /^[a-z]{2}/i.test(more) && !/^(st|nd|rd|th)\b/i.test(more) ? ` ${more}` : new RegExp("\\p{Ll}$", "u").test(text) && new RegExp("^\\p{Lu}", "u").test(more) ? ` ${more}` : more;
+  };
   let skipping;
   let aside;
   const settle2 = () => {
@@ -576,10 +583,10 @@ function linesOf(html) {
   for (let at = 0; at < html.length; ) {
     const open = html.indexOf("<", at);
     if (open < 0) {
-      if (skipping === void 0) text += html.slice(at);
+      if (skipping === void 0) say(html.slice(at));
       break;
     }
-    if (skipping === void 0) text += html.slice(at, open);
+    if (skipping === void 0) say(html.slice(at, open));
     if (html.startsWith("<!--", open)) {
       const end2 = html.indexOf("-->", open + 4);
       at = end2 < 0 ? html.length : end2 + 3;
@@ -615,7 +622,7 @@ function linesOf(html) {
       continue;
     }
     if (aside?.name === name && !empty && (aside.depth += closes ? -1 : 1) === 0) settle2();
-    if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : " ";
+    if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : /^\d/.test(html.slice(at, at + 1)) ? " " : "";
     if (name === "tr" || name === "table") row2 = !closes && name === "tr";
     if (row2 && (name === "td" || name === "th")) text += closes ? "" : " | ";
     else if (row2 && (name === "div" || name === "p" || name === "br") && text.length < 300) text += " ";
@@ -803,8 +810,9 @@ async function keepReading(ctx, page, read2, now) {
       return { state: next2, result: outcome2 };
     }
     const moved = text.where !== null && text.where !== read2.where;
-    if (moved || lostMost(text.lines, read2.lines)) {
-      const outcome2 = moved ? { kind: "trouble", trouble: { kind: "moved", said: `This address now leads to another page: ${fit(read2.where, 120)}.` } } : { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
+    const short = lostMost(text.lines, read2.lines);
+    if (moved || short || lostPrices(text.lines, read2.lines)) {
+      const outcome2 = moved ? { kind: "trouble", trouble: { kind: "moved", said: `This address now leads to another page: ${fit(read2.where, 120)}.` } } : { kind: "trouble", trouble: { kind: "gone", said: short ? "Most of this page's text is gone. It may be an error page, or they may have cut it." : "This page's text has no prices any more. A script may fill them in now, which can't be read here, or they may have taken them off." } };
       return { state: { ...text, doubted: read2.lines, doubtedWhere: read2.where, headings: [.../* @__PURE__ */ new Set([...text.headings, ...read2.headings])].slice(-400) }, result: outcome2 };
     }
     const { text: next, outcome } = settle(text, page, read2, now);
