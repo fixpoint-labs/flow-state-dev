@@ -22,6 +22,9 @@ const brief = part.extend({
   passages: z.array(z.object({ ref: z.string(), doc: z.string(), text: z.string() })),
 });
 type Brief = z.infer<typeof brief>;
+/** What the refs in a brief stand for, without the texts: enough to check what comes back. */
+const refs = part.extend({ library: z.array(z.object({ ref: z.string(), id: z.string() })), passages: z.array(z.object({ ref: z.string(), doc: z.string() })) });
+type Refs = z.infer<typeof refs>;
 /** What the model returns. Nothing here is nullable: the framework tells a model every field is required, so "" stands for none. */
 const found = z.object({
   answers: z.array(
@@ -67,32 +70,26 @@ const begin = handler({
   },
 });
 
-/** Everything one call needs, or nothing when the look was stopped. */
-const gather = handler({
-  name: "questionnaires-gather",
-  inputSchema: part,
-  outputSchema: brief.nullable(),
-  resources,
-  execute: async (input, ctx) => {
-    const now = await freshQuestionnaire(ctx, input.questionnaire);
-    const items = now.items.filter((item) => input.items.includes(item.id) && item.status === "todo");
-    if (now.run?.id !== input.run || items.length === 0) return null;
-    const asked = items.map((item) => [item.section, item.before ?? "", item.question].join(" "));
-    const library = await freshLibrary(ctx);
-    const refused = new Set(items.flatMap((item) => item.not));
-    const entries = library.answers
-      .map((one, at) => ({ ref: `L${at + 1}`, id: one.id, text: entryText(one) }))
-      // One that was turned down for a question here isn't offered to its part again.
-      .filter((one) => !refused.has(one.id));
-    const texts = await Promise.all(library.documents.map(async (one) => ({ one, text: (await held(ctx).texts.getOptional(one.id))?.state.text ?? "" })));
-    const passages = texts.flatMap(({ one, text }) => pieces(text).map((piece) => ({ doc: one.id, text: piece }))).map((one, at) => ({ ref: `P${at + 1}`, ...one }));
-    const names = new Map(library.documents.map((one) => [one.id, one.name]));
-    const form = items
-      .map((item, at) => `<question ref="Q${at + 1}">${item.section === "" ? "" : `\nSection: ${inert(item.section)}`}${item.before === null ? "" : `\nThe question before it: ${inert(item.before.slice(0, 400))}`}\n${inert(item.question)}\n</question>`)
-      .join("\n");
-    return { ...input, items: items.map((item) => item.id), form, library: closest(entries, asked, ROOM.library), passages: closest(passages, asked, ROOM.documents).map((one) => ({ ...one, text: `${names.get(one.doc)}\n${one.text}` })) };
-  },
-});
+/** Everything one call needs, or nothing when the look was stopped. For `.map`, which records nothing: this carries the user's documents. */
+async function gather(input: Part, ctx: BlockContext): Promise<Brief | null> {
+  const now = await freshQuestionnaire(ctx, input.questionnaire);
+  const items = now.items.filter((item) => input.items.includes(item.id) && item.status === "todo");
+  if (now.run?.id !== input.run || items.length === 0) return null;
+  const asked = items.map((item) => [item.section, item.before ?? "", item.question].join(" "));
+  const library = await freshLibrary(ctx);
+  const refused = new Set(items.flatMap((item) => item.not));
+  const entries = library.answers
+    .map((one, at) => ({ ref: `L${at + 1}`, id: one.id, text: entryText(one) }))
+    // One that was turned down for a question here isn't offered to its part again.
+    .filter((one) => !refused.has(one.id));
+  const texts = await Promise.all(library.documents.map(async (one) => ({ one, text: (await held(ctx).texts.getOptional(one.id))?.state.text ?? "" })));
+  const passages = texts.flatMap(({ one, text }) => pieces(text).map((piece) => ({ doc: one.id, text: piece }))).map((one, at) => ({ ref: `P${at + 1}`, ...one }));
+  const names = new Map(library.documents.map((one) => [one.id, one.name]));
+  const form = items
+    .map((item, at) => `<question ref="Q${at + 1}">${item.section === "" ? "" : `\nSection: ${inert(item.section)}`}${item.before === null ? "" : `\nThe question before it: ${inert(item.before.slice(0, 400))}`}\n${inert(item.question)}\n</question>`)
+    .join("\n");
+  return { ...input, items: items.map((item) => item.id), form, library: closest(entries, asked, ROOM.library), passages: closest(passages, asked, ROOM.documents).map((one) => ({ ...one, text: `${names.get(one.doc)}\n${one.text}` })) };
+}
 const entryText = (known: Known): string => [`Question: ${known.wordings.map((one) => one.says).join(" / ")}`, `Answer: ${known.choice === null ? "" : `${known.choice}. `}${known.answer.slice(0, 700)}`].join("\n");
 
 const looker = generator({
@@ -122,7 +119,7 @@ Return one entry for every question.`,
 });
 
 /** Check what the model returned, and put down what holds. */
-async function settle(ctx: BlockContext, from: Brief, all: FoundAll): Promise<void> {
+async function settle(ctx: BlockContext, from: Refs, all: FoundAll): Promise<void> {
   const library = await freshLibrary(ctx);
   const results = new Map<string, Found>();
   for (const [at, item] of from.items.entries()) {
@@ -159,22 +156,22 @@ async function settle(ctx: BlockContext, from: Brief, all: FoundAll): Promise<vo
 const done = z.object({ ok: z.boolean() });
 const put = handler({
   name: "questionnaires-put",
-  inputSchema: z.object({ from: brief, all: found }),
+  inputSchema: z.object({ from: refs, all: found }),
   outputSchema: done,
   resources,
   execute: async (input, ctx) => {
-    await settle(ctx, input.from as Brief, input.all as FoundAll);
+    await settle(ctx, input.from as Refs, input.all as FoundAll);
     return { ok: true };
   },
 });
 const ask = sequencer({ name: "questionnaires-ask", inputSchema: brief })
-  .parallel({ from: handler({ name: "questionnaires-carry", inputSchema: brief, outputSchema: brief, execute: (input) => input }), all: looker })
+  .parallel({ from: handler({ name: "questionnaires-refs", inputSchema: brief, outputSchema: refs, execute: ({ questionnaire, run, items, library, passages }: Brief) => ({ questionnaire, run, items, library: library.map(({ ref, id }) => ({ ref, id })), passages: passages.map(({ ref, doc }) => ({ ref, doc })) }) }), all: looker })
   .step(put);
 
 /** One part. A call that fails costs only its own questions, which say so and can be tried again. */
 const lookAtPart = (one: Part) =>
   sequencer({ name: "questionnaires-part", inputSchema: part })
-    .step(gather)
+    .map(((input: Part, ctx: BlockContext) => gather(input, ctx)) as never)
     .stepIf(((value: unknown) => value !== null) as never, ask as never)
     .rescue([
       {

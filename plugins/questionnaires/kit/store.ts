@@ -6,9 +6,9 @@ import { z } from "zod";
 import { CHOICES, EMPTY, type Library, type Questionnaire, Refused } from "../ui/rules";
 
 export const id = z.string().regex(/^[\w-]{1,80}$/);
-export const choice = z.enum(CHOICES).nullable();
-const wording = z.object({ says: z.string(), after: z.string().nullable() });
-export const source = z.object({ doc: z.string().nullable(), name: z.string().max(300), words: z.string().max(4_000).nullable() }).nullable();
+export const choice = z.enum(CHOICES).nullable().default(null);
+const wording = z.object({ says: z.string(), after: z.string().nullable().default(null) });
+export const source = z.object({ doc: z.string().nullable().default(null), name: z.string().max(300), words: z.string().max(4_000).nullable().default(null) }).nullable().default(null);
 const known = z.object({
   id,
   wordings: z.array(wording),
@@ -36,32 +36,32 @@ const item = z.object({
   row: z.number(),
   section: z.string(),
   question: z.string(),
-  before: z.string().nullable(),
+  before: z.string().nullable().default(null),
   status: z.enum(["todo", "gap", "match", "draft", "ready"]),
-  by: z.enum(["library", "model", "user", "reply"]).nullable(),
+  by: z.enum(["library", "model", "user", "reply"]).nullable().default(null),
   choice,
   answer: z.string(),
-  from: z.object({ id, version: z.number() }).nullable(),
+  from: z.object({ id, version: z.number() }).nullable().default(null),
   quotes: z.array(quote),
-  missing: z.string().nullable(),
-  near: z.string().nullable(),
+  missing: z.string().nullable().default(null),
+  near: z.string().nullable().default(null),
   failed: z.boolean(),
   not: z.array(z.string()),
-  approvedAt: z.number().nullable(),
-  sent: z.object({ choice, answer: z.string() }).nullable(),
-  seen: z.number().nullable(),
+  approvedAt: z.number().nullable().default(null),
+  sent: z.object({ choice, answer: z.string() }).nullable().default(null),
+  seen: z.number().nullable().default(null),
 });
-export const columns = z.object({ question: z.number().int().min(0), choice: z.number().int().min(0).nullable(), answer: z.number().int().min(0).nullable() });
+export const columns = z.object({ question: z.number().int().min(0), choice: z.number().int().min(0).nullable().default(null), answer: z.number().int().min(0).nullable().default(null) });
 export const questionnaireSchema = z.object({
   id,
   name: z.string(),
   customer: z.string(),
-  due: z.string().nullable(),
+  due: z.string().nullable().default(null),
   at: z.number(),
-  sentAt: z.number().nullable(),
+  sentAt: z.number().nullable().default(null),
   tabs: z.array(z.object({ name: z.string(), columns })),
   items: z.array(item),
-  run: z.object({ id: z.string(), beat: z.number() }).nullable(),
+  run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null),
 });
 const originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
 const textSchema = z.object({ name: z.string(), text: z.string() });

@@ -100,11 +100,16 @@ var recheck = (library, document, text) => ({
 });
 var FRESH = { status: "todo", by: null, choice: null, answer: "", from: null, quotes: [], missing: null, near: null, failed: false, not: [], approvedAt: null, sent: null, seen: null };
 function fillKnown(items, library, today2) {
+  const places = /* @__PURE__ */ new Map();
+  for (const item2 of items) {
+    const words2 = plain(item2.question);
+    places.set(words2, (places.get(words2) ?? /* @__PURE__ */ new Set()).add(`${item2.tab} ${item2.section}`));
+  }
   return items.map((item2) => {
     if (item2.status !== "todo") return item2;
     const known3 = findKnown(library, wordingOf(item2.question, item2.before));
     if (known3 === void 0 || item2.not.includes(known3.id)) return item2;
-    return { ...item2, status: needsReview(known3, today2) === null ? "ready" : "match", by: "library", choice: known3.choice, answer: known3.answer, from: { id: known3.id, version: known3.version }, failed: false };
+    return { ...item2, status: needsReview(known3, today2) === null && places.get(plain(item2.question)).size === 1 ? "ready" : "match", by: "library", choice: known3.choice, answer: known3.answer, from: { id: known3.id, version: known3.version }, failed: false };
   });
 }
 function standing(item2, library, today2) {
@@ -252,9 +257,9 @@ import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var id = z.string().regex(/^[\w-]{1,80}$/);
-var choice = z.enum(CHOICES).nullable();
-var wording = z.object({ says: z.string(), after: z.string().nullable() });
-var source = z.object({ doc: z.string().nullable(), name: z.string().max(300), words: z.string().max(4e3).nullable() }).nullable();
+var choice = z.enum(CHOICES).nullable().default(null);
+var wording = z.object({ says: z.string(), after: z.string().nullable().default(null) });
+var source = z.object({ doc: z.string().nullable().default(null), name: z.string().max(300), words: z.string().max(4e3).nullable().default(null) }).nullable().default(null);
 var known = z.object({
   id,
   wordings: z.array(wording),
@@ -282,32 +287,32 @@ var item = z.object({
   row: z.number(),
   section: z.string(),
   question: z.string(),
-  before: z.string().nullable(),
+  before: z.string().nullable().default(null),
   status: z.enum(["todo", "gap", "match", "draft", "ready"]),
-  by: z.enum(["library", "model", "user", "reply"]).nullable(),
+  by: z.enum(["library", "model", "user", "reply"]).nullable().default(null),
   choice,
   answer: z.string(),
-  from: z.object({ id, version: z.number() }).nullable(),
+  from: z.object({ id, version: z.number() }).nullable().default(null),
   quotes: z.array(quote),
-  missing: z.string().nullable(),
-  near: z.string().nullable(),
+  missing: z.string().nullable().default(null),
+  near: z.string().nullable().default(null),
   failed: z.boolean(),
   not: z.array(z.string()),
-  approvedAt: z.number().nullable(),
-  sent: z.object({ choice, answer: z.string() }).nullable(),
-  seen: z.number().nullable()
+  approvedAt: z.number().nullable().default(null),
+  sent: z.object({ choice, answer: z.string() }).nullable().default(null),
+  seen: z.number().nullable().default(null)
 });
-var columns = z.object({ question: z.number().int().min(0), choice: z.number().int().min(0).nullable(), answer: z.number().int().min(0).nullable() });
+var columns = z.object({ question: z.number().int().min(0), choice: z.number().int().min(0).nullable().default(null), answer: z.number().int().min(0).nullable().default(null) });
 var questionnaireSchema = z.object({
   id,
   name: z.string(),
   customer: z.string(),
-  due: z.string().nullable(),
+  due: z.string().nullable().default(null),
   at: z.number(),
-  sentAt: z.number().nullable(),
+  sentAt: z.number().nullable().default(null),
   tabs: z.array(z.object({ name: z.string(), columns })),
   items: z.array(item),
-  run: z.object({ id: z.string(), beat: z.number() }).nullable()
+  run: z.object({ id: z.string(), beat: z.number() }).nullable().default(null)
 });
 var originalSchema = z.object({ tabs: z.array(z.array(z.array(z.string()))) });
 var textSchema = z.object({ name: z.string(), text: z.string() });
@@ -347,6 +352,7 @@ var brief = part.extend({
   library: z2.array(z2.object({ ref: z2.string(), id: z2.string(), text: z2.string() })),
   passages: z2.array(z2.object({ ref: z2.string(), doc: z2.string(), text: z2.string() }))
 });
+var refs = part.extend({ library: z2.array(z2.object({ ref: z2.string(), id: z2.string() })), passages: z2.array(z2.object({ ref: z2.string(), doc: z2.string() })) });
 var found = z2.object({
   answers: z2.array(
     z2.object({
@@ -385,31 +391,25 @@ var begin = handler({
     }
   }
 });
-var gather = handler({
-  name: "questionnaires-gather",
-  inputSchema: part,
-  outputSchema: brief.nullable(),
-  resources,
-  execute: async (input, ctx) => {
-    const now = await freshQuestionnaire(ctx, input.questionnaire);
-    const items = now.items.filter((item2) => input.items.includes(item2.id) && item2.status === "todo");
-    if (now.run?.id !== input.run || items.length === 0) return null;
-    const asked = items.map((item2) => [item2.section, item2.before ?? "", item2.question].join(" "));
-    const library = await freshLibrary(ctx);
-    const refused = new Set(items.flatMap((item2) => item2.not));
-    const entries = library.answers.map((one, at2) => ({ ref: `L${at2 + 1}`, id: one.id, text: entryText(one) })).filter((one) => !refused.has(one.id));
-    const texts = await Promise.all(library.documents.map(async (one) => ({ one, text: (await held(ctx).texts.getOptional(one.id))?.state.text ?? "" })));
-    const passages = texts.flatMap(({ one, text }) => pieces(text).map((piece) => ({ doc: one.id, text: piece }))).map((one, at2) => ({ ref: `P${at2 + 1}`, ...one }));
-    const names = new Map(library.documents.map((one) => [one.id, one.name]));
-    const form = items.map((item2, at2) => `<question ref="Q${at2 + 1}">${item2.section === "" ? "" : `
+async function gather(input, ctx) {
+  const now = await freshQuestionnaire(ctx, input.questionnaire);
+  const items = now.items.filter((item2) => input.items.includes(item2.id) && item2.status === "todo");
+  if (now.run?.id !== input.run || items.length === 0) return null;
+  const asked = items.map((item2) => [item2.section, item2.before ?? "", item2.question].join(" "));
+  const library = await freshLibrary(ctx);
+  const refused = new Set(items.flatMap((item2) => item2.not));
+  const entries = library.answers.map((one, at2) => ({ ref: `L${at2 + 1}`, id: one.id, text: entryText(one) })).filter((one) => !refused.has(one.id));
+  const texts = await Promise.all(library.documents.map(async (one) => ({ one, text: (await held(ctx).texts.getOptional(one.id))?.state.text ?? "" })));
+  const passages = texts.flatMap(({ one, text }) => pieces(text).map((piece) => ({ doc: one.id, text: piece }))).map((one, at2) => ({ ref: `P${at2 + 1}`, ...one }));
+  const names = new Map(library.documents.map((one) => [one.id, one.name]));
+  const form = items.map((item2, at2) => `<question ref="Q${at2 + 1}">${item2.section === "" ? "" : `
 Section: ${inert(item2.section)}`}${item2.before === null ? "" : `
 The question before it: ${inert(item2.before.slice(0, 400))}`}
 ${inert(item2.question)}
 </question>`).join("\n");
-    return { ...input, items: items.map((item2) => item2.id), form, library: closest(entries, asked, ROOM.library), passages: closest(passages, asked, ROOM.documents).map((one) => ({ ...one, text: `${names.get(one.doc)}
+  return { ...input, items: items.map((item2) => item2.id), form, library: closest(entries, asked, ROOM.library), passages: closest(passages, asked, ROOM.documents).map((one) => ({ ...one, text: `${names.get(one.doc)}
 ${one.text}` })) };
-  }
-});
+}
 var entryText = (known3) => [`Question: ${known3.wordings.map((one) => one.says).join(" / ")}`, `Answer: ${known3.choice === null ? "" : `${known3.choice}. `}${known3.answer.slice(0, 700)}`].join("\n");
 var looker = generator({
   name: "questionnaires-look",
@@ -478,7 +478,7 @@ async function settle(ctx, from, all) {
 var done = z2.object({ ok: z2.boolean() });
 var put = handler({
   name: "questionnaires-put",
-  inputSchema: z2.object({ from: brief, all: found }),
+  inputSchema: z2.object({ from: refs, all: found }),
   outputSchema: done,
   resources,
   execute: async (input, ctx) => {
@@ -486,8 +486,8 @@ var put = handler({
     return { ok: true };
   }
 });
-var ask = sequencer({ name: "questionnaires-ask", inputSchema: brief }).parallel({ from: handler({ name: "questionnaires-carry", inputSchema: brief, outputSchema: brief, execute: (input) => input }), all: looker }).step(put);
-var lookAtPart = (one) => sequencer({ name: "questionnaires-part", inputSchema: part }).step(gather).stepIf(((value) => value !== null), ask).rescue([
+var ask = sequencer({ name: "questionnaires-ask", inputSchema: brief }).parallel({ from: handler({ name: "questionnaires-refs", inputSchema: brief, outputSchema: refs, execute: ({ questionnaire, run, items, library, passages }) => ({ questionnaire, run, items, library: library.map(({ ref, id: id2 }) => ({ ref, id: id2 })), passages: passages.map(({ ref, doc }) => ({ ref, doc })) }) }), all: looker }).step(put);
+var lookAtPart = (one) => sequencer({ name: "questionnaires-part", inputSchema: part }).map(((input, ctx) => gather(input, ctx))).stepIf(((value) => value !== null), ask).rescue([
   {
     block: handler({
       name: "questionnaires-part-failed",

@@ -118,7 +118,9 @@ export interface Questionnaire {
   readonly run: { readonly id: string; readonly beat: number } | null;
 }
 
+/** In characters, but for `wordings` and `past`: how many ways of asking one answer holds, and how many earlier versions. */
 export const LONGEST = { question: 2_000, answer: 6_000, name: 120, wordings: 12, past: 20 } as const;
+/** How many of each one user may hold (`items`: questions on one questionnaire), and the characters of one `document`. */
 export const MOST = { answers: 1_000, items: 600, questionnaires: 100, documents: 40, document: 400_000 } as const;
 /** A look that hasn't moved for this long has died with its server. */
 const DEAD = 3 * 60_000;
@@ -272,13 +274,18 @@ export const recheck = (library: Library, document: string, text: string | undef
 
 export const FRESH = { status: "todo", by: null, choice: null, answer: "", from: null, quotes: [], missing: null, near: null, failed: false, not: [], approvedAt: null, sent: null, seen: null } as const satisfies Partial<Item>;
 
-/** Fill what the library answers word for word. One past its review waits for the user, and so does anything they said isn't the same. */
+/** Fill what the library answers word for word. One past its review waits for the user, and so does one the form asks again under another heading, where the same words may ask for something else. */
 export function fillKnown(items: readonly Item[], library: Library, today: string): Item[] {
+  const places = new Map<string, Set<string>>();
+  for (const item of items) {
+    const words = plain(item.question);
+    places.set(words, (places.get(words) ?? new Set()).add(`${item.tab} ${item.section}`));
+  }
   return items.map((item) => {
     if (item.status !== "todo") return item;
     const known = findKnown(library, wordingOf(item.question, item.before));
     if (known === undefined || item.not.includes(known.id)) return item;
-    return { ...item, status: needsReview(known, today) === null ? "ready" : "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version }, failed: false };
+    return { ...item, status: needsReview(known, today) === null && places.get(plain(item.question))!.size === 1 ? "ready" : "match", by: "library", choice: known.choice, answer: known.answer, from: { id: known.id, version: known.version }, failed: false };
   });
 }
 

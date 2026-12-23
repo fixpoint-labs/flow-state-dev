@@ -6,11 +6,20 @@ import type { Questionnaire, Standing, Tally } from "./rules";
 import { Button } from "./shared/parts";
 import { columnsOf, fillRows, joined, outOf, toCsv } from "./table";
 
+/** Where to paste, counted from the question: true wherever in a sheet the form stands. */
+function cellFrom(question: number, to: number | null): string {
+  if (to === null) return "an empty cell on the same row as";
+  const by = Math.abs(to - question);
+  return by === 1 && to > question ? "the cell beside" : `the cell ${plural(by, "column")} to the ${to > question ? "right" : "left"} of`;
+}
+
 export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire; count: Tally; standings: ReadonlyMap<string, Standing>; refresh: () => void }) {
   const act = useAct();
   const original = useOriginal();
   const { doing, run, said } = useDoing();
   const [copied, setCopied] = useState<string>();
+  /** The column the copied cells belong in; null when the form has none for them. */
+  const [to, setTo] = useState<number | null>(null);
   const sent = it.sentAt !== null;
   const items = sent ? it.items.map((item) => ({ ...item, choice: item.sent?.choice ?? null, answer: item.sent?.answer ?? "" })) : it.items;
   const going = items.filter((item) => (sent ? item.answer !== "" || item.choice !== null : standings.get(item.id) === "ready")).length;
@@ -26,7 +35,7 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
         if (out.length === 0) return null;
         const first = it.items.find((item) => item.tab === at)!.question;
         const beside = tab.columns.choice !== null && tab.columns.answer === tab.columns.choice + 1;
-        const copy = (what: string, cells: (one: (typeof out)[number]) => readonly string[]) => (
+        const copy = (what: string, column: number | null, cells: (one: (typeof out)[number]) => readonly string[]) => (
           <Button
             key={what}
             look={copied === undefined && !sent ? "primary" : undefined}
@@ -35,6 +44,7 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
               void run("copy", async () => {
                 await copyText(columnsOf(out, cells));
                 setCopied(`${at} ${what}`);
+                setTo(column);
               })
             }
           >
@@ -46,10 +56,10 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
             {it.tabs.length > 1 ? <strong>{tab.name}</strong> : null}
             <div className="qn-actions">
               {tab.columns.choice === null
-                ? copy("answers", (one) => [joined(one)])
+                ? copy("answers", tab.columns.answer, (one) => [joined(one)])
                 : beside
-                  ? copy("both columns", (one) => [one.choice ?? "", one.answer])
-                  : [copy("the Yes/No column", (one) => [one.choice ?? ""]), copy("the answers column", (one) => [one.answer])]}
+                  ? copy("both columns", tab.columns.choice, (one) => [one.choice ?? "", one.answer])
+                  : [copy("the Yes/No column", tab.columns.choice, (one) => [one.choice ?? ""]), copy("the answers column", tab.columns.answer, (one) => [one.answer])]}
               <Button disabled={doing !== undefined || going === 0} onClick={() => void run("csv", async () => {
                     download(it.tabs.length > 1 ? `${it.name} ${tab.name}` : it.name, toCsv(fillRows((await original(it.id)).tabs[at] ?? [], tab.columns, out)));
                     setCopied(`${at}`);
@@ -57,7 +67,7 @@ export function GiveBack({ it, count, standings, refresh }: { it: Questionnaire;
                 Download CSV
               </Button>
             </div>
-            <small role="status">{copied?.startsWith(`${at} `) ? `Copied, a row for each row of the form. Click the cell beside “${first.length > 70 ? `${first.slice(0, 69)}…` : first}” and paste.` : ""}</small>
+            <small role="status">{copied?.startsWith(`${at} `) ? `Copied, a row for each row of the form. Click ${cellFrom(tab.columns.question, to)} “${first.length > 70 ? `${first.slice(0, 69)}…` : first}” and paste.` : ""}</small>
           </div>
         );
       })}

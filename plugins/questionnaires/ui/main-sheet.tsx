@@ -12,6 +12,7 @@ export default function MainSheet({ item }: { item?: string }) {
   const [place, setPlace] = useState<Place>(() => placeAt(item ?? sessionStorage.getItem(PLACE) ?? undefined));
   const [full, setFull] = useState(false);
   const top = useStartAtTop();
+  // A sheet has no address of its own, so the place is kept for the next time it opens.
   useEffect(() => {
     if (place.at !== "reply") sessionStorage.setItem(PLACE, addressOf(place) ?? "");
   }, [place]);

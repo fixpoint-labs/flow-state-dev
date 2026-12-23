@@ -88,7 +88,12 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
       });
       refresh();
       // With nothing to look in, the look would only say so once per question.
-      if (!home.library.sample && home.library.answers.length + home.library.documents.length > 0) void act("look", { questionnaire: id }).catch(() => undefined);
+      if (!home.library.sample && home.library.answers.length + home.library.documents.length > 0) {
+        // The look runs on the server for as long as it takes. A refusal comes at once, and then the user should hear it.
+        const going = act("look", { questionnaire: id });
+        going.catch(() => undefined);
+        await Promise.race([going, new Promise((done) => setTimeout(done, 600))]);
+      }
       return go({ at: "form", id });
     });
 

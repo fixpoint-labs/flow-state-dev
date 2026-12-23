@@ -2,7 +2,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { readWord, readWorkbook } from "../../../plugins/questionnaires/ui/files";
-import { beyond, closest, EMPTY, findKnown, keep, later, type Library, quoteFrom, wordingOf } from "../../../plugins/questionnaires/ui/rules";
+import { beyond, closest, EMPTY, fillKnown, findKnown, FRESH, keep, later, type Library, quoteFrom, wordingOf } from "../../../plugins/questionnaires/ui/rules";
 import { choiceOf, columnsOf, fillRows, findColumns, outOf, parseCsv, parsePasted, questionsOf, toCsv } from "../../../plugins/questionnaires/ui/table";
 
 const kept = (question: string, before: string | null = null): Library => keep(EMPTY, { id: "a", wordings: [wordingOf(question, before)], choice: null, answer: "Yes.", owner: "", source: null, reviewBy: "2099-01-01", version: null } as never, 0);
@@ -100,6 +100,13 @@ describe("a customer's file", () => {
     const csv = parseCsv(toCsv([["=HYPERLINK(\"http://x\")", "+1", "@a", "Plain, with \"quotes\"\nand a line"]]));
     expect(csv[0]!.slice(0, 3).every((cell) => !/^[=+@-]/.test(cell))).toBe(true);
     expect(csv[0]![3]).toBe("Plain, with \"quotes\"\nand a line");
+  });
+  it("asks before one answer fills the same words under two headings", () => {
+    const library = kept("Do you encrypt our customer data?");
+    const one = (id: string, section: string) => ({ ...FRESH, id, tab: 0, row: 0, section, question: "Do you encrypt our customer data?", before: null });
+    const fill = (...sections: string[]) => fillKnown(sections.map((section, at) => one(`q${at}`, section)), library, "2026-01-01").map((item) => item.status);
+    expect(fill("At rest", "In transit")).toEqual(["match", "match"]);
+    expect(fill("At rest", "At rest")).toEqual(["ready", "ready"]);
   });
   it("keeps a line break inside its cell", () => expect(toCsv([["Hello\r=1+1", "x"]])).toContain('"Hello\r=1+1",x'));
   it("keeps every question, and what is said beside a Yes or No", () => {

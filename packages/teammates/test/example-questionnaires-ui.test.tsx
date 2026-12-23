@@ -68,14 +68,21 @@ describe("questionnaires screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "See it" }));
     fireEvent.click(await screen.findByRole("button", { name: /^Do you hold cyber insurance/ }));
     expect(await screen.findByText(/To find out: The insurer and the limit\./)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Not approved words" } });
+    expect(await screen.findByText("Not approved words", { selector: ".qn-preview" }, { timeout: 8_000 })).toBeTruthy();
 
     press("Copy or download");
     expect(screen.getByText("2 of 3 answers are approved")).toBeTruthy();
     press("Copy both columns");
     await waitFor(() => expect(copied).toHaveBeenCalled());
     expect(copied.mock.calls[0]![0].split("\n")).toEqual(["Yes\tWith AES-256.", "\tWe test restoring from a backup twice a year.", "\t"]);
+    expect(await screen.findByText(/Click the cell beside “/)).toBeTruthy();
     press("Mark as sent");
     expect(await screen.findByText("Sent with 2 of 3 answers.", {}, { timeout: 8_000 })).toBeTruthy();
+    // What didn't go out isn't shown as if it had.
+    fireEvent.click(screen.getByRole("button", { name: /^All/ }));
+    expect(screen.getByText("Left blank")).toBeTruthy();
+    expect(screen.queryByText("Not approved words", { selector: ".qn-preview" })).toBeNull();
   }, 30_000);
 
   it("offers the nearest answer where nothing was found, and keeps words typed and left", async () => {

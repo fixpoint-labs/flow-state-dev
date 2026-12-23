@@ -31,6 +31,7 @@ export function useDoing() {
 /** A button that asks once more before it removes something. */
 export function Twice({ children, sure, onSure, disabled }: { children: string; sure: string; onSure: () => void; disabled?: boolean }) {
   const [asked, setAsked] = useState(false);
+  // Left alone, it goes back to the harmless label.
   useEffect(() => {
     if (!asked) return undefined;
     const back = setTimeout(() => setAsked(false), 5_000);

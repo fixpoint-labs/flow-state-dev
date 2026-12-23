@@ -58,9 +58,11 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
   const area = useRef<HTMLDivElement>(null);
   const wide = useWide(area, 860);
   const library = useMemo(() => ({ answers: one.known }), [one.known]);
-  const standings = useMemo(() => new Map(it.items.map((item) => [item.id, standing(item, library, one.today)])), [it.items, library, one.today]);
-  const count = tally(it.items, library, one.today);
   const sent = it.sentAt !== null;
+  const went = it.items.filter((item) => item.sent !== null).length;
+  // Once sent, how each went out, whatever the library has done since.
+  const standings = useMemo<Map<string, Standing>>(() => new Map(it.items.map((item) => [item.id, !sent ? standing(item, library, one.today) : item.sent === null ? "gap" : "ready"])), [it.items, library, one.today, sent]);
+  const count = sent ? { total: it.items.length, ready: went, check: 0, gaps: it.items.length - went, todo: 0 } : tally(it.items, library, one.today);
   const items = it.items.filter((item) => item.id === chosen || inFilter(standings.get(item.id)!, shown));
   const open = it.items.find((item) => item.id === chosen) ?? (wide && !ended ? items[0] : undefined);
   const failedLooks = it.items.filter((item) => item.failed && item.status === "todo").length;
@@ -145,7 +147,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       <div className="qn-progress">
         <Bar ready={count.ready} total={count.total} />
         <span role="status" data-plain={one.running || sent ? undefined : ""}>
-          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${it.items.filter((item) => item.sent !== null).length} of ${plural(count.total, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
+          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${went} of ${plural(count.total, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
         </span>
       </div>
       {failedLooks > 0 && !one.running ? <Problem onRetry={look}>{`The model didn’t answer for ${plural(failedLooks, "question")}.`}</Problem> : null}
@@ -231,6 +233,7 @@ function List({ items, it, standings, chosen, brought, onChoose, matches, runnin
     event.preventDefault();
     to.focus();
   };
+  const sent = it.sentAt !== null;
   let place = "";
   return (
     <ul ref={list} className="qn-plain qn-items" onKeyDown={(event) => (event.key === "ArrowDown" ? move(event, 1) : event.key === "ArrowUp" ? move(event, -1) : undefined)}>
@@ -239,6 +242,8 @@ function List({ items, it, standings, chosen, brought, onChoose, matches, runnin
         const heading = here === place ? null : here;
         place = here;
         const now = standings.get(item.id)!;
+        // Once sent, what went out and nothing else.
+        const out = sent ? item.sent : item;
         const known = now === "match" ? matches?.answers.find((one) => one.id === item.from?.id) : undefined;
         return (
           <li key={item.id}>
@@ -247,9 +252,9 @@ function List({ items, it, standings, chosen, brought, onChoose, matches, runnin
               <span className="qn-question">{item.question}</span>
               {/* Side by side with what it would say yes to, so a yes to several is read and not guessed. */}
               {known === undefined ? null : <span className="qn-known">Library: {known.wordings[0]!.says}</span>}
-              {isBlank(item) ? null : <span className="qn-preview" data-whole={known === undefined ? undefined : ""}>{joined(item)}</span>}
+              {out === null || isBlank(out) ? null : <span className="qn-preview" data-whole={known === undefined ? undefined : ""}>{joined(out)}</span>}
               <span className="qn-mark" data-standing={now}>
-                {now === "todo" && running ? "Looking" : now === "ready" && item.by === "library" && item.approvedAt === null ? "From library" : WORDS[now]}
+                {sent ? (item.sent === null ? "Left blank" : "Sent") : now === "todo" && running ? "Looking" : now === "ready" && item.by === "library" && item.approvedAt === null ? "From library" : WORDS[now]}
               </span>
             </button>
             {chosen === item.id ? children : null}

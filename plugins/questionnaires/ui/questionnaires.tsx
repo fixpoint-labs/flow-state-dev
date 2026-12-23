@@ -11,6 +11,7 @@ import { PlaceReply } from "./place-reply";
 import { addressOf, type Go, type Place } from "./places";
 import { Button, Loading, Problem, SampleNote } from "./shared/parts";
 import "./questionnaires.css";
+import { needsReview } from "./rules";
 
 /** `onFull` offers the whole window, where there is less than that. */
 export function Questionnaires({ place, go, onFull }: { place: Place; go: Go; onFull?: () => void }) {
@@ -37,7 +38,7 @@ function Inside({ home, refresh, place, go, onFull }: { home: Home; refresh: () 
   const act = useAct();
   const { doing, run, said } = useDoing();
   const tab = place.at === "library" || place.at === "documents" ? place.at : place.at === "answer" || (place.at === "load" && place.into === "library") ? "library" : "forms";
-  const review = home.library.answers.filter((one) => one.lost || one.reviewBy < home.today).length;
+  const review = home.library.answers.filter((one) => needsReview(one, home.today) !== null).length;
   const first = home.questionnaires.length === 0 && home.library.answers.length === 0 && home.library.documents.length === 0;
   return (
     <>
