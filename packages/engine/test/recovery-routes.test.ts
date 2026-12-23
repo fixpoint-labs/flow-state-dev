@@ -431,7 +431,7 @@ describe("GET /users/:userId/interrupted-requests", () => {
  * with the answer for an id nobody has used. Any other answer (its status, or
  * which flow owns it) tells a caller who holds the id that it is real.
  */
-describe("retry and continue answer a webhook's request as an unused id", () => {
+describe("retry, continue and resume answer a webhook's request as an unused id", () => {
   function buildApp() {
     const registry = createFlowRegistry();
     for (const kind of ["hooked", "other"]) {
@@ -446,16 +446,18 @@ describe("retry and continue answer a webhook's request as an unused id", () => 
     return { router: createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 }), stores };
   }
 
-  const cases = (["retry", "continue"] as const).flatMap((verb) =>
-    (["hooked", "other"] as const).flatMap((address) =>
-      (["in_progress", "completed", "interrupted"] as const).map((status) => [verb, status, address] as const)
-    )
-  );
+  const cases = (["retry", "continue", "resume"] as const).flatMap((verb) => [
+    ...(["hooked", "other"] as const).flatMap((address) =>
+      (["in_progress", "completed", "interrupted"] as const).map((status) => [verb, status, address, DEFAULT_ORG_ID] as const)
+    ),
+    // Stored before records named an organization.
+    [verb, "interrupted", "hooked", undefined] as const
+  ]);
 
-  it.each(cases)("%s: status %s, addressed through flow %s", async (verb, status, address) => {
+  it.each(cases)("%s: status %s, addressed through flow %s, organization %s", async (verb, status, address, orgId) => {
     const { router, stores } = buildApp();
     const send = async () => {
-      const path = [address, "sessions", "s-hook", "requests", "req_hook", verb];
+      const path = [address, ...(verb === "resume" ? [] : ["sessions", "s-hook"]), "requests", "req_hook", verb];
       const res = await router.POST(
         new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST" }),
         { params: { path } }
@@ -468,7 +470,7 @@ describe("retry and continue answer a webhook's request as an unused id", () => 
       "req_hook",
       {
         id: "req_hook",
-        orgId: DEFAULT_ORG_ID,
+        orgId,
         flowKind: "hooked",
         flowId: "hooked",
         actionName: "run",

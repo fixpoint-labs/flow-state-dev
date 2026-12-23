@@ -4,7 +4,7 @@
 import { isWriteRecord } from "../resources/default-write-flow";
 import type { FlowRegistry } from "../registry/flow-registry";
 import { ownsRecord, resolveRecordOwner, type OwnedRecord } from "../context/record-owner";
-import type { ActiveRequestEntry, RequestRecord, StoreRegistry } from "../stores/types";
+import type { ActiveRequestEntry, StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, ResolvedPrincipal } from "../transports/types";
 import {
   DEFAULT_DETECTION_STALE_THRESHOLD_MS,
@@ -12,20 +12,17 @@ import {
   retryRequest
 } from "../execution/request-recovery";
 import {
-  callerReachesRequest,
-  unattributedRequestResponse,
   jsonResponse,
   JsonMediaTypeError,
   legacySessionlessResponse,
+  loadReentrableRequest,
   parseJsonBody,
   SSE_HEADERS,
-  traceRequestAllowed,
-  unknownRequestResponse
+  traceRequestAllowed
 } from "./route-utils";
 import { namesSession } from "../context/record-session";
 import { generateId } from "../utils/generate-id";
 import { tenantMatches } from "../stores/scope-keys";
-import { isRequestPublicReentryAllowed } from "./public-reentry";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import type { RuntimeConfig } from "../runtime-config";
 import { ownResolverVerdict, type InstanceCallerResolver } from "./instance-caller";
@@ -59,39 +56,12 @@ type ContinueRouteContext = RecoveryRouteContext & {
   host: InboundTransportHost;
 };
 
-// FIX-999.
-/**
- * The stored request a retry or continue would run again, or the answer to
- * send instead.
- *
- * Another caller's request, and one that is not open to public re-entry, both
- * answer as a missing one does. They are refused here, before any answer that
- * names the request's status or its flow. What is open is an allow-list
- * (`public-reentry.ts`): retry's `inputOverride` hands the handler input the
- * caller chose, so a source nobody thought to name is refused. A webhook's is
- * refused because its handler is reachable only behind signature verification.
- */
-async function loadReentrableRequest(
-  requestId: string,
-  ctx: RecoveryRouteContext
-): Promise<RequestRecord | Response> {
-  const record = await ctx.stores.request.get(requestId);
-  if (record === undefined || !callerReachesRequest(record, ctx.tenantId, ctx.principal)) {
-    return unknownRequestResponse(requestId);
-  }
-  const unattributed = unattributedRequestResponse(record);
-  if (unattributed !== undefined) return unattributed;
-  return isRequestPublicReentryAllowed(record, ctx.runtimeConfig.publicReentrySources)
-    ? record
-    : unknownRequestResponse(requestId);
-}
-
 export async function handleRetryRequest(
   request: Request,
   route: Extract<ParsedFlowRoute, { kind: "retry_request" }>,
   ctx: RecoveryRouteContext
 ): Promise<Response> {
-  const originalRecord = await loadReentrableRequest(route.requestId, ctx);
+  const originalRecord = await loadReentrableRequest(route.requestId, { ...ctx, publicReentrySources: ctx.runtimeConfig.publicReentrySources });
   if (originalRecord instanceof Response) return originalRecord;
 
   // Only allow retrying interrupted or failed requests
@@ -201,7 +171,7 @@ export async function handleContinueRequest(
   route: Extract<ParsedFlowRoute, { kind: "continue_request" }>,
   ctx: ContinueRouteContext
 ): Promise<Response> {
-  const originalRecord = await loadReentrableRequest(route.requestId, ctx);
+  const originalRecord = await loadReentrableRequest(route.requestId, { ...ctx, publicReentrySources: ctx.runtimeConfig.publicReentrySources });
   if (originalRecord instanceof Response) return originalRecord;
 
   const continueFlow = ctx.registry.get(route.flowKind);
