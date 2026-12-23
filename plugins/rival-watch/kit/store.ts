@@ -1,0 +1,146 @@
+/** Where the watch is kept: one record per user that the screens read, and each page's text apart from it. */
+import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
+import { updateStateWith } from "@flow-state-dev/core/helpers";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import { z } from "zod";
+import { type Act, apply, compare, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
+
+const lines = z.array(z.string());
+export const readingSchema = z.object({ headline: z.string(), matters: z.boolean(), why: z.string(), kind: z.enum(KINDS), response: z.string() });
+const editSchema = z.object({ before: lines, after: lines, above: z.string(), below: z.string() });
+const changeBase = { id: z.string(), page: z.string(), at: z.number(), since: z.number(), edits: z.array(editSchema), more: z.number() };
+const smallBase = { at: z.number(), before: z.string(), after: z.string(), why: z.string() };
+export const watchSchema = z.object({
+  pages: z.array(
+    z.object({
+      id: z.string(),
+      rival: z.string(),
+      url: z.string(),
+      added: z.number(),
+      words: z.number(),
+      readAt: z.number(),
+      triedAt: z.number(),
+      tries: z.number(),
+      trouble: z.object({ kind: z.enum(["failed", "gone"]), said: z.string(), since: z.number() }).nullable(),
+      facts: lines,
+    }),
+  ),
+  changes: z.array(
+    z.object({
+      ...changeBase,
+      rival: z.string(),
+      url: z.string(),
+      reading: readingSchema.nullable(),
+      tries: z.number(),
+      seen: z.boolean(),
+      handoff: z
+        .object({ state: z.enum(["sending", "sent", "answered", "failed"]), to: z.string(), name: z.string(), request: z.string(), at: z.number(), flow: z.string(), sessionId: z.string(), requestId: z.string(), answer: z.string() })
+        .nullable(),
+    }),
+  ),
+  small: z.array(z.object({ ...smallBase, rival: z.string() })),
+  about: z.string(),
+  timeZone: z.string(),
+  paused: z.boolean(),
+  checking: z.number(),
+  version: z.number(),
+});
+
+const outcomeSchema = z.object({ kind: z.literal("read"), words: z.number(), facts: lines, change: z.object(changeBase).nullable(), small: z.array(z.object(smallBase)) });
+/** A page's text as last read. `last` is what that reading came to, kept until the record has it. */
+const textSchema = z.object({
+  lines,
+  readAt: z.number(),
+  version: z.number(),
+  comings: z.record(z.string(), z.number()),
+  last: outcomeSchema.nullable(),
+  /** A reading that lost most of the text, until the user says whether it is right. */
+  doubted: lines.nullable(),
+});
+type Text = z.infer<typeof textSchema>;
+
+export const resources = {
+  rivalWatch: defineResource({ scope: "user", flowIsolation: false, stateSchema: watchSchema, default: NOTHING as z.infer<typeof watchSchema> }),
+  rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch-text/*", stateSchema: textSchema }),
+} as const;
+
+interface Ref<T> {
+  readonly state: T;
+}
+// The context a block gets isn't typed by the resources it declares, so the cast is here once.
+const held = (ctx: BlockContext) =>
+  ctx.resources as unknown as {
+    rivalWatch: Ref<Watch>;
+    rivalWatchText: { getOptional(key: string): Promise<Ref<Text> | undefined>; create(key: string, state: Text, options: { replace: true }): Promise<unknown>; delete(key: string): Promise<unknown> };
+  };
+
+/** The record as it is now. */
+export const readWatch = (ctx: BlockContext): Watch => held(ctx).rivalWatch.state;
+
+/** What an action answers: the record after it, so the window that made it needn't wait for its next read. */
+export const changedSchema = z.object({ watch: watchSchema, refused: z.string().optional() });
+export interface Changed {
+  readonly watch: Watch;
+  readonly refused?: string;
+}
+/** Do `act` to the record as it is now, in one step. A refusal comes back in words. */
+export async function change(ctx: BlockContext, act: Act, now = Date.now()): Promise<Changed> {
+  return (await updateStateWith(held(ctx).rivalWatch as never, (watch: Watch) => {
+    try {
+      const after = apply(watch, act, now);
+      return { state: after, result: { watch: after } } as never;
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { state: watch, result: { watch, refused: error.message } } as never;
+    }
+  })) as Changed;
+}
+
+/** Keep `page`'s first text. */
+export const startText = (ctx: BlockContext, page: string, read: string[], now: number) =>
+  held(ctx).rivalWatchText.create(page, { lines: read, readAt: now, version: 1, comings: {}, last: null, doubted: null }, { replace: true });
+export const dropText = (ctx: BlockContext, page: string) => held(ctx).rivalWatchText.delete(page);
+
+/** What a new reading of `text` comes to, and the text to keep. */
+function settle(text: Text, page: string, read: readonly string[], now: number): { text: Text; outcome: Outcome } {
+  const found = compare(text.lines, read, text.comings);
+  const version = text.version + 1;
+  const kept = keepEdits(found.edits);
+  const last = {
+    kind: "read" as const,
+    words: countWords(read),
+    facts: tellingLines(read),
+    change: kept.edits.length === 0 ? null : { id: `${page}-${version}`, page, at: now, since: text.readAt, ...kept },
+    small: found.small.slice(0, 12).map((one) => ({ ...one, at: now })),
+  };
+  return { text: { lines: [...read], readAt: now, version, comings: { ...found.comings }, last: last as Text["last"], doubted: null }, outcome: last };
+}
+
+/**
+ * Keep a new reading of `page` and say what it came to. The comparison and the new text land in one
+ * step, so of two checks at once only one finds the change.
+ */
+export async function keepReading(ctx: BlockContext, page: string, read: string[] | "doubted", now: number): Promise<Outcome | undefined> {
+  const ref = await held(ctx).rivalWatchText.getOptional(page);
+  if (ref === undefined) return undefined;
+  return (await updateStateWith(ref as never, (text: Text) => {
+    if (read === "doubted") {
+      if (text.doubted === null) return { state: text, result: undefined } as never;
+      const { text: next, outcome } = settle(text, page, text.doubted, now);
+      return { state: next, result: outcome } as never;
+    }
+    if (lostMost(text.lines, read)) {
+      const outcome: Outcome = { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
+      return { state: { ...text, doubted: read }, result: outcome } as never;
+    }
+    const { text: next, outcome } = settle(text, page, read, now);
+    return { state: next, result: outcome } as never;
+  })) as Outcome | undefined;
+}
+
+/** A change found by a check that was cut off before the record had it. */
+export async function leftBehind(ctx: BlockContext, page: string): Promise<Outcome | undefined> {
+  const last = (await held(ctx).rivalWatchText.getOptional(page))?.state.last;
+  const change = last?.change;
+  return last == null || change == null || readWatch(ctx).changes.some((one) => one.id === change.id) ? undefined : last;
+}

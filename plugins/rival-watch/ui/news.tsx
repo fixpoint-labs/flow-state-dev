@@ -1,0 +1,142 @@
+/** One change, told large: what they did, before and now, and what to do about it. */
+import { useEffect, useId, useState } from "react";
+import { canHandOver, type Change, headlineOf, isNews, LONGEST, messageFor, pattern, plainRequest } from "./rules";
+import { type Held, type Teammate, useKept } from "./api";
+import { Slips } from "./slips";
+import { Button } from "./shared/parts";
+import type { Links } from "./shared/page";
+import { whenOf } from "./times";
+
+const BUSY_FOR = 60_000;
+
+export function News({ change, held, team, sample, openTeammate }: { change: Change; held: Held; team: readonly Teammate[]; sample: boolean; openTeammate: Links["openTeammate"] }) {
+  const adds = pattern(held.watch.changes, change);
+  const news = isNews(change);
+  return (
+    <article className="rw-news" aria-labelledby="rw-headline">
+      <p className="rw-eyebrow">
+        {change.rival}, found {whenOf(change.at)}
+        {adds === undefined ? null : <span className="rw-adds">{adds}</span>}
+        {news ? null : <span className="rw-adds">Small change</span>}
+      </p>
+      <h2 id="rw-headline" tabIndex={-1}>
+        {headlineOf(change)}
+      </h2>
+      {change.reading === null ? <NotRead change={change} held={held} /> : <p className="rw-why">{change.reading.why}</p>}
+      <Slips key={change.id} change={change} />
+      {news ? <Answer key={`${change.id} answer`} change={change} held={held} team={team} sample={sample} openTeammate={openTeammate} /> : null}
+    </article>
+  );
+}
+
+function NotRead({ change, held }: { change: Change; held: Held }) {
+  const busy = held.busy === `again ${change.id}` || (change.tries === 0 && Date.now() - change.at < BUSY_FOR);
+  return busy ? (
+    <p className="rw-why" role="status">
+      Working out what it means…
+    </p>
+  ) : (
+    <p className="rw-why rw-unread">
+      These are the page's own words. Nobody has worked out what they mean yet.
+      <Button onClick={() => void held.again(change.id)}>Try again</Button>
+    </p>
+  );
+}
+
+function Answer({ change, held, team, sample, openTeammate }: { change: Change; held: Held; team: readonly Teammate[]; sample: boolean; openTeammate: Links["openTeammate"] }) {
+  const { handoff } = change;
+  const field = useId();
+  const suggested = change.reading?.response || plainRequest(change);
+  // What was typed is kept until it is handed over; an untouched field follows the suggestion.
+  const [typed, setTyped] = useKept(`rival-watch.request.${sample ? "sample." : ""}${change.id}`);
+  const [to, setTo] = useState("");
+  const [sending, setSending] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  // An unconfirmed handover can be tried again once its time is up.
+  useEffect(() => {
+    if (handoff?.state !== "sending") return;
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, [handoff?.state]);
+
+  const request = typed === "" ? suggested : typed;
+  const chosen = team.find((one) => one.id === to) ?? team[0];
+  if (handoff !== null && !canHandOver(change, now)) {
+    const name = openTeammate === undefined || sample ? handoff.name : (
+      <button type="button" className="rw-link" onClick={() => openTeammate(handoff.to)}>
+        {handoff.name}
+      </button>
+    );
+    return (
+      <section className="rw-do" aria-label="What to do">
+        <p className="rw-asked">
+          <strong>You asked {name}:</strong> {handoff.request}
+        </p>
+        {handoff.state === "answered" ? (
+          <Draft text={handoff.answer} name={handoff.name} />
+        ) : (
+          <p className="rw-working" role="status">
+            {handoff.name} is on it. You can close this.
+          </p>
+        )}
+      </section>
+    );
+  }
+  return (
+    <section className="rw-do" aria-label="What to do">
+      <label htmlFor={field}>What to do about it</label>
+      <textarea id={field} className="rw-field" rows={3} maxLength={LONGEST.request} value={request} onChange={(event) => setTyped(event.target.value)} />
+      <div className="rw-hand">
+        {team.length > 1 ? (
+          <select className="rw-field" aria-label="Who to hand it to" value={chosen?.id ?? ""} onChange={(event) => setTo(event.target.value)}>
+            {team.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+        <Button
+          look="primary"
+          disabled={chosen === undefined || sending || request.trim() === ""}
+          onClick={async () => {
+            setSending(true);
+            if (await held.handOver(change, chosen!, request)) setTyped("");
+            setSending(false);
+          }}
+        >
+          Hand it to {chosen?.name ?? "a teammate"}
+        </Button>
+      </div>
+      {handoff === null ? null : <p className="rw-quiet">{handoff.name} didn't finish this the last time. You can hand it over again.</p>}
+      <details className="rw-whole">
+        <summary>See the whole message</summary>
+        <pre>{messageFor(change, request)}</pre>
+      </details>
+    </section>
+  );
+}
+
+/** A teammate's answer. Copying is the one thing everybody does with it. */
+function Draft({ text, name }: { text: string; name: string }) {
+  const [copied, setCopied] = useState<string>();
+  const copy = async () => {
+    try {
+      // Missing on a page served over plain HTTP from another machine.
+      await navigator.clipboard.writeText(text);
+      setCopied("Copied");
+    } catch {
+      setCopied("Couldn't copy. Select the text instead.");
+    }
+  };
+  return (
+    <div className="rw-draft">
+      <header>
+        <strong>{name}'s draft</strong>
+        <span role="status">{copied}</span>
+        <Button onClick={() => void copy()}>Copy</Button>
+      </header>
+      <div className="rw-draft-text">{text}</div>
+    </div>
+  );
+}
