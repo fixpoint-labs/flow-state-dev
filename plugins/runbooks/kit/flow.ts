@@ -18,7 +18,7 @@ const save = handler({
 const remove = handler({ name: "remove", inputSchema: z.object({ id: idSchema }), outputSchema: z.object({ refused }), resources, execute: (input, ctx) => removeRunbook(ctx, input.id) as never });
 const start = handler({
   name: "start",
-  inputSchema: z.object({ runbook: idSchema, id: idSchema, name: z.string(), values: z.record(z.string(), z.string()), day: z.string() }),
+  inputSchema: z.object({ runbook: idSchema, id: idSchema, name: z.string(), values: z.record(z.string(), z.string()), zone: z.string() }),
   // The run after it, so the window that did it needn't wait for its next read.
   outputSchema: ran,
   resources,
@@ -45,7 +45,7 @@ const run = defineView({
 const waiting = defineView({
   scope: "user",
   description: "How many runs wait for the user, or have a step that is late or due today.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now()) || pressing(one, dayOf(Date.now())) !== undefined).length }),
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now()) || pressing(one, dayOf(Date.now(), one.zone)) !== undefined).length }),
 });
 
 const actions = { save, remove, start, edit, draft };

@@ -698,3 +698,14 @@ li[data-phase="locked"] .rb-step-line strong {
 .rb-short {
   width: 170px;
 }
+.rb-lesson-line .rb-btn {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+/* Narrow: how long the last one took can wait, Start can't */
+@media (max-width: 640px) {
+  .rb-books :is(th, td):is(:nth-child(3), :nth-child(4)) {
+    display: none;
+  }
+}

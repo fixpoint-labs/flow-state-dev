@@ -125,10 +125,11 @@ describe("runbooks screens", () => {
     const mine = hands(app.client());
     // The first step is the user's, so both runs wait for them.
     const [changes, notes, support] = RELEASE.steps;
-    await mine.save({ ...RELEASE, steps: [{ ...support, days: null }, { ...changes, days: 2 }, notes] });
+    await mine.save({ ...RELEASE, steps: [{ ...support, days: null }, changes, notes] });
     const far = "2999-01-01";
-    await mine.start("run-a", { version: "early" }, far);
-    await mine.start("run-b", { version: "overdue" }, "2026-01-30");
+    await mine.start("run-a", { version: "early" });
+    await mine.start("run-b", { version: "overdue" });
+    await mine.edit({ do: "due", at: 1, day: "2026-02-01" }, "run-b");
     await openWindow(app);
     await within(screen.getByRole("navigation")).findByText("1 late, 2 waiting for you", {}, LONG);
     const names = () => screen.getAllByRole("button", { name: /^Product release (early|overdue)/ }).map((one) => /early|overdue/.exec(one.textContent!)![0]);
@@ -144,6 +145,20 @@ describe("runbooks screens", () => {
     await press("Set the date");
     await waitFor(() => expect(screen.queryByText(/is late/)).toBeNull(), LONG);
     await within(screen.getByRole("navigation")).findByText("2 waiting for you", {}, LONG);
+  }, 60_000);
+
+  it("keeps a note for next time that is still being written when the step is marked as done", async () => {
+    const { resolver } = scriptedTeam({ work: () => "" });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    await mine.save({ ...RELEASE, steps: [RELEASE.steps[2]!, RELEASE.steps[1]!] });
+    await mine.start("run-1", {});
+    await openWindow(app, "run.run-1");
+    await write(/Your proof/, "https://example.com/support/1");
+    await press("Add a note for next time");
+    await write(/For next time/, "Tell them a day earlier");
+    await press("Mark as done");
+    await waitFor(async () => expect((await mine.run()).entries[0]).toMatchObject({ lesson: "Tell them a day earlier", done: { by: "you" } }), LONG);
   }, 60_000);
 
   it("shows the user's note from the last run on the step, and tells the teammate", async () => {

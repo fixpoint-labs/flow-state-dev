@@ -58,6 +58,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
 
   const change = (next: Partial<Writing>) => {
     touched.current = true;
+    setProblem(undefined);
     setWriting((now) => ({ ...now, ...next }));
   };
   useEffect(() => {
@@ -172,7 +173,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
             onAddBelow={() => add(at + 1)}
             hands={hands}
             from={writing.from?.[step.id]}
-            lessons={writing.seen === 0 ? undefined : learned(runs, step.id)}
+            lessons={learned(runs, step.id).lines}
             onOpen={() => setOpen(open === step.id ? null : step.id)}
             onChange={(next) => setStep(step.id, next)}
             onMove={(by) => move(at, by)}
@@ -229,7 +230,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   );
 }
 
-function EditStep(props: { step: Step; at: number; last: boolean; only: boolean; open: boolean; wrong: boolean; full: boolean; onAddBelow: () => void; hands: readonly Hand[]; from: string | undefined; lessons: { from: string; lines: readonly string[] } | undefined; onOpen: () => void; onChange: (next: Partial<Step>) => void; onMove: (by: number) => void; onRemove: () => void }) {
+function EditStep(props: { step: Step; at: number; last: boolean; only: boolean; open: boolean; wrong: boolean; full: boolean; onAddBelow: () => void; hands: readonly Hand[]; from: string | undefined; lessons: readonly { from: string; text: string }[]; onOpen: () => void; onChange: (next: Partial<Step>) => void; onMove: (by: number) => void; onRemove: () => void }) {
   const { step, at, open, hands, from, lessons, onChange } = props;
   const gone = step.owner !== null && !hands.some((one) => one.id === step.owner);
   const number = at + 1;
@@ -257,11 +258,11 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
         </Button>
       </div>
       {from ? <p className="rb-from">From your notes: “{from}”</p> : null}
-      {lessons === undefined ? null : (
-        <div className="rb-lesson">
-          From {lessons.from}: {lessons.lines.join(" · ")}
+      {lessons.map(({ from: run, text }, i) => (
+        <div key={i} className="rb-lesson">
+          From {run}: {text}
         </div>
-      )}
+      ))}
       {open ? (
         <div className="rb-edit-body">
           <label className="rb-label">

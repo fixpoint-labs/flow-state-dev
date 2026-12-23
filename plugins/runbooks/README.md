@@ -8,8 +8,8 @@ Write a process down once, and run it the same way every time: a release, a new 
 - **Teammates do their steps as real tasks.** Their result comes back to the run, and is compared with the proof you asked for. "Found in the result" always quotes words that are really there.
 - **You decide.** Approve a result, send it back with a note, or do the step yourself. A step of your own that needs proof can't be ticked off without it.
 - **Due dates.** Give a step a number of days after the start. What is late or due today comes first, and counts on the Runbooks tab. A run can have a date of its own.
-- **Next time is better.** Leave a note on a step, and the next run shows it there, along with what you sent back. A teammate who does the step is told your note.
-- **Compare runs.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. If you approve a result without its proof, the record says so. Copy any run as a record.
+- **Next time is better.** Leave a note on a step, and the next run shows it there, along with what you sent back last. It stays until you change it. A teammate who does the step is told your note.
+- **Compare runs.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. If you approve a result without its proof, or before it was checked, the record says so. Copy any run as a record.
 
 ## Try it in two minutes
 
@@ -29,7 +29,8 @@ Runbooks opens in the main area with a list beside it. On a version of Teammates
 - Nothing is sent when a step gets late. You see it when you look at Teammates.
 - Write what changes every time in curly braces, like `{client}`. You fill it in at the start of each run.
 - Chief of Staff and Coder can't be given a step.
-- The 20 latest finished runs of each runbook are kept.
+- You can take back an approval until you have done or decided something in the next step.
+- You can keep 50 runbooks, and have 50 runs under way. The 20 latest finished runs of each runbook are kept.
 
 ## Remove it
 

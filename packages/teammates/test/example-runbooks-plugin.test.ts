@@ -9,7 +9,16 @@ import { hands, RELEASE, scriptedTeam, SLUG, step, type Script } from "./example
 afterEach(closePlugins);
 
 /** The page's own way to file a step. By its path at run time: the plugin's sources aren't part of this package's typecheck. */
-const { callOff, fileStep } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { fileStep: (client: Client, run: unknown, at: number) => Promise<string>; callOff: (client: Client, run: unknown) => Promise<void> };
+const { callOff, fileStep } = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/work.ts"))) as { fileStep: (client: Client, run: unknown, at: number) => Promise<string>; callOff: (client: Client, run: unknown, at: number) => Promise<void> };
+/** The rules the server stores by, for what depends on the time. */
+type Entry = { due: string | null; held: number };
+type Rules = {
+  begin: (book: object, start: object, now: number) => { entries: Entry[] };
+  applyRun: (run: unknown, edit: object, now: number) => { entries: Entry[] };
+  learned: (runs: readonly object[], step: string) => { note: string; lines: { from: string; text: string }[] };
+  tookOf: (run: unknown, at: number, now: number) => { all: number; you: number };
+};
+const rules = (await import(resolve(import.meta.dirname, "../../../plugins/runbooks/ui/rules.ts"))) as Rules;
 
 const until = async <T,>(read: () => Promise<T | undefined | false | null>): Promise<T> => {
   for (const end = Date.now() + 15_000; Date.now() < end; await new Promise((next) => setTimeout(next, 50))) {
@@ -130,7 +139,7 @@ describe("runbooks plugin", () => {
     await mine.edit({ do: "back", at: 0, turn: 1, note: "Shorter" });
     const second = await handOver(app);
     await until(async () => turn === 2);
-    await callOff(app.client(), (await mine.edit({ do: "stop", why: "" })).run);
+    await callOff(app.client(), (await mine.edit({ do: "stop", why: "" })).run, 0);
     finish("Too late"); // Else the host waits for it when it closes.
     const { tasks } = (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { id: string; status: string }[] };
     const statusOf = (id: string) => tasks.find((one) => one.id === id)?.status;
@@ -188,21 +197,67 @@ describe("runbooks plugin", () => {
     expect(kept).not.toContain("run-2");
   }, 40_000);
 
-  it("counts a step's due date from the user's own day, lets this run have another, and counts what is late on the tab", async () => {
+  it("counts a step's due date from the day it is for the user, over the end of a month", () => {
     const book = { ...RELEASE, steps: RELEASE.steps.map((one, i) => ({ ...one, days: i === 1 ? 3 : null })) };
-    const { app, mine } = await open({ work: () => "" }, book);
+    const dues = (zone: string) => rules.begin(book, { id: "run-1", name: "1.8", values: { version: "1.8" }, zone }, Date.UTC(2026, 0, 31, 2)).entries.map((one) => one.due);
+    expect(dues("UTC")).toEqual([null, "2026-02-03", null]);
+    // Two in the morning in London is still the day before in New York.
+    expect(dues("America/New_York")).toEqual([null, "2026-02-02", null]);
+  });
+
+  it("lets a run have a date of its own, and counts what is late on the tab", async () => {
+    const { app, mine } = await open({ work: () => "" });
     const waiting = async () => (await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value;
-    // Over the end of a month, and only the step that has a date.
-    expect((await mine.run()).entries.map((one: { due: string | null }) => one.due)).toEqual([null, "2026-02-02", null]);
     // Nothing waits for the user: a teammate has the first step. But a later one is long due.
+    expect(await waiting()).toBe(0);
+    await mine.edit({ do: "due", at: 1, day: "2026-01-30" });
     expect(await waiting()).toBe(1);
     await mine.edit({ do: "due", at: 1, day: "2999-01-01" });
     expect(await waiting()).toBe(0);
     expect((await mine.edit({ do: "due", at: 1, day: "2027-02-30" })).refused).toBeDefined();
     expect((await mine.run()).entries[1].due).toBe("2999-01-01");
-    expect((await mine.start("run-2", { version: "1.9" }, "tomorrow")).refused).toBeDefined();
-    expect((await mine.save({ ...book, id: "other", steps: [{ ...book.steps[0], days: 1.5 }] })).refused).toContain("days after the start");
+    expect((await mine.act("start", { runbook: "release", id: "run-2", name: "x", values: { version: "2" }, zone: "Nowhere" })).refused).toBeDefined();
+    expect((await mine.save({ ...RELEASE, id: "other", steps: [{ ...RELEASE.steps[0], days: 1.5 }] })).refused).toContain("days after the start");
   }, 40_000);
+
+  it("keeps the user's note going from run to run until they change it, whatever was sent back since", () => {
+    const run = (name: string, startedAt: number, lesson: string | null, note?: string) => ({
+      name,
+      startedAt,
+      entries: [{ step: "a", lesson, attempts: [{ after: null, note: "", result: { how: "completed", text: "x" } }, ...(note === undefined ? [] : [{ after: "t", note, result: null }])] }],
+    });
+    const runs = [run("one", 1, "Include prices"), run("two", 2, null, "Use euros")];
+    expect(rules.learned(runs, "a")).toEqual({ note: "Include prices", lines: [{ from: "one", text: "Include prices" }, { from: "two", text: "Sent back: Use euros" }] });
+    expect(rules.learned([...runs, run("three", 3, "")], "a").note).toBe("");
+  });
+
+  it("counts an hour that waited for the user once, also when they took the step over and gave it back", () => {
+    const HOUR = 3_600_000;
+    const edits: [number, object][] = [
+      [0, { do: "claim", at: 0, turn: 1, by: "w", sessionId: "s" }],
+      [1, { do: "heard", at: 0, turn: 1, taskId: "t", sessionId: "s", result: { how: "completed", text: "x", at: HOUR } }],
+      [2, { do: "takeOver", at: 0 }],
+      [12, { do: "giveBack", at: 0 }],
+    ];
+    const run = edits.reduce<{ entries: Entry[] }>((now, [hours, edit]) => rules.applyRun(now, edit, hours * HOUR), rules.begin(RELEASE, { id: "run-1", name: "1", values: { version: "1" }, zone: "UTC" }, 0));
+    expect(rules.tookOf(run, 0, 13 * HOUR)).toMatchObject({ all: 13 * HOUR, you: 11 * HOUR });
+  });
+
+  it("lets a wrong approval be taken back after the next teammate has begun, and starts that step anew later", async () => {
+    const { app, mine } = await open({ work: (task) => (task.includes("Write the notes") ? "The notes themselves" : "The list itself") });
+    await handOver(app);
+    await checkedOf(app, 0);
+    await mine.edit({ do: "approve", at: 0, turn: 1 });
+    await handOver(app);
+    await checkedOf(app, 1);
+    expect((await mine.edit({ do: "reopen", at: 0 })).run.entries[1].openedAt).toBeNull();
+    await mine.edit({ do: "approve", at: 0, turn: 1 });
+    const again = await handOver(app);
+    expect(again).toMatchObject({ at: 1, turn: 2 });
+    await checkedOf(app, 1);
+    // What it had handed in before is still in the record.
+    expect((await mine.run()).entries[1].attempts.map((one: { result: { text: string } }) => one.result.text)).toEqual(["The notes themselves", "The notes themselves"]);
+  }, 60_000);
 
   it("shows nobody another user's runs, and gives its tool to Runbook Clerk alone", async () => {
     const { app, heard } = await open({ work: () => "" });

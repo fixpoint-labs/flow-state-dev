@@ -105,8 +105,10 @@ export function useRunOf(id: string): { readonly held: Held | null | undefined; 
       }
       // The record is what counts. Calling the task off comes after it, so a lost connection can't leave the step half taken.
       // By the run as it was answered: another window may have moved it on since this one read it.
-      if (after !== undefined && (edit.do === "stop" || edit.do === "takeOver")) {
-        await callOff(client, after).catch((error: unknown) => setProblem(`Done here, but the teammate’s task may still be running. ${errorText(error)}`));
+      if (after !== undefined && (edit.do === "stop" || edit.do === "takeOver" || edit.do === "reopen")) {
+        const undone = after.entries.findIndex((one) => one.done === null);
+        // With a step opened again, it is the one after it that was going.
+        await callOff(client, after, edit.do === "reopen" ? undone + 1 : undone).catch((error: unknown) => setProblem(`Done here, but the teammate’s task may still be running. ${errorText(error)}`));
       }
       return true;
     } catch (error) {
@@ -123,6 +125,9 @@ export function useRunOf(id: string): { readonly held: Held | null | undefined; 
 /** A run that lives in this page only. */
 export function useSampleRun(first: Run): Held {
   const [run, setRun] = useState(first);
+  // Two edits can follow each other before the page is drawn again.
+  const latest = useRef(run);
+  latest.current = run;
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
     const timer = setTimeout(() => setRun((now) => handedIn(now, Date.now())), 1_500);
@@ -134,7 +139,7 @@ export function useSampleRun(first: Run): Held {
     problem,
     act: async (edit) => {
       try {
-        setRun(applyRun(run, edit, Date.now()));
+        setRun((latest.current = applyRun(latest.current, edit, Date.now())));
         setProblem(undefined);
         return true;
       } catch (error) {
@@ -170,12 +175,12 @@ export function useKeepMoving(shelf: Shelf | undefined, now: number): void {
           const last = mine?.entries[at]?.attempts.at(-1);
           if (mine === undefined || currentOf(mine) !== at || mine.entries[at]!.attempts.length !== turn || last?.claim?.by !== WINDOW || last.taskId !== null) return;
           try {
-            const lesson = learned(shelf!.runs.filter((one) => one.runbook === run.runbook && one.id !== run.id), run.steps[at]!.id)?.note;
+            const lesson = learned(shelf!.runs.filter((one) => one.runbook === run.runbook && one.id !== run.id), run.steps[at]!.id).note;
             const taskId = await fileStep(client, mine, at, lesson);
             const { run: after } = await edit({ do: "filed", at, turn, taskId });
             // Stopped or taken over while it was being filed, or filed by another window that thought this one gone.
             const mineStill = after?.entries[at];
-            if (after !== undefined && (currentOf(after) !== at || mineStill!.mine !== null || mineStill!.attempts[turn - 1]?.taskId !== taskId)) await callOff(client, mine, taskId);
+            if (after !== undefined && (currentOf(after) !== at || mineStill!.mine !== null || mineStill!.attempts[turn - 1]?.taskId !== taskId)) await callOff(client, mine, at, taskId);
           } catch (error) {
             await edit({ do: "trouble", at, turn, by: WINDOW, why: errorText(error) });
           }

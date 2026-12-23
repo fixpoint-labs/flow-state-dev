@@ -8,8 +8,8 @@ import { defineFlow, defineView, handler as handler2 } from "@flow-state-dev/cor
 import { z as z3 } from "zod";
 
 // ../../plugins/runbooks/ui/rules.ts
-var LONGEST = { name: 80, title: 160, how: 2e3, proof: 240, note: 1e3, evidence: 4e3, result: 2e4, notes: 2e4, value: 200 };
-var MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20, days: 365 };
+var LONGEST = { name: 80, title: 160, how: 2e3, proof: 240, note: 1e3, evidence: 2e4, result: 2e4, notes: 2e4, value: 200 };
+var MOST = { runbooks: 50, steps: 40, underWay: 50, finished: 20, days: 365 };
 var CLAIM_MS = 3e4;
 var CHECK_MS = 6e4;
 var Refused = class extends Error {
@@ -18,10 +18,7 @@ var fits = (text, most, what) => {
   if (text.length > most) throw new Refused(`${what} is too long. Keep it under ${most.toLocaleString("en")} characters.`);
   return text;
 };
-var dayOf = (at2) => {
-  const date = new Date(at2);
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n, i) => String(n).padStart(i === 0 ? 4 : 2, "0")).join("-");
-};
+var dayOf = (at2, zone) => new Date(at2).toLocaleDateString("sv-SE", { timeZone: zone });
 var noonOf = (day, on = 0) => {
   const [year, month, date] = day.split("-").map(Number);
   return new Date(year, month - 1, date + on, 12);
@@ -51,13 +48,15 @@ function blanks(steps) {
 }
 var filled = (text, values) => text.replace(BLANK, (all, name) => Object.hasOwn(values, name.trim()) ? values[name.trim()] : all);
 var attempt = (at2, note = "", after = null, sessionId = "") => ({ at: at2, note, sessionId, claim: null, taskId: null, after, trouble: null, result: null, check: null });
+var earlier = (entry) => entry.attempts.slice(0, -1).flatMap((one, i) => one.result?.how === "completed" ? [{ result: one.result.text, note: entry.attempts[i + 1].after === null ? null : entry.attempts[i + 1].note }] : []);
+var sentBack = (entry) => earlier(entry).flatMap((one) => one.note ?? []);
 var isMine = (step, entry) => step.owner === null || entry.mine !== null;
 function moveOn(run2, now) {
   const at2 = run2.entries.findIndex((entry2) => entry2.done === null);
   if (at2 === -1) return { ...run2, ended: { at: now, how: "done", why: "" } };
   const entry = run2.entries[at2];
   if (entry.openedAt !== null) return run2;
-  return withEntry(run2, at2, { ...entry, openedAt: now, attempts: run2.steps[at2].owner === null ? [] : [attempt(now)] });
+  return withEntry(run2, at2, { ...entry, openedAt: now, attempts: run2.steps[at2].owner === null ? [] : [...entry.attempts, attempt(now)] });
 }
 var withEntry = (run2, at2, entry) => ({ ...run2, entries: run2.entries.map((one, i) => i === at2 ? entry : one) });
 var withAttempt = (run2, at2, last) => {
@@ -73,16 +72,21 @@ function begin(runbook, start2, now) {
   }
   const name = fits(oneLine(start2.name), LONGEST.name, "The name");
   if (name === "") throw new Refused("Give this run a name.");
-  if (!isDay(start2.day)) throw new Refused("That isn\u2019t a day.");
+  let today;
+  try {
+    today = dayOf(now, start2.zone);
+  } catch {
+    throw new Refused("That isn\u2019t a time zone.");
+  }
   const steps = runbook.steps.map((step) => ({ ...step, title: filled(step.title, values), how: filled(step.how, values), proof: filled(step.proof, values) }));
-  const entries = steps.map((step) => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "", due: step.days === null ? null : dayOf(noonOf(start2.day, step.days)) }));
-  return moveOn({ id: start2.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, ended: null, version: 1 }, now);
+  const entries = steps.map((step) => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: null, due: step.days === null ? null : dayOf(noonOf(today, step.days)) }));
+  return moveOn({ id: start2.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, zone: start2.zone, ended: null, version: 1 }, now);
 }
 var currentOf = (run2) => run2.ended !== null ? -1 : run2.entries.findIndex((entry) => entry.done === null);
 function canReopen(run2, at2) {
   if (run2.entries[at2]?.done == null || run2.ended?.how === "stopped") return false;
   const next = run2.entries[at2 + 1];
-  return next === void 0 || next.done === null && next.mine === null && next.held === 0 && next.attempts.every((one) => one.claim === null && one.taskId === null && one.trouble === null);
+  return next === void 0 || next.done === null && next.mine === null && sentBack(next).length === 0;
 }
 function applyRun(run2, edit2, now) {
   const after = change(run2, edit2, now);
@@ -99,7 +103,7 @@ function change(run2, edit2, now) {
     const next = run2.entries[edit2.at + 1];
     const entry2 = run2.entries[edit2.at];
     const opened = withEntry({ ...run2, ended: null }, edit2.at, { ...entry2, done: null, before: [...entry2.before, entry2.done] });
-    return next === void 0 ? opened : withEntry(opened, edit2.at + 1, { ...next, openedAt: null, attempts: [] });
+    return next === void 0 ? opened : withEntry(opened, edit2.at + 1, { ...next, openedAt: null, held: 0 });
   }
   if (run2.ended !== null) {
     if (edit2.do === "heard" || edit2.do === "checked" || edit2.do === "filed" || edit2.do === "trouble") return run2;
@@ -169,7 +173,7 @@ function change(run2, edit2, now) {
       return withEntry(run2, at2, { ...entry, mine: now });
     case "giveBack":
       if (entry.mine === null) throw new Refused(`This step is ${step.owner === null ? "yours" : `${step.ownerName}\u2019s already`}.`);
-      return withEntry(run2, at2, { ...entry, mine: null, held: entry.held + (now - entry.mine), attempts: [...entry.attempts, attempt(now)] });
+      return withEntry(run2, at2, { ...entry, mine: null, held: entry.held + Math.max(0, (last?.result?.at ?? last?.trouble?.at ?? now) - entry.mine), attempts: [...entry.attempts, attempt(now)] });
     case "submit": {
       if (!isMine(step, entry)) throw new Refused(`This step is ${step.ownerName}\u2019s. Choose \u201CDo it myself\u201D first.`);
       const evidence = fits(edit2.evidence.trim(), LONGEST.evidence, "The proof");
@@ -341,11 +345,12 @@ var runSchema = z2.object({
       held: z2.number(),
       done: doneSchema.nullable().default(null),
       before: z2.array(doneSchema),
-      lesson: z2.string(),
+      lesson: z2.string().nullable().default(null),
       due: z2.string().nullable().default(null)
     })
   ),
   startedAt: z2.number(),
+  zone: z2.string(),
   ended: z2.object({ at: z2.number(), how: z2.enum(["done", "stopped"]), why: z2.string() }).nullable().default(null),
   version: z2.number()
 });
@@ -438,7 +443,7 @@ var save = handler2({
 var remove = handler2({ name: "remove", inputSchema: z3.object({ id: idSchema }), outputSchema: z3.object({ refused }), resources, execute: (input, ctx) => removeRunbook(ctx, input.id) });
 var start = handler2({
   name: "start",
-  inputSchema: z3.object({ runbook: idSchema, id: idSchema, name: z3.string(), values: z3.record(z3.string(), z3.string()), day: z3.string() }),
+  inputSchema: z3.object({ runbook: idSchema, id: idSchema, name: z3.string(), values: z3.record(z3.string(), z3.string()), zone: z3.string() }),
   // The run after it, so the window that did it needn't wait for its next read.
   outputSchema: ran,
   resources,
@@ -464,7 +469,7 @@ var run = defineView({
 var waiting = defineView({
   scope: "user",
   description: "How many runs wait for the user, or have a step that is late or due today.",
-  block: handler2({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now()) || pressing(one, dayOf(Date.now())) !== void 0).length })
+  block: handler2({ name: "waiting", inputSchema: z3.object({}), outputSchema: z3.number(), resources, execute: async (_input, ctx) => (await readRuns(ctx)).filter((one) => needsYou(one, Date.now()) || pressing(one, dayOf(Date.now(), one.zone)) !== void 0).length })
 });
 var actions = { save, remove, start, edit, draft };
 var createFlow = () => defineFlow({
@@ -600,8 +605,9 @@ var readRunbookRuns = handler4({
     const open = runs.filter((run2) => run2.ended === null).map((run2) => {
       const at2 = currentOf(run2);
       const step = run2.steps[at2];
-      const press = pressing(run2, dayOf(now));
-      return `- ${run2.runbookName}, ${run2.name}: step ${at2 + 1} of ${run2.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run2, at2, now)] ?? ""}, open since ${new Date(run2.entries[at2].openedAt ?? run2.startedAt).toISOString()}${press === void 0 ? "" : `, step ${press.at + 1} ${press.due < dayOf(now) ? "is late, it was" : "is"} due ${press.due}`}`;
+      const today = dayOf(now, run2.zone);
+      const press = pressing(run2, today);
+      return `- ${run2.runbookName}, ${run2.name}: step ${at2 + 1} of ${run2.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run2, at2, now)] ?? ""}, open since ${new Date(run2.entries[at2].openedAt ?? run2.startedAt).toISOString()}${press === void 0 ? "" : `, step ${press.at + 1} ${press.due < today ? "is late, it was" : "is"} due ${press.due}`}`;
     });
     return { said: [`Now: ${new Date(now).toISOString()}`, "Runbooks:", ...books.length === 0 ? ["none yet"] : books, "Under way:", ...open.length === 0 ? ["nothing"] : open].join("\n") };
   }

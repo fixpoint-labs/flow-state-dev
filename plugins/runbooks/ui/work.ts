@@ -43,9 +43,8 @@ export async function fileStep(client: Client, run: Run, at: number, lesson = ""
   return String((await onBoard(client, sessionId, "createTask_tasks", { ...task, assignee: step.owner, resultTo: "conversation" })).taskId);
 }
 
-/** Call off the task of the first step of `run` that isn't done, or `only` that one of its tasks, when it is going. Its run is stopped first, since cancelling the task alone would let it work on. */
-export async function callOff(client: Client, run: Run, only?: string): Promise<void> {
-  const at = run.entries.findIndex((one) => one.done === null);
+/** Call off the task of step `at` of `run`, or `only` that one of its tasks, when it is going. Its run is stopped first, since cancelling the task alone would let it work on. */
+export async function callOff(client: Client, run: Run, at: number, only?: string): Promise<void> {
   const entry = run.entries[at];
   if (entry === undefined) return;
   const last = entry.attempts.at(-1);

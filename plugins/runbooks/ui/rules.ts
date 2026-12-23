@@ -3,8 +3,8 @@
  * run remembers. The server stores by these rules and the sample on the screen plays by them too.
  */
 
-export const LONGEST = { name: 80, title: 160, how: 2_000, proof: 240, note: 1_000, evidence: 4_000, result: 20_000, notes: 20_000, value: 200 } as const;
-export const MOST = { runbooks: 50, steps: 40, underWay: 10, finished: 20, days: 365 } as const;
+export const LONGEST = { name: 80, title: 160, how: 2_000, proof: 240, note: 1_000, evidence: 20_000, result: 20_000, notes: 20_000, value: 200 } as const;
+export const MOST = { runbooks: 50, steps: 40, underWay: 50, finished: 20, days: 365 } as const;
 /** How long a window has to file a task it reserved before another may take over. */
 export const CLAIM_MS = 30_000;
 /** How long the check may take before the screen stops waiting for it. */
@@ -84,8 +84,8 @@ export interface Entry {
   readonly done: Done | null;
   /** Each time it was done before and opened again. */
   readonly before: readonly Done[];
-  /** The user's note for next time. */
-  readonly lesson: string;
+  /** The user's note for next time, `""` when they took the last one away, `null` when they said nothing. */
+  readonly lesson: string | null;
   /** The day it is due, as 2027-01-31. */
   readonly due: string | null;
 }
@@ -98,6 +98,8 @@ export interface Run {
   readonly steps: readonly Step[];
   readonly entries: readonly Entry[];
   readonly startedAt: number;
+  /** The time zone it was started in, for which day it is. */
+  readonly zone: string;
   readonly ended: { readonly at: number; readonly how: "done" | "stopped"; readonly why: string } | null;
   readonly version: number;
 }
@@ -106,11 +108,8 @@ const fits = (text: string, most: number, what: string): string => {
   if (text.length > most) throw new Refused(`${what} is too long. Keep it under ${most.toLocaleString("en")} characters.`);
   return text;
 };
-/** The day `at` falls on where this runs, as 2027-01-31. Days in this form sort as text. */
-export const dayOf = (at: number | Date): string => {
-  const date = new Date(at);
-  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n, i) => String(n).padStart(i === 0 ? 4 : 2, "0")).join("-");
-};
+/** The day `at` falls on in `zone`, or where this runs, as 2027-01-31. Days in this form sort as text. */
+export const dayOf = (at: number | Date, zone?: string): string => new Date(at).toLocaleDateString("sv-SE", { timeZone: zone });
 /** Noon of `day`, so many days on. Noon is there in every time zone, whatever the clocks do. */
 export const noonOf = (day: string, on = 0): Date => {
   const [year, month, date] = day.split("-").map(Number);
@@ -151,9 +150,11 @@ const filled = (text: string, values: Readonly<Record<string, string>>): string 
 
 /** One more hand-over. `after`: the finished task it goes on from, which is in the same conversation. */
 const attempt = (at: number, note = "", after: string | null = null, sessionId = ""): Attempt => ({ at, note, sessionId, claim: null, taskId: null, after, trouble: null, result: null, check: null });
-/** The attempts the user sent back, each with the note that followed it. */
-export const sentBack = (entry: Entry): readonly { readonly result: string; readonly note: string }[] =>
-  entry.attempts.flatMap((one, i) => (one.result?.how === "completed" && entry.attempts[i + 1]?.after != null ? [{ result: one.result.text, note: entry.attempts[i + 1]!.note }] : []));
+/** The results that aren't the step's own any more. `note`: what the user said when they sent it back, or `null` when it was only set aside. */
+export const earlier = (entry: Entry): readonly { readonly result: string; readonly note: string | null }[] =>
+  entry.attempts.slice(0, -1).flatMap((one, i) => (one.result?.how === "completed" ? [{ result: one.result.text, note: entry.attempts[i + 1]!.after === null ? null : entry.attempts[i + 1]!.note }] : []));
+/** What the user said each time they sent a result back. */
+export const sentBack = (entry: Entry): readonly string[] => earlier(entry).flatMap((one) => one.note ?? []);
 const isMine = (step: Step, entry: Entry): boolean => step.owner === null || entry.mine !== null;
 
 /** Open the first step that isn't done, or end the run. */
@@ -162,7 +163,7 @@ function moveOn(run: Run, now: number): Run {
   if (at === -1) return { ...run, ended: { at: now, how: "done", why: "" } };
   const entry = run.entries[at]!;
   if (entry.openedAt !== null) return run;
-  return withEntry(run, at, { ...entry, openedAt: now, attempts: run.steps[at]!.owner === null ? [] : [attempt(now)] });
+  return withEntry(run, at, { ...entry, openedAt: now, attempts: run.steps[at]!.owner === null ? [] : [...entry.attempts, attempt(now)] });
 }
 const withEntry = (run: Run, at: number, entry: Entry): Run => ({ ...run, entries: run.entries.map((one, i) => (i === at ? entry : one)) });
 const withAttempt = (run: Run, at: number, last: Attempt): Run => {
@@ -171,7 +172,7 @@ const withAttempt = (run: Run, at: number, last: Attempt): Run => {
 };
 
 /** A run of `runbook`, open at its first step, with a copy of the steps as they are now. */
-export function begin(runbook: Runbook, start: { id: string; name: string; values: Readonly<Record<string, string>>; /** The day it is for the user. */ day: string }, now: number): Run {
+export function begin(runbook: Runbook, start: { id: string; name: string; values: Readonly<Record<string, string>>; /** The user's time zone. */ zone: string }, now: number): Run {
   const values: Record<string, string> = {};
   for (const name of blanks(runbook.steps)) {
     const value = fits(oneLine(start.values[name] ?? ""), LONGEST.value, `“${name}”`);
@@ -180,10 +181,15 @@ export function begin(runbook: Runbook, start: { id: string; name: string; value
   }
   const name = fits(oneLine(start.name), LONGEST.name, "The name");
   if (name === "") throw new Refused("Give this run a name.");
-  if (!isDay(start.day)) throw new Refused("That isn’t a day.");
+  let today: string;
+  try {
+    today = dayOf(now, start.zone);
+  } catch {
+    throw new Refused("That isn’t a time zone.");
+  }
   const steps = runbook.steps.map((step) => ({ ...step, title: filled(step.title, values), how: filled(step.how, values), proof: filled(step.proof, values) }));
-  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: "", due: step.days === null ? null : dayOf(noonOf(start.day, step.days)) }));
-  return moveOn({ id: start.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, ended: null, version: 1 }, now);
+  const entries = steps.map((step): Entry => ({ step: step.id, openedAt: null, attempts: [], mine: null, held: 0, done: null, before: [], lesson: null, due: step.days === null ? null : dayOf(noonOf(today, step.days)) }));
+  return moveOn({ id: start.id, runbook: runbook.id, runbookName: runbook.name, name, values, steps, entries, startedAt: now, zone: start.zone, ended: null, version: 1 }, now);
 }
 
 /** What can happen to a run. `at` is a step's place, and `turn` which hand-over of it is meant. */
@@ -209,11 +215,11 @@ export type Heard =
 /** The place of the step the run is at, or -1 once it ended. */
 export const currentOf = (run: Run): number => (run.ended !== null ? -1 : run.entries.findIndex((entry) => entry.done === null));
 
-/** The done step `at` can still be opened again: nothing has been started or decided after it. */
+/** The done step `at` can still be opened again: the user hasn't done or decided anything after it. */
 export function canReopen(run: Run, at: number): boolean {
   if (run.entries[at]?.done == null || run.ended?.how === "stopped") return false;
   const next = run.entries[at + 1];
-  return next === undefined || (next.done === null && next.mine === null && next.held === 0 && next.attempts.every((one) => one.claim === null && one.taskId === null && one.trouble === null));
+  return next === undefined || (next.done === null && next.mine === null && sentBack(next).length === 0);
 }
 
 /** `run` after `edit`. Throws `Refused` when the edit isn't allowed; answers the same run when it comes too late to matter. */
@@ -233,7 +239,7 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
     const next = run.entries[edit.at + 1];
     const entry = run.entries[edit.at]!;
     const opened = withEntry({ ...run, ended: null }, edit.at, { ...entry, done: null, before: [...entry.before, entry.done!] });
-    return next === undefined ? opened : withEntry(opened, edit.at + 1, { ...next, openedAt: null, attempts: [] });
+    return next === undefined ? opened : withEntry(opened, edit.at + 1, { ...next, openedAt: null, held: 0 }); // Its attempts stay, so a result it already has isn't lost and the next task is a new one.
   }
   if (run.ended !== null) {
     if (edit.do === "heard" || edit.do === "checked" || edit.do === "filed" || edit.do === "trouble") return run;
@@ -309,7 +315,8 @@ function change(run: Run, edit: RunEdit | Heard, now: number): Run {
       return withEntry(run, at, { ...entry, mine: now });
     case "giveBack":
       if (entry.mine === null) throw new Refused(`This step is ${step.owner === null ? "yours" : `${step.ownerName}’s already`}.`);
-      return withEntry(run, at, { ...entry, mine: null, held: entry.held + (now - entry.mine), attempts: [...entry.attempts, attempt(now)] });
+      // From a result or a fault on, `tookOf` counts the wait itself.
+      return withEntry(run, at, { ...entry, mine: null, held: entry.held + Math.max(0, (last?.result?.at ?? last?.trouble?.at ?? now) - entry.mine), attempts: [...entry.attempts, attempt(now)] });
     case "submit": {
       if (!isMine(step, entry)) throw new Refused(`This step is ${step.ownerName}’s. Choose “Do it myself” first.`);
       const evidence = fits(edit.evidence.trim(), LONGEST.evidence, "The proof");
@@ -382,6 +389,8 @@ export const overruled = (step: Step, entry: Entry): string | undefined => {
   const check = entry.attempts.at(-1)?.check;
   return entry.done?.by === "you" && !isMine(step, entry) && check != null && !check.met && !check.failed ? check.missing : undefined;
 };
+/** The user approved a result that no model had compared with its proof. */
+export const unchecked = (step: Step, entry: Entry): boolean => entry.done?.by === "you" && !isMine(step, entry) && entry.attempts.at(-1)?.check?.failed !== false;
 export const UNCHECKED: Check = { met: false, quote: "", missing: "", failed: true };
 
 // --- What a teammate is given ----------------------------------------------------------------
@@ -444,7 +453,8 @@ export function tookOf(run: Run, at: number, now: number): Took | undefined {
   const waited = entry.attempts.reduce((sum, one, i) => {
     // Nobody waited for the user when the check moved the run on.
     const from = entry.done?.by === "check" && i === entry.attempts.length - 1 ? undefined : (one.result?.at ?? one.trouble?.at);
-    return from === undefined ? sum : sum + Math.max(0, (entry.attempts[i + 1]?.at ?? end) - from);
+    // An attempt from before the step was opened again is no part of it.
+    return from === undefined || from < entry.openedAt! ? sum : sum + Math.max(0, (entry.attempts[i + 1]?.at ?? end) - from);
   }, 0);
   const you = waited + entry.held + (until - end);
   return { all, you: Math.min(all, you), back };
@@ -455,15 +465,13 @@ export function tookAll(run: Run, now: number): Took {
   return { all: Math.max(0, (run.ended?.at ?? now) - run.startedAt), you: steps.reduce((sum, one) => sum + one.you, 0), back: steps.reduce((sum, one) => sum + one.back, 0) };
 }
 
-/** What earlier runs say about a step: the user's note for next time, and what was sent back. The newest run that has any. */
-export function learned(runs: readonly Run[], step: string): { from: string; note: string; lines: readonly string[] } | undefined {
-  for (const run of [...runs].sort((a, b) => b.startedAt - a.startedAt)) {
-    const entry = run.entries.find((one) => one.step === step);
-    if (entry === undefined) continue;
-    const lines = [...(entry.lesson === "" ? [] : [entry.lesson]), ...sentBack(entry).map((one) => `Sent back: ${one.note}`)];
-    if (lines.length > 0) return { from: run.name, note: entry.lesson, lines };
-  }
-  return undefined;
+/** What earlier runs say about a step: the user's latest note for next time, and what they last sent back. */
+export function learned(runs: readonly Run[], step: string): { readonly note: string; readonly lines: readonly { readonly from: string; readonly text: string }[] } {
+  const past = [...runs].sort((a, b) => b.startedAt - a.startedAt).flatMap((run) => run.entries.filter((one) => one.step === step).map((entry) => ({ from: run.name, entry })));
+  const noted = past.find(({ entry }) => entry.lesson !== null);
+  const back = past.find(({ entry }) => sentBack(entry).length > 0);
+  const note = noted?.entry.lesson ?? "";
+  return { note, lines: [...(note === "" ? [] : [{ from: noted!.from, text: note }]), ...(back === undefined ? [] : sentBack(back.entry).map((said) => ({ from: back.from, text: `Sent back: ${said}` })))] };
 }
 
 /** `run` without the long texts, for lists. */

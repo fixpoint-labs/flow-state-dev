@@ -2,13 +2,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
-import { canReopen, currentOf, dayOf, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, sentBack, type Step, tookAll, tookOf } from "./rules";
+import { canReopen, currentOf, dayOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { type Links, usePageClient } from "./shared/page";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
-import { dueWords, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
+import { dueOf, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
 import { Copy } from "./copy";
 
 interface At {
@@ -82,7 +82,8 @@ export function RunScreen({ held, last, others, links }: { held: Held; /** The f
 
 const MARK: Partial<Record<Phase, string>> = { done: "✓", left: "–" };
 function StepPart({ before, ...props }: At & { before: number | undefined }) {
-  const { held, step, entry, at, now } = props;
+  const { step, entry, at, now } = props;
+  const held = withNote(props);
   const [shown, setShown] = useState(false);
   const phase = phaseOf(held.run, at, now);
   const took = tookOf(held.run, at, now);
@@ -90,13 +91,14 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
   const words = [
     whoOf(step, entry),
     overruled(step, entry) === undefined ? "" : "approved without its proof",
+    unchecked(step, entry) ? "approved without a check" : "",
     phase === "done" && took !== undefined ? long(took.all) : "",
     phase === "done" && took !== undefined && took.back > 0 ? `sent back ${took.back === 1 ? "once" : `${took.back} times`}` : "",
     phase === "locked" && step.approval ? "then your approval" : "",
     here && took !== undefined ? `open for ${long(took.all)}` : "",
     before !== undefined && phase !== "left" ? `last time ${long(before)}` : "",
   ];
-  const due = entry.due === null || phase === "left" ? "" : phase !== "done" ? dueWords(entry.due, dayOf(now)) : dayOf(entry.done!.at) > entry.due ? "done late" : "";
+  const due = phase === "left" ? "" : dueOf(entry, dayOf(now));
   const open = here || shown;
   const line = (
     <>
@@ -130,24 +132,73 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
               </p>
             )}
             {here || phase === "locked" ? <LastTime {...props} /> : null}
-            <Body {...props} phase={phase} />
+            <Body {...props} held={held} phase={phase} />
             {here || phase === "locked" ? held.fixed ? null : <Due {...props} /> : null}
             {phase === "locked" || held.fixed ? null : <Lesson {...props} />}
           </div>
         ) : null}
+        {phase === "decide" || held.fixed ? null : <Unsent name={backOf(held.run, step)} />}
+        {phase === "yours" || held.fixed ? null : <Unsent name={proofOf(held.run, step)} />}
       </div>
     </li>
   );
 }
 
+// What is half written on a step stays in this browser, under these names.
+const proofOf = (run: Run, step: Step) => `runbooks.said.${run.id}.${step.id}`;
+const backOf = (run: Run, step: Step) => `${proofOf(run, step)}.back`;
+const lessonOf = (run: Run, step: Step) => `${proofOf(run, step)}.lesson`;
+
+/** `held`, with a note for next time that is still being written kept along with the decision that closes the step. */
+function withNote({ held, step, at }: At): Held {
+  return {
+    ...held,
+    act: async (edit) => {
+      const name = lessonOf(held.run, step);
+      const text = localStorage.getItem(name);
+      if (text !== null && (edit.do === "approve" || edit.do === "submit")) {
+        if (!(await held.act({ do: "lesson", at, text }))) return false;
+        localStorage.removeItem(name);
+      }
+      if (edit.do === "back") return held.act(edit);
+      // Decided another way here, so a half-written note to send it back isn't wanted.
+      const back = localStorage.getItem(backOf(held.run, step));
+      localStorage.removeItem(backOf(held.run, step));
+      const done = await held.act(edit);
+      if (!done && back !== null) localStorage.setItem(backOf(held.run, step), back);
+      return done;
+    },
+  };
+}
+
+/** Something half written on a step that has moved on since, in another window. */
+function Unsent({ name }: { name: string }) {
+  const [gone, setGone] = useState(false);
+  const text = localStorage.getItem(name);
+  if (gone || text === null) return null;
+  return (
+    <div className="rb-note">
+      <span>The step moved on before you sent this: “{text}”</span>
+      <Button
+        look="quiet"
+        onClick={() => {
+          localStorage.removeItem(name);
+          setGone(true);
+        }}
+      >
+        Discard
+      </Button>
+    </div>
+  );
+}
+
 /** What the user learned from this step before, where it helps: on the step itself. */
 function LastTime({ others, step }: At) {
-  const before = learned(others, step.id);
-  return before === undefined ? null : (
-    <p className="rb-last">
-      <b>From {before.from}</b> {before.lines.join(" · ")}
+  return learned(others, step.id).lines.map(({ from, text }, i) => (
+    <p key={i} className="rb-last">
+      <b>From {from}</b> {text}
     </p>
-  );
+  ));
 }
 
 function Body(props: At & { phase: Phase }) {
@@ -173,7 +224,7 @@ function Body(props: At & { phase: Phase }) {
             </div>
           )}
           <p className="rb-verdict" data-by={entry.done!.by}>
-            {entry.done!.by === "check" ? "Went on by itself: the proof was found in the result." : mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you${overruled(step, entry) === undefined ? "" : " without its proof"}, ${moment(entry.done!.at)}.`}
+            {entry.done!.by === "check" ? "Went on by itself: the proof was found in the result." : mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you${overruled(step, entry) !== undefined ? " without its proof" : unchecked(step, entry) ? " without a check" : ""}, ${moment(entry.done!.at)}.`}
             {canReopen(held.run, at) && !held.fixed ? (
               <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "reopen", at })}>
                 Open again
@@ -193,7 +244,8 @@ function Body(props: At & { phase: Phase }) {
             send="Mark as done"
             optional={step.proof === ""}
             first={entry.before.at(-1)?.evidence}
-            keep={`${held.run.id}.${step.id}`}
+            keep={proofOf(held.run, step)}
+            from={entry.mine !== null && last?.result?.how === "completed" ? { name: `Start from ${step.ownerName}’s result`, text: last.result.text } : undefined}
             busy={held.busy}
             onSend={(evidence) => act({ do: "submit", at, evidence })}
           />
@@ -258,22 +310,20 @@ const TakeOver = ({ held, at }: { held: Held; at: number }) => (
 );
 /** The times it was done before it was opened again. */
 const Before = ({ entry }: { entry: Entry }) =>
-  entry.before.map((one) => (
+  entry.before.map((one) => one.evidence === "" ? <p key={one.at} className="rb-aside">Done {moment(one.at)}, then opened again.</p> : (
     <details key={one.at} className="rb-earlier" open={entry.done === null}>
       <summary>Done {moment(one.at)}, then opened again</summary>
-      {one.evidence === "" ? null : (
-        <div className="rb-paper">
-          <Prose text={one.evidence} />
-        </div>
-      )}
+      <div className="rb-paper">
+        <Prose text={one.evidence} />
+      </div>
     </details>
   ));
 
 /** A model's word and the user's never look the same: this one is a found quote, or a doubt. */
-function Verdict({ entry }: { entry: Entry }) {
-  const last = entry.attempts.at(-1);
-  if (last?.check == null) return null;
-  const { met, quote, missing, failed } = last.check;
+function Verdict({ held, entry, at, now }: At) {
+  const check = entry.attempts.at(-1)!.check;
+  if (check === null && phaseOf(held.run, at, now) === "checking") return null;
+  const { met, quote, missing, failed } = check ?? UNCHECKED;
   if (failed) return <p className="rb-verdict" data-by="none">Not checked: no model answered. Read it against the proof yourself.</p>;
   return met ? (
     <p className="rb-verdict" data-by="check">
@@ -290,14 +340,15 @@ function Verdict({ entry }: { entry: Entry }) {
   );
 }
 
-function Results({ entry, step }: At) {
+function Results(props: At) {
+  const { entry, step } = props;
   const last = entry.attempts.at(-1);
   return (
     <>
-      {sentBack(entry).map((one, i) => (
+      {earlier(entry).map((one, i) => (
         <details key={i} className="rb-earlier">
           <summary>
-            Result {i + 1}, sent back: {one.note}
+            Result {i + 1}, {one.note === null ? "set aside" : `sent back: ${one.note}`}
           </summary>
           <div className="rb-paper">
             <Prose text={one.result} />
@@ -309,7 +360,7 @@ function Results({ entry, step }: At) {
           <div className="rb-paper" tabIndex={0} role="region" aria-label={`${step.ownerName}’s result`}>
             {last.result.text.trim() === "" ? <p className="rb-aside">The result was empty.</p> : <Prose text={last.result.text} found={last.check?.quote} />}
           </div>
-          <Verdict entry={entry} />
+          <Verdict {...props} />
         </>
       )}
     </>
@@ -331,7 +382,7 @@ function Decide(props: At) {
           hint={`${step.ownerName} goes on from this result, with your note.`}
           send="Send it back"
           busy={held.busy}
-          keep={`${held.run.id}.${step.id}.back`}
+          keep={backOf(held.run, step)}
           onSend={(note) => held.act({ do: "back", at, turn, note })}
           onCancel={() => setBack(false)}
         />
@@ -470,22 +521,25 @@ function Due({ held, entry, at }: At) {
 }
 
 /** The user's note for next time: shown on this step in the next run, and beside it in the editor. */
-function Lesson({ held, entry, at }: At) {
-  const [open, setOpen] = useState<boolean>();
-  if (open) return <Say label="For next time" hint="The next run shows it on this step, and a teammate who does the step is told." send="Keep" optional first={entry.lesson} busy={held.busy} onSend={async (text) => (await held.act({ do: "lesson", at, text })) && (setOpen(false), true)} onCancel={() => setOpen(false)} />;
+function Lesson({ held, step, entry, at, others }: At) {
+  const keep = lessonOf(held.run, step);
+  const [open, setOpen] = useState<boolean | undefined>(() => localStorage.getItem(keep) !== null || undefined);
+  // The last run's note goes on by itself until the user says otherwise.
+  const note = entry.lesson ?? learned(others, step.id).note;
+  if (open) return <Say label="For next time" hint="The next run shows it on this step, and a teammate who does the step is told." send="Keep" optional first={note} keep={keep} busy={held.busy} onSend={async (text) => (await held.act({ do: "lesson", at, text })) && (setOpen(false), true)} onCancel={() => (localStorage.removeItem(keep), setOpen(false))} />;
   return (
     <div className="rb-lesson-line">
-      {entry.lesson === "" ? null : <span>For next time: {entry.lesson}</span>}
+      {!entry.lesson ? null : <span>For next time: {entry.lesson}</span>}
       <Button look="quiet" autoFocus={open === false} onClick={() => setOpen(true)}>
-        {entry.lesson === "" ? "Add a note for next time" : "Change"}
+        {note === "" ? "Add a note for next time" : "Change the note for next time"}
       </Button>
     </div>
   );
 }
 
-/** One field and its button. With `keep`, what is half written stays in this browser. */
-function Say(props: { label: string; hint?: string; send: string; first?: string; optional?: boolean; danger?: boolean; keep?: string; busy: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
-  const key = props.keep === undefined ? undefined : `runbooks.said.${props.keep}`;
+/** One field and its button. */
+function Say(props: { label: string; hint?: string; send: string; first?: string; optional?: boolean; danger?: boolean; /** The name it is kept under in this browser while it is half written. */ keep?: string; /** Something to begin from, at a press. */ from?: { name: string; text: string } | undefined; busy: boolean; onSend: (text: string) => Promise<boolean>; onCancel?: () => void }) {
+  const key = props.keep;
   const [text, setText] = useState(() => (key === undefined ? null : localStorage.getItem(key)) ?? props.first ?? "");
   const set = (next: string) => {
     setText(next);
@@ -498,18 +552,22 @@ function Say(props: { label: string; hint?: string; send: string; first?: string
       className="rb-say"
       onSubmit={(event) => {
         event.preventDefault();
-        void props.onSend(text).then((done) => done && set(""));
+        // Out of the way first: once it is sent, nothing half written is left.
+        const sent = text;
+        if (key !== undefined) localStorage.removeItem(key);
+        void props.onSend(sent).then((done) => set(done ? "" : sent));
       }}
     >
       <label className="rb-label">
         <span>{props.label}</span>
         {props.hint === undefined ? null : <small>{props.hint}</small>}
-        <textarea className="rb-field" rows={2} autoFocus={props.onCancel !== undefined} value={text} onChange={(event) => set(event.target.value)} />
+        <textarea className="rb-field" rows={text.length > 200 ? 8 : 2} autoFocus={props.onCancel !== undefined} value={text} onChange={(event) => set(event.target.value)} />
       </label>
       <div className="rb-actions">
         <Button type="submit" look={props.danger ? "danger" : props.onCancel === undefined ? "primary" : undefined} disabled={props.busy || (props.optional !== true && text.trim() === "")}>
           {props.send}
         </Button>
+        {props.from === undefined || text.trim() !== "" ? null : <Button onClick={() => set(props.from!.text)}>{props.from.name}</Button>}
         {props.onCancel === undefined ? null : (
           <Button look="quiet" onClick={props.onCancel}>
             Cancel

@@ -39,11 +39,12 @@ export const runSchema = z.object({
       held: z.number(),
       done: doneSchema.nullable().default(null),
       before: z.array(doneSchema),
-      lesson: z.string(),
+      lesson: z.string().nullable().default(null),
       due: z.string().nullable().default(null),
     }),
   ),
   startedAt: z.number(),
+  zone: z.string(),
   ended: z.object({ at: z.number(), how: z.enum(["done", "stopped"]), why: z.string() }).nullable().default(null),
   version: z.number(),
 });
@@ -127,7 +128,7 @@ export const removeRunbook = (ctx: BlockContext, runbook: string) =>
     return {};
   });
 
-export const startRun = (ctx: BlockContext, input: { runbook: string; id: string; name: string; values: Record<string, string>; day: string }) =>
+export const startRun = (ctx: BlockContext, input: { runbook: string; id: string; name: string; values: Record<string, string>; zone: string }) =>
   refusing(async () => {
     // Pressed twice, or sent again after its answer was lost.
     const already = await readRun(ctx, input.id);

@@ -74,8 +74,7 @@ export function hands(client: Client) {
   return {
     act,
     save: (runbook: object = RELEASE, seen = 0) => act("save", { runbook, seen }),
-    /** `day`: the day it is for the user. */
-    start: (id = "run-1", values: Record<string, string> = { version: "1.8" }, day = "2026-01-30") => act("start", { runbook: "release", id, name: values.version, values, day }),
+    start: (id = "run-1", values: Record<string, string> = { version: "1.8" }) => act("start", { runbook: "release", id, name: values.version ?? "1", values, zone: "UTC" }),
     edit: (edit: object, id = "run-1") => act("edit", { id, edit }),
     run: async (id = "run-1"): Promise<Shown> => ((await client.view(viewRef(SLUG, "run"), { id } as never)).value as Shown).run as Shown,
     shelf: async (): Promise<Shown> => (await client.view(viewRef(SLUG, "shelf"), {} as never)).value as Shown,

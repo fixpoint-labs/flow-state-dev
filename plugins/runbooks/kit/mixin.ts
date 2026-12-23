@@ -20,8 +20,9 @@ const readRunbookRuns = handler({
     const open = runs.filter((run) => run.ended === null).map((run) => {
       const at = currentOf(run);
       const step = run.steps[at]!;
-      const press = pressing(run, dayOf(now));
-      return `- ${run.runbookName}, ${run.name}: step ${at + 1} of ${run.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run, at, now)] ?? ""}, open since ${new Date(run.entries[at]!.openedAt ?? run.startedAt).toISOString()}${press === undefined ? "" : `, step ${press.at + 1} ${press.due < dayOf(now) ? "is late, it was" : "is"} due ${press.due}`}`;
+      const today = dayOf(now, run.zone);
+      const press = pressing(run, today);
+      return `- ${run.runbookName}, ${run.name}: step ${at + 1} of ${run.steps.length}, "${step.title}" (${step.owner === null ? "the user's" : step.ownerName}), ${STANDS[phaseOf(run, at, now)] ?? ""}, open since ${new Date(run.entries[at]!.openedAt ?? run.startedAt).toISOString()}${press === undefined ? "" : `, step ${press.at + 1} ${press.due < today ? "is late, it was" : "is"} due ${press.due}`}`;
     });
     return { said: [`Now: ${new Date(now).toISOString()}`, "Runbooks:", ...(books.length === 0 ? ["none yet"] : books), "Under way:", ...(open.length === 0 ? ["nothing"] : open)].join("\n") };
   },

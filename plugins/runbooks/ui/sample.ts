@@ -1,7 +1,8 @@
 /** The sample: one runbook and its runs, made by the same rules as real ones. It lives in the page and is never stored. */
-import { applyRun, begin, currentOf, dayOf, type Heard, phaseOf, type Run, type Runbook, type RunEdit } from "./rules";
+import { applyRun, begin, currentOf, type Heard, phaseOf, type Run, type Runbook, type RunEdit } from "./rules";
 
 const HOUR = 3_600_000;
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const step = (id: string, title: string, owner: string | null, proof: string, how = "", approval = owner !== null, days: number | null = null) => ({ id, title, how, owner, ownerName: owner === null ? "" : owner, proof, approval, days });
 const book: Runbook = {
   id: "sample",
@@ -55,7 +56,7 @@ export function sampleOf(now: number): { runbook: Runbook; runs: readonly Run[] 
       t += waits[i]!;
       return waits[i]!;
     };
-    return played(begin(book, { id, name: version, values: { version }, day: dayOf(startedAt) }, startedAt), [
+    return played(begin(book, { id, name: version, values: { version }, zone: ZONE }, startedAt), [
       ...given(0, 1, next(0.2), 0.2, CHANGES, "Six changes since 1.7"),
       [wait(0), { do: "approve", at: 0, turn: 1 }],
       ...given(1, 1, next(0.3), 0.3, NOTES, ""),
@@ -70,7 +71,7 @@ export function sampleOf(now: number): { runbook: Runbook; runs: readonly Run[] 
   const older = whole("sample-6", "1.6", now - 62 * 24 * HOUR, [20, 26, 3, 22, 2]);
   const old = whole("sample-7", "1.7", now - 31 * 24 * HOUR, [5, 9, 2, 25, 1]);
   const start = now - 27 * HOUR;
-  const run = played(begin(book, { id: "sample-8", name: "1.8", values: { version: "1.8" }, day: dayOf(start) }, start), [
+  const run = played(begin(book, { id: "sample-8", name: "1.8", values: { version: "1.8" }, zone: ZONE }, start), [
     ...given(0, 1, start + 0.2 * HOUR, 0.2, CHANGES, "Six changes since 1.7"),
     [2, { do: "approve", at: 0, turn: 1 }],
     ...given(1, 1, start + 2.5 * HOUR, 0.3, NOTES, "Your tax number on invoices."),

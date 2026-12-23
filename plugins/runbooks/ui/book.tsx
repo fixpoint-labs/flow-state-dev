@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { Answered } from "./api";
 import { Copy } from "./copy";
 import { Prose } from "./prose";
-import { blanks, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf } from "./rules";
+import { blanks, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
 import { Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { newId, useRun } from "./shared/page";
@@ -89,7 +89,7 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
     setBusy(true);
     setProblem(undefined);
     try {
-      const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values, day: dayOf(Date.now()) });
+      const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values, zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (run === undefined) setProblem(refused ?? "That didn’t start. Try again.");
       else onRun(run.id);
     } catch (error) {
@@ -130,12 +130,12 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
   );
 }
 
-/** The last runs side by side: how long each step took, and what was sent back. */
+/** The last runs side by side, the newest first: how long each step took, and what was sent back. */
 function Past({ runbook, runs, onRun }: { runbook: Runbook; runs: readonly Run[]; onRun: (id: string) => void }) {
-  const shown = [...runs].slice(0, COLUMNS).reverse();
+  const shown = runs.slice(0, COLUMNS);
   const done = shown.filter((run) => run.ended?.how === "done");
   const all = done.map((run) => tookAll(run, 0));
-  const latest = all.at(-1);
+  const latest = all[0];
   // The step that holds a finished run up most, by the middle of its times.
   const slowest = runbook.steps
     .map((step) => {
@@ -181,6 +181,7 @@ function Past({ runbook, runs, onRun }: { runbook: Runbook; runs: readonly Run[]
                       {took === undefined ? <span className="rb-none">{i === -1 ? "not in it" : "not done"}</span> : long(took.all)}
                       {took !== undefined && took.back > 0 ? <small>sent back{took.back > 1 ? ` ×${took.back}` : ""}</small> : null}
                       {i !== -1 && overruled(run.steps[i]!, run.entries[i]!) !== undefined ? <small>no proof</small> : null}
+                      {i !== -1 && unchecked(run.steps[i]!, run.entries[i]!) ? <small>not checked</small> : null}
                     </td>
                   );
                 })}
