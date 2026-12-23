@@ -1,6 +1,6 @@
 /** What the screens read from Teammates, and how an answer goes back. */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import type { Client } from "@flow-state-dev/client";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Client, type LiveRead, viewRef } from "@flow-state-dev/client";
 import { errorText, useLive, usePageClient } from "./shared/page";
 import { finishedOf, type Inbox, type Look, lookOf, type Question, questionsOf } from "./rules";
 
@@ -21,7 +21,7 @@ export interface Plant {
   readonly look: Look | undefined;
   readonly questions: readonly Question[];
   readonly now: number;
-  readonly failed: string | undefined;
+  readonly failed: boolean;
   readonly refresh: () => void;
 }
 
@@ -38,10 +38,42 @@ function useTaken(): ReadonlySet<string> {
   return taken;
 }
 
+/** The least time between two reads of the inbox, in milliseconds. */
+const PACE = 5_000;
+const INBOX = viewRef("workforce-roster", "inbox");
+
+/**
+ * The inbox with its finished tasks, kept current at the plant's own pace. Any change to any task
+ * asks for all of them again, and with hundreds finished that is work for Teammates. So the first
+ * change after a quiet moment is read at once, and those that follow wait for `PACE` and share a read.
+ */
+function useInbox() {
+  const client = usePageClient();
+  const [value, setValue] = useState<Inbox>();
+  const [failed, setFailed] = useState(false);
+  const live = useRef<LiveRead>(undefined);
+  useEffect(() => {
+    const reading = client.live<Inbox>([], {
+      topicsFromResult: true,
+      read: async () => {
+        const { value, topics, hears } = await client.view(INBOX, { done: true } as never);
+        return { value: value as Inbox, topics, hears };
+      },
+      pace: { quietMs: 0, minIntervalMs: PACE },
+      onValue: setValue,
+      onStale: setFailed,
+    });
+    live.current = reading;
+    return () => reading.close();
+  }, [client]);
+  const refresh = useCallback(() => live.current?.refresh(), []);
+  return { value, failed, refresh };
+}
+
 /** The plant as it is now. A question goes as soon as its answer is taken, not on the next read. */
 export function usePlant(): Plant {
   const answered = useTaken();
-  const { value, failed, refresh } = useLive<Inbox>("workforce-roster", "inbox", { done: true });
+  const { value, failed, refresh } = useInbox();
   const now = useNow();
   const questions = useMemo(() => questionsOf(value ?? NOTHING).filter((one) => !answered.has(one.id)), [value, answered]);
   const look = useMemo(() => {
@@ -67,19 +99,33 @@ function wordsOf(error: unknown): string {
   return (said ?? errorText(error)).replace(/^[a-z_]+: /, "");
 }
 
-/** The answer went out, and whether it was taken isn't known. */
+/** Whether the answer was taken isn't known: it may have been, with only the reply lost. */
 export class Unconfirmed extends Error {}
+
+/** How long an answer may take before it counts as unconfirmed. */
+const PATIENCE = 30_000;
+const tooLong = () => new Promise<never>((_, reject) => setTimeout(() => reject(new Unconfirmed()), PATIENCE));
+
+/** Teammates looked at the request and said no. Anything else that goes wrong on the way says nothing about the answer. */
+const refused = (error: unknown): boolean => {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+};
+/** What a request to answer failed with: the refusal, or `Unconfirmed`. */
+const lost = (error: unknown): never => {
+  throw refused(error) ? error : new Unconfirmed();
+};
 
 /** Send `given` as the answer to `question`. Resolves once it was taken, and rejects with the reason when it wasn't. */
 async function send(client: Client, { id, route }: Question, given: Given): Promise<void> {
   if (route === null) throw new Error("This one is answered in its conversation.");
   if (route.kind === "suspension") {
     const action = "text" in given ? "submit" : given.yes ? "approve" : "reject";
-    await client.flow(route.flowId).request(route.requestId).answer({ suspensionId: route.suspensionId, action, ...("text" in given ? { data: given.text } : {}) });
+    await client.flow(route.flowId).request(route.requestId).answer({ suspensionId: route.suspensionId, action, ...("text" in given ? { data: given.text } : {}) }).catch(lost);
     return;
   }
-  const sent = await client.flow(route.flowId).send(route.action, { id: route.taskId, answers: id, ...("text" in given ? { message: given.text } : { done: given.yes }) }, { sessionId: route.sessionId });
-  const done = await sent.result({ pollMs: 100, timeoutMs: 30_000 }).catch(() => {
+  const sent = await client.flow(route.flowId).send(route.action, { id: route.taskId, answers: id, ...("text" in given ? { message: given.text } : { done: given.yes }) }, { sessionId: route.sessionId }).catch(lost);
+  const done = await sent.result({ pollMs: 100, timeoutMs: PATIENCE }).catch(() => {
     throw new Unconfirmed();
   });
   if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates didn't take it.");
@@ -93,7 +139,7 @@ export function useAnswer(): (question: Question, given: Given) => Promise<void>
   return useCallback(
     async (question, given) => {
       try {
-        await send(client, question, given);
+        await Promise.race([send(client, question, given), tooLong()]);
         window.dispatchEvent(new CustomEvent(TAKEN, { detail: question.id }));
       } catch (error) {
         if (error instanceof Unconfirmed) throw error;

@@ -4,13 +4,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { viewRef } from "@flow-state-dev/client";
+import * as flowStateClient from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { poseOf, shapesOf } from "../../../plugins/office-plant/ui/pose";
 import { type Inbox, lookOf } from "../../../plugins/office-plant/ui/rules";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
 
+const { viewRef } = flowStateClient;
 const SLUG = "office-plant";
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => sessionStorage.clear());
@@ -32,7 +33,8 @@ function team(questions: object[]): { resolver: ModelResolver; prompts: string[]
     const words = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content)));
     const all = words.join("\n");
     prompts.push(all);
-    const called = options.messages.some((m: { role?: string }) => m.role === "tool");
+    const roles = options.messages.map((m: { role?: string }) => m.role);
+    const called = roles.lastIndexOf("tool") > roles.lastIndexOf("user");
     const file = (title: string, goal: string) => callTool("createTask", { title, goal, assignee: "teammates.writer" });
     if (called) return say("Done.");
     if (all.includes("PLEASE TIDY")) return file("Tidy the notes", "Tidy the notes");
@@ -204,6 +206,86 @@ describe("office-plant screens", () => {
     // It was stored, so the next read takes the question away; nothing says it failed.
     await title("A question waits on you");
     expect(screen.queryByText(/didn’t go through/)).toBeNull();
+  });
+
+  it.each([
+    ["on a task", "PLEASE START"],
+    ["in conversation", "PLEASE WONDER"],
+  ])("says an answer %s wasn't confirmed, not refused, when it was stored and the reply was lost", { timeout: 40_000 }, async (_, message) => {
+    const { app, show } = await open([{ kind: "question", prompt: HEADLINE }]);
+    await tell(app, message);
+    let answering = false;
+    let cut = 0;
+    show(async (input, init) => {
+      const response = await app.fetcher(input, init);
+      if (!answering || cut > 0 || init?.method !== "POST" || !/updateTask|\/answer$/.test(String(input))) return response;
+      cut += 1;
+      throw new TypeError("Failed to fetch");
+    });
+    await title("A question waits on you");
+    const said: string[] = [];
+    const watching = new MutationObserver(() => said.push(document.querySelector(".op-card")?.textContent ?? ""));
+    watching.observe(document.body, { childList: true, subtree: true, characterData: true });
+    answering = true;
+    answer(HEADLINE, "The short one");
+    await waitFor(() => expect(screen.queryByLabelText(`Your answer to: ${HEADLINE}`)).toBeNull(), later);
+    watching.disconnect();
+    expect(cut).toBe(1);
+    expect(said.join()).toContain("didn’t confirm your answer");
+    expect(said.join()).not.toContain("didn’t go through");
+  });
+
+  it("gives up waiting for a reply that never comes, and keeps the words", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([{ kind: "question", prompt: HEADLINE }]);
+    await tell(app, "PLEASE WONDER");
+    let held = 0;
+    show((input, init) => {
+      if (init?.method !== "POST" || !/\/answer$/.test(String(input))) return app.fetcher(input, init);
+      held += 1;
+      return new Promise(() => {});
+    });
+    await title("A question waits on you");
+    const wait = vi.spyOn(globalThis, "setTimeout");
+    answer(HEADLINE, "The short one");
+    await waitFor(() => expect(held).toBe(1), later);
+    // Its own patience runs out, without the test sitting through it.
+    const patience = wait.mock.calls.find(([, ms]) => ms === 30_000)![0] as () => void;
+    wait.mockRestore();
+    patience();
+    expect((await screen.findByRole("alert", {}, later)).textContent).toContain("didn’t confirm your answer");
+    const field = screen.getByLabelText(`Your answer to: ${HEADLINE}`) as HTMLTextAreaElement;
+    expect([field.value, field.readOnly]).toEqual(["The short one", false]);
+  });
+
+  it("reads the finished tasks every few seconds at most, however often it hears of a change", { timeout: 40_000 }, async () => {
+    // This host pushes nothing, so the live read's own timer stands in for a busy team: a change heard every 50 ms.
+    const createClient = (options: never) => {
+      const client = flowStateClient.createClient(options);
+      return { ...client, live: (topics: never, live: object) => client.live(topics, { ...live, pollIntervalMs: 50 } as never) };
+    };
+    provideHostLibraries({ "@flow-state-dev/client": { ...flowStateClient, createClient } });
+    try {
+      const { app } = await open();
+      const Launch = await loadScreen(SLUG, "launch.tsx");
+      let reads = 0;
+      const fetcher: typeof app.fetcher = (input, init) => {
+        if (/\/inbox/.test(String(input))) reads += 1;
+        return app.fetcher(input, init);
+      };
+      const from = Date.now();
+      render(
+        <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+          <Launch />
+        </FlowProvider>,
+      );
+      await waitFor(() => expect(plants("leaves")).toEqual(["3"]), later);
+      await tell(app, "PLEASE TIDY");
+      await waitFor(() => expect(plants("leaves")).toEqual(["4"]), later);
+      expect(reads).toBeGreaterThan(1);
+      expect(reads).toBeLessThanOrEqual(1 + Math.floor((Date.now() - from) / 5_000));
+    } finally {
+      provideHostLibraries({ "@flow-state-dev/client": flowStateClient });
+    }
   });
 
   it("shows a labelled sample that droops, stands up answer by answer, and ends in one press", { timeout: 20_000 }, async () => {

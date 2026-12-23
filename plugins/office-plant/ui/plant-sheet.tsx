@@ -37,9 +37,9 @@ export default function PlantSheet({ openTeammate }: Links) {
 
   return (
     <div className="op-root op-sheet" ref={sheet}>
-      {failed === undefined ? null : <Problem onRetry={refresh}>{look === undefined ? "The plant didn’t load. Teammates isn’t answering." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {failed ? <Problem onRetry={refresh}>{look === undefined ? "The plant didn’t load. Teammates isn’t answering." : "This may be out of date. Teammates isn’t answering."}</Problem> : null}
       {look === undefined ? (
-        failed === undefined ? <Loading label="Loading the plant" /> : null
+        failed ? null : <Loading label="Loading the plant" />
       ) : trying && !waits ? (
         <Sample onEnd={() => setTrying(false)} />
       ) : (
@@ -127,7 +127,7 @@ function Card({ question, from, holder, onSend, onUnsure, openTeammate }: CardPr
       setText("");
     } catch (error) {
       if (error instanceof Unconfirmed) {
-        setProblem("Your answer was sent, but Teammates didn’t confirm it. If the question stays here, send it again.");
+        setProblem("Teammates didn’t confirm your answer. If the question stays here, send it again.");
         onUnsure();
       } else setProblem(`That answer didn’t go through. ${errorText(error)}`);
       setSending(false);

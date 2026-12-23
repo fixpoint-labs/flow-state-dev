@@ -11,7 +11,7 @@ export default function LaunchEntry() {
   const { look, now, failed } = usePlant();
   const body = useRef<HTMLSpanElement>(null);
   const why = look === undefined ? undefined : whyOf(look, now);
-  const reason = failed !== undefined ? "This may be out of date. Teammates isn’t answering." : why?.reason;
+  const reason = failed ? "This may be out of date. Teammates isn’t answering." : why?.reason;
   const reasonId = useId();
   // Teammates draws the button around this, so the reason is tied to it from here.
   useEffect(() => {
@@ -24,7 +24,7 @@ export default function LaunchEntry() {
       <Plant look={look} width={44} />
       <span className="op-launch-words">
         <span className="op-launch-name">Office Plant</span>
-        <span className="op-launch-line">{failed !== undefined ? "May be out of date" : look === undefined ? "" : lineOf(look)}</span>
+        <span className="op-launch-line">{failed ? "May be out of date" : look === undefined ? "" : lineOf(look)}</span>
       </span>
       {why === undefined || reason === undefined ? null : <Why near={body} id={reasonId} title={why.title} reason={reason} />}
     </span>
