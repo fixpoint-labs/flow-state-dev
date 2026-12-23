@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D3, what a fallback list does when a model fails mid-answer. Chosen: clear the half answer and move on, unless an FSD tool ran. Instead of: fail the turn. It comes down to the first row: a working second model answers instead of the turn failing. The price is the second row: a second model call on that path. The third row is a tie: after an FSD tool ran, the turn fails either way. Locks in: the list spends its next model mid-answer. Flips if: lists are meant to fail fast once output starts."
+<svg viewBox="0 0 940 420" role="img" aria-label="D3, what a fallback list does when a model fails mid-answer. Chosen: clear the half answer and move on, on the step path. Instead of: fail the turn. It comes down to the first row: a working second model answers instead of the turn failing. The price is the second row: a second model call on that path. The third row is a tie: a model without streamStep fails the turn either way. Locks in: the list spends its next model mid-answer. Flips if: lists are meant to fail fast once output starts."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -74,10 +74,10 @@
   </g>
 
   <g id="row-tie">
-    <text class="t-lbl" x="32" y="280">AN FSD TOOL RAN</text>
+    <text class="t-lbl" x="32" y="280">NO STREAMSTEP</text>
     <text class="mark tie" x="228" y="282">=</text>
     <text class="t-b" x="248" y="281">Turn fails</text>
-    <text class="t-s" x="248" y="299">its effects are not run twice</text>
+    <text class="t-s" x="248" y="299">a custom model, legacy path</text>
     <text class="mark tie" x="592" y="282">=</text>
     <text class="t-b" x="612" y="281">Turn fails</text>
     <text class="t-s" x="612" y="299">the same</text>
@@ -88,7 +88,7 @@
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
     <text class="t-b" x="32" y="371">Lists spend their next model mid-answer</text>
-    <text class="t-s" x="32" y="389">guarded: no FSD tool ran in the call</text>
+    <text class="t-s" x="32" y="389">on the step path (streamStep) only</text>
   </g>
 
   <g id="flips-if">
