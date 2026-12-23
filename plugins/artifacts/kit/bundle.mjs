@@ -378,7 +378,7 @@ async function change(ctx, next) {
       return { state, result: state };
     })
   );
-  await Promise.all(dropped(before, after).map((key) => contentsOf(ctx).delete(key)));
+  await Promise.allSettled(dropped(before, after).map((key) => contentsOf(ctx).delete(key)));
   return after;
 }
 async function answering(work) {

@@ -14,6 +14,7 @@ import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, ty
 const SLUG = "artifacts";
 /** As source: its own packages are found through this one's, which is what the packed plugin gets from its host. Named in a variable because the plugin has no packages for the typecheck to follow. */
 const KIT = "../../../plugins/artifacts/kit/index.ts";
+const STORE = "../../../plugins/artifacts/kit/store.ts";
 const MAKER = "teammates.artifacts-maker";
 const TOOLS = ["listArtifacts", "readArtifact", "saveArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
@@ -74,6 +75,27 @@ describe("artifacts plugin", () => {
     expect(await bob.one(id!)).toBeNull();
     expect(await bob.act("remove", { id })).toMatchObject({ ok: false });
     expect(await alice.list()).toHaveLength(1);
+  });
+
+  it("keeps the new version when the content of the one it pushes out won't go", async () => {
+    const { save } = (await import(/* @vite-ignore */ STORE)) as { save: (ctx: unknown, kinds: string[], one: object) => Promise<{ id: string }> };
+    const texts = new Map<string, { text: string }>();
+    const artifacts = { state: { artifacts: [] as Artifact[] }, updateState: async (next: (now: unknown) => unknown) => void (artifacts.state = (await next(artifacts.state)) as typeof artifacts.state) };
+    const artifactContent = {
+      getOptional: async (key: string) => (texts.has(key) ? { state: texts.get(key)! } : undefined),
+      upsert: async (key: string, state: { text: string }) => void texts.set(key, state),
+      delete: async (key: string) => {
+        if (key === first) throw new Error("The disk is busy.");
+        texts.delete(key);
+      },
+    };
+    const keep = (n: number, artifact?: string) => save({ resources: { artifacts, artifactContent } }, ["document"], { artifact, title: "Report", kind: "document", content: `# ${n}`, note: "", by: "", session: "", reply: "" });
+    const { id } = await keep(1);
+    const first = artifacts.state.artifacts[0]!.versions[0]!.key;
+    for (let n = 2; n <= 31; n++) await keep(n, id);
+    const kept = artifacts.state.artifacts[0]!.versions;
+    expect(kept.some((version) => version.key === first)).toBe(false);
+    expect(kept.map((version) => texts.get(version.key)?.text)).toContain("# 31");
   });
 
   it("says no in words, and keeps what was there", async () => {

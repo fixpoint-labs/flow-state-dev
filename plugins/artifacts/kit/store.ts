@@ -42,7 +42,8 @@ export async function change(ctx: BlockContext, next: (now: Library) => Library)
       return { state, result: state } as never;
     }),
   )) as Library;
-  await Promise.all(dropped(before, after).map((key) => contentsOf(ctx).delete(key)));
+  // The list is saved by now. A content that won't go is one no version leads to, not a failed save.
+  await Promise.allSettled(dropped(before, after).map((key) => contentsOf(ctx).delete(key)));
   return after;
 }
 

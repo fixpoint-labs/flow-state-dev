@@ -37,7 +37,9 @@ export function readDesign(content: string): Design {
   const page = new DOMParser().parseFromString(content, "text/html");
   for (const one of page.querySelectorAll(NEVER)) one.remove();
   // A link would take the frame to an address of the app's.
-  for (const link of page.querySelectorAll("a[href], area[href]")) link.removeAttribute("href");
+  // One in a drawing may say `xlink:href`, or be given its address by an animation, which needs no script.
+  for (const link of page.querySelectorAll("a, area")) for (const one of [...link.attributes]) if (one.localName === "href") link.removeAttributeNode(one);
+  for (const one of page.querySelectorAll("set, animate")) if (/href$/i.test(one.getAttribute("attributeName")?.trim() ?? "")) one.remove();
   const found = [...page.querySelectorAll("section[data-screen]")].filter((one) => one.parentElement?.closest("section[data-screen]") == null);
   const names = new Map<string, number>();
   const screens = found.map((one): Screen => {
@@ -119,9 +121,11 @@ function restyled(before: Design, after: Design): (screen: Screen) => boolean {
     const there = new Set(other.map((rule) => rule.text));
     return from.filter((rule) => !there.has(rule.text));
   };
-  const changed = [...missing(old, fresh), ...missing(fresh, old)];
-  // The same rules in another order can still look different.
-  if (changed.length === 0) return () => old.map((rule) => rule.text).join() !== fresh.map((rule) => rule.text).join();
+  const [gone, added] = [missing(old, fresh), missing(fresh, old)];
+  // The rules both have can look different in another order, whatever else changed.
+  const kept = (rules: readonly Rule[], less: readonly Rule[]) => rules.filter((rule) => !less.includes(rule)).map((rule) => rule.text).join("\n");
+  if (kept(old, gone) !== kept(fresh, added)) return () => true;
+  const changed = [...gone, ...added];
   return (screen) => {
     const root = new DOMParser().parseFromString(screen.html, "text/html").body;
     return changed.some(({ selector }) => {

@@ -178,7 +178,7 @@ describe("artifacts screens", () => {
 
   it("lays a design's screens out at each size, and asks for a change to one of them", async () => {
     const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
-    const screenOf = (name: string, words: string) => `<section data-screen="${name}" data-size="390x844 1280x800"><p>${words}</p><script>x()</script><a href="https://example.com">out</a></section>`;
+    const screenOf = (name: string, words: string) => `<section data-screen="${name}" data-size="390x844 1280x800"><p>${words}</p><script>x()</script><a href="https://example.com">out</a><svg><a xlink:href="https://example.com"><set attributeName="href" to="https://example.com"/><text>out</text></a></svg></section>`;
     const design = (words: string) => `<style>p{color:red}</style>${screenOf("Sign in", words)}${screenOf("Home", "Hello")}`;
     const { id } = await saved(app, { content: design("Welcome"), kind: "design" });
     await saved(app, { artifact: id, kind: "design", content: design("Welcome back") });
@@ -190,7 +190,7 @@ describe("artifacts screens", () => {
     expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
     expect(frame.srcdoc).toContain("Welcome back");
     expect(frame.srcdoc).toContain("default-src 'none'");
-    expect(frame.srcdoc).not.toMatch(/<script|href=/);
+    expect(frame.srcdoc).not.toMatch(/<script|href|example\.com/);
     await press("Change this screen");
     expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
     await press("Compare");
