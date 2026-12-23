@@ -204,8 +204,8 @@ describe("how far down a page is", () => {
     box().scrollTop = top;
     fireEvent.scroll(box());
   };
-  /** Rows, and the open one in their place or, `beside`, next to them. */
-  const rows = (beside: boolean): TestFill => ({
+  /** A list, and the open record in its place or, `beside`, next to it. */
+  const listing = (beside: boolean): TestFill => ({
     ...PAGE,
     component: ({ item, openPage }: TeammatesPageProps) => (
       <>
@@ -215,7 +215,7 @@ describe("how far down a page is", () => {
     ),
   });
   const open = async (beside: boolean) => {
-    setUiFills([rows(beside)]);
+    setUiFills([listing(beside)]);
     renderApp();
     await pickTab("Contracts");
     await screen.findByRole("button", { name: "globex" });
