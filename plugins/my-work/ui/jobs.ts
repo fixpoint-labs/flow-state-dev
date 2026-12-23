@@ -72,6 +72,8 @@ export interface Job {
   /** The questions it stopped to ask you, by id. */
   readonly asks: readonly string[];
   readonly answer?: string;
+  /** The answer is from before the last piece came in, so it doesn't cover it. */
+  readonly early: boolean;
   /** What you last said about it since you asked for it. */
   readonly then?: { readonly text: string; readonly rescue: boolean };
   /** Why the last thing you asked came to nothing. */
@@ -242,6 +244,7 @@ export function jobsOf({ session, lead, lines, trail, tasks, handed, replying, a
       pieces,
       state,
       asks,
+      early: answer !== undefined && answer.ts < ended,
       ...(answer === undefined ? {} : { answer: answer.text }),
       ...(more.has(key) ? { then: { text: then?.text ?? last!.text, rescue: then?.rescue ?? false } } : {}),
       ...(why === undefined ? {} : { why }),

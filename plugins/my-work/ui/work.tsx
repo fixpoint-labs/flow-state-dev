@@ -321,7 +321,8 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
           {job.why === undefined ? "No reply came back. The app may have stopped partway." : `${lead?.name ?? "Your teammate"} couldn’t answer: ${job.why}`} Ask again below.{job.answer === undefined ? "" : " This is the answer from before."}
         </p>
       ) : null}
-      {job.answer !== undefined ? <Long text={job.answer} /> : job.state === "lost" ? null : <p className="of-quiet">The pieces are done. Nothing was said about them together.</p>}
+      {job.state !== "lost" && (job.answer === undefined || job.early) ? <p className="of-quiet">{job.early ? "The pieces are through, but nothing was said about them since. This was said before:" : "The pieces are through. Nothing was said about them together."}</p> : null}
+      {job.answer === undefined ? null : <Long text={job.answer} />}
       {job.pieces.length === 0 ? null : (
         <ul className="of-pieces" aria-label="Made from">
           {job.pieces.map((task) => (

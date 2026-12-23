@@ -211,6 +211,8 @@ describe("the office", () => {
       const lines = [line("r1", "you", MIN, "One"), line("r1", "teammate", MIN + 1, "On it")];
       const tasks = [piece("a", MIN + 1, { completedAt: now - 5_000 })];
       expect(jobs({ lines, tasks })[0]).toMatchObject({ state: "open" });
+      // Nothing more was said for a long while: it is through, and the card says the words are older than the piece.
+      expect(jobs({ lines, tasks }, now + MIN)[0]).toMatchObject({ state: "ready", answer: "On it", early: true });
     });
 
     it("says a request was lost when nothing came of it", () => {
