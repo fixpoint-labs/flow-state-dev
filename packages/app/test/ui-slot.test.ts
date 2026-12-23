@@ -10,7 +10,8 @@
  * the import is stood in by `loadFill`, so a test controls when each resolves.
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { createElement, type ComponentType } from "react";
+import { createElement, use, useEffect, useLayoutEffect, type ComponentType } from "react";
+import { createRoot } from "react-dom/client";
 import { FlowProvider, ItemRenderer } from "@flow-state-dev/react";
 import { useClient } from "@flow-state-dev/react/internal";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,7 +39,7 @@ vi.mock("@flow-state-dev/react", async (original) => {
   };
 });
 
-const { UiSlot, UiRenderers, UiFill, useUiSlot } = await import("../src/react/index");
+const { UiSlot, UiRenderers, UiFill, UiFillArea, useUiSlot } = await import("../src/react/index");
 
 const fillAt = (slot: string, key: string, extra: Partial<ListedUiFill> = {}): ListedUiFill => ({ slot, key, url: `/f/${key}.js?v=1`, ...extra }) as ListedUiFill;
 
@@ -195,6 +196,86 @@ describe("useUiSlot and UiFill: a page that lays its fills out itself", () => {
   });
 });
 
+describe("a fill that breaks in a way of its own takes nothing else with it", () => {
+  const url = (key: string) => `/f/${key}.js?v=1`;
+  const draw = async (slot: string, component: ComponentType<any>) => {
+    listed = { [slot]: [fillAt(slot, `${slot}-odd`, { title: "Odd panel" })] };
+    const view = render(createElement("main", null, createElement("p", null, "the page"), createElement(UiSlot, { kit: slot.split(".")[0]!, slot: slot.split(".")[1]!, placeholder: "Loading…" })));
+    await resolveFill(url(`${slot}-odd`), component);
+    return view;
+  };
+
+  it.each([null, undefined, "words", 0])("draws a fill that throws %s, which is no error, as stopped", async (thrown) => {
+    await draw(`odd.throws-${String(thrown)}`, () => {
+      throw thrown;
+    });
+    expect(screen.getByText("the page")).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe(`Odd panel, in odd.throws-${String(thrown)}, stopped.${String(thrown)}`);
+  });
+
+  it("shows the placeholder for a fill that waits for what never comes", async () => {
+    const never = new Promise<never>(() => undefined);
+    await draw("odd.waits", () => use(never));
+    expect(document.querySelector("main")?.textContent).toBe("the pageLoading…");
+  });
+
+  it.each([
+    ["an effect", useEffect],
+    ["a layout effect", useLayoutEffect],
+  ])("keeps the area a fill leaves when %s of its throws as it goes away, and draws what comes next", async (_name, effect) => {
+    const Leaves = () => {
+      effect(() => () => {
+        throw new Error("threw on the way out");
+      }, []);
+      return createElement("p", null, "a screen");
+    };
+    const fill = { key: "leaves", state: "ready", component: Leaves } as const;
+    const page = (open: boolean) =>
+      createElement("main", null, createElement("p", null, "the page"), createElement(UiFillArea, null, open ? createElement(UiFill, { fill, where: "my-app.pages" }) : createElement("p", null, "the next screen")));
+    const { rerender } = render(page(true));
+    expect(screen.getByText("a screen")).toBeTruthy();
+    rerender(page(false));
+    expect(screen.getByText("the page")).toBeTruthy();
+    expect(screen.getByText("the next screen")).toBeTruthy();
+    expect(screen.queryByText("a screen")).toBeNull();
+  });
+
+  it("settles when everything in the area throws as it goes away, however often it changes", async () => {
+    const Leaves = ({ name }: { name: string }) => {
+      useEffect(() => () => {
+        throw new Error(`${name} left`);
+      }, []);
+      return createElement("p", null, name);
+    };
+    const page = (screen: string) => createElement(UiFillArea, null, createElement(Leaves, { key: screen, name: screen }), createElement(Leaves, { key: "card", name: "a card that stays" }));
+    const { container, rerender, unmount } = render(page("screen 0"));
+    // As fast as a held key goes through them.
+    for (let n = 1; n <= 20; n++) rerender(page(`screen ${n}`));
+    expect(container.textContent).toBe("screen 20a card that stays");
+    // The whole page going takes the area with it, so here they do get out.
+    expect(unmount).toThrow();
+  });
+
+  it.each([
+    ["drawing", undefined],
+    ["an effect", useEffect],
+    ["a layout effect", useLayoutEffect],
+  ])("hands on what the page's own code throws every time in %s, rather than draw it without end", async (_name, effect) => {
+    const Broken = () => {
+      const fail = () => {
+        throw new Error("the page's own fault");
+      };
+      if (effect === undefined) fail();
+      else effect(fail);
+      return null;
+    };
+    const uncaught: unknown[] = [];
+    // Outside `act`, which would throw it here before the root is asked.
+    createRoot(document.createElement("div"), { onUncaughtError: (error) => void uncaught.push(error) }).render(createElement(UiFillArea, null, createElement(Broken)));
+    await vi.waitFor(() => expect(uncaught.map(String)).toEqual(["Error: the page's own fault"]));
+  });
+});
+
 describe("UiRenderers", () => {
   const dataItem = { id: "i1", type: "data", dataType: "chart", data: { n: 7 }, status: "completed" };
 
@@ -250,6 +331,25 @@ describe("UiRenderers", () => {
     });
     expect(screen.getByRole("alert").textContent).toContain("chart broke");
     expect(screen.getByText("rest of page")).toBeTruthy();
+  });
+});
+
+describe("a card that throws as its item goes away", () => {
+  it("leaves the page", async () => {
+    listed = { "item-renderers.renderers": [fillAt("item-renderers.renderers", "data:leaving")] };
+    const item = { id: "i1", type: "data", dataType: "leaving", data: {}, status: "completed" };
+    const page = (shown: boolean) => createElement(FlowProvider, null, createElement(UiRenderers, null, shown ? createElement(ItemRenderer, { item: item as never }) : null, createElement("p", null, "rest of page")));
+    const { rerender } = render(page(true));
+    await resolveFill("/f/data:leaving.js?v=1", () => {
+      useEffect(() => () => {
+        throw null;
+      }, []);
+      return createElement("p", null, "a card");
+    });
+    expect(screen.getByText("a card")).toBeTruthy();
+    rerender(page(false));
+    expect(screen.getByText("rest of page")).toBeTruthy();
+    expect(screen.queryByText("a card")).toBeNull();
   });
 });
 
