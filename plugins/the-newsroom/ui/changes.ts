@@ -51,14 +51,16 @@ export function changes(before: string, after: string): readonly Piece[] {
   };
   const [a, b] = [before.split("\n"), after.split("\n")];
   const end = (list: readonly unknown[], at: number, mark: string) => (at < list.length - 1 ? mark : "");
+  /** What stands behind a pair. When the rest of the old side is gone, so is the space or line break before it. */
+  const behind = (old: readonly unknown[], i: number, now: readonly unknown[], j: number, mark: string) => add(end(now, j, mark) === "" ? "gone" : "same", end(now, j, mark) || end(old, i, mark));
   walk(
     a,
     b,
     alike,
     (i, j) => {
       const [x, y] = [words(a[i]!), words(b[j]!)];
-      walk(x, y, (one, other) => (one === other ? 1 : 0), (_, at) => add("same", y[at]! + end(y, at, " ")), (kind, list, at) => add(kind, list[at]! + end(list, at, " ")));
-      add("same", end(b, j, "\n"));
+      walk(x, y, (one, other) => (one === other ? 1 : 0), (at, to) => (add("same", y[to]!), behind(x, at, y, to, " ")), (kind, list, at) => add(kind, list[at]! + end(list, at, " ")));
+      behind(a, i, b, j, "\n");
     },
     (kind, list, at) => add(kind, list[at]! + end(list, at, "\n")),
   );

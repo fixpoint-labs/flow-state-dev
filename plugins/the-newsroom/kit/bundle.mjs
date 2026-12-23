@@ -107,7 +107,7 @@ function handOn(story3, edit2) {
       };
     }
     case "report": {
-      if (work.facts.length === 0) refuse(story3.yours === null ? "File at least one fact, or send the story back to pitch and say why there is none." : `File each claim in the user's draft. One that nothing backs has the source \u201C${NO_SOURCE}\u201D.`);
+      if (work.facts.length === 0 && story3.yours === null) refuse("File at least one fact, or send the story back to pitch and say why there is none.");
       if (story3.yours === null && work.facts.some((one) => oneLine(one.source) === NO_SOURCE)) refuse("A fact needs a source. Leave out what you couldn't find, and say in `stillOpen` that it is missing.");
       if (work.facts.length > MOST.facts) refuse(`A story takes at most ${MOST.facts} facts. File the ones it needs.`);
       return { ...moved, facts: work.facts.map((one, i) => ({ id: `f${i + 1}`, text: words(one.text, "fact", `Fact ${i + 1}`), source: words(one.source, "source", `The source of fact ${i + 1}`), check: null })) };
@@ -350,7 +350,7 @@ var fileNewsroomFacts = handler2({
   description: "Hand a story on to the writer with its facts, each with its source. This replaces the facts filed before, so give all of them.",
   inputSchema: z3.object({
     story: story2,
-    facts: z3.array(z3.object({ text: z3.string().describe(`One fact, at most ${LONGEST.fact} characters.`), source: z3.string().describe(`Where you found it: the page's full address, the file's path, \u201C${YOU}\u201D for what the user said about it, or \u201C${NO_SOURCE}\u201D for a claim in the user's own draft that nothing backs.`) })).describe(`Every fact the story needs, at most ${MOST.facts}.`),
+    facts: z3.array(z3.object({ text: z3.string().describe(`One fact, at most ${LONGEST.fact} characters.`), source: z3.string().describe(`Where you found it: the page's full address, the file's path, \u201C${YOU}\u201D for what the user said about it, or \u201C${NO_SOURCE}\u201D for a claim in the user's own draft that nothing backs.`) })).describe(`Every fact the story needs, at most ${MOST.facts}. An empty list only when the user's own draft makes no claim that could be wrong.`),
     fix,
     stillOpen: missing
   }),

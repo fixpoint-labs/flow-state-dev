@@ -80,7 +80,7 @@ const fileNewsroomFacts = handler({
     story,
     facts: z
       .array(z.object({ text: z.string().describe(`One fact, at most ${LONGEST.fact} characters.`), source: z.string().describe(`Where you found it: the page's full address, the file's path, “${YOU}” for what the user said about it, or “${NO_SOURCE}” for a claim in the user's own draft that nothing backs.`) }))
-      .describe(`Every fact the story needs, at most ${MOST.facts}.`),
+      .describe(`Every fact the story needs, at most ${MOST.facts}. An empty list only when the user's own draft makes no claim that could be wrong.`),
     fix,
     stillOpen: missing,
   }),

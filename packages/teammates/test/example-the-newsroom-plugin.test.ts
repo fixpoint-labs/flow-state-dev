@@ -132,6 +132,12 @@ describe("the user's own draft", () => {
     expect(again).toMatchObject({ place: "check", yours: { body: "Hi all,\n\nIt opens on Monday. 900 people asked for it.\n\nAnna" } });
   });
 
+  it("goes through when it has nothing to look up, and says that nothing was checked", () => {
+    const thanks: Edit = { do: "send", id: ID, kind: "email", tip: "", draft: "Hi Anna,\n\nThank you!\n\nBest wishes" };
+    const through = play([thanks, hand({ desk: "report", facts: [] }), hand({ desk: "check", checks: [] }), hand({ desk: "copy", headline: "", body: "Hi Anna,\n\nThank you!\n\nBest wishes" })]);
+    expect(nowOn(only(through))).toBe("Finished. It has no facts to check");
+  });
+
   it("was never pitched, so it can't be sent back there, and new facts the user asks for do reach the writer", () => {
     const checking = play([OWN, hand(FOUND)]);
     expect(() => play([{ do: "sendBack", id: ID, from: "check", to: "pitch", problems: [{ quote: "on Monday", reason: "No." }] }], checking)).toThrow("goes back to the writer, who corrects it: write");
@@ -158,6 +164,9 @@ describe("the user's own draft", () => {
     // A line that went doesn't swallow the change to the line above it.
     const long = changes("- Sign-on is there for every plan\n\n900 people asked for it.\n\nBye", "- Sign-on is there for Business\n\nBye");
     expect(long.filter((one) => one.kind !== "same").map((one) => [one.kind, one.text.trim()])).toEqual([["gone", "every plan"], ["new", "Business"], ["gone", "900 people asked for it."]]);
+    // Words and lines cut from the end keep the space or line break they stood behind.
+    expect(changes("The bridge opens Monday.", "The bridge opens")).toEqual([{ kind: "same", text: "The bridge opens" }, { kind: "gone", text: " Monday." }]);
+    expect(changes("It opens.\nBye", "It opens.")).toEqual([{ kind: "same", text: "It opens." }, { kind: "gone", text: "\nBye" }]);
     expect(changes("same", "same")).toEqual([{ kind: "same", text: "same" }]);
   });
 });

@@ -204,4 +204,4 @@ export function asText({ draft, kind }: Story): string {
 }
 /** The same with each fact and its source under it, for whoever has to approve it. */
 export const withSources = (story: Story) =>
-  `${asText(story)}\nSources\n${story.facts.map(({ text, source, check }) => `- ${text} (${source}${check?.says ? `: “${check.says}”` : ""})${check?.holds === false ? " NOT CONFIRMED" : ""}`).join("\n")}\n`;
+  story.facts.length === 0 ? asText(story) : `${asText(story)}\nSources\n${story.facts.map(({ text, source, check }) => `- ${text} (${source}${check?.says ? `: “${check.says}”` : ""})${check?.holds === false ? " NOT CONFIRMED" : ""}`).join("\n")}\n`;

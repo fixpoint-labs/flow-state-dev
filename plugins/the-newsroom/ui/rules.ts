@@ -221,7 +221,8 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
       };
     }
     case "report": {
-      if (work.facts.length === 0) refuse(story.yours === null ? "File at least one fact, or send the story back to pitch and say why there is none." : `File each claim in the user's draft. One that nothing backs has the source “${NO_SOURCE}”.`);
+      // The user's own draft may be all greetings and thanks, and then there is nothing to look up.
+      if (work.facts.length === 0 && story.yours === null) refuse("File at least one fact, or send the story back to pitch and say why there is none.");
       if (story.yours === null && work.facts.some((one) => oneLine(one.source) === NO_SOURCE)) refuse("A fact needs a source. Leave out what you couldn't find, and say in `stillOpen` that it is missing.");
       if (work.facts.length > MOST.facts) refuse(`A story takes at most ${MOST.facts} facts. File the ones it needs.`);
       return { ...moved, facts: work.facts.map((one, i) => ({ id: `f${i + 1}`, text: words(one.text, "fact", `Fact ${i + 1}`), source: words(one.source, "source", `The source of fact ${i + 1}`), check: null })) };
@@ -355,6 +356,7 @@ export const flagged = (story: Story): readonly string[] =>
 export function nowOn(story: Story): string {
   if (story.place === "done") {
     const doubts = story.open.length + story.facts.filter((one) => one.check?.holds === false).length;
+    if (doubts === 0 && story.facts.length === 0) return "Finished. It has no facts to check";
     return doubts === 0 ? "Finished" : `Finished. Check ${doubts === 1 ? "one thing" : "a few things"} first`;
   }
   const { who, doing } = DESK[story.place];
