@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
-import { emptyLine, starterLines } from "../lib/first-run";
+import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
 import { displayName, settingOf, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
@@ -135,7 +135,7 @@ export function Conversation({
   const notchToggle = useRef<HTMLButtonElement>(null);
   // Who this conversation can hand work to now, as the board checks a filing: the view reads what it reads.
   const listed = useDelegates(worker, sessionId, workers);
-  const delegates = listed.list ?? NONE;
+  const delegates = useMemo(() => ownTeamFirst(listed.list ?? NONE, context), [listed.list, context]);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
   const keep = useRef<HTMLButtonElement>(null);

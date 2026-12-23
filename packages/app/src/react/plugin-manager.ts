@@ -18,6 +18,7 @@
 import { createElement, useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useFlowContext } from "@flow-state-dev/react";
+import { failureOf } from "@flow-state-dev/react/internal";
 import {
   PLUGIN_PACK_EXTENSION,
   APP_ADMIN_GUARDED_FLOW,
@@ -346,11 +347,13 @@ function offers(listed: ListedPlugin): readonly Offer[] {
   return ["Turn on", ...removes];
 }
 
-/** A guarded action, as one call that answers its output or throws its reason. */
+/** A guarded action, as one call that answers its output or throws its reason, in the server's words when it refused the request. */
 function useGuarded<O>(action: string): (input: unknown) => Promise<O> {
   const { execute } = useAction({ flowKind: APP_ADMIN_GUARDED_FLOW, action, result: true });
   return async (input) => {
-    const result = await execute(input, oneOffSessionId());
+    const result = await execute(input, oneOffSessionId()).catch((error: unknown) => {
+      throw new Error(failureOf(error).message, { cause: error });
+    });
     if (result.status !== "completed") throw new Error(result.error?.message ?? `${action} ended ${result.status}.`);
     return result.output as O;
   };
@@ -514,6 +517,14 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const packInput = useRef<HTMLInputElement>(null);
+  const approval = useRef<HTMLDivElement>(null);
+  const install = batch.find((change) => change.kind === "install");
+  // The approval is drawn under the list, which can be longer than the screen: go to it when it first
+  // appears, and when an install lands in it. A change that joins it later says so on its own row.
+  useEffect(() => {
+    approval.current?.focus({ preventScroll: true });
+    approval.current?.scrollIntoView({ block: "nearest" });
+  }, [batch.length > 0, install?.kind === "install" ? install.hash : undefined]);
 
   /** Run `work` with the screen busy, its failure shown. */
   const busyWhile = async (work: () => Promise<void>) => {
@@ -625,6 +636,9 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
           listed.developer === true ? createElement("span", { "data-developer": "" }, "developer") : null,
           listed.problem === null ? null : createElement("span", null, listed.problem),
           ...offers(listed).map((label) => createElement("button", { key: label, type: "button", disabled: busy, onClick: () => void offer(listed, label) }, label)),
+          batch.some((change) => change.kind !== "install" && change.scope === listed.scope && change.name === listed.name)
+            ? createElement("p", { "data-waits-for-approval": "" }, "Waits for your approval below.")
+            : null,
         ),
       ),
     ),
@@ -667,6 +681,6 @@ export function PluginManager({ settings, onRestart, openPreview = false, appNam
       ? problem === undefined
         ? null
         : createElement("p", { role: "alert", "data-plugin-problem": "" }, problem)
-      : createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, ...(appName === undefined ? {} : { appName }), onApprove: () => void approve(), onDiscard: () => setBatch([]), onChange: (changed) => setBatch((before) => before.map((change) => (change.kind === changed.kind && change.scope === changed.scope && change.name === changed.name ? changed : change))) }),
+      : createElement("div", { ref: approval, tabIndex: -1 }, createElement(PluginApproval, { changes: batch, busy, problem, restarts: onRestart !== undefined, ...(appName === undefined ? {} : { appName }), onApprove: () => void approve(), onDiscard: () => setBatch([]), onChange: (changed) => setBatch((before) => before.map((change) => (change.kind === changed.kind && change.scope === changed.scope && change.name === changed.name ? changed : change))) })),
   );
 }

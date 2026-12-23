@@ -7,17 +7,32 @@ import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { displayName, settingOf, suggestionsOf, takesTasks } from "./roster";
 
+/** `workers` with the ones a plugin added last, so a line that names one names the user's own team first. */
+export function ownTeamFirst(workers: readonly RosterEntry[], context: AppContext | undefined): RosterEntry[] {
+  const added = (w: RosterEntry) => context?.plugins[w.id] !== undefined;
+  return [...workers.filter((w) => !added(w)), ...workers.filter(added)];
+}
+
+/** A plugin's folder name as the sidebar says it: "field-crew" as "Field Crew". */
+const titleOf = (plugin: string) => plugin.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+
 /**
- * The open sidebar's split: workers with no delegates of their own under
- * Experts, and the ones with some in the team list. The rule is "declares
+ * The open sidebar's split. A worker a plugin added is under that plugin, by
+ * the plugin's name, whatever it hands on: the user's own team stays as they
+ * made it however many plugins are on. The rest are split in two: workers with
+ * no delegates of their own under Experts, and the ones with some in the team list. The rule is "declares
  * none", not "a lead names it": it moves every worker
  * that hands nothing on, a new hire included, whatever a lead's list says.
  * Nobody moves until some worker declares delegates, or nobody is read yet.
  */
-export function sidebarGroups(workers: readonly RosterEntry[], context: AppContext | undefined): { delegates: RosterEntry[]; team: RosterEntry[] } {
+export function sidebarGroups(everyone: readonly RosterEntry[], context: AppContext | undefined) {
+  const from = context?.plugins ?? {};
+  const names = [...new Set(everyone.flatMap((w) => from[w.id] ?? []))].sort();
+  const plugins = names.map((plugin) => ({ plugin, title: titleOf(plugin), workers: everyone.filter((w) => from[w.id] === plugin) }));
+  const workers = everyone.filter((w) => from[w.id] === undefined);
   const declared = context?.delegates;
-  if (declared === undefined || !workers.some((w) => declared[w.id] !== undefined)) return { delegates: [], team: [...workers] };
-  return { delegates: workers.filter((w) => declared[w.id] === undefined), team: workers.filter((w) => declared[w.id] !== undefined) };
+  if (declared === undefined || !workers.some((w) => declared[w.id] !== undefined)) return { delegates: [], team: workers, plugins };
+  return { delegates: workers.filter((w) => declared[w.id] === undefined), team: workers.filter((w) => declared[w.id] !== undefined), plugins };
 }
 
 /** A list as it is said aloud: "a", "a and b", "a, b and c". */
