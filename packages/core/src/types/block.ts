@@ -316,8 +316,7 @@ export interface GeneratorModelResultPayload {
    * block's trace row and in the request's spend ledger, as one model
    * call. `"ledger"`: the ledger only. A finished step of a multi-step
    * run, counted when the step ends so a run that later suspends or fails
-   * keeps it; or an evaluator called as a tool, which must not overwrite
-   * its caller's row. `"trace"`: the trace row only. A multi-step run's
+   * keeps it. `"trace"`: the trace row only. A multi-step run's
    * aggregate, whose steps the ledger already counted. A capture that
    * records the row ignores `"ledger"` reports and forwards every report.
    */
