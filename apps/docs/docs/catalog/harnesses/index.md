@@ -34,16 +34,21 @@ pnpm add @flow-state-dev/harness-manager @flow-state-dev/claude-code @anthropic-
 ```
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const workspace = localRepoWorkspaceHost({ root: "./runs", repo: "/work/acme-shop", baseRef: "main" });
 const checks = { commands: ["pnpm test"] };
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace, checks }),
@@ -171,6 +176,8 @@ Pass it as `harnesses({ workspace, project: true })`. [Projects](../workforce/pr
 The kit opens one slot, `harnesses`. Each entry is a harness value, one coding agent with an `id`: `claudeCodeHarness()` is `claude-code`, `codexHarness()` is `codex` and `cursorHarness()` is `cursor`. Add Codex with `pnpm add @flow-state-dev/codex @openai/codex-sdk@0.164.0` and one more entry. With several filled, each coder's file needs a `harness:` line:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -178,7 +185,10 @@ import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workspace } from "./src/lib/workspace";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace, project: true }),

@@ -132,11 +132,16 @@ Once the app serves, the kit puts every user's enabled clock routines and poll s
 A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema }`, a zod schema. The session's own user writes the value once, when the session opens. It is carried down to the task and delegate sessions filed from it. The session's browser reads every field, so never put a secret in one. `SessionField` and `SessionFields` are exported types.
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
   fill: {
     [workforce.slots.sessionFields]: {

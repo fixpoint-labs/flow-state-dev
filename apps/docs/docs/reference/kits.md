@@ -235,7 +235,7 @@ export default createFlowState({
 
 ### The install report
 
-When there is something to say, every start prints it to stderr, and `getRuntime().installReport` holds it:
+When there is something to say, every start prints it to stderr, and `(await app.getRuntime()).installReport` holds it:
 
 | Field | Lists |
 | --- | --- |
@@ -282,11 +282,15 @@ Harnesses show both ways to fill a slot. `claudeCodeHarness()`, `codexHarness()`
 `without(slotKey, key?)` is a method on a kit instance. It returns a copy of the kit with its contribution to `slotKey` dropped. List the copy in `kits`.
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
+
+const appRoot = dirname(fileURLToPath(import.meta.url));
 
 const workspace = localWorkspaceHost({
   root: ".flow-state/data/support/runs",
@@ -296,6 +300,7 @@ const workspace = localWorkspaceHost({
 });
 
 export const app = createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace }).without(workforce.slots.workerFlows, "coder"),

@@ -21,6 +21,8 @@ This page builds on a server with workforce and the harness kit
 ## 1. Set up the reviewer list and the GitHub connection
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { mkdirSync } from "node:fs";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier } from "@flow-state-dev/engine";
@@ -30,6 +32,8 @@ import { githubTrustedReviewers, operatorGitHub, operatorGitHubToken } from "@fl
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { signedInUser } from "./src/lib/auth";
+
+const appRoot = dirname(fileURLToPath(import.meta.url));
 
 // The SQLite store does not create its folder.
 mkdirSync(".flow-state/data/app", { recursive: true });
@@ -55,6 +59,7 @@ const reviewers = githubTrustedReviewers({
 const github = operatorGitHub({ operator, token: operatorGitHubToken(), reviewers });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({
       agent: { model: "openai/gpt-6-luna", uses: [reviewers.mixin] },

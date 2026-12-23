@@ -30,11 +30,15 @@ Cursor signs in with a `CURSOR_API_KEY` or a stored login. Cursor runs only on t
 `cursorHarness()` is a plain value, not a kit. Put it in the `harnesses` slot of the harness kit with `fill`, which puts values into a slot another kit opened:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cursorHarness, cursorStateRemover } from "@flow-state-dev/cursor";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
+
+const appRoot = dirname(fileURLToPath(import.meta.url));
 
 const workspace = localRepoWorkspaceHost({
   root: "./runs",
@@ -43,6 +47,7 @@ const workspace = localRepoWorkspaceHost({
 });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace, checks: { commands: ["pnpm test"] } }),

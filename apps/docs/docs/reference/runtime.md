@@ -78,7 +78,7 @@ What a kit refuses is on [Kits and slots](./kits.md). The kit contract is there 
 | `defaultProfile` | `string` | first declared profile | The profile used when `FSD_ENV` is unset. It must name a declared profile, or construction throws. |
 | `settings` | `FlowStateSettings` | `{}` | Read in blocks as `ctx.settings`. See [Settings](#settings). |
 | `dataRoot` | `string` | `.flow-state/data/app/` under the working directory | The app's data folder. A durable profile with no `blobs` slot keeps attachments in `<dataRoot>/blobs/<profile>`, and blocks read the folder as `ctx.dataRoot`. With none named, a working directory that holds `.fsdev/` is refused at start. |
-| `folders` | `FolderSources` | none: no slot is filled from files | The folders kits' slots are filled from: `scopes`, lowest first, and `trusted`, `enables` and `plugin`, which say what may be read. A folder scope is read only when `trusted` says so, so with `trusted` omitted no folder scope is. The user scope needs no answer. What was skipped is printed to stderr and returned as `getRuntime().installReport`. |
+| `folders` | `FolderSources` | none: no slot is filled from files | The folders kits' slots are filled from: `scopes`, lowest first, and `trusted`, `enables` and `plugin`, which say what may be read. A folder scope is read only when `trusted` says so, so with `trusted` omitted no folder scope is. The user scope needs no answer. What was skipped is printed to stderr and returned as `installReport` on the runtime `getRuntime()` resolves to. |
 
 ### Errors and hooks
 

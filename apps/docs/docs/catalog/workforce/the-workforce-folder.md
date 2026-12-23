@@ -120,11 +120,16 @@ It writes `workforce/workforce.gen.ts`, a file of static imports. Commit it. The
 Hand the generated module to the kit whole:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import * as generated from "./workforce/workforce.gen";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [workforce({ generated, agent: { model: "openai/gpt-6-luna" } })],
 });
 ```

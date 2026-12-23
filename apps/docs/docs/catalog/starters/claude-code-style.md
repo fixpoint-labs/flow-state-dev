@@ -42,7 +42,7 @@ The repository has to be a `file://` address, and the project picker checks that
 A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is two kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
 
 ```ts title="fsdev.config.ts"
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
@@ -54,6 +54,8 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { localWorkspaceHost, sessionRepositorySource } from "@flow-state-dev/workspace";
 import { z } from "zod";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const repositories = ["/home/you/code/shop"];
 const workspace = localWorkspaceHost({
   root: ".flow-state/data/app/runs",
@@ -63,9 +65,9 @@ const workspace = localWorkspaceHost({
 });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({
-      directory: join(dirname(fileURLToPath(import.meta.url)), "workforce"),
       agent: { model: "openai/gpt-6-luna" },
     }),
     harnesses({ workspace, logReadiness: true }),

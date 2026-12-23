@@ -58,7 +58,7 @@ Written by `docs-writer` (sonnet), 7608 words. Scenario: The support desk: a `su
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/runtime.md`: "scheduled work" reads "work due at a set time" in the `maxDebtAgeMs` row (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
-- After the release docs pass for 2026-12-23, page sha256 32810abe0eda: exit 0.
+- After the release docs pass for 2026-12-23, page sha256 77a09166d550: exit 0.
 
 ## 5 · Fact check
 
@@ -92,7 +92,7 @@ Final fact check of the page as it closed, sha256 6726a59441ed: 7 untrue, fixed 
 
 Cutover, 2026-11-24: "scheduled work" reads "work due at a set time" in the `maxDebtAgeMs` row (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
 
-- Re-run on the release docs pass for 2026-12-23 (page sha256 32810abe0eda): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. 2 untrue, corrected. The corrected lines were not given a second read.
+- Re-run on the release docs pass for 2026-12-23 (page sha256 77a09166d550): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. 2 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

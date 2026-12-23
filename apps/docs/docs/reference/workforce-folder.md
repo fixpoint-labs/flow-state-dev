@@ -53,7 +53,7 @@ export default createFlowState({
 | What if a file is in the wrong place? | It is listed in the install report and the app starts. `.DS_Store` and `Thumbs.db` are ignored. |
 | What if a file fails to load? | The app stops and names the file. |
 
-The [install report](./kits.md#the-install-report) goes to stderr on every start and is on `getRuntime().installReport`. It groups unread files by folder:
+The [install report](./kits.md#the-install-report) goes to stderr on every start and is on `(await app.getRuntime()).installReport`. It groups unread files by folder:
 
 ```text title="Install report"
 [flowstate] install report:

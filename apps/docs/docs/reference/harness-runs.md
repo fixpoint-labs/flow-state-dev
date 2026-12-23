@@ -16,12 +16,16 @@ A harness run is one coding agent (Claude Code, Codex or Cursor) working on one 
 The tables use the `support` app. Its config installs the kit with a local repository, checks, review and a custom branch prefix:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
+
+const appRoot = dirname(fileURLToPath(import.meta.url));
 
 const workspace = localRepoWorkspaceHost({
   root: "./runs",
@@ -33,6 +37,7 @@ const workspace = localRepoWorkspaceHost({
 const checks = { commands: ["pnpm typecheck", "pnpm test"], timeoutMs: 600_000 };
 
 export const app = createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     harnesses({ workspace, review: true, checks, branchPrefix: "support/" }),
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
