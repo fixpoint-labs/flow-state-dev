@@ -20,7 +20,7 @@ afterEach(async () => {
 });
 const later = { timeout: 8_000 };
 
-/** Chief of Staff files the move with a question. The move fails, and the thank-you note doesn't. */
+/** The scripted lead files the move with a question. The move fails. */
 const team = (): ModelResolver => {
   const step = async (o: { tools?: unknown[]; messages: { role: string; content: unknown }[] }) => {
     if ((o.tools ?? []).length === 0) return say('{"items":[]}');
@@ -38,7 +38,7 @@ const team = (): ModelResolver => {
 type Inbox = { items: { holds: { id: string; source: { action: string; taskId: string } }[] }[]; tasks: { id: string; ownerSessionId: string; status: string }[] };
 const inbox = async (app: OpenedPlugin) => (await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as Inbox;
 
-/** Say something to Chief of Staff, as the user does, and wait for the reply. */
+/** Send the lead a message, as the user does, and wait for the reply. */
 async function tell(app: OpenedPlugin, words: string) {
   const workforce = createWorkforceClient(app.client());
   const session = await workforce.ensureWorkerSession({ worker: CHIEF });

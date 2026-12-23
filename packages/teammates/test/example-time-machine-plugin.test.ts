@@ -132,8 +132,8 @@ describe("the past, from what was recorded", () => {
   });
 
   it("knows a task from the live list alone, and says when an answer's time wasn't recorded", () => {
-    const row = { id: "t", ownerSessionId: "home", title: "Old one", status: "done", createdAt: T, updatedAt: T + 3 * HOUR, startedAt: T + HOUR, completedAt: T + 2 * HOUR, holds: [hold("q", T)], steers: [{ id: "s", answers: "q" }] };
-    const past = historyOf([recordOfRow(row)]);
+    const listed = { id: "t", ownerSessionId: "home", title: "Old one", status: "done", createdAt: T, updatedAt: T + 3 * HOUR, startedAt: T + HOUR, completedAt: T + 2 * HOUR, holds: [hold("q", T)], steers: [{ id: "s", answers: "q" }] };
+    const past = historyOf([recordOfRow(listed)]);
     expect(past.tasks[0]).toMatchObject({ sessionId: "home", title: "Old one" });
     expect(past.questions[0]!.end).toMatchObject({ at: T + 2 * HOUR, loose: true });
     expect(past.said).toEqual([]);
