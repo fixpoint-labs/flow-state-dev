@@ -10,7 +10,7 @@
  * A fill's module default-exports its component. The host libraries go on the
  * page's table before the first import (`host-libraries.ts`).
  */
-import { Component, createElement, Fragment, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, createElement, Fragment, useContext, useEffect, useMemo, useRef, useState, type ComponentType, type ErrorInfo, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { FlowProvider, useFlowContext, useView, type BlockComponentType, type RendererRegistry } from "@flow-state-dev/react";
@@ -18,6 +18,8 @@ import { CLASS_KEYS, MAP_KEYS, mergeRenderers, RenderersProvider } from "@flow-s
 import { ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT, UI_FILLS_FLOW, UI_FILLS_VIEW, type ListedUiFill } from "../ui/contract";
 import { hostLibraryTable } from "./host-libraries";
 import { importFill, loadFillStylesheet } from "./load-fill";
+import { Suspense } from "react";
+import { UiFillArea } from "./ui-fill-area";
 
 const FILLS: ViewRef = viewRef(UI_FILLS_FLOW, UI_FILLS_VIEW);
 
@@ -124,7 +126,7 @@ export function UiSlot({ kit, slot, props, placeholder = null }: UiSlotProps): R
   const { fills } = useUiSlot(kit, slot);
   const where = `${kit}.${slot}`;
   return createElement(
-    Fragment,
+    UiFillArea,
     null,
     fills.map((fill) => createElement(UiFill, { key: fill.key, fill, where, props, placeholder })),
   );
@@ -138,7 +140,7 @@ export interface UiFillProps {
   readonly where: string;
   /** What the fill is drawn with. */
   readonly props?: Readonly<Record<string, unknown>>;
-  /** Drawn in its place until it loads. Default: nothing. */
+  /** Drawn in its place until it loads, and while it waits for something of its own (React's `use`). Default: nothing. */
   readonly placeholder?: ReactNode;
 }
 
@@ -151,7 +153,7 @@ export function UiFill({ fill, where, props, placeholder = null }: UiFillProps):
   const label = fill.title ?? fill.key;
   if (fill.state === "loading") return createElement(Fragment, null, placeholder);
   if (fill.state === "error") return createElement(FillError, { label, where, verb: "didn't load", message: fill.error });
-  return createElement(FillBoundary, { label, where }, createElement(fill.component, props));
+  return createElement(FillBoundary, { label, where, placeholder }, createElement(fill.component, props));
 }
 
 /** A fill's error, drawn in its place. */
@@ -164,21 +166,34 @@ function FillError({ label, where, verb, message }: { label: string; where: stri
   );
 }
 
-/** Catches a fill's throw at render, and draws it in the fill's place. */
-class FillBoundary extends Component<{ label: string; where: string; children?: ReactNode }, { error: Error | undefined }> {
-  override state = { error: undefined as Error | undefined };
-  static getDerivedStateFromError(error: Error) {
-    return { error };
+/**
+ * Catches a fill's throw while it is on the page, and draws it in the fill's place; one it throws
+ * as it goes away is {@link UiFillArea}'s. A fill that waits (React's `use`) holds only its own place.
+ */
+class FillBoundary extends Component<{ label: string; where: string; placeholder?: ReactNode; children?: ReactNode }, { threw?: { readonly error: unknown } }> {
+  override state: { threw?: { readonly error: unknown } } = {};
+  static getDerivedStateFromError(error: unknown) {
+    // Kept in a box: a fill can throw `undefined`.
+    return { threw: { error } };
   }
-  override componentDidCatch(error: Error, info: ErrorInfo) {
+  override componentDidCatch(error: unknown, info: ErrorInfo) {
     console.error(`${this.props.label}, in ${this.props.where}, stopped`, error, info.componentStack);
   }
   override render() {
-    const { error } = this.state;
-    if (error === undefined) return this.props.children;
-    return createElement(FillError, { label: this.props.label, where: this.props.where, verb: "stopped", message: error.message });
+    const { threw } = this.state;
+    if (threw === undefined) return createElement(Suspense, { fallback: this.props.placeholder ?? null }, this.props.children);
+    return createElement(FillError, { label: this.props.label, where: this.props.where, verb: "stopped", message: errorText(threw.error) });
   }
 }
+
+const RendererProps = createContext<Readonly<Record<string, unknown>>>({});
+/**
+ * What every renderer fill under it is drawn with beside its item, such as the
+ * page's own ways to open something. It goes anywhere under {@link UiRenderers},
+ * where the page has those to give; the item's own props win over a same name.
+ * Pass a stable `value`. The app's own renderers don't get it.
+ */
+export const RendererPropsProvider = RendererProps.Provider;
 
 /** Each renderer component wrapped in its boundary once, so the registry keeps its identity across renders. */
 const wrapped = new WeakMap<ComponentType<any>, BlockComponentType>();
@@ -186,7 +201,9 @@ function boundaryFor(component: ComponentType<any>, label: string): BlockCompone
   let found = wrapped.get(component);
   if (found === undefined) {
     const where = `${ITEM_RENDERERS_KIT}.${ITEM_RENDERERS_SLOT}`;
-    found = (props: Record<string, unknown>) => createElement(FillBoundary, { label, where }, createElement(component, props));
+    found = function RendererFill(props: Record<string, unknown>) {
+      return createElement(FillBoundary, { label, where }, createElement(component, { ...useContext(RendererProps), ...props }));
+    };
     wrapped.set(component, found);
   }
   return found;
@@ -204,6 +221,7 @@ export interface UiRenderersProps {
  * draw with, the app's own `renderers` over it. Until a renderer fill loads,
  * the built-in fallback draws its items. Under the app's `FlowProvider` it sets
  * only the renderers, so everything under it shares that provider's clients.
+ * It is a {@link UiFillArea} too, since a card can go away with any item.
  */
 export function UiRenderers({ renderers, children }: UiRenderersProps): ReactNode {
   const { fills } = useUiSlot(ITEM_RENDERERS_KIT, ITEM_RENDERERS_SLOT);
@@ -232,5 +250,5 @@ export function UiRenderers({ renderers, children }: UiRenderersProps): ReactNod
   // Under a provider, only the renderers change: the hooks below keep its clients. With none, a
   // provider of its own.
   const underProvider = useFlowContext().clients !== undefined;
-  return createElement(underProvider ? RenderersProvider : FlowProvider, { renderers: registry, children });
+  return createElement(underProvider ? RenderersProvider : FlowProvider, { renderers: registry, children: createElement(UiFillArea, null, children) });
 }

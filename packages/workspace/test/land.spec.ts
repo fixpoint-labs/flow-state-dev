@@ -1495,3 +1495,124 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(ghCalls()).toEqual([]);
   });
 });
+
+/**
+ * `merge-base --is-ancestor` answers no by exiting 1. A timeout, or a git that
+ * can't read the repository, is no answer: read as no, it refuses a landing
+ * that is fine, for a reason that isn't so.
+ */
+describe("a git probe that fails while a landing is judged", () => {
+  const FAILED = "fatal: unable to read tree";
+
+  /** From here on, a git call whose arguments hold `args` fails as a git that can't read the repository does. */
+  function failGitAt(args: string): void {
+    const bin = tempDir("land-git");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *"${args}"*) echo '${FAILED}' >&2; exit 128;; esac\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  }
+
+  /** `gh` lists pull request 5946 open from `branch` at `head`, and none from any other. */
+  function ghListing(branch: string, head: string): void {
+    const open = JSON.stringify([{ number: 5946, url: "https://github.com/acme/widgets/pull/5946", baseRefName: "main", headRefOid: head }]);
+    writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\ncase "$*" in *"--head ${branch} "*) echo '${open}';; "pr list"*) echo '[]';; *) echo '${PR_URL}';; esac\n`);
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH}`);
+  }
+
+  const requests = () => [{ kind: "pull-request", title: "t", body: "b", gh }, { kind: "merge" }] as const;
+  const refs = () => git(repo, "for-each-ref", "--format=%(refname) %(objectname)");
+
+  /** A run whose commit is on a branch it named, beside the run's own. */
+  async function runOnItsOwnBranch() {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "-b", "its-own-name");
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "More of the run's change");
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+    return { h, target, from: git(repo, "rev-parse", "refs/heads/fsd/run-1"), tip: git(place.cwd, "rev-parse", "HEAD") };
+  }
+
+  it("says git failed, not that the checkout's branch and the run's each hold commits the other lacks", async () => {
+    const { h, target } = await runOnItsOwnBranch();
+    const before = refs();
+    failGitAt("merge-base --is-ancestor");
+
+    for (const request of requests()) await expect(h.land!(target, request)).rejects.toThrow(FAILED);
+    await expect(h.existingPullRequest!(target)).rejects.toThrow(FAILED);
+    expect(await switchedBranch(target)).toBeNull();
+    expect(refs()).toBe(before);
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("says git failed, not that the branch a run renamed its own to holds none of its commits", async () => {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    const before = refs();
+    failGitAt("merge-base --is-ancestor");
+
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit };
+    for (const request of requests()) await expect(h.land!(target, request)).rejects.toThrow(FAILED);
+    expect(refs()).toBe(before);
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("opens no second pull request when it can't tell whether the run's own already holds its commits", async () => {
+    const { h, target, from, tip } = await runOnItsOwnBranch();
+    // The pull request's head holds the checkout's HEAD and one commit more.
+    const head = git(repo, "commit-tree", "-p", tip, "-m", "Pushed since", `${tip}^{tree}`);
+    ghListing("its-own-name", head);
+    failGitAt(`merge-base --is-ancestor ${tip} ${head}`);
+
+    await expect(h.land!({ ...target, ownPullRequests: [pullRequestKey({ host: "github.com", owner: "acme", name: "widgets", number: 5946 })] }, requests()[0])).rejects.toThrow(FAILED);
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(from);
+  });
+
+  it("leaves out how the branch stands against its open pull request, rather than call them diverged", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "made since the push");
+    ghListing("fsd/run-1", commit);
+    failGitAt("merge-base --is-ancestor");
+
+    const found = await h.existingPullRequest!({ cwd: place.cwd, branch: "fsd/run-1" });
+    expect(found).toMatchObject({ number: 5946 });
+    expect(found).not.toHaveProperty("tip");
+  });
+
+  it("undoes nothing when it can't tell whether a finished merge took, says so, and finds it on a retry", async () => {
+    const { h, target, tip } = await runOnItsOwnBranch();
+    const path = process.env.PATH;
+    // The merge fast-forwards `main` to the run's commit, so this is the check after it, and none before.
+    failGitAt(`merge-base --is-ancestor ${tip} ${tip}`);
+
+    await expect(h.land!(target, { kind: "merge" })).rejects.toMatchObject({
+      reason: "merge-failed",
+      message: expect.stringMatching(/finished merging .* couldn't be asked whether it took: fatal: unable to read tree\. Nothing was undone/),
+    });
+    expect(git(repo, "rev-parse", "HEAD")).toBe(tip);
+    expect(existsSync(join(repo, "change.txt"))).toBe(true);
+
+    vi.stubEnv("PATH", path);
+    expect(await h.land!(target, { kind: "merge" })).toMatchObject({ kind: "merge", commit: tip });
+  });
+
+  it.each(["merge-base --is-ancestor", "rev-parse HEAD"])("keeps what the person staged after a finished merge when `git %s` fails", async (probe) => {
+    await runWithCommit();
+    const real = hostGitText(() => 30_000);
+    const error = Object.assign(new Error(FAILED), { code: 128 });
+    const failing = async (cwd: string, args: string[]) => {
+      if (!args.join(" ").startsWith(probe)) return await real(cwd, args);
+      // The merge is done; the person stages an edit to a file it didn't touch before git answers.
+      writeFileSync(join(repo, "marker.txt"), "the person's staged edit\n");
+      git(repo, "add", "marker.txt");
+      throw error;
+    };
+
+    const merged = await mergeInCheckout(failing, real, repo, "fsd/run-1", { notRestored: () => new Error("not restored") });
+
+    expect(merged).toEqual({ kind: "unconfirmed", error });
+    expect(readFileSync(join(repo, "marker.txt"), "utf8")).toBe("the person's staged edit\n");
+    expect(git(repo, "status", "--porcelain")).toBe("M  marker.txt");
+  });
+});
