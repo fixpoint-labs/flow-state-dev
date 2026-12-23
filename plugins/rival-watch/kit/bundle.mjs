@@ -583,7 +583,7 @@ var fitted = (said) => ({
 
 // ../../plugins/rival-watch/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var lines = z.array(z.string());
 var readingSchema = z.object({ headline: z.string(), matters: z.boolean(), why: z.string(), kind: z.enum(KINDS), response: z.string() });
@@ -638,10 +638,11 @@ var resources = {
   rivalWatchText: defineResourceCollection({ scope: "user", flowIsolation: false, pattern: "rival-watch-text/*", stateSchema: textSchema })
 };
 var held = (ctx) => ctx.resources;
+var update = (ref, next) => retryOnConflict(() => updateStateWith(ref, next));
 var readWatch = (ctx) => held(ctx).rivalWatch.state;
 var changedSchema = z.object({ watch: watchSchema, refused: z.string().optional() });
 async function change(ctx, act2, now = Date.now()) {
-  return await updateStateWith(held(ctx).rivalWatch, (watch) => {
+  return update(held(ctx).rivalWatch, (watch) => {
     try {
       const after = apply(watch, act2, now);
       return { state: after, result: { watch: after } };
@@ -669,7 +670,7 @@ function settle(text, page, read2, now) {
 async function keepReading(ctx, page, read2, now) {
   const ref = await held(ctx).rivalWatchText.getOptional(page);
   if (ref === void 0) return void 0;
-  return await updateStateWith(ref, (text) => {
+  return update(ref, (text) => {
     if (read2 === "doubted") {
       if (text.doubted === null) return { state: text, result: void 0 };
       const { text: next2, outcome: outcome2 } = settle(text, page, text.doubted, now);

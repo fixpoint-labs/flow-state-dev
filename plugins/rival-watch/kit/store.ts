@@ -1,6 +1,6 @@
 /** Where the watch is kept: one record per user that the screens read, and each page's text apart from it. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Act, apply, compare, keepEdits, KINDS, lostMost, NOTHING, type Outcome, Refused, tellingLines, countWords, type Watch } from "../ui/rules";
@@ -74,6 +74,9 @@ const held = (ctx: BlockContext) =>
     rivalWatchText: { getOptional(key: string): Promise<Ref<Text> | undefined>; create(key: string, state: Text, options: { replace: true }): Promise<unknown>; delete(key: string): Promise<unknown> };
   };
 
+/** Change `ref` in one step. A check, a handover and the user can write at once, and the write alone gives up after three tries. */
+const update = <T, R>(ref: Ref<T>, next: (now: T) => { state: T; result: R }): Promise<R> => retryOnConflict(() => updateStateWith(ref as never, next as never)) as Promise<R>;
+
 /** The record as it is now. */
 export const readWatch = (ctx: BlockContext): Watch => held(ctx).rivalWatch.state;
 
@@ -85,15 +88,15 @@ export interface Changed {
 }
 /** Do `act` to the record as it is now, in one step. A refusal comes back in words. */
 export async function change(ctx: BlockContext, act: Act, now = Date.now()): Promise<Changed> {
-  return (await updateStateWith(held(ctx).rivalWatch as never, (watch: Watch) => {
+  return update(held(ctx).rivalWatch, (watch): { state: Watch; result: Changed } => {
     try {
       const after = apply(watch, act, now);
-      return { state: after, result: { watch: after } } as never;
+      return { state: after, result: { watch: after } };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { state: watch, result: { watch, refused: error.message } } as never;
+      return { state: watch, result: { watch, refused: error.message } };
     }
-  })) as Changed;
+  });
 }
 
 /** Keep `page`'s first text. */
@@ -123,19 +126,19 @@ function settle(text: Text, page: string, read: readonly string[], now: number):
 export async function keepReading(ctx: BlockContext, page: string, read: string[] | "doubted", now: number): Promise<Outcome | undefined> {
   const ref = await held(ctx).rivalWatchText.getOptional(page);
   if (ref === undefined) return undefined;
-  return (await updateStateWith(ref as never, (text: Text) => {
+  return update(ref, (text): { state: Text; result: Outcome | undefined } => {
     if (read === "doubted") {
-      if (text.doubted === null) return { state: text, result: undefined } as never;
+      if (text.doubted === null) return { state: text, result: undefined };
       const { text: next, outcome } = settle(text, page, text.doubted, now);
-      return { state: next, result: outcome } as never;
+      return { state: next, result: outcome };
     }
     if (lostMost(text.lines, read)) {
       const outcome: Outcome = { kind: "trouble", trouble: { kind: "gone", said: "Most of this page's text is gone. It may be an error page, or they may have cut it." } };
-      return { state: { ...text, doubted: read }, result: outcome } as never;
+      return { state: { ...text, doubted: read }, result: outcome };
     }
     const { text: next, outcome } = settle(text, page, read, now);
-    return { state: next, result: outcome } as never;
-  })) as Outcome | undefined;
+    return { state: next, result: outcome };
+  });
 }
 
 /** A change found by a check that was cut off before the record had it. */
