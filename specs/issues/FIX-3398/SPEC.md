@@ -20,7 +20,7 @@ they do from Teammates' own lists.**
 
 | Is it the right goal? | |
 |---|---|
-| **The real need** | Jake asked for 16 plugins on 2026-12-22, and for a spec when several need one feature ([FIX-3398](https://linear.app/fixpoint-labs/issue/FIX-3398)). About 12 of them draw teammates or tasks: an office, a war room, a timeline, a budget, an evidence board. In each, the thing you see is a dead end |
+| **The real need** | Jake asked for 16 plugins on 2026-12-22, and for a spec when several need one feature ([FIX-3398](https://linear.app/fixpoint-labs/issue/FIX-3398)). By my estimate, about 12 of them draw teammates or tasks: an office, a war room, a timeline, a budget, an evidence board. In each, the thing you see is a dead end |
 | **Smaller, and rejected** | "A sheet can open a teammate." Most of these plugins list tasks too, and a list that can't open its own item is the same dead end |
 | **Bigger, and not this issue's** | Pages for plugins ([FIX-3278](https://linear.app/fixpoint-labs/issue/FIX-3278)) · what a sidebar may open ([FIX-3345](https://linear.app/fixpoint-labs/issue/FIX-3345)) · Back into a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)) |
 | **Not done if** | The sheet still covers the conversation it opened · a task opens only when its own conversation is open · a removed teammate leaves an empty page · Plugin Builder doesn't know about the calls |
@@ -87,7 +87,8 @@ a sheet, and names the calls.
 - Every plugin written today. The calls are added; none is renamed or removed.
 - Sidebars, sections and their items are told nothing. An item still opens the sheet it names.
 - A card in the conversation still gets only its data.
-- In a panel tab, opening the open sheet or task again closes it, as Teammates' own cards do.
+- In a panel tab, `openSheet` on the open sheet still closes it, as it does today. The new calls
+  only ever open.
 - Back from a task goes to the conversation, not to the sheet it was opened from.
 
 ## What's already here, and the debt
@@ -104,13 +105,13 @@ a sheet, and names the calls.
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | `openTeammate(workerId)`, `openTask({ sessionId, taskId })` | `openSheet` | It opens only a plugin's own sheets. Both call what a click in Teammates calls |
-| `TeammatesLinks`, the type of the three calls | The three props types | They now share it, so the calls can't drift apart |
+| `TeammatesLinks`, the type of the three calls | The three props types | They now share it, so a new screen gets all three |
 
 | The debt | |
 |---|---|
 | **Removes** | The reply buttons' own `openSheet`. One set of calls serves all three screens |
 | **Adds** | Two names plugins will rely on. Permanent by design |
-| **Leaves** | Sidebars can't open these (FIX-3345). Sheets aren't in Back (FIX-3275) |
+| **Leaves** | `openSheet` closes an open sheet from a panel tab and nowhere else (FIX-3319). Sidebars can't open these (FIX-3345). Sheets aren't in Back (FIX-3275) |
 
 **Net: up, a little.** Two calls, all in Teammates. No framework package changes.
 

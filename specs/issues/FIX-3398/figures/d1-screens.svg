@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 416" role="img" aria-label="D1, which plugin screens can open things. Chosen: a sheet, a panel tab and a button under a reply, which are already drawn with props. Instead of: every plugin screen, sidebars included. It comes down to what is already decided: what a sidebar may open is still open in FIX-3345, so giving it these calls would settle that by accident. The price: a plugin sidebar section still opens only the sheet it names. Locks in: three calls on three kinds of screen. Flips if: FIX-3345 decides a sidebar may open teammates and tasks."
+<svg viewBox="0 0 940 416" role="img" aria-label="D1, which plugin screens can open things. Chosen: a sheet, a panel tab and a button under a reply, which are already drawn with props. Instead of: every plugin screen, sidebars included. It comes down to what is already decided: what a sidebar may open is still open in FIX-3345, so giving it these calls would settle that by accident. The price: a plugin sidebar section still opens only the sheet it names. Locks in: three calls on three kinds of screen. Flips if: FIX-3345 settles what a sidebar may open."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -77,6 +77,6 @@
   <text class="t-s" x="32" y="385">each opens what a click in Teammates opens</text>
   <rect class="foot" x="478" y="326" width="446" height="74" rx="5"/>
   <text class="t-lbl" x="494" y="347">FLIPS IF</text>
-  <text class="t-b" x="494" y="367">FIX-3345 lets a sidebar open teammates and tasks</text>
-  <text class="t-s" x="494" y="385">then it gets the same three calls</text>
+  <text class="t-b" x="494" y="367">FIX-3345 settles what a sidebar may open</text>
+  <text class="t-s" x="494" y="385">then it gets the call that fits</text>
 </svg>
