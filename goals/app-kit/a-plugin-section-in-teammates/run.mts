@@ -32,20 +32,16 @@
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/app-kit/a-plugin-section-in-teammates/run.mts
  */
-import { spawnSync } from "node:child_process";
-import { cpSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "playwright";
 import { fixturePath, freePort, REPO_ROOT, repoPath, type Host } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { teammatesFolder } from "../../teammates-lab/lab.mts";
+import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
 
-const PACKAGE = repoPath("packages", "teammates");
 const USER = "u_goal";
 
-type Patch = { file: string; from: string; to: string; why: string };
-const CONTROLS: Record<string, Patch[]> = {
+const CONTROLS: Record<string, PagePatch[]> = {
   // The built-in sections drawn by hand, the slot's fills appended: what D2 rejects. Withholding one has no effect.
   "hand-drawn-built-ins": [
     {
@@ -72,40 +68,6 @@ const CONTROLS: Record<string, Patch[]> = {
     },
   ],
 };
-
-/** Teammates' pages, built from a scratch copy of its source with `patches` applied. */
-function buildPages(scratch: string, control: string, say: (line: string) => void): string {
-  const patches = CONTROLS[control] ?? [];
-  const root = join(scratch, "source");
-  cpSync(PACKAGE, root, { recursive: true, filter: (src) => !/[/\\](node_modules|dist|dist-client|\.flow-state)$/.test(src) });
-  symlinkSync(join(PACKAGE, "node_modules"), join(root, "node_modules"));
-  const tsconfig = join(root, "tsconfig.json");
-  writeFileSync(tsconfig, readFileSync(tsconfig, "utf8").replace('"../../tsconfig.base.json"', JSON.stringify(join(REPO_ROOT, "tsconfig.base.json"))));
-  // The build config reads its build-inputs plugin, and the repository it records, from two folders up: the checkout's.
-  const viteConfig = join(root, "vite.config.ts");
-  writeFileSync(
-    viteConfig,
-    readFileSync(viteConfig, "utf8")
-      .replace('"../../scripts/build-inputs.mjs"', JSON.stringify(join(REPO_ROOT, "scripts/build-inputs.mjs")))
-      .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
-  );
-  for (const patch of patches) {
-    const path = join(root, patch.file);
-    const before = readFileSync(path, "utf8");
-    const after = before.replace(patch.from, patch.to);
-    if (after === before) throw new Error(`setup: ${patch.why}, but ${patch.file} has nothing to patch (looked for ${patch.from})`);
-    writeFileSync(path, after);
-    say(`control ${control}: ${patch.file}: ${patch.why}\n    - ${patch.from}\n    + ${patch.to}`);
-  }
-  const pages = join(scratch, "pages");
-  const built = spawnSync(join(PACKAGE, "node_modules", ".bin", "vite"), ["build", "--config", viteConfig, "--outDir", pages, "--emptyOutDir", "--logLevel", "error"], {
-    cwd: root,
-    encoding: "utf8",
-    env: { ...process.env, NODE_ENV: "production" },
-  });
-  if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
-  return pages;
-}
 
 /**
  * Teammates on `pages`, with the plugins `plugins` names and the built-in section `withhold` withheld:
@@ -214,7 +176,7 @@ await goal("app-kit › a plugin section in teammates", { model: "n/a", issue: "
   .control("hand-drawn-built-ins", { mustFail: ["b:withheld"] })
   .control("no-panel-tabs", { mustFail: ["a:panel-tab"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildPages(scratch, control, say);
+    const pages = buildTeammatesPages(scratch, CONTROLS[control], say);
     const browser = await launchChromium();
     defer(() => browser.close());
     const port = await freePort();
