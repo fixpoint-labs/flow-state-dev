@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/time-machine/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/time-machine/ui/rules.ts
@@ -31,10 +31,15 @@ var resources = {
 };
 var refOf = (ctx) => ctx.resources.timeMachine;
 var readLinks = (ctx) => refOf(ctx).state;
-var editLink = async (ctx, edit) => await updateStateWith(refOf(ctx), ((now) => {
-  const state = tie(now, edit);
-  return { state, result: state };
-}));
+var editLink = async (ctx, edit) => (
+  // The write alone gives up after three tries.
+  await retryOnConflict(
+    () => updateStateWith(refOf(ctx), ((now) => {
+      const state = tie(now, edit);
+      return { state, result: state };
+    }))
+  )
+);
 
 // ../../plugins/time-machine/kit/flow.ts
 var link = handler({
