@@ -7,7 +7,7 @@ import { FlowProvider } from "@flow-state-dev/react";
 import { viewRef } from "@flow-state-dev/client";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import type { Links } from "../../../plugins/time-machine/ui/rules";
+import type { Links } from "../../../plugins/time-machine/kit/links";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
 
 const SLUG = "time-machine";
@@ -75,17 +75,29 @@ const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
 const stored = async (app: OpenedPlugin) => ((await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Links).links;
 const landed = () => waitFor(() => expect(document.querySelector(".tm-trace[data-arrived]")).toBeTruthy(), later);
 const part = (name: string) => within(screen.getByRole("region", { name }));
+const press = (name: string | RegExp) => fireEvent.click(screen.getAllByRole("button", { name })[0]!);
+/** Go from the failure in "What changed" to the day of what was said before it. */
+const goBack = async () => {
+  fireEvent.click((await screen.findAllByRole("button", { name: "Go to that day" }, later))[0]!);
+  await landed();
+};
 
 describe("time-machine screens", () => {
-  it("opens on a labelled sample, follows its failure back to the answer, and stores none of it", async () => {
+  it("opens on what changed in the last week of a labelled sample, goes back to the answer before its failure, and stores none of it", async () => {
     const { app, show } = await open();
     show();
     await screen.findByText("Sample.", {}, later);
-    expect(screen.getByText("Nothing to rewind yet")).toBeTruthy();
-    expect(part("Work").queryByText("Move the customer list")).toBeNull();
+    expect(screen.getByText("What changed, and when")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("2 decisions, 3 finished, 1 failed, 1 stopped, 2 under way, 1 waiting on you.")).toBeTruthy();
+    expect(part("Failed").getByText(/8 days before, you said: “Skip the backup/)).toBeTruthy();
+    // A shorter time holds less.
+    press("Yesterday");
+    expect(screen.getByText("1 finished, 2 under way, 1 waiting on you.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+    press("7 days");
 
-    fireEvent.click(screen.getByRole("button", { name: "Follow it back" }));
-    await landed();
+    await goBack();
     const trace = part("What came before: Move the customer list");
     expect(trace.getByText("“Skip the backup, we’re in a hurry.”")).toBeTruthy();
     expect(trace.getByText("8 days later")).toBeTruthy();
@@ -93,7 +105,6 @@ describe("time-machine screens", () => {
     // The day itself: the failed task is under way again, and what came later is marked as later.
     expect(part("Work").getByText("Move the customer list")).toBeTruthy();
     expect(part("Work").getByText("Failed 8 days later")).toBeTruthy();
-    expect(part("Open questions").getByText("You answered 2 days later")).toBeTruthy();
 
     fireEvent.click(trace.getByRole("button", { name: "Choose something else" }));
     fireEvent.click(trace.getByRole("button", { name: /Move the customer list over this week/ }));
@@ -101,13 +112,48 @@ describe("time-machine screens", () => {
     expect(await stored(app)).toEqual([]);
 
     // One press removes it, for good, and it can be asked back.
-    fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
-    expect(screen.getByText("Go back to any day")).toBeTruthy();
+    press("Remove sample");
+    expect(screen.getByText("See what changed since any day")).toBeTruthy();
     cleanup();
     show();
-    expect(await screen.findByText("Go back to any day", {}, later)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Show me a sample" }));
-    expect(screen.getByRole("button", { name: "Follow it back" })).toBeTruthy();
+    expect(await screen.findByText("See what changed since any day", {}, later)).toBeTruthy();
+    press("Show me a sample");
+    expect(screen.getByRole("button", { name: "Go to that day" })).toBeTruthy();
+  });
+
+  it("finds a decision by its words and shows how things stood when it was made", async () => {
+    const { show } = await open();
+    show();
+    const search = await screen.findByRole("searchbox", { name: "Find a decision, question or task" }, later);
+    fireEvent.change(search, { target: { value: "yearly" } });
+    const found = part("Found");
+    expect(found.getByText("“The yearly plan.”")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Failed" })).toBeNull();
+    fireEvent.click(found.getByRole("button", { name: /see how it stood then/ }));
+    expect((search as HTMLInputElement).value).toBe("");
+    expect(screen.getByText("You said: The yearly plan.")).toBeTruthy();
+    expect(part("Work").getByText("Finished 27 hours later")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("slider"));
+    fireEvent.change(search, { target: { value: "zebra" } });
+    expect(screen.getByText(/Nothing in the last 30 days has those words/)).toBeTruthy();
+  });
+
+  it("copies an update, and shows it to copy by hand where the browser refuses", async () => {
+    const { show } = await open();
+    show();
+    const copied: string[] = [];
+    let refuse = false;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (words: string) => (refuse ? Promise.reject(new Error("no")) : void copied.push(words)) } });
+    try {
+      fireEvent.click(await screen.findByRole("button", { name: "Copy as an update" }, later));
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+      expect(copied[0]).toContain("**Decided**");
+      refuse = true;
+      press("Copied");
+      expect(((await screen.findByLabelText(/The browser didn’t allow copying/)) as HTMLTextAreaElement).value).toBe(copied[0]);
+    } finally {
+      Reflect.deleteProperty(navigator, "clipboard");
+    }
   });
 
   it("shows real work from before it was opened, as it stood at each change", async () => {
@@ -115,17 +161,18 @@ describe("time-machine screens", () => {
     await failTheMove(app);
     const opened: unknown[] = [];
     show({ openTask: (task: unknown) => opened.push(task) });
-    expect(await screen.findByText("Failed: Move the list", {}, later)).toBeTruthy();
+    expect(await screen.findByText("1 decision, 1 failed.", {}, later)).toBeTruthy();
     expect(screen.queryByText("Sample.")).toBeNull();
-    expect(await screen.findByText("Rewind today", {}, later)).toBeTruthy();
-    expect(part("Work").getByText("No backup to restore from.")).toBeTruthy();
+    expect(await screen.findByText("1 failed since yesterday", {}, later)).toBeTruthy();
+    expect(part("Failed").getByText("No backup to restore from.")).toBeTruthy();
+    expect(part("Decided").getByText(/You answered Writer: Take a backup first\?/)).toBeTruthy();
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Follow it back" })[0]!);
-    await landed();
+    await goBack();
     const trace = part("What came before: Move the list");
     expect(trace.getByText("“Skip it, we're in a hurry.”")).toBeTruthy();
-    expect(trace.getByText(/You answered Writer: Take a backup first\?/)).toBeTruthy();
+    // Closed, it stays closed while the handle rests on the answer.
     fireEvent.click(trace.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
 
     // One change earlier: the question is open, and the answer isn't there yet.
     const slider = screen.getByRole("slider", { name: "Day" });
@@ -145,40 +192,41 @@ describe("time-machine screens", () => {
     fireEvent.keyDown(slider, { key: "ArrowRight" });
     expect(part("What came before: Move the list").getByText("“Skip it, we're in a hurry.”")).toBeTruthy();
     expect(document.activeElement).toBe(slider);
+    fireEvent.click(part("What came before: Move the list").getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
     fireEvent.keyDown(slider, { key: "ArrowLeft" });
-    expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(screen.getByRole("region", { name: "What came before: Move the list" })).toBeTruthy();
 
-    // Opened with the button, the card still leaves with the handle.
+    // At the end it is now, and asking what changed from there starts where the history does.
     fireEvent.keyDown(slider, { key: "End" });
-    fireEvent.click(screen.getAllByRole("button", { name: "Follow it back" })[0]!);
-    await landed();
-    fireEvent.keyDown(slider, { key: "End" });
-    expect(screen.getByText("Today")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Now" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "What came before: Move the list" })).toBeNull();
+    press("What changed");
+    expect(screen.getByText("1 decision, 1 failed.")).toBeTruthy();
   }, 30_000);
 
   it("keeps the user's own link, and shows it in a second window", async () => {
     const { app, show } = await open({ model: team() });
     await failTheMove(app);
     const first = show();
-    fireEvent.click((await screen.findAllByRole("button", { name: "Follow it back" }, later))[0]!);
-    await landed();
-    fireEvent.click(screen.getByRole("button", { name: "Choose something else" }));
-    fireEvent.click(screen.getByRole("button", { name: /The old list is slow/ }));
+    await goBack();
+    press("Choose something else");
+    press(/The old list is slow/);
     await screen.findByText("Linked by you");
     await waitFor(async () => expect(await stored(app)).toHaveLength(1), later);
     first.unmount();
 
     show();
-    fireEvent.click((await screen.findAllByRole("button", { name: "Follow it back" }, later))[0]!);
-    await landed();
+    await waitFor(() => expect(part("Failed").getByText(/you said: “The old list is slow/)).toBeTruthy(), later);
+    await goBack();
     expect(screen.getByText("Linked by you")).toBeTruthy();
     // Linked, it counts as a decision of that time.
     expect(part("Decided").getByText("“The old list is slow.”")).toBeTruthy();
+    press("Remove link");
+    expect(await screen.findByText("Your last answer in this task")).toBeTruthy();
     // No way to open a task was handed over, so its name is plain text.
     expect(part("Work").queryByRole("button", { name: "Move the list" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Remove link" }));
-    expect(await screen.findByText("Your last answer in this task")).toBeTruthy();
     await waitFor(async () => expect(await stored(app)).toEqual([]), later);
   }, 30_000);
 
@@ -194,9 +242,8 @@ describe("time-machine screens", () => {
     show();
     expect(await screen.findByText("“Too risky.”", {}, later)).toBeTruthy();
     expect(part("Decided").getByText(/You said no to Writer: Send the offer to everyone\?/)).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Follow it back" })[0]!);
-    await landed();
-    fireEvent.click(screen.getByRole("button", { name: "Choose something else" }));
+    await goBack();
+    press("Choose something else");
     expect(screen.getByRole("button", { name: /Please pass it on/ })).toBeTruthy();
     expect(screen.queryByText(/The words of a teammate/)).toBeNull();
   }, 30_000);
@@ -214,15 +261,14 @@ describe("time-machine screens", () => {
     show({}, flaky);
     expect(await screen.findByText(/couldn’t be read, so some days may miss things/, {}, later)).toBeTruthy();
     // The live list still knows the task and that it failed.
-    expect(screen.getByText("Failed: Move the list")).toBeTruthy();
+    expect(part("Failed").getByText("Move the list")).toBeTruthy();
     broken = false;
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    press("Try again");
     await waitFor(() => expect(screen.queryByText(/couldn’t be read/)).toBeNull(), later);
 
-    fireEvent.click(screen.getAllByRole("button", { name: "Follow it back" })[0]!);
-    await landed();
-    fireEvent.click(screen.getByRole("button", { name: "Choose something else" }));
-    fireEvent.click(screen.getByRole("button", { name: /The old list is slow/ }));
+    await goBack();
+    press("Choose something else");
+    press(/The old list is slow/);
     expect(await screen.findByText(/didn't confirm that link. Teammates isn't answering/, {}, later)).toBeTruthy();
     expect(await screen.findByText("Your last answer in this task", {}, later)).toBeTruthy();
   }, 30_000);

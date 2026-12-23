@@ -2,12 +2,10 @@
 .tm-root {
   /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
   --tm-line: #1f7f84;
-  --tm-hill: color-mix(in srgb, var(--accent) 70%, transparent);
   container-type: inline-size;
 }
 :root[data-theme="night"] .tm-root {
   --tm-line: #6cc9cc;
-  --tm-hill: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .tm-machine {
   display: flex;
@@ -38,54 +36,86 @@
   white-space: nowrap;
 }
 
-/* The date is the screen's title, and what moves while the handle does. */
+/* The time the screen tells of, and the search */
 .tm-head {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: "date steps" "now now";
-  gap: var(--s1) var(--s3);
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  align-items: center;
+  justify-content: space-between;
 }
 .tm-head h2 {
-  display: flex;
-  grid-area: date;
-  flex-direction: column;
-  font-size: 34px;
+  font-size: 22px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  line-height: 1.1;
-}
-.tm-head h2 span {
-  color: var(--ink3);
-  font-size: 14px;
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 1.5;
-}
-.tm-now {
-  display: flex;
-  grid-area: now;
-  gap: var(--s2);
-  align-items: baseline;
-  min-width: 0;
-  height: 21px;
-  color: var(--ink2);
-}
-.tm-now span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
 }
 .tm-clock {
-  white-space: nowrap;
+  margin-left: var(--s2);
   color: var(--ink3);
   font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
 }
-.tm-steps {
+.tm-search {
+  flex: 0 1 260px;
+  min-width: 200px;
+  height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.tm-search::placeholder {
+  color: var(--ink3);
+}
+
+/* What is shown, and from when */
+.tm-bar {
   display: flex;
-  grid-area: steps;
-  gap: var(--s1);
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+  justify-content: space-between;
+}
+.tm-choice {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.tm-choice button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tm-choice button:hover {
+  color: var(--ink);
+}
+.tm-choice button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.tm-nothing {
+  padding: var(--s5) 0;
+  color: var(--ink3);
+}
+.tm-exact {
+  color: var(--ink2);
+  font-weight: 500;
 }
 
 /* The track */
@@ -121,18 +151,20 @@
 .tm-tick-words[data-end="right"] {
   text-anchor: end;
 }
-.tm-hint {
-  fill: var(--ink2);
-  font-size: 13px;
-  font-weight: 500;
-  text-anchor: end;
+/* What the marks mean, and steps from one change to the next */
+.tm-under {
+  display: flex;
+  gap: var(--s3);
+  align-items: center;
+  justify-content: space-between;
 }
-/* What the marks mean */
+.tm-steps {
+  display: flex;
+}
 .tm-key {
   display: flex;
   flex-wrap: wrap;
   gap: 0 var(--s4);
-  margin-top: calc(-1 * var(--s3));
   color: var(--ink3);
   font-size: 12px;
 }
@@ -145,20 +177,18 @@
   width: 12px;
   height: 12px;
 }
-.tm-hill {
-  fill: var(--tm-hill);
-}
-.tm-arc {
-  fill: none;
-  stroke: var(--ink4);
-  stroke-width: 1.25;
-  stroke-dasharray: 2 4;
-  stroke-linecap: round;
-}
-.tm-arc[data-followed] {
+.tm-span {
   stroke: var(--tm-line);
-  stroke-width: 2.5;
-  stroke-dasharray: none;
+  stroke-width: 4;
+}
+.tm-span[data-followed] {
+  stroke: var(--red);
+  stroke-width: 3;
+}
+.tm-finished {
+  fill: var(--done);
+  stroke: var(--card);
+  stroke-width: 1.5;
 }
 .tm-decided {
   fill: var(--tm-line);
@@ -180,7 +210,7 @@
   stroke-width: 1.8;
   stroke-linecap: round;
 }
-/* What hasn't happened yet. */
+/* The side the screen below doesn't tell of. */
 .tm-veil {
   fill: var(--card);
   opacity: 0.68;
@@ -197,45 +227,16 @@
 }
 .tm-track:hover .tm-grip,
 .tm-track[data-dragging] .tm-grip {
-  r: 14px;
+  r: 10.5px;
 }
-.tm-grip-lines {
-  stroke: var(--card);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-}
-
-/* The latest failure, and the way back */
-.tm-prompt {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s2) var(--s4);
-  align-items: center;
-  padding: var(--s3) var(--s4);
-  border: 1px solid var(--line2);
-  border-radius: var(--radius-xl);
-  background: var(--card);
-}
-.tm-prompt p {
-  display: flex;
-  flex: 1 1 260px;
-  flex-direction: column;
-}
-.tm-prompt span {
-  color: var(--ink3);
-  font-size: 13px;
-}
+/* A failure, and what was said before it */
 .tm-trace {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  padding: var(--s4) var(--s5);
-  border: 1px solid color-mix(in srgb, var(--tm-line) 45%, transparent);
-  border-radius: var(--radius-xl);
-  transition: background var(--move), border-color var(--move);
-}
-.tm-trace[data-arrived] {
-  background: color-mix(in srgb, var(--accent-soft) 70%, var(--card));
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
 }
 .tm-root .tm-trace:focus {
   outline: none;
@@ -246,19 +247,13 @@
 }
 .tm-trace[data-arrived] > * {
   opacity: 1;
-  transform: none;
-  transition: opacity var(--settle) var(--ease), transform var(--settle) var(--ease);
-}
-.tm-trace:not([data-arrived]) > :not(.tm-trace-after) {
-  transform: translateY(6px);
+  transition: opacity var(--move);
 }
 .tm-trace blockquote {
   margin: 0;
-  font-size: 24px;
+  font-size: 17px;
   font-weight: 500;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-  text-wrap: balance;
+  line-height: 1.4;
 }
 .tm-trace-context {
   color: var(--ink2);
@@ -273,7 +268,7 @@
   border: 0;
   border-left: 3px solid var(--red);
   border-radius: var(--radius-sm);
-  background: var(--card);
+  background: var(--wash);
   color: var(--ink);
   font: inherit;
   text-align: left;
@@ -359,20 +354,37 @@
   font-size: 12px;
 }
 
-/* That day */
-.tm-day {
+/* The lists */
+.tm-day,
+.tm-changed {
   display: grid;
   gap: var(--s5);
 }
-.tm-column {
-  display: grid;
-  gap: var(--s5);
-  align-content: start;
+.tm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  align-items: center;
+  justify-content: space-between;
 }
-@container (min-width: 560px) {
-  .tm-day {
-    grid-template-columns: 1fr 1fr;
-  }
+.tm-summary p {
+  flex: 1 1 280px;
+}
+.tm-by-hand {
+  flex: 1 0 100%;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-by-hand textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--s1);
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: 12px/1.5 var(--font-mono);
 }
 .tm-part {
   display: flex;
@@ -392,57 +404,83 @@
   font-size: 13px;
   font-weight: 400;
 }
-.tm-cards {
-  display: flex;
-  flex-direction: column;
+.tm-list {
+  border-top: 1px solid var(--line);
+}
+.tm-entry {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
   gap: var(--s2);
-}
-.tm-card {
-  padding: var(--s3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--card);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
-  animation: tm-appear var(--move) var(--ease);
 }
-.tm-card[data-traced] {
-  border-left: 3px solid var(--tm-line);
+.tm-entry > .tm-when {
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  align-self: start;
 }
-.tm-card-main {
+.tm-entry > button.tm-when {
+  cursor: pointer;
+}
+.tm-entry > button.tm-when:hover {
+  color: var(--tm-line);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-main {
   font-weight: 500;
 }
-.tm-card-side {
+.tm-side {
   color: var(--ink3);
   font-size: 13px;
 }
-.tm-state {
-  color: var(--ink2);
-  font-weight: 500;
+.tm-entry[data-tone="traced"] .tm-main {
+  color: var(--tm-line);
 }
-/* Cards come and go fast while the handle travels: no fade, or the list looks full of holes. */
-.tm-machine[data-moving] .tm-card {
-  animation: none;
-}
-/* The highlighter means "act now", so a day gone by doesn't get it. */
-.tm-machine:not([data-past]) .tm-card[data-state="you"] .tm-state {
+/* The highlighter means "act now". */
+.tm-entry[data-tone="you"] > .tm-when {
+  justify-self: start;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
   background: var(--hl);
   color: var(--onhl);
 }
-.tm-card[data-state="working"] .tm-state {
+.tm-root .tm-before {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  align-items: center;
+  margin-top: var(--s2);
+  font-size: 13px;
+}
+.tm-before span {
+  flex: 1 1 260px;
+  color: var(--ink2);
+}
+.tm-state {
+  color: var(--ink2);
+  font-weight: 500;
+}
+/* The highlighter means "act now", so a day gone by doesn't get it. */
+.tm-machine:not([data-past]) .tm-state[data-state="you"] {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--hl);
+  color: var(--onhl);
+}
+.tm-state[data-state="working"] {
   color: var(--blue);
 }
-.tm-card[data-state="done"] .tm-state {
+.tm-state[data-state="done"] {
   color: var(--done);
 }
-.tm-card[data-state="failed"] .tm-state {
+.tm-state[data-state="failed"] {
   color: var(--red);
 }
-.tm-card[data-state="failed"] {
-  border-left: 3px solid var(--red);
-}
-.tm-why {
+.tm-root .tm-why {
   margin-top: var(--s1);
   font-size: 13px;
 }
@@ -464,11 +502,11 @@
 }
 /* Known only from here, not then: the color of the handle's line. */
 .tm-later,
-.tm-after button {
+.tm-later button {
   color: var(--tm-line);
   font-size: 13px;
 }
-.tm-after button {
+.tm-later button {
   padding: 0;
   border: 0;
   background: none;
@@ -476,7 +514,7 @@
   text-align: left;
   cursor: pointer;
 }
-.tm-after button:hover {
+.tm-later button:hover {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
@@ -489,74 +527,60 @@
   display: flex;
   gap: var(--s3);
   align-items: center;
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 13px;
 }
 .tm-sample p {
   flex: 1;
-  text-wrap: pretty;
-}
-.tm-sample small {
-  display: block;
-  color: var(--ink3);
-  font-size: 13px;
 }
 .tm-foot {
   display: flex;
   gap: var(--s3);
   align-items: center;
   justify-content: space-between;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
   color: var(--ink3);
   font-size: 13px;
 }
-.tm-foot {
-  padding-top: var(--s3);
-  border-top: 1px solid var(--line);
-}
 @media (pointer: coarse) {
   .tm-link,
-  .tm-after button {
+  .tm-later button {
     min-height: 32px;
   }
 }
 
 /* A narrow sheet: last, so it wins over the rules above. */
 @container (max-width: 460px) {
-  .tm-sample {
-    flex-wrap: wrap;
-    align-items: flex-start;
+  .tm-key {
+    column-gap: var(--s2);
   }
-  .tm-sample p {
+  .tm-search {
     flex: 1 0 100%;
-  }
-  .tm-head {
-    grid-template-areas: "date date" "now steps";
-    grid-template-columns: auto auto;
-    justify-content: space-between;
-    align-items: center;
-  }
-  .tm-now span:last-child {
-    display: none;
   }
   .tm-sample .tm-icon {
     display: none;
-  }
-  .tm-sample {
-    gap: var(--s2);
   }
   .tm-choices li button {
     grid-template-columns: 1fr;
     gap: 0;
   }
-  .tm-head h2 {
-    font-size: 30px;
-  }
   .tm-root .tm-trace {
-    padding: var(--s3) var(--s4);
-  }
-  .tm-trace blockquote {
-    font-size: 18px;
+    padding: var(--s3);
   }
   .tm-root .tm-trace-after {
     grid-template-columns: 1fr;
     padding: var(--s2) var(--s3);
+  }
+  .tm-choice button {
+    padding: 0 var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .tm-choice button,
+  .tm-search {
+    min-height: 40px;
   }
 }

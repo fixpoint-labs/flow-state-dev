@@ -1,10 +1,11 @@
 /**
- * How the past is put together: pure rules, no imports. `recordsOf` keeps what one conversation
+ * How the past is put together: pure rules. `recordsOf` keeps what one conversation
  * recorded, `historyOf` joins every conversation, and `momentAt` says how things stood at a time.
  *
  * Every state is dated by the task's own times, never by the time of the item it came in: an item
  * that changes again in the same turn keeps its first time and its last state.
  */
+import type { Link } from "../kit/links";
 
 export type State = "queued" | "working" | "waiting" | "done" | "failed" | "stopped";
 export const ended = (state: State): boolean => state === "done" || state === "failed" || state === "stopped";
@@ -60,27 +61,8 @@ export interface History {
   readonly said: readonly Said[];
   readonly failures: readonly Failure[];
 }
-export const NOTHING: History = { tasks: [], questions: [], said: [], failures: [] };
 /** Whether there is nothing worth going back to. Messages alone don't count: nothing would show. */
 export const isEmpty = (history: History): boolean => history.tasks.length === 0 && history.said.every((one) => one.kind === "message") && history.questions.length === 0;
-
-/** What the user tied by hand: a failure, and what they had said that led to it. */
-export interface Link {
-  readonly failure: string;
-  readonly said: string;
-}
-export interface Links {
-  readonly links: readonly Link[];
-  readonly version: number;
-}
-export const NO_LINKS: Links = { links: [], version: 0 };
-export const MOST_LINKS = 200;
-export type LinkEdit = { readonly failure: string; readonly said: string | null };
-/** `links` with a failure tied to something said, or to nothing. The oldest go once there are too many. */
-export const tie = (now: Links, { failure, said }: LinkEdit): Links => ({
-  links: [...now.links.filter((link) => link.failure !== failure), ...(said === null ? [] : [{ failure, said }])].slice(-MOST_LINKS),
-  version: now.version + 1,
-});
 
 // What a conversation recorded -----------------------------------------------------------------
 
@@ -162,11 +144,19 @@ function wordsIn(data: unknown): string | undefined {
   if (typeof data === "string") return text(data);
   const found = obj(data);
   if (found === undefined) return undefined;
-  for (const key of ["note", "value", "text", "message", "comment", "feedback", "data"]) {
+  for (const key of ["words", "note", "value", "text", "message", "comment", "feedback", "data"]) {
     const words = wordsIn(found[key]);
     if (words !== undefined) return words;
   }
   return undefined;
+}
+
+const VERDICTS: Readonly<Record<string, string>> = { accepted: "Accepted", revise: "Changes needed" };
+/** What an answer said: its words, and for a review the verdict before them. */
+function answerIn(data: unknown): string | undefined {
+  const [found, words] = [obj(data), wordsIn(data)];
+  const verdict = VERDICTS[String(obj(found?.value)?.verdict ?? found?.verdict)];
+  return verdict === undefined ? words : words === undefined ? verdict : `${verdict}: ${words}`;
 }
 
 const byTime = <T extends { readonly at: number }>(a: T, b: T) => a.at - b.at;
@@ -187,7 +177,7 @@ export function historyOf(records: readonly Records[]): History {
     const resume = resumed.get(id);
     if (resume === undefined) return undefined;
     const { how, at, data } = resume;
-    const note = wordsIn(data);
+    const note = answerIn(data);
     const refused = how === "rejected" || (obj(data)?.approved === false);
     const kind = refused ? "no" : how === "approved" ? "yes" : how === "submitted" ? "answer" : undefined;
     // Skipped, timed out, cancelled: it ended, and nobody decided it.
@@ -383,20 +373,64 @@ export function momentAt(history: History, links: readonly Link[], at: number): 
   };
 }
 
-/** How many tasks were open from each time on, between `from` and `now`. */
-export function openCounts(history: History, from: number, now: number): readonly { readonly at: number; readonly n: number }[] {
-  const turns = new Map<number, number>([[from, 0]]);
-  for (const task of history.tasks) {
-    let open = false;
-    for (const { at, state } of task.steps) {
-      if (at > now || open === !ended(state)) continue;
-      open = !open;
-      const when = Math.max(from, at);
-      turns.set(when, (turns.get(when) ?? 0) + (open ? 1 : -1));
-    }
-  }
-  let n = 0;
-  return [...turns].sort(([a], [b]) => a - b).map(([at, by]) => ({ at, n: (n += by) }));
+/** What happened after a time, newest first, and what is open now. */
+export interface Since {
+  /** Still open now, the longest wait first. */
+  readonly open: readonly Question[];
+  /** The last failure of each task, and how the task stands now. */
+  readonly failed: readonly { readonly failure: Failure; readonly task: Task; readonly state: State }[];
+  readonly decided: readonly Said[];
+  readonly finished: readonly { readonly task: Task; readonly at: number }[];
+  /** Under way now, and not waiting on the user. */
+  readonly work: readonly Work[];
+  readonly stopped: readonly { readonly task: Task; readonly at: number }[];
+}
+export function since(history: History, links: readonly Link[], at: number, now: number): Since {
+  const today = momentAt(history, links, now);
+  const after = <T extends { readonly at: number }>(of: readonly T[]) => of.filter((one) => one.at > at && one.at <= now).sort((a, b) => b.at - a.at);
+  const endedAs = (state: State) =>
+    after(
+      history.tasks.flatMap((task) => {
+        const step = lastBy(task.steps, now);
+        return step?.state === state ? [{ task, at: step.at }] : [];
+      }),
+    );
+  const last = new Map(history.failures.map((failure) => [failure.task, failure]));
+  return {
+    open: today.open,
+    failed: after([...last.values()]).flatMap((failure) => {
+      const task = history.tasks.find((one) => one.key === failure.task);
+      return task === undefined ? [] : [{ failure, task, state: stateAt(task, now) ?? "failed" }];
+    }),
+    decided: after(today.decided),
+    finished: endedAs("done"),
+    work: today.work.filter((one) => !ended(one.state) && !one.onYou),
+    stopped: endedAs("stopped"),
+  };
+}
+
+/** Something a search found, and when it happened. */
+export interface Found {
+  readonly key: string;
+  readonly at: number;
+  readonly said?: Said;
+  readonly question?: Question;
+  readonly task?: Task;
+}
+/** Everything since `from` that holds every word of `query`, newest first. A question the user answered is found as the answer. */
+export function find(history: History, query: string, from: number): readonly Found[] {
+  const words = query.toLocaleLowerCase().split(/\s+/).filter((word) => word !== "");
+  if (words.length === 0) return [];
+  const has = (...of: readonly (string | undefined)[]) => {
+    const all = of.join(" ").toLocaleLowerCase();
+    return words.every((word) => all.includes(word));
+  };
+  const found: Found[] = [
+    ...history.said.filter((one) => has(one.words, one.about)).map((said) => ({ key: said.key, at: said.at, said })),
+    ...history.questions.filter((one) => one.end?.said === undefined && has(one.prompt)).map((question) => ({ key: question.key, at: question.at, question })),
+    ...history.tasks.filter((one) => has(one.title, ...history.failures.flatMap((failure) => (failure.task === one.key ? [failure.why] : [])))).map((task) => ({ key: task.key, at: task.steps.at(-1)!.at, task })),
+  ];
+  return found.filter((one) => one.at >= from).sort((a, b) => b.at - a.at);
 }
 
 /** How something said is tied to a failure, by what is on record. */

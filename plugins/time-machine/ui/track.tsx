@@ -1,12 +1,11 @@
-/** The slider over the month: how much work was open, what was decided, what failed, and the handle. */
-import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { type Failure, type History, keyTarget, openCounts, type Said, type Stop, startOfDay } from "./rules";
-import { clock, longDate, shortDate, weekday } from "./words";
+/** The slider over the month: what was decided, finished and failed, and the handle. */
+import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Failure, type History, keyTarget, type Said, type Stop, startOfDay } from "./rules";
+import { clock, fullDate, shortDate } from "./words";
 
-const TALL = 152;
-const LINE = 80;
-const FLOOR = 128;
-const HILL = 34;
+const TALL = 68;
+const LINE = 14;
+const FLOOR = 38;
 const EDGE = 12;
 const DAY = 86_400_000;
 const MINUTE = 60_000;
@@ -22,38 +21,35 @@ export interface Tied {
 export function Track({
   history,
   decided,
-  ties,
   followed,
+  reading,
   stops,
   from,
   now,
   at,
   about,
-  hint,
   dragging,
   onDragging,
   onMove,
 }: {
   history: History;
   decided: readonly Said[];
-  ties: readonly Tied[];
-  /** The failure being followed back: its arc is drawn as the handle passes. */
+  /** The failure being followed back, and what it goes back to. */
   followed: Tied | undefined;
+  /** What the screen below tells of: the time since the handle, or how it stood there. */
+  reading: "since" | "then";
   stops: readonly Stop[];
   from: number;
   now: number;
   at: number;
   /** What the slider's value means, for a screen reader. */
   about: string;
-  /** Say that the handle can be dragged. */
-  hint: boolean;
   dragging: boolean;
   onDragging: (on: boolean) => void;
   /** Move the handle. `null`: now. */
   onMove: (at: number | null) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const clip = useId();
   const [wide, setWide] = useState(680);
   useEffect(() => {
     const node = box.current;
@@ -64,18 +60,12 @@ export function Track({
   }, []);
   const x = useCallback((time: number) => EDGE + ((time - from) / Math.max(1, now - from)) * (wide - 2 * EDGE), [from, now, wide]);
 
-  // Steps, not slopes: a task was open or it wasn't.
-  const hill = useMemo(() => {
-    const counts = openCounts(history, from, now);
-    const top = counts.reduce((most, { n }) => Math.max(most, n), 3);
-    const y = (count: number) => FLOOR - (count / top) * HILL;
-    return `M${x(from)},${FLOOR}${counts.map(({ at: time, n }) => `H${x(time).toFixed(1)}V${y(n).toFixed(1)}`).join("")}H${x(now).toFixed(1)}V${FLOOR}Z`;
-  }, [history, from, now, x]);
   const ticks = useMemo(() => ticksOf(from, now, wide), [from, now, wide]);
   const inRange = <T extends { readonly at: number }>(all: readonly T[]) => all.filter((one) => one.at >= from);
 
   // Dragging. The page's sheet would close on a press that ends outside it, so the pointer is captured.
   const dragged = useRef<number | null>(null);
+  const finished = useMemo(() => history.tasks.flatMap((task) => (task.steps.at(-1)!.state === "done" ? [task.steps.at(-1)!] : [])), [history.tasks]);
   const marks = useMemo(() => [...decided, ...history.failures], [decided, history.failures]);
   const under = (event: PointerEvent) => {
     const left = event.clientX - box.current!.getBoundingClientRect().left;
@@ -119,7 +109,7 @@ export function Track({
       aria-valuemin={from}
       aria-valuemax={now}
       aria-valuenow={Math.round(at)}
-      aria-valuetext={`${weekday(at)} ${longDate(at)}, ${clock(at)}. ${about}`}
+      aria-valuetext={`${fullDate(at)}, ${clock(at)}. ${about}`}
       data-dragging={dragging || undefined}
       onKeyDown={onKeyDown}
       onPointerDown={(event) => {
@@ -134,25 +124,21 @@ export function Track({
       onPointerCancel={end}
     >
       <svg width={wide} height={TALL} viewBox={`0 0 ${wide} ${TALL}`} aria-hidden="true">
-        <defs>
-          <clipPath id={clip}>
-            <rect x={here} y={0} width={Math.max(0, wide - here)} height={TALL} />
-          </clipPath>
-        </defs>
         {ticks.map(({ at: time, words }) => (
           <g key={time}>
-            <line className="tm-tick" x1={x(time)} x2={x(time)} y1={FLOOR} y2={FLOOR + 5} />
+            <line className="tm-tick" x1={x(time)} x2={x(time)} y1={FLOOR + 4} y2={FLOOR + 8} />
             {words === undefined ? null : (
-              <text className="tm-tick-words" data-end={x(time) < NEAR ? "left" : x(time) > wide - NEAR ? "right" : undefined} x={x(time) < NEAR ? Math.max(4, x(time) - 8) : Math.min(wide, x(time) + (x(time) > wide - NEAR ? 8 : 0))} y={FLOOR + 19}>
+              <text className="tm-tick-words" data-end={x(time) < NEAR ? "left" : x(time) > wide - NEAR ? "right" : undefined} x={x(time) < NEAR ? Math.max(4, x(time) - 8) : Math.min(wide, x(time) + (x(time) > wide - NEAR ? 8 : 0))} y={FLOOR + 24}>
                 {words}
               </text>
             )}
           </g>
         ))}
-        <path className="tm-hill" d={hill} />
         <line className="tm-floor" x1={EDGE} x2={wide - EDGE} y1={FLOOR} y2={FLOOR} />
-        {ties.filter((one) => one.said.at >= from).map(({ failure, said }) => (
-          <path key={failure.key} className="tm-arc" d={arc(x(said.at), x(failure.at))} />
+        {reading === "since" ? <line className="tm-span" x1={here} x2={wide - EDGE} y1={FLOOR} y2={FLOOR} /> : null}
+        {followed === undefined ? null : <line className="tm-span" data-followed x1={x(Math.max(from, followed.said.at))} x2={x(Math.max(from, followed.failure.at))} y1={FLOOR} y2={FLOOR} />}
+        {inRange(finished).map((one, index) => (
+          <circle key={index} className="tm-finished" cx={x(one.at)} cy={LINE} r={4} />
         ))}
         {inRange(decided).map((one) => (
           <Diamond key={one.key} x={x(one.at)} />
@@ -160,47 +146,29 @@ export function Track({
         {inRange(history.failures).map((one) => (
           <Cross key={one.key} x={x(one.at)} />
         ))}
-        <rect className="tm-veil" x={here} y={0} width={Math.max(0, wide - here)} height={FLOOR + 1} />
-        {followed === undefined ? null : (
-          <>
-            <g clipPath={`url(#${clip})`}>
-              <path className="tm-arc" data-followed d={arc(x(Math.max(from, followed.said.at)), x(followed.failure.at))} />
-            </g>
-            {followed.failure.at < from ? null : <Cross x={x(followed.failure.at)} />}
-          </>
-        )}
-        <line className="tm-hand" x1={here} x2={here} y1={4} y2={FLOOR} />
+        {/* The side that isn't told below: what came before the handle, or what hadn't happened yet. */}
+        <rect className="tm-veil" x={reading === "since" ? 0 : here} y={0} width={Math.max(0, reading === "since" ? here : wide - here)} height={FLOOR - 4} />
+        {followed === undefined || followed.failure.at < from ? null : <Cross x={x(followed.failure.at)} />}
+        <line className="tm-hand" x1={here} x2={here} y1={2} y2={FLOOR} />
         {followed === undefined || followed.said.at < from ? null : <Diamond x={x(followed.said.at)} followed />}
-        {hint ? (
-          <text className="tm-hint" x={here - 14} y={18} aria-hidden="true">
-            ← Drag back to any day
-          </text>
-        ) : null}
-        <circle className="tm-grip" cx={here} cy={FLOOR} r={12} />
-        <path className="tm-grip-lines" d={`M${here - 2.5},${FLOOR - 3.5}v7M${here + 2.5},${FLOOR - 3.5}v7`} />
+        <circle className="tm-grip" cx={here} cy={FLOOR} r={9} />
       </svg>
     </div>
   );
 }
 
 function Diamond({ x, followed = false }: { x: number; followed?: boolean }) {
-  const half = followed ? 7 : 4.5;
+  const half = followed ? 6 : 4.5;
   return <rect className="tm-decided" data-followed={followed || undefined} x={x - half} y={LINE - half} width={half * 2} height={half * 2} rx={1.5} transform={`rotate(45 ${x} ${LINE})`} />;
 }
 
 function Cross({ x }: { x: number }) {
   return (
     <g className="tm-failed">
-      <circle cx={x} cy={LINE} r={7.5} />
-      <path d={`M${x - 2.8},${LINE - 2.8}l5.6,5.6m0,-5.6l-5.6,5.6`} />
+      <circle cx={x} cy={LINE} r={6.5} />
+      <path d={`M${x - 2.4},${LINE - 2.4}l4.8,4.8m0,-4.8l-4.8,4.8`} />
     </g>
   );
-}
-
-/** From what was said, up and over to what failed. */
-function arc(a: number, b: number): string {
-  const high = Math.min(LINE - 14, 22 + Math.abs(b - a) / 3.5);
-  return `M${a},${LINE - 8}C${a},${LINE - 8 - high} ${b},${LINE - 8 - high} ${b},${LINE - 9}`;
 }
 
 /** A tick for every day, or for minutes and hours while the history is short, with words where there is space for them. */

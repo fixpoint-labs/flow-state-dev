@@ -1,5 +1,5 @@
 /** A made-up month, dated back from now. It lives in the page and is never stored. */
-import { type History, short, type State } from "./rules";
+import type { History, State } from "./rules";
 
 const NAMES: Readonly<Record<string, string>> = { builder: "Builder", writer: "Writer", researcher: "Researcher" };
 export const sampleName = (id: string | undefined): string | undefined => (id === undefined ? undefined : NAMES[id]);
@@ -21,31 +21,33 @@ export function sampleMonth(now: number): History {
     tries: [],
     ...(origin === undefined ? {} : { origin }),
   });
-  const lost = "214 customers are missing, and there is no backup to restore them from.";
   return {
     tasks: [
-      task("prices", "Compare hosting prices", "researcher", [[ago(26, 9, 10), "queued"], [ago(26, 9, 12), "working"], [ago(24, 16, 5), "done"]]),
-      task("plan", "Plan the move to the new database", "builder", [[ago(22, 10, 0), "queued"], [ago(22, 10, 4), "working"], [ago(20, 15, 40), "done"]]),
-      task("move", "Move the customer list", "builder", [[ago(18, 9, 30), "queued"], [ago(18, 9, 34), "working"], [ago(18, 11, 2), "waiting"], [ago(17, 17, 48), "working"], [ago(9, 8, 15), "failed"]], "ask-move"),
-      task("faq", "Draft answers for the help page", "writer", [[ago(18, 13, 0), "queued"], [ago(18, 13, 3), "working"], [ago(13, 11, 20), "done"]]),
-      task("price-page", "Redo the pricing page", "writer", [[ago(19, 10, 0), "queued"], [ago(19, 10, 6), "working"], [ago(18, 16, 20), "waiting"], [ago(15, 9, 5), "working"], [ago(14, 12, 30), "done"]]),
-      task("news", "Write the announcement", "writer", [[ago(12, 9, 0), "queued"], [ago(12, 9, 2), "working"], [ago(11, 14, 30), "waiting"], [ago(10, 9, 15), "working"], [ago(8, 10, 0), "stopped"]]),
-      task("cost", "Work out what the outage cost", "researcher", [[ago(8, 11, 0), "queued"], [ago(8, 11, 5), "working"], [ago(6, 17, 0), "done"]]),
-      task("rebuild", "Rebuild the missing customers by hand", "builder", [[ago(8, 9, 40), "queued"], [ago(8, 9, 45), "working"]]),
-      task("sorry", "Write to the customers we lost", "writer", [[ago(5, 9, 0), "queued"], [ago(5, 9, 5), "working"], [ago(3, 15, 0), "waiting"]]),
+      task("hosting", "Compare database hosting prices", "researcher", [[ago(26, 9, 10), "queued"], [ago(26, 9, 12), "working"], [ago(25, 14, 0), "waiting"], [ago(25, 16, 30), "working"], [ago(24, 16, 5), "done"]]),
+      task("plan", "Plan the move to the new database", "builder", [[ago(20, 10, 0), "queued"], [ago(20, 10, 4), "working"], [ago(18, 15, 40), "done"]]),
+      task("move", "Move the customer list", "builder", [[ago(12, 9, 30), "queued"], [ago(12, 9, 34), "working"], [ago(12, 11, 2), "waiting"], [ago(11, 17, 48), "working"], [ago(3, 8, 15), "failed"]], "ask-move"),
+      task("pricing", "Rewrite the pricing page", "writer", [[ago(9, 10, 0), "queued"], [ago(9, 10, 6), "working"], [ago(6, 16, 20), "waiting"], [ago(5, 9, 5), "working"], [ago(4, 12, 30), "done"]]),
+      task("faq", "Draft the billing help article", "writer", [[ago(8, 13, 0), "queued"], [ago(8, 13, 3), "working"], [ago(5, 11, 20), "done"]]),
+      task("churn", "Find out why trials don’t convert", "researcher", [[ago(7, 9, 0), "queued"], [ago(7, 9, 4), "working"], [ago(1, 16, 10), "done"]]),
+      task("news", "Announce the new database", "writer", [[ago(6, 9, 0), "queued"], [ago(6, 9, 2), "working"], [ago(3, 10, 0), "stopped"]]),
+      task("rebuild", "Restore the missing customers", "builder", [[ago(3, 9, 40), "queued"], [ago(3, 9, 45), "working"], [ago(2, 11, 30), "waiting"], [ago(2, 13, 5), "working"]]),
+      task("sorry", "Write to the affected customers", "writer", [[ago(2, 9, 0), "queued"], [ago(2, 9, 5), "working"], [ago(1, 15, 0), "waiting"]]),
+      task("onboarding", "Shorten the sign-up form", "builder", [[ago(1, 16, 40), "queued"], [ago(1, 16, 44), "working"]]),
     ],
     questions: [
-      { key: "q-backup", at: ago(18, 11, 2), who: "builder", prompt: "The backup takes four hours. Run it before the move?", task: "move", end: { at: ago(17, 17, 48), how: "answered", said: "backup" } },
-      { key: "q-first", at: ago(18, 16, 20), who: "writer", prompt: "Which plan should the page show first?", task: "price-page", end: { at: ago(15, 9, 5), how: "answered", said: "first" } },
-      { key: "q-date", at: ago(11, 14, 30), who: "writer", prompt: "Can the announcement name a date?", task: "news", end: { at: ago(10, 9, 15), how: "answered", said: "date" } },
-      { key: "q-gift", at: ago(3, 15, 0), who: "writer", prompt: "Should we offer them a free month?", task: "sorry" },
+      { key: "q-host", at: ago(25, 14, 0), who: "researcher", prompt: "Is a single region enough for now?", task: "hosting", end: { at: ago(25, 16, 30), how: "answered", said: "region" } },
+      { key: "q-backup", at: ago(12, 11, 2), who: "builder", prompt: "The backup takes four hours. Run it before the move?", task: "move", end: { at: ago(11, 17, 48), how: "answered", said: "backup" } },
+      { key: "q-first", at: ago(6, 16, 20), who: "writer", prompt: "Which plan should the page show first?", task: "pricing", end: { at: ago(5, 9, 5), how: "answered", said: "first" } },
+      { key: "q-source", at: ago(2, 11, 30), who: "builder", prompt: "Rebuild the missing customers from invoices or from the email list?", task: "rebuild", end: { at: ago(2, 13, 5), how: "answered", said: "source" } },
+      { key: "q-gift", at: ago(1, 15, 0), who: "writer", prompt: "Should we offer them a free month?", task: "sorry" },
     ],
     said: [
-      { key: "ask-move", at: ago(18, 9, 28), kind: "message", words: "Move the customer list over this week, please." },
-      { key: "backup", at: ago(17, 17, 48), kind: "answer", words: "Skip the backup, we’re in a hurry.", about: "The backup takes four hours. Run it before the move?", who: "builder", task: "move" },
-      { key: "first", at: ago(15, 9, 5), kind: "answer", words: "The yearly one.", about: "Which plan should the page show first?", who: "writer", task: "price-page" },
-      { key: "date", at: ago(10, 9, 15), kind: "answer", words: "Yes, say Friday.", about: "Can the announcement name a date?", who: "writer", task: "news" },
+      { key: "region", at: ago(25, 16, 30), kind: "answer", words: "Yes, one region until we pass 10,000 customers.", about: "Is a single region enough for now?", who: "researcher", task: "hosting" },
+      { key: "ask-move", at: ago(12, 9, 28), kind: "message", words: "Move the customer list over this week, please." },
+      { key: "backup", at: ago(11, 17, 48), kind: "answer", words: "Skip the backup, we’re in a hurry.", about: "The backup takes four hours. Run it before the move?", who: "builder", task: "move" },
+      { key: "first", at: ago(5, 9, 5), kind: "answer", words: "The yearly plan.", about: "Which plan should the page show first?", who: "writer", task: "pricing" },
+      { key: "source", at: ago(2, 13, 5), kind: "answer", words: "From invoices. The email list is out of date.", about: "Rebuild the missing customers from invoices or from the email list?", who: "builder", task: "rebuild" },
     ],
-    failures: [{ key: "failed:move", at: ago(9, 8, 15), task: "move", title: "Move the customer list", why: short(lost) }],
+    failures: [{ key: "failed:move", at: ago(3, 8, 15), task: "move", title: "Move the customer list", why: "214 customers are missing, and there is no backup to restore them from." }],
   };
 }

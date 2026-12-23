@@ -2,7 +2,7 @@
   "name": "time-machine",
   "version": "1.0.0",
   "private": true,
-  "description": "Slide back through your month and see the work, decisions and open questions as they stood.",
+  "description": "See what your team decided, finished and failed since any day, find when it happened, and go back to how things stood.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"

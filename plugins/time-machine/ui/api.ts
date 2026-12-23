@@ -1,19 +1,20 @@
 /** The past as the screens read it: every conversation that changed in the last month, the live task list, and the links the user made. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
-import { errorText, type Listed, ROSTER, useLive, usePageClient, useRun } from "./shared/page";
-import { type History, historyOf, type LinkEdit, type Links, MONTH, NO_LINKS, recordOfRow, type Records, recordsOf, tie } from "./rules";
+import { useAction } from "@flow-state-dev/react";
+import { errorText, type Listed, newId, ROSTER, useLive, usePageClient } from "./shared/page";
+import { type LinkEdit, type Links, NO_LINKS, tie } from "../kit/links";
+import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf } from "./rules";
 
 type Row = Record<string, unknown> & { id: string; ownerSessionId: string; owner: string; createdAt: number | null; run: { sessionId: string } | null };
 /** Every task the user's conversations hold, live, ended ones too. */
-const useRows = () => useLive<{ tasks: Row[] }>(ROSTER, "inbox", { done: true }, 10_000);
+const useRows = (every: number) => useLive<{ tasks: Row[] }>(ROSTER, "inbox", { done: true }, every);
 
-/** The day the oldest task was filed, for the sidebar. `null` when there is none, `undefined` until read. */
-export function useOldest(): number | null | undefined {
-  const { value } = useRows();
-  if (value === undefined) return undefined;
-  const oldest = Math.min(...value.tasks.map((task) => task.createdAt ?? Infinity));
-  return oldest === Infinity ? null : oldest;
+/** How many tasks finished and failed since `at`, for the sidebar. That row is always there, so it looks once a minute. `undefined` until read. */
+export function useEndedSince(at: number): { readonly done: number; readonly failed: number } | undefined {
+  const { value } = useRows(60_000);
+  const count = (status: string) => value!.tasks.filter((task) => task.status === status && Number(task.completedAt ?? 0) >= at).length;
+  return value === undefined ? undefined : { done: count("done"), failed: count("failed") };
 }
 
 /** `began`: when the read started, so it can be told whether something moved during it or since. `status`: of its latest turn then. */
@@ -66,7 +67,7 @@ export interface Past {
 
 export function usePast(): Past {
   const client = usePageClient();
-  const rows = useRows();
+  const rows = useRows(10_000);
   const team = useLive<Listed[]>(ROSTER, "roster", {}, 10_000);
   const reads = useMemo(() => {
     if (!kept.has(client.userId)) kept.set(client.userId, new Map());
@@ -171,7 +172,7 @@ export function usePageLinks(): HeldLinks {
 /** The user's stored links, with changes not yet answered on top. */
 export function useStoredLinks(): HeldLinks {
   const { value, refresh } = useLive<Links>("time-machine", "show");
-  const run = useRun("time-machine");
+  const { execute } = useAction({ flowKind: "time-machine", action: "link", result: true });
   const [answered, setAnswered] = useState<Links>();
   const [waiting, setWaiting] = useState<readonly LinkEdit[]>([]);
   const [problem, setProblem] = useState<string>();
@@ -185,7 +186,9 @@ export function useStoredLinks(): HeldLinks {
       setWaiting((now) => [...now, edit]);
       line.current = line.current.then(async () => {
         try {
-          setAnswered(await run<Links>("link", { ...edit }));
+          const done = await execute(edit, newId("time-machine"));
+          if (done.status !== "completed") throw new Error(done.error?.message ?? "Try again.");
+          setAnswered(done.output as Links);
         } catch (error) {
           // It may have been stored and only the answer lost, so the next read decides.
           setProblem(`Teammates didn't confirm that link. ${errorText(error)}`);
@@ -194,7 +197,7 @@ export function useStoredLinks(): HeldLinks {
         setWaiting((now) => now.filter((one) => one !== edit));
       });
     },
-    [run, refresh],
+    [execute, refresh],
   );
   return useMemo(() => ({ ...shown, link, problem }), [shown, link, problem]);
 }

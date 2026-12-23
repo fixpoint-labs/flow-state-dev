@@ -1,30 +1,11 @@
 /** One failure and what the user had said before it: the way back, where it led, and the choice of something else. */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./shared/parts";
+import type { Names } from "./list";
 import { type Failure, type History, type Lead, saidBefore, short, type Tie } from "./rules";
 import { capital, contextOf, later, quoteOf, when } from "./words";
 
 const TIES: Readonly<Record<Tie, string>> = { linked: "Linked by you", answer: "Your last answer in this task", above: "You said this in the task it was part of", message: "Your message that started the task" };
-type Names = (id: string | undefined) => string | undefined;
-
-/** The latest failure, and the one press that goes back to what led there. */
-export function Prompt({ failure, lead, onFollow }: { failure: Failure; lead: Lead | undefined; onFollow: () => void }) {
-  return (
-    <div className="tm-prompt">
-      <p>
-        <strong>Failed: {failure.title}</strong>
-        <span>
-          {when(failure.at)}
-          {failure.why === undefined ? "" : `. ${short(failure.why, 120)}`}
-        </span>
-      </p>
-      <Button look="primary" onClick={onFollow}>
-        {lead === undefined ? "Find what led to it" : "Follow it back"}
-      </Button>
-    </div>
-  );
-}
-
 export function Trace({
   history,
   failure,
@@ -52,8 +33,7 @@ export function Trace({
   onPick: (said: string) => void;
   onUnlink: () => void;
   onFailure: () => void;
-  /** Absent when the card is there because of where the handle is. */
-  onClose?: () => void;
+  onClose: () => void;
 }) {
   const card = useRef<HTMLElement>(null);
   // The button that was pressed is gone, so the keyboard goes on from here: after "Follow it back", and after a choice.
@@ -93,11 +73,9 @@ export function Trace({
             Remove link
           </Button>
         ) : null}
-        {onClose === undefined ? null : (
-          <Button look="quiet" onClick={onClose}>
-            Close
-          </Button>
-        )}
+        <Button look="quiet" onClick={onClose}>
+          Close
+        </Button>
       </div>
       {choosing ? <Choices history={history} failure={failure} chosen={lead?.said.key} nameOf={nameOf} onPick={onPick} /> : null}
     </section>

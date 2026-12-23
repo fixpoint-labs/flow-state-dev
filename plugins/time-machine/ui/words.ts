@@ -1,13 +1,13 @@
 /** Dates and states in the words a user reads. */
-import { type Question, type Said, sameDay, short, span, type State, type Task, type Work } from "./rules";
+import { type Question, type Said, sameDay, short, type Since, span, type State, type Task, type Work } from "./rules";
+
+export { span };
 
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options);
-const WEEKDAY = format({ weekday: "long" });
-const LONG = format({ day: "numeric", month: "long" });
+const FULL = format({ weekday: "long", day: "numeric", month: "long" });
 const SHORT = format({ day: "numeric", month: "short" });
 const CLOCK = format({ hour: "numeric", minute: "2-digit" });
-export const weekday = (at: number): string => WEEKDAY.format(at);
-export const longDate = (at: number): string => LONG.format(at);
+export const fullDate = (at: number): string => FULL.format(at);
 export const shortDate = (at: number): string => SHORT.format(at);
 export const clock = (at: number): string => CLOCK.format(at);
 
@@ -41,13 +41,42 @@ export const later = (from: number, to: number): string => `${span(to - from)} l
 
 const NEXT: Partial<Record<State, string>> = { done: "Finished", failed: "Failed", stopped: "Stopped" };
 /** What became of a task after `at`, if it ended since. */
-export function fateOf(task: Task, at: number): string | undefined {
+export function fateAfter(task: Task, at: number): string | undefined {
   const step = task.steps.find((one) => one.at > at && NEXT[one.state] !== undefined);
   return step === undefined ? undefined : `${NEXT[step.state]} ${later(at, step.at)}`;
 }
+/** How a task that ended did. */
+export const fateOf = (task: Task): string | undefined => NEXT[task.steps.at(-1)!.state];
 /** What became of a question after `at`. */
 export function answerAfter({ end }: Question, at: number): string | undefined {
   if (end === undefined) return undefined;
   if (end.loose) return "Closed later. How and when couldn’t be read.";
   return `${end.how === "answered" ? "You answered" : "Closed without your answer"} ${later(at, end.at)}`;
+}
+
+const counted = (n: number, one: string, many = one) => (n === 0 ? [] : [`${n} ${n === 1 ? one : many}`]);
+export const isNothing = (since: Since): boolean => Object.values(since).every((part: readonly unknown[]) => part.length === 0);
+/** One line for what changed: "3 decisions, 2 finished, 1 failed, 1 waiting on you." */
+export function summaryOf({ decided, finished, failed, stopped, work, open }: Since): string {
+  const parts = [...counted(decided.length, "decision", "decisions"), ...counted(finished.length, "finished"), ...counted(failed.length, "failed"), ...counted(stopped.length, "stopped"), ...counted(work.length, "under way"), ...counted(open.length, "waiting on you")];
+  return `${parts.length === 0 ? "Nothing new" : parts.join(", ")}.`;
+}
+
+/** What changed since `from`, in Markdown, to paste into a message or a document. */
+export function updateOf(since: Since, from: number, now: number, nameOf: (id: string | undefined) => string | undefined, sample: boolean): string {
+  const by = (id: string | undefined, ...more: string[]) => {
+    const words = [nameOf(id), ...more].filter((one) => one !== undefined && one !== "");
+    return words.length === 0 ? "" : ` (${words.join(", ")})`;
+  };
+  const part = (title: string, lines: readonly string[]) => (lines.length === 0 ? [] : [`**${title}**\n${lines.map((line) => `- ${line}`).join("\n")}`]);
+  const why = (words: string | undefined) => (words === undefined ? "" : `: ${words}`);
+  return [
+    `**${sample ? "Sample data, not real. " : ""}${shortDate(from)} to ${shortDate(now)}**`,
+    ...part("Decided", since.decided.map((one) => `${one.about === undefined ? "" : `${short(one.about)} `}${quoteOf(one)}${by(undefined, shortDate(one.at))}`)),
+    ...part("Finished", since.finished.map(({ task, at }) => `${task.title}${by(task.who, shortDate(at))}`)),
+    ...part("Failed", since.failed.map(({ failure, task, state }) => `${task.title}${why(failure.why)}${by(task.who, shortDate(failure.at), state === "failed" ? "" : `now ${stateWords({ state, onYou: false }, task, now).toLowerCase()}`)}`)),
+    ...part("Under way", since.work.map(({ task }) => `${task.title}${by(task.who)}`)),
+    ...part("Stopped", since.stopped.map(({ task, at }) => `${task.title}${by(task.who, shortDate(at))}`)),
+    ...part("Waiting on me", since.open.map((one) => `${short(one.prompt)}${by(one.who, `since ${shortDate(one.at)}`)}`)),
+  ].join("\n\n");
 }

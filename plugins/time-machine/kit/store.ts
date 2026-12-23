@@ -3,7 +3,7 @@ import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type LinkEdit, type Links, NO_LINKS, tie } from "../ui/rules";
+import { type LinkEdit, type Links, NO_LINKS, tie } from "./links";
 
 const key = z.string().min(1).max(200);
 export const linksSchema = z.object({ links: z.array(z.object({ failure: key, said: key })), version: z.number() });

@@ -4,12 +4,15 @@ import { type Openers, useHeld, useReducedMotion, useStartAtTop } from "./shared
 import { PluginIcon } from "./shared/icon";
 import { Announce, Button, Loading, Problem, Welcome } from "./shared/parts";
 import { type HeldLinks, usePageLinks, usePast, useStoredLinks } from "./api";
+import { Changed } from "./changed";
 import { Day } from "./day";
-import { type Failure, firstDay, type History, isEmpty, keyTarget, lastBy, leadsOf, ledTo, momentAt, stopsOf } from "./rules";
+import type { Names } from "./list";
+import { type Failure, find, firstDay, type History, isEmpty, keyTarget, lastBy, leadsOf, ledTo, momentAt, since, startOfDay, stopsOf } from "./rules";
 import { sampleMonth, sampleName } from "./sample";
-import { Prompt, Trace } from "./trace";
+import { Results } from "./search";
+import { Trace } from "./trace";
 import { Track } from "./track";
-import { clock, longDate, weekday } from "./words";
+import { clock, fullDate, summaryOf } from "./words";
 import "./time-machine.css";
 
 export default function TimeSheet({ openTask }: Openers) {
@@ -41,8 +44,8 @@ export default function TimeSheet({ openTask }: Openers) {
           }}
         />
       ) : showing === "nothing" ? (
-        <Welcome title="Go back to any day" actions={<Button look="primary" autoFocus={sample === false} onClick={() => setSample(true)}>Show me a sample</Button>}>
-          Once a teammate has work, this shows how it stood each day: what was decided, what was open and what was under way.
+        <Welcome title="See what changed since any day" actions={<Button look="primary" autoFocus={sample === false} onClick={() => setSample(true)}>Show me a sample</Button>}>
+          Once a teammate has work, this lists what was decided, finished and failed since the day you pick, and shows how things stood on it.
         </Welcome>
       ) : (
         <>
@@ -83,16 +86,13 @@ function Sample({ real, onClose }: { real: boolean; onClose: () => void }) {
   return (
     <>
       <div className="tm-sample">
-        <PluginIcon size={36} />
+        <PluginIcon size={28} />
         <p>
-          Go back to any day and see your team’s work, decisions and open questions as they stood.
-          <small>
-            <strong>Sample.</strong> A made-up month.
-          </small>
+          <strong>Sample.</strong> A made-up month, until your team has one of its own.
         </p>
         <Button onClick={onClose}>{real ? "Back to mine" : "Remove sample"}</Button>
       </div>
-      <Machine history={history} links={usePageLinks()} nameOf={sampleName} />
+      <Machine history={history} links={usePageLinks()} nameOf={sampleName} sample />
     </>
   );
 }
@@ -109,8 +109,8 @@ function useNow(history: History, newest: number): number {
 }
 
 /** Where the handle is, `null` for now, and ways to move it: at once, or gliding there. */
-function useHandle(now: number) {
-  const [at, setAt] = useState<number | null>(null);
+function useHandle(now: number, start: number) {
+  const [at, setAt] = useState<number | null>(start);
   const [gliding, setGliding] = useState(false);
   const still = useReducedMotion();
   const frame = useRef(0);
@@ -153,158 +153,214 @@ function useHandle(now: number) {
   return { at: at ?? now, past: at !== null, gliding, move, glide };
 }
 
-const FOLLOW = 1_100;
+const GLIDE = 500;
+const daysAgo = (now: number, days: number) => {
+  const day = new Date(startOfDay(now));
+  return day.setDate(day.getDate() - days);
+};
 
-function Machine({ history, links, nameOf, openTask }: { history: History; links: HeldLinks; nameOf: (id: string | undefined) => string | undefined } & Openers) {
+function Machine({ history, links, nameOf, sample = false, openTask }: { history: History; links: HeldLinks; nameOf: Names; sample?: boolean } & Openers) {
   const stops = useMemo(() => stopsOf(history, links.links), [history, links.links]);
   const now = useNow(history, stops.at(-1)?.at ?? 0);
-  const { at, past, gliding, move, glide } = useHandle(now);
+  const from = useMemo(() => firstDay(history, now), [history, now]);
+  // Ready-made starts, as far as the history goes.
+  const starts = [...([["Yesterday", 1], ["7 days", 7]] as const).map(([name, days]) => ({ name, at: daysAgo(now, days) })).filter((one) => one.at > from), { name: "All", at: from }];
+  const usual = starts.length > 2 ? starts[1]!.at : from;
+  const { at, past, gliding, move, glide } = useHandle(now, usual);
+  const [reading, setReading] = useState<"since" | "then">("since");
+  const [query, setQuery] = useState("");
   const [followed, setFollowed] = useState<string>();
+  const [closed, setClosed] = useState<string>();
   const [choosing, setChoosing] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const [moved, setMoved] = useState(false);
-  const from = useMemo(() => firstDay(history, now), [history, now]);
   const led = useMemo(() => ledTo(history, links.links), [history, links.links]);
   const all = useMemo(() => momentAt(history, links.links, now), [history, links.links, now]);
   const moment = useMemo(() => momentAt(history, links.links, at), [history, links.links, at]);
-  const ties = useMemo(() => [...led].flatMap(([key, failures]) => failures.map((failure) => ({ failure, said: history.said.find((one) => one.key === key)! }))), [history, led]);
+  const changed = useMemo(() => since(history, links.links, at, now), [history, links.links, at, now]);
+  const found = useMemo(() => (query.trim() === "" ? undefined : find(history, query, from)), [history, query, from]);
 
   // Followed with a button, or the handle was put right on the words a failure goes back to.
   const pressed = history.failures.find((one) => one.key === followed);
-  const failure = pressed ?? (past && !gliding ? ties.find((one) => one.said.at === at)?.failure : undefined);
+  const here = useMemo(() => [...led].flatMap(([key, failures]) => (history.said.find((one) => one.key === key)?.at === at ? failures : []))[0], [history, led, at]);
+  const failure = reading === "since" ? undefined : (pressed ?? (past && !gliding && here?.key !== closed ? here : undefined));
   const lead = failure === undefined ? undefined : leadsOf(history, links.links, failure)[0];
-  const latest = history.failures.findLast((one) => one.at >= from);
 
+  /** Leave the card of a failure behind, a closed one too: from here on the handle decides. */
+  const settle = (key?: string) => {
+    setFollowed(key);
+    setClosed(undefined);
+    setChoosing(false);
+  };
   const follow = (one: Failure) => {
     const back = leadsOf(history, links.links, one)[0];
-    setFollowed(one.key);
+    settle(one.key);
+    setReading("then");
+    setQuery("");
     setChoosing(back === undefined);
-    glide(back === undefined ? one.at : Math.max(from, back.said.at), FOLLOW);
+    glide(back === undefined ? one.at : Math.max(from, back.said.at), GLIDE);
   };
   const pick = (one: Failure, said: string | null) => {
-    setFollowed(one.key);
+    settle(one.key);
     links.link({ failure: one.key, said });
-    setChoosing(false);
     const back = leadsOf(history, said === null ? links.links.filter((link) => link.failure !== one.key) : [{ failure: one.key, said }], one)[0];
-    if (back !== undefined) glide(Math.max(from, back.said.at), FOLLOW / 2);
+    if (back !== undefined) glide(Math.max(from, back.said.at), GLIDE);
   };
-
   const slot = useHeld<HTMLDivElement>(dragging || gliding);
   const machine = useRef<HTMLDivElement>(null);
+  /** What was pressed goes away, so the keyboard goes to the slider. */
+  const toSlider = () => machine.current?.querySelector<HTMLElement>("[role=slider]")?.focus({ preventScroll: true });
   const close = () => {
-    setFollowed(undefined);
-    setChoosing(false);
-    // The button goes with the card, so the keyboard goes to the slider.
-    machine.current?.querySelector<HTMLElement>("[role=slider]")?.focus({ preventScroll: true });
+    settle();
+    setClosed(failure?.key);
+    toSlider();
   };
-  const onMove = useCallback(
-    (to: number | null) => {
-      setMoved(true);
-      // A card opened by a button is about where that went. From here on the handle decides.
-      setFollowed(undefined);
-      setChoosing(false);
-      move(to);
-    },
-    [move],
-  );
+  const onMove = (to: number | null) => {
+    settle();
+    move(to);
+  };
+  const onDay = (to: number) => {
+    onMove(Math.max(from, to));
+    setReading("then");
+    setQuery("");
+    toSlider();
+    machine.current?.scrollIntoView?.({ block: "nearest" });
+  };
 
   const change = lastBy(stops, at);
   const exact = past && change?.at === at ? change.words : undefined;
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const about = `${exact === undefined ? "" : `${exact}. `}${count(moment.decided.length, "decision", "decisions")}, ${count(moment.open.length, "open question", "open questions")}, ${count(moment.work.length, "task", "tasks")}.`;
-  const earlier = keyTarget("ArrowLeft", at, from, now, stops);
+  const about = `${exact === undefined ? "" : `${exact.replace(/[.!?]$/, "")}. `}${reading === "since" ? `Since then: ${summaryOf(changed)}` : `${count(moment.decided.length, "decision", "decisions")}, ${count(moment.open.length, "open question", "open questions")}, ${count(moment.work.length, "task", "tasks")}.`}`;
+  const day = past ? fullDate(at) : "now";
+  // The start of a day is a day; any other time is a moment in it.
+  const midnight = at === startOfDay(at);
+  const choice = starts.find((one) => one.at === at)?.name;
   return (
-    <div ref={machine} className="tm-machine" data-past={past || undefined} data-moving={gliding || dragging || undefined}>
+    <div ref={machine} className="tm-machine" data-past={past || undefined}>
       <header className="tm-head">
         <h2>
-          <span>{past ? weekday(at) : "Today"}</span>
-          {longDate(at)}
+          {reading === "since" ? "Since " : ""}
+          {past ? day : reading === "since" ? "now" : "Now"}
+          {midnight || !past ? null : <span className="tm-clock">{clock(at)}</span>}
         </h2>
-        <p className="tm-now">
-          <span className="tm-clock">{clock(at)}</span>
-          {/* The card below says it larger. */}
-          <span>{lead !== undefined && at === lead.said.at ? "" : exact}</span>
-        </p>
-        <div className="tm-steps">
-          <Button aria-label="Earlier change" title="Earlier change" disabled={at <= from} onClick={() => onMove(earlier ?? from)}>
-            <Chevron left />
-          </Button>
-          <Button aria-label="Later change" title="Later change" disabled={!past} onClick={() => onMove(keyTarget("ArrowRight", at, from, now, stops) ?? null)}>
-            <Chevron />
-          </Button>
-          <Button
-            disabled={!past}
-            onClick={() => {
-              setFollowed(undefined);
-              setChoosing(false);
-              glide(null, FOLLOW / 2);
-            }}
-          >
-            Now
-          </Button>
-        </div>
+        <input type="search" className="tm-search" aria-label="Find a decision, question or task" placeholder="Find a decision, question or task" value={query} onChange={(event) => setQuery(event.target.value)} />
       </header>
-      <Track
-        history={history}
-        decided={all.decided}
-        ties={ties}
-        followed={failure === undefined || lead === undefined ? undefined : { failure, said: lead.said }}
-        stops={stops}
-        from={from}
-        now={now}
-        at={at}
-        about={about}
-        hint={!past && !moved}
-        dragging={dragging}
-        onDragging={setDragging}
-        onMove={onMove}
-      />
-      <p className="tm-key">
-        <span>
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <rect className="tm-decided" x="2.5" y="2.5" width="7" height="7" rx="1" transform="rotate(45 6 6)" />
-          </svg>
-          You decided
-        </span>
-        <span>
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <circle cx="6" cy="6" r="6" fill="var(--red)" />
-            <path d="M4 4l4 4m0-4l-4 4" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
-          Failed
-        </span>
-        <span>
-          <svg viewBox="0 0 12 12" aria-hidden="true">
-            <path className="tm-hill" d="M0 12V6H6V2H12V12Z" />
-          </svg>
-          Work under way
-        </span>
-      </p>
-      <div ref={slot}>
-      {failure !== undefined ? (
-        <Trace
-          focus={pressed !== undefined}
+      <div>
+        <Track
           history={history}
-          failure={failure}
-          lead={lead}
-          arrived={!gliding}
-          choosing={choosing}
-          nameOf={nameOf}
-          onChoosing={(on) => {
-            setFollowed(failure.key);
-            setChoosing(on);
-          }}
-          onPick={(said) => pick(failure, said)}
-          onUnlink={() => pick(failure, null)}
-          onFailure={() => glide(failure.at, FOLLOW / 2)}
-          onClose={pressed === undefined ? undefined : close}
+          decided={all.decided}
+          followed={failure === undefined || lead === undefined ? undefined : { failure, said: lead.said }}
+          reading={reading}
+          stops={stops}
+          from={from}
+          now={now}
+          at={at}
+          about={about}
+          dragging={dragging}
+          onDragging={setDragging}
+          onMove={onMove}
         />
-      ) : latest === undefined ? null : (
-        <Prompt failure={latest} lead={leadsOf(history, links.links, latest)[0]} onFollow={() => follow(latest)} />
-      )}
+        <div className="tm-under">
+          <p className="tm-key">
+            <span>
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <rect className="tm-decided" x="2.5" y="2.5" width="7" height="7" rx="1" transform="rotate(45 6 6)" />
+              </svg>
+              Decided
+            </span>
+            <span>
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <circle className="tm-finished" cx="6" cy="6" r="4" />
+              </svg>
+              Finished
+            </span>
+            <span>
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <circle cx="6" cy="6" r="6" fill="var(--red)" />
+                <path d="M4 4l4 4m0-4l-4 4" stroke="var(--card)" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+              Failed
+            </span>
+          </p>
+          <div className="tm-steps">
+            <Button look="quiet" aria-label="Earlier change" title="Earlier change" disabled={at <= from} onClick={() => onMove(keyTarget("ArrowLeft", at, from, now, stops) ?? from)}>
+              <Chevron left />
+            </Button>
+            <Button look="quiet" aria-label="Later change" title="Later change" disabled={!past} onClick={() => onMove(keyTarget("ArrowRight", at, from, now, stops) ?? null)}>
+              <Chevron />
+            </Button>
+          </div>
+        </div>
       </div>
-      <Day moment={moment} at={at} past={past} moving={dragging || gliding} led={led} traced={gliding ? undefined : lead?.said.key} nameOf={nameOf} onFollow={follow} onGo={(to) => glide(to, FOLLOW / 2)} openTask={openTask} />
-      <Announce>{gliding || !past ? "" : `${weekday(at)} ${longDate(at)}. ${about}`}</Announce>
+      {found !== undefined ? (
+        <Results found={found} nameOf={nameOf} onDay={onDay} />
+      ) : (
+        <>
+          <div className="tm-bar">
+            <div className="tm-choice" role="group" aria-label="Show">
+              <button
+                type="button"
+                aria-pressed={reading === "since"}
+                onClick={() => {
+                  setReading("since");
+                  if (!past) onMove(usual);
+                }}
+              >
+                What changed
+              </button>
+              <button type="button" aria-pressed={reading === "then"} onClick={() => setReading("then")}>
+                How it stood
+              </button>
+            </div>
+            {reading === "since" ? (
+              <div className="tm-choice" role="group" aria-label="Start from">
+                {starts.map((one) => (
+                  <button key={one.name} type="button" aria-pressed={choice === one.name} onClick={() => onMove(one.at)}>
+                    {one.name}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <Button look="quiet" disabled={!past} onClick={() => onMove(null)}>
+                Go to now
+              </Button>
+            )}
+          </div>
+          {reading === "since" ? (
+            past ? (
+              <Changed history={history} links={links.links} since={changed} from={at} now={now} sample={sample} nameOf={nameOf} onFollow={follow} onDay={onDay} openTask={openTask} />
+            ) : (
+              <p className="tm-nothing">Drag the handle back, or pick a start above, to see what changed since then.</p>
+            )
+          ) : (
+            <>
+              <div ref={slot}>
+                {failure === undefined ? null : (
+                  <Trace
+                    focus={pressed !== undefined}
+                    history={history}
+                    failure={failure}
+                    lead={lead}
+                    arrived={!gliding}
+                    choosing={choosing}
+                    nameOf={nameOf}
+                    onChoosing={(on) => {
+                      setFollowed(failure.key);
+                      setChoosing(on);
+                    }}
+                    onPick={(said) => pick(failure, said)}
+                    onUnlink={() => pick(failure, null)}
+                    onFailure={() => glide(failure.at, GLIDE)}
+                    onClose={close}
+                  />
+                )}
+              </div>
+              {exact === undefined || lead?.said.at === at ? null : <p className="tm-exact">{exact}</p>}
+              <Day moment={moment} at={at} past={past} moving={dragging || gliding} led={led} traced={gliding ? undefined : lead?.said.key} nameOf={nameOf} onFollow={follow} onGo={(to) => onDay(to)} openTask={openTask} />
+            </>
+          )}
+        </>
+      )}
+      <Announce>{gliding || dragging ? "" : found !== undefined ? `${found.length} found.` : `${day}. ${about}`}</Announce>
     </div>
   );
 }

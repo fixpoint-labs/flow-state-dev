@@ -6,29 +6,28 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { type Links, MOST_LINKS, NO_LINKS, tie } from "../../../plugins/time-machine/kit/links";
 import {
+  find,
   firstDay,
   historyOf,
   isEmpty,
   keyTarget,
   leadsOf,
   ledTo,
-  type Links,
   momentAt,
   MONTH,
-  MOST_LINKS,
-  NO_LINKS,
-  openCounts,
   recordOfRow,
   recordsOf,
   saidBefore,
+  since,
   span,
   startOfDay,
   stateAt,
   stopsOf,
-  tie,
 } from "../../../plugins/time-machine/ui/rules";
-import { sampleMonth } from "../../../plugins/time-machine/ui/sample";
+import { sampleMonth, sampleName } from "../../../plugins/time-machine/ui/sample";
+import { summaryOf, updateOf } from "../../../plugins/time-machine/ui/words";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "time-machine";
@@ -173,6 +172,65 @@ describe("the past, from what was recorded", () => {
     expect(momentAt(past, [], T + 2 * HOUR).open.map((one) => one.prompt)).toEqual(["Hire d?"]);
   });
 
+  it("keeps a review's verdict and its note, so a request for changes never reads as done", () => {
+    const review = (id: string, resumeData: unknown) => [
+      { type: "suspension", suspensionId: id, kind: "form", reason: "user_input", message: `Review ${id}?`, ts: T, requestId: "r" },
+      { type: "suspension_resume", suspensionId: id, resolution: "submitted", resolvedAt: T + HOUR, resumeData, ts: T + HOUR, requestId: "r" },
+    ];
+    const past = history(...review("a", { verdict: "revise", words: "Shorten the intro." }), ...review("b", { value: { verdict: "accepted" } }), ...review("c", { verdict: "accepted", words: "Nice.", land: true }), ...review("d", { other: 1 }));
+    expect(past.said.map((one) => one.words)).toEqual(["Changes needed: Shorten the intro.", "Accepted", "Accepted: Nice.", "Done"]);
+  });
+
+  it("tells what changed since a time: only what came after it, with each task as it stands now", () => {
+    const past = history(
+      ...FAILED,
+      copy("done", { id: "old", title: "Older", status: "done", createdAt: T - 2 * HOUR, updatedAt: T - HOUR, completedAt: T - HOUR }, "r4"),
+      copy("done", { id: "new", title: "Newer", status: "done", createdAt: T - 2 * HOUR, updatedAt: T + 3 * HOUR, completedAt: T + 3 * HOUR }, "r5"),
+      copy("claimed", { id: "on", title: "Going on", status: "running", createdAt: T - 2 * HOUR, updatedAt: T - HOUR, startedAt: T - HOUR }, "r6"),
+      copy("added", { id: "w", title: "Held up", status: "waiting", createdAt: T - 2 * HOUR, updatedAt: T - 2 * HOUR, holds: [hold("w", T - 2 * HOUR)] }, "r7"),
+    );
+    const now = T + 10 * HOUR;
+    const all = since(past, [], T - HOUR / 2, now);
+    expect(all.finished.map((one) => one.task.title)).toEqual(["Newer"]);
+    expect(all.failed).toMatchObject([{ failure: { why: "No backup." }, state: "failed" }]);
+    expect(all.decided.map((one) => one.words)).toEqual(["No, skip it."]);
+    // Under way and waiting are told as of now, however long ago they began, and never twice.
+    expect(all.work.map((one) => one.task.title)).toEqual(["Going on"]);
+    expect(all.open.map((one) => one.prompt)).toEqual(["Ask w?"]);
+    expect(summaryOf(all)).toBe("1 decision, 1 finished, 1 failed, 1 under way, 1 waiting on you.");
+    const later = since(past, [], T + 9 * HOUR, now);
+    expect([later.finished, later.failed, later.decided]).toEqual([[], [], []]);
+    expect(later.open).toHaveLength(1);
+  });
+
+  it("says a failed task was taken up again, instead of calling it failed still", () => {
+    const past = history(copy("errored", { id: "t", status: "failed", updatedAt: T + HOUR, completedAt: T + HOUR, error: "Gone." }), copy("done", { id: "t", status: "done", updatedAt: T + 3 * HOUR, completedAt: T + 3 * HOUR }, "r2"));
+    const all = since(past, [], T - 1, T + 4 * HOUR);
+    expect(all.failed).toMatchObject([{ failure: { why: "Gone." }, state: "done" }]);
+    expect(updateOf(all, T - 1, T + 4 * HOUR, () => undefined, false)).toContain("now finished");
+  });
+
+  it("finds a decision by its words or by what was asked, and a question once", () => {
+    const month = sampleMonth(T);
+    const found = (query: string) => find(month, query, T - MONTH).map((one) => one.key);
+    expect(found("hours HURRY")).toEqual(["backup"]);
+    expect(found("FREE month")).toEqual(["q-gift"]);
+    expect(found("no backup to restore")).toEqual(["move"]);
+    expect(found("  ")).toEqual([]);
+    expect(find(month, "region", T - 10 * 24 * HOUR)).toEqual([]);
+  });
+
+  it("writes an update to paste, and marks a sample as one", () => {
+    const month = sampleMonth(T);
+    const week = since(month, [], startOfDay(T - 7 * 24 * HOUR), T);
+    const update = updateOf(week, T - 7 * 24 * HOUR, T, sampleName, true);
+    expect(update).toContain("Sample data, not real.");
+    expect(update).toMatch(/\*\*Decided\*\*\n- Rebuild the missing customers .* “From invoices\./);
+    expect(update).toMatch(/\*\*Failed\*\*\n- Move the customer list: 214 customers are missing/);
+    expect(update).toMatch(/\*\*Waiting on me\*\*\n- Should we offer them a free month\? \(Writer, since/);
+    expect(updateOf(week, T, T, sampleName, false)).not.toContain("Sample");
+  });
+
   it("ties a stop to its task when only the stop still names it", () => {
     // The task's one item for the turn holds its last state, where the stop is gone.
     const past = history(
@@ -209,8 +267,6 @@ describe("the past, from what was recorded", () => {
     expect(firstDay(past, T + 30 * HOUR)).toBe(startOfDay(T));
     // In its first hours it starts just before the first thing, not at midnight.
     expect(T - firstDay(past, T + 16 * HOUR)).toBe(HOUR + 1_063);
-    // A task waiting, queued or under way counts as open work; an ended one doesn't.
-    expect(openCounts(past, T + HOUR, now)).toEqual([{ at: T + HOUR, n: 1 }, { at: T + 8 * HOUR, n: 0 }]);
     expect(firstDay(past, T + 2 * MONTH)).toBe(startOfDay(T + MONTH));
     const stops = stopsOf(past, []);
     expect(keyTarget("ArrowLeft", now, from, now, stops)).toBe(T + 8 * HOUR);

@@ -1,12 +1,10 @@
 /** The sidebar row that opens Time Machine (`teammates.sectionItems`). */
 import { Launch } from "./shared/parts";
-import { useOldest } from "./api";
-import { MONTH, sameDay } from "./rules";
-import { shortDate } from "./words";
+import { useEndedSince } from "./api";
+import { startOfDay } from "./rules";
 
 export default function LaunchEntry() {
-  const oldest = useOldest();
-  const now = Date.now();
-  const line = oldest === undefined ? "" : oldest === null ? "Nothing to rewind yet" : sameDay(oldest, now) ? "Rewind today" : `Rewind to ${shortDate(Math.max(oldest, now - MONTH))}`;
+  const ended = useEndedSince(startOfDay(startOfDay(Date.now()) - 1));
+  const line = ended === undefined ? "" : ended.failed > 0 ? `${ended.failed} failed since yesterday` : ended.done > 0 ? `${ended.done} finished since yesterday` : "What changed, and when";
   return <Launch name="Time Machine" line={line} />;
 }

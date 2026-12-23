@@ -12,15 +12,13 @@ import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
-// ../../plugins/time-machine/ui/rules.ts
+// ../../plugins/time-machine/kit/links.ts
 var NO_LINKS = { links: [], version: 0 };
 var MOST_LINKS = 200;
 var tie = (now, { failure, said }) => ({
   links: [...now.links.filter((link2) => link2.failure !== failure), ...said === null ? [] : [{ failure, said }]].slice(-MOST_LINKS),
   version: now.version + 1
 });
-var DAY = 864e5;
-var MONTH = 30 * DAY;
 
 // ../../plugins/time-machine/kit/store.ts
 var key = z.string().min(1).max(200);
