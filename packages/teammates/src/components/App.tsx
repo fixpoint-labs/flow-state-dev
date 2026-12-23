@@ -14,7 +14,7 @@ import { WorkersList } from "./WorkersList";
 import { PageScreen } from "./PageScreen";
 import { useRailTabs, type RailTab } from "./rail-tabs";
 import { SIDEBAR_WIDTH, useSidebar } from "../lib/sidebar";
-import { useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
+import { DEFAULT_SIDEBAR, useOpenSidebar, usePanelFolded, useRailPins } from "../lib/rail";
 import { ConnectionScreen, type ConnectionFailure } from "@flow-state-dev/ui/components/connection-screen.tsx";
 import { SessionOverlayArea, SessionOverlayProvider } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
@@ -385,9 +385,12 @@ export function App() {
   // A page and the sidebar that opens it are one place: however the page came to be open (Back, a link, a button under
   // a reply), its list is beside it. Another sidebar picked while it stays open is the user's.
   const listOfPage = page === undefined ? undefined : tabs.find((tab) => tab.opens === page.key)?.key;
+  // A page with no list of its own never has another page's beside it: the team's is.
+  const strayList = page !== undefined && listOfPage === undefined && tabs.some((tab) => tab.key === openSidebar && tab.opens !== undefined);
   useEffect(() => {
     if (listOfPage !== undefined) setOpenSidebar(listOfPage);
-  }, [listOfPage, setOpenSidebar]);
+    else if (strayList) setOpenSidebar(DEFAULT_SIDEBAR);
+  }, [listOfPage, strayList, setOpenSidebar]);
   const pickTab = (tab: RailTab) => {
     if (tab.kind === "page") return openPage(tab.key);
     setOpenSidebar(tab.key);
@@ -419,6 +422,8 @@ export function App() {
       if (picked === undefined) return;
       pickTab(picked);
       if (picked.kind === "sidebar") sidebar.open();
+      // From the keyboard the cursor goes to what opened: the composer it was in may be gone.
+      if (picked.opens !== undefined) focusWhenDrawn("[data-page]");
     },
   });
 
