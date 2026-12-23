@@ -208,6 +208,9 @@ describe("living-spec screens", () => {
     expect(tasks[0]).toMatchObject({ assignee: "teammates.coder", id: (await stored(app)).lines[0]!.job!.task });
     expect(tasks[0]!.goal).toContain("Holds 50,000 rows.");
     expect(tasks[0]!.goal).toContain("Takes 10 seconds.");
+    // The file is named, but what it says isn't passed on as the user's words.
+    expect(tasks[0]!.goal).toContain("limits.ts");
+    expect(tasks[0]!.goal).not.toContain("MAX_ROWS");
     expect(colors()).toEqual(["open", "open"]);
     // Before the button is back, the line says that Coder has it, so nobody starts it twice.
     await waitFor(() => expect(screen.queryByRole("button", { name: "Starting" })).toBeNull(), later);
@@ -235,8 +238,9 @@ describe("living-spec screens", () => {
     expect(asked()).toHaveLength(0);
     status = "done";
     await waitFor(() => expect(asked()).toHaveLength(1), { timeout: 15_000 });
-    expect(asked()[0]!.prompt).toContain("Line 1: “Holds 50,000 rows.”");
-    expect(asked()[0]!.prompt).toContain("Line 2: “Takes 10 seconds.”");
+    expect(asked()[0]!.prompt).toContain("Check lines 1 and 2 of the living spec");
+    // Prover may have drafted the words itself, so they don't come back to it as the user's.
+    expect(asked()[0]!.prompt).not.toContain("Holds 50,000 rows.");
     // Once is enough: the answer proved nothing, and that must not ask again.
     await new Promise((done) => setTimeout(done, 3_000));
     expect(asked()).toHaveLength(1);

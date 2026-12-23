@@ -99,6 +99,8 @@ const words = (text: string, most: number, what: string): string => {
   if (said.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said;
 };
+/** A line's words without characters that don't show, so what the user reads is all that Coder gets. The two joiners stay: emoji and some scripts need them. */
+const lineWords = (text: string) => words(text.replace(/(?![\u200c\u200d])\p{Cf}/gu, ""), LONGEST.line, "A line");
 /** The words as a proof compares them: spacing, case and a last full stop make no difference. */
 const plain = (text: string) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 const same = (a: string, b: string | undefined) => b !== undefined && plain(a) === plain(b);
@@ -131,7 +133,7 @@ const lineOf = (spec: Spec, id: string): Line => {
   if (line === undefined) throw new Refused("That line isn't in the spec any more.");
   return line;
 };
-const newLine = (id: string, text: string): Line => ({ id, text: words(text, LONGEST.line, "A line"), leans: [], checks: [], job: null });
+const newLine = (id: string, text: string): Line => ({ id, text: lineWords(text), leans: [], checks: [], job: null });
 
 /** Each line's number as the screen shows it. Headings have none. */
 export function numbers(spec: Spec): ReadonlyMap<string, number> {
@@ -181,7 +183,7 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       return spec.lines.some((line) => line.id === edit.id) ? spec : { ...spec, lines: place(newLine(edit.id, edit.text), edit.after) };
     case "reword": {
       const line = lineOf(spec, edit.id);
-      const text = words(edit.text, LONGEST.line, "A line");
+      const text = lineWords(edit.text);
       if (line.text !== edit.from && line.text !== text) throw new Refused(`That line changed meanwhile. It now says “${line.text}”`);
       return swap(line, { text });
     }
@@ -240,7 +242,7 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
     }
     case "job": {
       const line = lineOf(spec, edit.id);
-      return swap(line, { job: { task: edit.task, part: edit.part, words: words(edit.words, LONGEST.line, "A line") } });
+      return swap(line, { job: { task: edit.task, part: edit.part, words: lineWords(edit.words) } });
     }
   }
 }

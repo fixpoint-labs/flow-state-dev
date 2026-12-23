@@ -26,6 +26,7 @@ var words = (text, most, what) => {
   if (said.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said;
 };
+var lineWords = (text) => words(text.replace(new RegExp("(?![\\u200c\\u200d])\\p{Cf}", "gu"), ""), LONGEST.line, "A line");
 var plain = (text) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 var same = (a, b) => b !== void 0 && plain(a) === plain(b);
 var ON = "(?:(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}])[\\p{L}\\p{N}_])";
@@ -51,7 +52,7 @@ var lineOf = (spec, id2) => {
   if (line2 === void 0) throw new Refused("That line isn't in the spec any more.");
   return line2;
 };
-var newLine = (id2, text) => ({ id: id2, text: words(text, LONGEST.line, "A line"), leans: [], checks: [], job: null });
+var newLine = (id2, text) => ({ id: id2, text: lineWords(text), leans: [], checks: [], job: null });
 function numbers(spec) {
   return new Map(spec.lines.filter((line2) => !isHeading(line2.text)).map((line2, at) => [line2.id, at + 1]));
 }
@@ -86,7 +87,7 @@ function changed(spec, edit2, maker) {
       return spec.lines.some((line2) => line2.id === edit2.id) ? spec : { ...spec, lines: place(newLine(edit2.id, edit2.text), edit2.after) };
     case "reword": {
       const line2 = lineOf(spec, edit2.id);
-      const text = words(edit2.text, LONGEST.line, "A line");
+      const text = lineWords(edit2.text);
       if (line2.text !== edit2.from && line2.text !== text) throw new Refused(`That line changed meanwhile. It now says \u201C${line2.text}\u201D`);
       return swap(line2, { text });
     }
@@ -141,7 +142,7 @@ function changed(spec, edit2, maker) {
     }
     case "job": {
       const line2 = lineOf(spec, edit2.id);
-      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: words(edit2.words, LONGEST.line, "A line") } });
+      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: lineWords(edit2.words) } });
     }
   }
 }
