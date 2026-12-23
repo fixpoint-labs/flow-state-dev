@@ -1,10 +1,10 @@
-/** What happened between the handle and now, and a copy of it as an update to paste. */
+/** What happened between the handle and now, and a copy of it as an update to paste. What is open now is counted here and listed only in the copy: Teammates itself shows it. */
 import { useEffect, useRef, useState } from "react";
 import type { Openers } from "./shared/page";
 import { Button } from "./shared/parts";
 import type { Link } from "../kit/links";
 import { Entry, Few, type Names, Part, TaskTitle } from "./list";
-import { type Failure, type History, leadsOf, short, type Since } from "./rules";
+import { type Failure, type History, leadsOf, type Since } from "./rules";
 import { contextOf, isNothing, quoteOf, span, stateWords, summaryOf, updateOf } from "./words";
 
 export function Changed({
@@ -30,6 +30,7 @@ export function Changed({
   onDay: (at: number) => void;
 } & Openers) {
   if (isNothing(since)) return <p className="tm-nothing">Nothing changed since then, and nothing is open.</p>;
+  const quiet = [since.failed, since.decided, since.finished, since.stopped].every((part) => part.length === 0);
   const by = (id: string | undefined, words = "") => [nameOf(id), words].filter(Boolean).join(" · ");
   return (
     <div className="tm-changed">
@@ -37,23 +38,8 @@ export function Changed({
         <p>{summaryOf(since)}</p>
         <Copy text={() => updateOf(since, from, now, nameOf, sample)} />
       </div>
+      {quiet ? <p className="tm-quiet">Nothing was decided, finished, stopped or failed since then. The copy lists what is open now.</p> : null}
       <div className="tm-column">
-        <Part title="Waiting on you" count={since.open.length} none="Nothing.">
-          <Few of={since.open}>
-            {(one) => {
-              const task = history.tasks.find((other) => other.key === one.task);
-              return (
-                <Entry key={one.key} at={one.at} tone="you" onDay={onDay} main={short(one.prompt)} side={by(one.who, `asked ${span(now - one.at)} ago`)}>
-                  {task === undefined ? null : (
-                    <p className="tm-side">
-                      For: <TaskTitle task={task} openTask={openTask} />
-                    </p>
-                  )}
-                </Entry>
-              );
-            }}
-          </Few>
-        </Part>
         {since.failed.length === 0 ? null : (
           <Part title="Failed" count={since.failed.length}>
             <Few of={since.failed}>
@@ -86,13 +72,6 @@ export function Changed({
         {since.finished.length === 0 ? null : (
           <Part title="Finished" count={since.finished.length}>
             <Few of={since.finished}>{({ task, at }) => <Entry key={task.key} at={at} onDay={onDay} main={<TaskTitle task={task} openTask={openTask} />} side={by(task.who, `took ${span(at - task.steps[0]!.at)}`)} />}</Few>
-          </Part>
-        )}
-        {since.work.length === 0 ? null : (
-          <Part title="Under way" count={since.work.length}>
-            <Few of={since.work}>
-              {(one) => <Entry key={one.task.key} at={one.task.steps[0]!.at} onDay={onDay} main={<TaskTitle task={one.task} openTask={openTask} />} side={by(one.task.who, stateWords(one, one.task, now))} />}
-            </Few>
           </Part>
         )}
         {since.stopped.length === 0 ? null : (

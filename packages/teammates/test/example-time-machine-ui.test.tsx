@@ -90,6 +90,8 @@ describe("time-machine screens", () => {
     expect(screen.getByText("What changed, and when")).toBeTruthy();
     expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("2 decisions, 3 finished, 1 failed, 1 stopped, 2 under way, 1 waiting on you.")).toBeTruthy();
+    // Open work is counted, and listed only in the copy: Teammates shows it itself.
+    expect(screen.queryByText("Should we offer them a free month?")).toBeNull();
     expect(part("Failed").getByText(/8 days before, you said: “Skip the backup/)).toBeTruthy();
     // A shorter time holds less.
     press("Yesterday");
@@ -177,6 +179,8 @@ describe("time-machine screens", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Copy as an update" }, later));
       expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
       expect(copied[0]).toContain("**Decided**");
+      expect(copied[0]).toContain("**Under way**\n- Shorten the sign-up form");
+      expect(copied[0]).toContain("**Waiting on me**\n- Should we offer them a free month?");
       refuse = true;
       press("Copied");
       expect(((await screen.findByLabelText(/The browser didn’t allow copying/)) as HTMLTextAreaElement).value).toBe(copied[0]);

@@ -36,7 +36,7 @@ export function Few<T>({ of, few = 5, children }: { of: readonly T[]; few?: numb
 }
 
 /** One entry. With `onDay`, its date goes to that day. */
-export function Entry({ at, main, side, tone, onDay, children }: { at: number; main: ReactNode; side?: ReactNode; tone?: "you" | "failed" | "traced"; onDay?: (at: number) => void; children?: ReactNode }) {
+export function Entry({ at, main, side, tone, onDay, children }: { at: number; main: ReactNode; side?: ReactNode; tone?: "failed" | "traced"; onDay?: (at: number) => void; children?: ReactNode }) {
   return (
     <li className="tm-entry" data-tone={tone}>
       {onDay === undefined ? (

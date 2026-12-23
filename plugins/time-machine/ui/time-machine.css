@@ -458,14 +458,6 @@
 .tm-entry[data-tone="traced"] .tm-main {
   color: var(--tm-line);
 }
-/* The highlighter means "act now". */
-.tm-entry[data-tone="you"] > .tm-when {
-  justify-self: start;
-  padding: 1px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--hl);
-  color: var(--onhl);
-}
 .tm-root .tm-before {
   display: flex;
   flex-wrap: wrap;
@@ -583,8 +575,11 @@
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     column-gap: var(--s6);
   }
+  .tm-changed:has(> .tm-column:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .tm-summary,
-  .tm-column:only-of-type {
+  .tm-changed > .tm-quiet {
     grid-column: 1 / -1;
   }
   .tm-day {

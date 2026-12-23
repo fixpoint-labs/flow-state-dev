@@ -2,11 +2,11 @@
 
 See what your team decided, finished and failed since any day, find when something was decided, and go back to how things stood then.
 
-![What changed in the last seven days: one question waiting, one failed task with the answer given before it, and what was decided](screenshot.png)
+![What changed in the last seven days: one failed task with the answer given before it, what was decided, and what finished](screenshot.png)
 
 ## What it's for
 
-- **A stand-up or a weekly review.** Pick **Yesterday** or **7 days**, read what changed, and press **Copy as an update** to paste it into a message or a document.
+- **A stand-up or a weekly review.** Pick **Yesterday** or **7 days**, read what changed, and press **Copy as an update** to paste it into a message or a document. The copy also lists what is under way and what waits on you.
 - **"When did we decide that?"** Type a word or two. It searches your messages, your answers, open questions and tasks of the last 30 days, and each match opens the day it happened.
 - **"Why did this fail?"** Each failed task shows what you last told the team before it. Press **Go to that day** to see everything that was open and under way at that moment.
 
