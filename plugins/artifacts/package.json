@@ -1,11 +1,13 @@
 {
   "name": "artifacts",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Keep what your teammates make: documents, small apps and drawings, with every version.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.7.0 <0.8.0"
   },
-  "flowState": {}
+  "flowState": {
+    "icon": "icon.svg"
+  }
 }

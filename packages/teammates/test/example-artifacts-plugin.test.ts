@@ -170,7 +170,7 @@ describe("artifacts plugin", () => {
 
   it("builds every screen it adds", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/artifacts"], ["sheets", "artifacts/main"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
+    for (const [slot, key] of [["pages", "artifacts"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill?.url).toBeDefined();
       expect(fill!.error).toBeUndefined();
