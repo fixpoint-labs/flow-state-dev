@@ -1,6 +1,6 @@
 ---
 name: plugin-ui
-description: Write a plugin's UI fills, the React components a panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
+description: Write a plugin's UI fills, the React components a page, panel tab, sidebar, section, item, sheet or conversation card draws, reading a flow's views and calling its actions with only the page's libraries.
 ---
 
 # UI fills
@@ -13,7 +13,8 @@ names it as a slot's `entry` (plugin-kit); Teammates builds it and draws it in t
 Only these, which the page supplies, and the plugin's own `ui/` files (including a `.css` file):
 
 - `react`, `react-dom`
-- `@flow-state-dev/react` (`useView`, `useAction`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/react` (`useView`, `useAction`, `useClient`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/workforce/browser` (`createWorkforceClient`, `rosterView`, `inboxViewRef`)
 - `zod`
 
 **Not** `@flow-state-dev/core`, nothing from `kit/`, and no other package: the page doesn't have
@@ -24,13 +25,35 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 
 | Slot | Props |
 |---|---|
-| `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
-| `replyButtons` | `{ workerId, sessionId, replyId, text, openSheet(key, item?), ReplyButton }`: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
-| `sheets` | `{ item? }`: the thing it was opened on, when it was |
-| `sidebars`, `sections`, `sectionItems` | none |
-| `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
+| `pages` | `{ item? }` and the links below: the record it was opened on. It has the main area under its title to itself, edge to edge: give it its own padding (`20px 24px`). Read `item` as the one thing that is open, and change it with `openPage`, never with state of your own: the address, Back and a reload then all work |
+| `contentTabs` | `{ workerId, sessionId, item?, Conversation }` and the links below: the teammate, its conversation, and the record it was opened on. Change `item` with `openTeammate(workerId, { tab: "<your key>", item })`. `<Conversation />` is the whole conversation with its composer: to keep it beside your screen, draw it once in a box with a height and at least 360px of width |
+| `sidebars`, `sections` | `{ page?, openPage, openTeammate }`: `page` is `{ key, item? }`, the page open now, for marking its row with `aria-current="page"` |
+| `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
+| `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
+| `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
+| `sectionItems` | none |
+| `item-renderers.renderers` (a card in the conversation) | `{ item }` and the links below: the data item the tool wrote; what it carries is `item.value`. Keep the card short, and give it a button that opens the rest in a page or a sheet |
 
 Write the props you use as a local type: the component can't import Teammates' own.
+
+### Links
+
+A page, a content tab, a panel tab, a reply's button, a sheet and a card in a conversation each get four calls that open something. Whatever your
+screen names, a teammate, a task or an item, make it a button that opens it:
+
+- `openTeammate(workerId, { tab, item }?)` opens that teammate and closes the sheet; `tab` is a
+  `contentTabs` key, or `"conversation"`. An id that isn't
+  on the team any more opens nothing.
+- `openTask({ sessionId, taskId })` opens a task over the conversation. `sessionId` is the
+  conversation that filed it: `ownerSessionId` in the `workforce-roster` `inbox` view.
+- `openSheet(key, item?)` opens a sheet. From a sheet, it takes that sheet's place.
+- `openPage(key, item?)` opens a page in the main area, on one record or none, and closes the sheet.
+  A page opened on another record stays mounted and gets the new `item`; opening anything else
+  unmounts it, so keep a half-written draft in a record. `item` is one short id, shown in the address.
+  A record that takes the list's place opens at its top, and the list comes back where it was left;
+  one shown beside its list leaves the page where it is.
+
+A page and a sheet get the same props, so one component can be both.
 
 ## Reading and changing data (ui/api.ts)
 
@@ -58,6 +81,30 @@ export function useAddNote(onDone?: () => void) {
   }, [add, onDone]);
 }
 ```
+
+The team, its tasks and its conversations are Workforce's, and its own client reads them. Never type
+out a `workforce-roster` view or work out a conversation's id. These go in `ui/api.ts` too:
+
+```ts
+import { useMemo } from "react";
+import { useClient, useView } from "@flow-state-dev/react";
+import { createWorkforceClient, inboxViewRef, rosterView } from "@flow-state-dev/workforce/browser";
+
+export const useTeam = () => useView(rosterView).value ?? [];
+export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
+
+export function useAskTeammate() {
+  const client = useClient();
+  const workforce = useMemo(() => createWorkforceClient(client), [client]);
+  return async (worker: string, message: string) => {
+    const session = await workforce.ensureWorkerSession({ worker });
+    return workforce.send(session.id, message);
+  };
+}
+```
+
+`ensureWorkerSession({ worker })` is the conversation Teammates opens for that teammate. What `send`
+puts there reads as the user's own words: send only what they typed, or showed they agree to.
 
 - `pollIntervalMs` keeps the view current when a teammate's tool changes the data mid-turn.
 - After an action, call the view's `refresh` (`onDone`), so the change shows at once.

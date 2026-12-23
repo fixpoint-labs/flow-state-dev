@@ -11,8 +11,7 @@
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { createElement, type ComponentType } from "react";
-import { FlowProvider, ItemRenderer } from "@flow-state-dev/react";
-import { useClient } from "@flow-state-dev/react/internal";
+import { FlowProvider, ItemRenderer, useClient } from "@flow-state-dev/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ListedUiFill } from "../src/ui/contract";
 
@@ -38,7 +37,7 @@ vi.mock("@flow-state-dev/react", async (original) => {
   };
 });
 
-const { UiSlot, UiRenderers, UiFill, useUiSlot } = await import("../src/react/index");
+const { UiSlot, UiRenderers, RendererPropsProvider, UiFill, useUiSlot } = await import("../src/react/index");
 
 const fillAt = (slot: string, key: string, extra: Partial<ListedUiFill> = {}): ListedUiFill => ({ slot, key, url: `/f/${key}.js?v=1`, ...extra }) as ListedUiFill;
 
@@ -221,6 +220,33 @@ describe("UiRenderers", () => {
     // The app's own renderer keeps the last word.
     expect(screen.getByText("app's table")).toBeTruthy();
     expect(screen.queryByText("fill's table")).toBeNull();
+  });
+
+  it("draws a renderer fill with what the page hands renderers, under the item's own props, and not the app's own renderer", async () => {
+    listed = { "item-renderers.renderers": [fillAt("item-renderers.renderers", "data:chart", { url: "/f/data:chart.js?v=4" })] };
+    const opened: string[] = [];
+    const own: unknown[] = [];
+    const Table = (props: object) => {
+      own.push(Object.keys(props));
+      return null;
+    };
+    render(
+      createElement(
+        UiRenderers,
+        { renderers: { data: { table: Table } } as never },
+        // Below the registry, as the page knows what opens only inside itself.
+        createElement(
+          RendererPropsProvider,
+          { value: { open: (key: string) => void opened.push(key), item: "the page's" } },
+          createElement(ItemRenderer, { item: dataItem as never }),
+          createElement(ItemRenderer, { item: { ...dataItem, id: "d2", dataType: "table" } as never }),
+        ),
+      ),
+    );
+    await resolveFill("/f/data:chart.js?v=4", ({ item, open }: { item: { data: { n: number } }; open: (key: string) => void }) => createElement("button", { onClick: () => open(`chart/${item.data.n}`) }, "open"));
+    act(() => screen.getByText("open").click());
+    expect(opened).toEqual(["chart/7"]);
+    expect(own[0]).not.toContain("open");
   });
 
   it("shares the outer provider's client with everything under it, so the page holds one connection", () => {
