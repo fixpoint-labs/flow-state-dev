@@ -1,0 +1,267 @@
+/** What the screens read and change: the user's own numbers from Teammates and the plugin's record, or the sample, which only the page has. Both have one shape. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { viewRef } from "@flow-state-dev/client";
+import { LISTED } from "./listed";
+import { apply, begin, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
+import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
+import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
+
+export type Period = "month" | "week";
+export interface Teammate {
+  readonly id: string;
+  readonly name: string;
+  readonly color: string;
+  /** The model it was given, or `null` while it runs on the team's. */
+  readonly model: string | null;
+  readonly suggestions: readonly string[];
+}
+export interface Task {
+  readonly id: string;
+  readonly ownerSessionId: string;
+  readonly title: string;
+  readonly goal: string | null;
+  readonly status: string;
+  readonly assignee: string | null;
+  readonly spend: TaskSpend | null;
+  readonly updatedAt: number | null;
+  readonly completedAt: number | null;
+}
+/** What a try is asked with. */
+export interface Asked {
+  readonly worker: string;
+  readonly name: string;
+  readonly job: string;
+  readonly from: string;
+  readonly to: string;
+}
+/** Each change resolves with nothing when it was made, or with why not in words. */
+type Done = Promise<string | undefined>;
+export interface Books {
+  readonly sample: boolean;
+  readonly shown: Shown;
+  readonly prices: Prices;
+  readonly list: PriceList;
+  readonly usage: Readonly<Record<Period, readonly Usage[]>>;
+  readonly tasks: readonly Task[];
+  readonly teamOf: (worker: string) => Teammate;
+  /** What `worker`'s replies run on now. */
+  readonly modelOf: (worker: string) => string;
+  /** The model a teammate runs on when it has none of its own. */
+  readonly teamModel: string;
+  readonly available: readonly string[];
+  readonly edit: (edit: Edit) => Done;
+  /** Put a job to both models. Resolves once both answered. */
+  readonly start: (asked: Asked) => { readonly id: string; readonly done: Done };
+  readonly move: (worker: string, to: string) => Done;
+  readonly moveBack: (worker: string) => Done;
+  readonly refreshPrices: () => Done;
+}
+
+const DAY = 86_400_000;
+/** When `period` began: UTC days, as Teammates counts them. */
+export const startOf = (period: Period, at: number): number => {
+  const today = Math.floor(at / DAY) * DAY;
+  return period === "month" ? today - (daysThisMonth(at) - 1) * DAY : today - 6 * DAY;
+};
+
+/** A teammate the roster doesn't know any more, by what is left of its id. */
+const formerly = (id: string): Teammate => {
+  const words = id.slice(id.lastIndexOf(".") + 1).replace(/[-_]/g, " ");
+  return { id, name: words.charAt(0).toUpperCase() + words.slice(1), color: "slate", model: null, suggestions: [] };
+};
+const teamFrom = (team: readonly Teammate[]) => {
+  const byId = new Map(team.map((one) => [one.id, one]));
+  return (worker: string) => byId.get(worker) ?? formerly(worker);
+};
+
+const ROSTER = "workforce-roster";
+type Listed = { id: string; name: string | null; settings: { color?: unknown; model?: unknown; suggestions?: unknown } };
+type Context = { model: string; models: readonly { id: string; available: boolean }[] };
+const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
+
+/** This month's and this week's usage, tries included, as the sidebar row and the sheet both read it. */
+export function useUsage(shown: Shown | undefined) {
+  const at = Date.now();
+  const days = daysThisMonth(at);
+  const month = useLive<{ workers: Usage[] }>(ROSTER, "workerUsage", { days }, 5_000);
+  const week = useLive<{ workers: Usage[] }>(ROSTER, "workerUsage", { days: 7 }, 5_000);
+  const today = Math.floor(at / DAY);
+  const usage = useMemo(() => {
+    if (month.value === undefined || week.value === undefined || shown === undefined) return undefined;
+    const withTries = (workers: readonly Usage[], over: number) => {
+      const tries = triesUsage(shown.spent, over, today * DAY);
+      return tries === null ? workers : [...workers, tries];
+    };
+    return { month: withTries(month.value.workers, days), week: withTries(week.value.workers, 7) };
+  }, [month.value, week.value, shown, days, today]);
+  return { usage, failed: month.failed ?? week.failed, refresh: () => (month.refresh(), week.refresh()) };
+}
+
+/** The plugin's own record and the prices in use. */
+export function useRecord() {
+  const show = useLive<Shown>("budget-keeper", "show");
+  const fetched = useLive<{ list: PriceList | null }>("budget-keeper", "prices", {}, 30_000);
+  const [answered, setAnswered] = useState<Shown>();
+  // The newer of the last read and the last answer: a read that started before a change can land after it.
+  const shown = answered !== undefined && (show.value === undefined || answered.version > show.value.version) ? answered : show.value;
+  const list = fetched.value?.list ?? LISTED;
+  const own = shown?.own ?? EMPTY.own;
+  const prices = useMemo(() => pricesOf(own, list), [own, list]);
+  return { shown, setAnswered, list, prices, failed: show.failed, refresh: () => (show.refresh(), fetched.refresh()) };
+}
+
+/** The user's own numbers. `books` is undefined until everything it needs was read once. */
+export function useBooks(): { readonly books: Books | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
+  const client = usePageClient();
+  const run = useRun("budget-keeper");
+  const runRoster = useRun(ROSTER);
+  const record = useRecord();
+  const { shown, setAnswered, list, prices } = record;
+  const used = useUsage(shown);
+  const roster = useLive<Listed[]>(ROSTER, "roster", {}, 5_000);
+  const context = useLive<Context>("lab-context", "context", {}, 30_000);
+  const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, 5_000);
+  const refresh = () => [record, used, roster, context, inbox].forEach((one) => one.refresh());
+  const failed = record.failed ?? used.failed ?? roster.failed ?? context.failed ?? inbox.failed;
+
+  const says = useCallback(
+    async (action: string, input: Record<string, unknown>): Done => {
+      try {
+        const done = await run<{ shown: Shown; refused?: string }>(action, input);
+        setAnswered(done.shown);
+        return done.refused;
+      } catch (error) {
+        // It may have been kept and only the answer lost, so the next read decides.
+        record.refresh();
+        return `Teammates didn't confirm that. ${errorText(error)}`;
+      }
+    },
+    [run, setAnswered, record.refresh],
+  );
+
+  const { usage } = used;
+  const books = useMemo((): Books | undefined => {
+    if (shown === undefined || usage === undefined || roster.value === undefined || context.value === undefined || inbox.value === undefined) return undefined;
+    const team = roster.value.map(({ id, name, settings }): Teammate => ({
+      id,
+      name: name ?? formerly(id).name,
+      color: text(settings.color) ?? "slate",
+      model: text(settings.model),
+      suggestions: Array.isArray(settings.suggestions) ? settings.suggestions.filter((one) => typeof one === "string") : [],
+    }));
+    const teamOf = teamFrom(team);
+    const teamModel = context.value.model;
+    const modelOf = (worker: string) => teamOf(worker).model ?? teamModel;
+    const setModel = async (worker: string, model: string, then: Edit): Done => {
+      try {
+        await runRoster("edit", { id: worker, settingsPatch: { model } });
+      } catch (error) {
+        return `${teamOf(worker).name} is still on the model it had. ${errorText(error)}`;
+      } finally {
+        roster.refresh();
+      }
+      return says("edit", { edit: then });
+    };
+    return {
+      sample: false,
+      shown,
+      prices,
+      list,
+      usage,
+      tasks: inbox.value.tasks,
+      teamOf,
+      modelOf,
+      teamModel,
+      available: context.value.models.filter((one) => one.available).map((one) => one.id),
+      edit: (edit) => says("edit", { edit }),
+      start: (asked) => {
+        const id = newId("try");
+        const ask = async (): Done => {
+          let instructions: string;
+          try {
+            const { value } = await client.view(viewRef(ROSTER, "workerInstructions"), { id: asked.worker } as never);
+            const { instructions: core, additionalInstructions: more } = value as { instructions: string | null; additionalInstructions: string | null };
+            instructions = [core, more].filter(Boolean).join("\n\n");
+          } catch (error) {
+            return `The try didn't start. ${errorText(error)}`;
+          }
+          return says("try", { ...asked, id, instructions });
+        };
+        return { id, done: ask() };
+      },
+      move: (worker, to) => setModel(worker, to, { do: "switched", change: { worker, from: modelOf(worker), to } }),
+      moveBack: async (worker) => {
+        const made = shown.switches.find((one) => one.worker === worker);
+        return made === undefined ? undefined : setModel(worker, made.from, { do: "unswitched", worker });
+      },
+      refreshPrices: async () => {
+        try {
+          await run("refresh");
+          record.refresh();
+          return undefined;
+        } catch (error) {
+          return `The prices are the ones you had. ${errorText(error)}`;
+        }
+      },
+    };
+  }, [shown, usage, roster.value, context.value, inbox.value, prices, list, says, run, runRoster, client]);
+  return { books, failed, refresh };
+}
+
+/** The sample's numbers. Changes stay in this page. */
+export function useSampleBooks(): Books {
+  const [kept, setKept] = useState<Kept>(SAMPLE_KEPT);
+  const [models, setModels] = useState<Readonly<Record<string, string>>>({});
+  const latest = useRef(kept);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
+  return useMemo(() => {
+    const change = (make: (now: Kept) => Kept): string | undefined => {
+      try {
+        setKept((latest.current = make(latest.current)));
+        return undefined;
+      } catch (error) {
+        if (error instanceof Refused) return error.message;
+        throw error;
+      }
+    };
+    const teamOf = teamFrom(SAMPLE_TEAM.map((one) => (models[one.id] === undefined ? one : { ...one, model: models[one.id]! })));
+    const modelOf = (worker: string) => teamOf(worker).model ?? SAMPLE_MODELS[0];
+    const setModel = async (worker: string, model: string, then: Edit) => {
+      setModels((now) => ({ ...now, [worker]: model }));
+      return change((now) => apply(now, then));
+    };
+    return {
+      sample: true,
+      shown: shownOf(kept),
+      prices: pricesOf(kept.own, LISTED),
+      list: LISTED,
+      usage: SAMPLE_USAGE,
+      tasks: SAMPLE_TASKS,
+      teamOf,
+      modelOf,
+      teamModel: SAMPLE_MODELS[0],
+      available: SAMPLE_MODELS,
+      edit: async (edit: Edit) => change((now) => apply(now, edit)),
+      start: (asked: Asked) => {
+        const id = newId("try");
+        const refused = change((now) => begin(now, { ...asked, id, first: "to", at: Date.now() }));
+        if (refused === undefined) timers.current.push(setTimeout(() => change((now) => finish(now, id, { answers: SAMPLE_ANSWERS, used: SAMPLE_USED, why: null }, Date.now())), 900));
+        return { id, done: Promise.resolve(refused) };
+      },
+      move: (worker: string, to: string) => setModel(worker, to, { do: "switched", change: { worker, from: modelOf(worker), to } }),
+      moveBack: async (worker: string) => {
+        const made = kept.switches.find((one) => one.worker === worker);
+        return made === undefined ? undefined : setModel(worker, made.from, { do: "unswitched", worker });
+      },
+      refreshPrices: async () => "The sample uses the prices that came with Budget Keeper.",
+    };
+  }, [kept, models]);
+}
+
+/** `value`, kept in this browser under `key`. */
+export function useKept(key: string, first: string): [string, (value: string) => void] {
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
+  useEffect(() => localStorage.setItem(key, value), [key, value]);
+  return [value, setValue];
+}

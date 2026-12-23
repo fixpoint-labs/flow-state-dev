@@ -1,0 +1,443 @@
+/**
+ * What Budget Keeper's numbers mean, as pure functions the screens and the server share: what a
+ * teammate's recorded tokens cost, who costs the most, which cheaper model to try, and what a
+ * blind try showed. No imports, so one copy decides everywhere.
+ */
+
+/** Tokens read and written. */
+export interface Tokens {
+  readonly input: number;
+  readonly output: number;
+}
+/** What one model or coding tool used for a teammate, as Teammates records it. `costUsd` only where a coding tool reported a charge. */
+export interface Source {
+  readonly source: string;
+  readonly kind: "model" | "harness";
+  readonly billing: "api-key" | "subscription" | null;
+  readonly costUsd: number | null;
+  readonly runs: number;
+  readonly unreported: number;
+  readonly inputTokens: number;
+  readonly outputTokens: number;
+}
+/** One teammate's recorded usage over a period. */
+export interface Usage {
+  readonly worker: string;
+  readonly gone: boolean;
+  readonly bySource: readonly Source[];
+}
+
+/** US dollars for a million tokens: read, written. */
+export type Price = readonly [read: number, written: number];
+/** Prices by model id, and the day they were read. */
+export interface PriceList {
+  readonly on: string;
+  readonly prices: Readonly<Record<string, Price>>;
+}
+
+export type Choice = "first" | "second" | "same";
+type Side = "from" | "to";
+/** One job put to two models. `first` says whose answer is shown first. */
+export interface Try {
+  readonly id: string;
+  readonly worker: string;
+  readonly name: string;
+  readonly job: string;
+  readonly from: string;
+  readonly to: string;
+  readonly first: Side;
+  readonly at: number;
+  readonly answers: Readonly<Record<Side, string>> | null;
+  readonly used: Readonly<Record<Side, Tokens | null>>;
+  readonly failed: string | null;
+  readonly pick: Choice | null;
+}
+/** A try as the page gets it: until there is a pick, nothing that tells which model wrote which answer. */
+export interface ShownTry extends Omit<Try, "first" | "answers" | "used"> {
+  readonly first: Side | null;
+  readonly answers: readonly [string, string] | null;
+  readonly used: Try["used"] | null;
+}
+/** A teammate moved to another model from here. */
+export interface Switch {
+  readonly worker: string;
+  readonly from: string;
+  readonly to: string;
+}
+/** Everything the plugin stores for one user. */
+export interface Kept {
+  readonly budget: number | null;
+  /** Prices the user typed. */
+  readonly own: Readonly<Record<string, Price>>;
+  readonly tries: readonly Try[];
+  /** What the tries themselves used. Teammates counts only teammates' work. */
+  readonly spent: readonly (Tokens & { readonly day: string; readonly model: string })[];
+  readonly switches: readonly Switch[];
+  readonly version: number;
+}
+export interface Shown extends Omit<Kept, "tries"> {
+  readonly tries: readonly ShownTry[];
+}
+
+export const EMPTY: Kept = { budget: null, own: {}, tries: [], spent: [], switches: [], version: 0 };
+export const MOST_TRIES = 20;
+export const LONGEST = { job: 4_000, answer: 12_000, instructions: 40_000 } as const;
+/** A try still unanswered after this long was lost, by a restart say. */
+export const LOST_AFTER = 5 * 60_000;
+const KEPT_DAYS = 90;
+
+/** A change that isn't made, with the reason in the user's words. */
+export class Refused extends Error {}
+
+/** The UTC day `at` falls on, as Teammates counts days. */
+export const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
+/** Days so far in this UTC month, today included. */
+export const daysThisMonth = (at: number): number => new Date(at).getUTCDate();
+
+// ---- Prices
+
+/** One spelling for the ways a model id is written: route, dots and dates aside. */
+export const plainId = (model: string): string =>
+  model
+    .toLowerCase()
+    .replace(/^[a-z-]+:(?=.*\/)/, "")
+    .replace(/\./g, "-")
+    .replace(/-20\d{6}$/, "");
+export const sameModel = (a: string, b: string): boolean => plainId(a) === plainId(b);
+
+/** A model's name for a person: `openai/gpt-6-luna` is "GPT 6 Luna". */
+export function modelName(model: string): string {
+  const words = model.slice(model.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
+  const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
+  return named
+    .map((word) => (/^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)))
+    .join(" ")
+    .replace(/(\d) (\d)/g, "$1.$2");
+}
+
+/** What each model costs: the user's own price first, then the list. */
+export type Prices = (model: string) => { readonly price: Price; readonly own: boolean } | null;
+export function pricesOf(own: Kept["own"], list: PriceList): Prices {
+  const index = (prices: Readonly<Record<string, Price>>) => new Map(Object.entries(prices).map(([id, price]) => [plainId(id), price]));
+  const [mine, listed] = [index(own), index(list.prices)];
+  return (model) => {
+    const id = plainId(model);
+    const typed = mine.get(id);
+    if (typed !== undefined) return { price: typed, own: true };
+    const price = listed.get(id);
+    return price === undefined ? null : { price, own: false };
+  };
+}
+
+export const costAt = ([read, written]: Price, { input, output }: Tokens): number => (input * read + output * written) / 1_000_000;
+
+// ---- Who costs what
+
+export interface SourceCost extends Tokens {
+  readonly id: string;
+  readonly kind: "model" | "harness";
+  readonly billing: Source["billing"];
+  /** `null` when nothing says what it cost. */
+  readonly usd: number | null;
+  /** A coding tool that never said how many tokens it used. */
+  readonly silent: boolean;
+}
+export interface Cost extends Tokens {
+  readonly worker: string;
+  readonly gone: boolean;
+  readonly usd: number | null;
+  readonly sources: readonly SourceCost[];
+  /** Its part of the whole, 0 to 1: of the money when any is known, else of the tokens. `null` when it has no price and others do. */
+  readonly share: number | null;
+}
+export interface Spend {
+  readonly costs: readonly Cost[];
+  /** `null` when no source has a price. */
+  readonly usd: number | null;
+  readonly tokens: number;
+  /** What has no price, by id: it is in no total. */
+  readonly unpriced: readonly string[];
+}
+
+const sumOf = (numbers: readonly (number | null)[]): number | null => {
+  const known = numbers.filter((one) => one !== null);
+  return known.length === 0 ? null : known.reduce((sum, one) => sum + one, 0);
+};
+/** What tokens a teammate or a whole team used. */
+export const tokensOf = ({ input, output }: Tokens): number => input + output;
+
+export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
+  const bare = usage.map((one) => {
+    const sources = one.bySource.map((source): SourceCost => {
+      const tokens = { input: source.inputTokens, output: source.outputTokens };
+      const priced = source.kind === "model" ? prices(source.source) : null;
+      return {
+        ...tokens,
+        id: source.source,
+        kind: source.kind,
+        billing: source.billing,
+        usd: source.costUsd ?? (priced === null ? null : costAt(priced.price, tokens)),
+        silent: source.runs > 0 && source.unreported === source.runs,
+      };
+    });
+    return {
+      worker: one.worker,
+      gone: one.gone,
+      input: sources.reduce((sum, source) => sum + source.input, 0),
+      output: sources.reduce((sum, source) => sum + source.output, 0),
+      usd: sumOf(sources.map((source) => source.usd)),
+      sources: [...sources].sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || tokensOf(b) - tokensOf(a)),
+    };
+  });
+  const usd = sumOf(bare.map((one) => one.usd));
+  const tokens = bare.reduce((sum, one) => sum + tokensOf(one), 0);
+  const part = (one: (typeof bare)[number]): number | null => (usd !== null && usd > 0 ? (one.usd === null ? null : one.usd / usd) : tokens === 0 ? null : tokensOf(one) / tokens);
+  return {
+    costs: bare.map((one) => ({ ...one, share: part(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a)),
+    usd,
+    tokens,
+    unpriced: [...new Set(bare.flatMap((one) => one.sources.filter((source) => source.usd === null).map((source) => source.id)))],
+  };
+}
+
+/** What the tries used since `days` UTC days ago, today included, as usage of their own. */
+export function triesUsage(spent: Kept["spent"], days: number, at: number): Usage | null {
+  const first = dayOf(at - (days - 1) * 86_400_000);
+  const bySource = new Map<string, Source>();
+  for (const one of spent) {
+    if (one.day < first) continue;
+    const was = bySource.get(one.model);
+    bySource.set(one.model, {
+      source: one.model,
+      kind: "model",
+      billing: null,
+      costUsd: null,
+      runs: 0,
+      unreported: 0,
+      inputTokens: (was?.inputTokens ?? 0) + one.input,
+      outputTokens: (was?.outputTokens ?? 0) + one.output,
+    });
+  }
+  return bySource.size === 0 ? null : { worker: TRIES, gone: false, bySource: [...bySource.values()] };
+}
+/** The id the tries' own cost is listed under. */
+export const TRIES = "budget-keeper/tries";
+
+/** "64%", never "0%" for something or "100%" for less than all. */
+export function percent(share: number): string {
+  const whole = Math.round(share * 100);
+  if (whole === 0 && share > 0) return "under 1%";
+  if (whole === 100 && share < 1) return "over 99%";
+  return `${whole}%`;
+}
+/** Dollars for a person: "$15", "$3.40", "0.4¢". */
+export function money(usd: number): string {
+  if (usd === 0) return "$0";
+  if (usd < 0.0001) return "under 0.01¢";
+  if (usd < 0.01) return `${Number((usd * 100).toPrecision(usd < 0.001 ? 1 : 2))}¢`;
+  return usd >= 1_000 ? `$${Math.round(usd).toLocaleString("en-US")}` : `$${usd.toFixed(Number.isInteger(usd) ? 0 : 2)}`;
+}
+/** What one job cost each model, for a person to compare: by the thousand when one of them is too little to read. */
+export function jobPrices(costs: readonly (number | null)[]): readonly string[] {
+  const small = costs.some((cost) => cost !== null && cost < 0.01);
+  return costs.map((cost) => (cost === null ? "cost not known" : small ? `${money(cost * 1_000)} for 1,000 like it` : money(cost)));
+}
+export function tokenCount(tokens: number): string {
+  const short = (n: number) => n.toFixed(1).replace(/\.0$/, "");
+  if (tokens >= 999_950) return `${short(tokens / 1_000_000)}M`;
+  if (tokens >= 1_000) return `${short(tokens / 1_000)}K`;
+  return String(tokens);
+}
+
+/** The one line the screen opens with. */
+export function headline(spend: Spend, nameOf: (worker: string) => string): string {
+  const [top, second] = spend.costs;
+  if (top === undefined || top.share === null) return "Nothing spent yet";
+  const what = spend.usd === null || spend.usd === 0 ? "tokens" : spend.unpriced.length > 0 ? "priced spend" : "spend";
+  if (second === undefined || top.share === 1) return `${nameOf(top.worker)} is all of your ${what}`;
+  if (second.share !== null && Math.round(second.share * 100) === Math.round(top.share * 100)) return `${nameOf(top.worker)} and ${nameOf(second.worker)} cost the most, ${percent(top.share)} each`;
+  return what === "tokens" ? `${nameOf(top.worker)} uses ${percent(top.share)} of your tokens` : `${nameOf(top.worker)} costs ${percent(top.share)} of your ${what}`;
+}
+
+// ---- Tasks
+
+export interface TaskSpend {
+  readonly harness: string | null;
+  readonly model: string | null;
+  readonly inputTokens: number | null;
+  readonly outputTokens: number | null;
+  readonly costUsd?: number | null;
+}
+/**
+ * What a task cost. A task records its tokens in one sum and only the model it called last, and a
+ * teammate's memory may run on another. So with `models` that could have run it: "about" when they
+ * all cost the same, "up to" at the dearest when they don't. A coding tool's own charge is as reported.
+ */
+export function taskCost(spend: TaskSpend, models: readonly string[], prices: Prices): { readonly usd: number; readonly how: "about" | "up to" | "reported" } | null {
+  if (spend.harness !== null) return spend.costUsd == null ? null : { usd: spend.costUsd, how: "reported" };
+  if (spend.model === null || spend.inputTokens === null) return null;
+  const tokens = { input: spend.inputTokens, output: spend.outputTokens ?? 0 };
+  const costs = [...new Set([spend.model, ...models].map(plainId))].map((model) => prices(model)?.price).map((price) => (price === undefined ? null : costAt(price, tokens)));
+  if (costs.some((cost) => cost === null)) return null;
+  const most = Math.max(...(costs as number[]));
+  return { usd: most, how: costs.every((cost) => cost === most) ? "about" : "up to" };
+}
+
+// ---- A cheaper model
+
+/** What the user's picks say about moving `worker` from one model to another. */
+export interface Verdict {
+  readonly judged: number;
+  /** Tries where the user picked the cheaper answer, or couldn't tell. */
+  readonly held: number;
+}
+export function verdictOf(tries: readonly ShownTry[], worker: string, from: string, to: string): Verdict {
+  const judged = tries.filter((one) => one.worker === worker && one.pick !== null && sameModel(one.from, from) && sameModel(one.to, to));
+  return { judged: judged.length, held: judged.filter((one) => pickedSide(one) !== "from").length };
+}
+/** Whose answer the user picked, or "same". Only for a try with a pick. */
+export const pickedSide = ({ pick, first }: Judged): Side | "same" => (pick === "same" ? "same" : (pick === "first") === (first === "from") ? "from" : "to");
+type Judged = { readonly pick: Choice | null; readonly first: Side | null };
+/** Whether the user's picks argue against the move: worse more often than not. */
+export const heldBack = ({ judged, held }: Verdict): boolean => judged > 0 && held * 2 < judged;
+
+export interface Cheaper {
+  readonly model: string;
+  /** The part of the cost that goes away, 0 to 1. */
+  readonly saves: number;
+  readonly usd: number;
+  readonly verdict: Verdict;
+}
+/** A cheaper model must save this much to be worth a try. */
+export const WORTH = 0.3;
+/**
+ * The models of `available` that would do this teammate's recorded work on `model` for less,
+ * cheapest first, with those the user's picks spoke against last. Only `model`'s own tokens count:
+ * a coding tool's work, or another model's, doesn't move.
+ */
+export function cheaperFor(cost: Pick<Cost, "worker" | "sources">, model: string, available: readonly string[], prices: Prices, tries: readonly ShownTry[]): readonly Cheaper[] {
+  const now = prices(model)?.price;
+  const work = cost.sources.find((source) => source.kind === "model" && sameModel(source.id, model));
+  if (now === undefined || work === undefined) return [];
+  const costs = costAt(now, work);
+  if (costs === 0) return [];
+  return available
+    .flatMap((other): Cheaper[] => {
+      const price = prices(other)?.price;
+      if (price === undefined || sameModel(other, model)) return [];
+      const saves = 1 - costAt(price, work) / costs;
+      return saves < WORTH ? [] : [{ model: other, saves, usd: costs - costAt(price, work), verdict: verdictOf(tries, cost.worker, model, other) }];
+    })
+    .sort((a, b) => Number(heldBack(a.verdict)) - Number(heldBack(b.verdict)) || b.saves - a.saves);
+}
+
+export type TryState = "running" | "failed" | "ready" | "judged";
+export function stateOf(one: Pick<Try, "failed" | "pick" | "at"> & { readonly answers: unknown }, at: number): TryState {
+  if (one.failed !== null) return "failed";
+  if (one.answers !== null) return one.pick === null ? "ready" : "judged";
+  return at - one.at > LOST_AFTER ? "failed" : "running";
+}
+
+// ---- What may change
+
+export type Edit =
+  | { readonly do: "budget"; readonly usd: number | null }
+  | { readonly do: "price"; readonly model: string; readonly price: Price | null }
+  | { readonly do: "pick"; readonly id: string; readonly pick: Choice }
+  | { readonly do: "drop"; readonly id: string }
+  | { readonly do: "switched"; readonly change: Switch }
+  | { readonly do: "unswitched"; readonly worker: string };
+
+const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+export function apply(now: Kept, edit: Edit): Kept {
+  const next = change(now, edit);
+  return { ...next, version: now.version + 1 };
+}
+function change(now: Kept, edit: Edit): Kept {
+  switch (edit.do) {
+    case "budget":
+      if (edit.usd !== null && !(edit.usd > 0 && edit.usd <= 1_000_000)) throw new Refused("A budget is an amount above $0.");
+      return { ...now, budget: edit.usd };
+    case "price": {
+      const id = plainId(edit.model);
+      const { [id]: _was, ...others } = now.own;
+      if (edit.price === null) return { ...now, own: others };
+      if (edit.price.some((one) => !(one >= 0 && one <= 10_000))) throw new Refused("A price is $0 or more for a million tokens.");
+      return { ...now, own: { ...others, [id]: edit.price } };
+    }
+    case "pick": {
+      const found = now.tries.find((one) => one.id === edit.id);
+      if (found === undefined) throw new Refused("That try is gone. Start another.");
+      if (found.answers === null) throw new Refused("Both answers aren't in yet.");
+      // The first pick was the blind one. Another window's later one doesn't count.
+      if (found.pick !== null) return now;
+      return { ...now, tries: now.tries.map((one) => (one === found ? { ...one, pick: edit.pick } : one)) };
+    }
+    case "drop":
+      if (now.tries.some((one) => one.id === edit.id && one.answers === null && one.failed === null)) throw new Refused("That try is still running.");
+      return { ...now, tries: now.tries.filter((one) => one.id !== edit.id) };
+    case "switched": {
+      const was = now.switches.find((one) => one.worker === edit.change.worker);
+      // Moved twice: "back" is still where it started.
+      const from = was !== undefined && sameModel(was.to, edit.change.from) ? was.from : edit.change.from;
+      const others = now.switches.filter((one) => one !== was);
+      return { ...now, switches: sameModel(from, edit.change.to) ? others : [...others, { ...edit.change, from }].slice(-100) };
+    }
+    case "unswitched":
+      return { ...now, switches: now.switches.filter((one) => one.worker !== edit.worker) };
+  }
+}
+
+/** Put a new try on the record, unless another is still running. */
+export function begin(now: Kept, asked: Pick<Try, "id" | "worker" | "name" | "job" | "from" | "to" | "first" | "at">): Kept {
+  const job = asked.job.trim();
+  if (job === "") throw new Refused("Say what the job is first.");
+  if (job.length > LONGEST.job) throw new Refused(`That job is too long. Keep it under ${LONGEST.job.toLocaleString("en-US")} characters.`);
+  if (sameModel(asked.from, asked.to)) throw new Refused("Pick two different models.");
+  if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another try is still running. Wait for it to finish.");
+  const started: Try = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, failed: null, pick: null };
+  // The oldest go first, but never one whose answers still wait for a pick.
+  const tries = [...now.tries, started];
+  while (tries.length > MOST_TRIES) tries.splice(Math.max(0, tries.findIndex((one) => stateOf(one, asked.at) !== "ready")), 1);
+  return { ...now, tries, version: now.version + 1 };
+}
+
+/** What came of a try: both answers, or why not. What it used counts either way. */
+export function finish(now: Kept, id: string, came: { readonly answers: Record<Side, string | null>; readonly used: Try["used"]; readonly why: string | null }, at: number): Kept {
+  const found = now.tries.find((one) => one.id === id);
+  const spent = [...now.spent.filter((one) => one.day >= dayOf(at - KEPT_DAYS * 86_400_000))];
+  if (found !== undefined) {
+    for (const side of ["from", "to"] as const) {
+      const used = came.used[side];
+      if (used === null) continue;
+      const day = dayOf(at);
+      const model = found[side];
+      const was = spent.findIndex((one) => one.day === day && one.model === model);
+      if (was < 0) spent.push({ day, model, ...used });
+      else spent[was] = { day, model, input: spent[was]!.input + used.input, output: spent[was]!.output + used.output };
+    }
+  }
+  const silent = (["from", "to"] as const).filter((side) => (came.answers[side] ?? "").trim() === "");
+  const failed = silent.length === 0 ? null : `${silent.map((side) => modelName(found?.[side] ?? "")).join(" and ")} didn't answer.${came.why === null ? "" : ` ${oneLine(came.why).slice(0, 200)}`}`;
+  const cut = (text: string) => (text.length <= LONGEST.answer ? text : `${text.slice(0, LONGEST.answer)}\n\n(The rest was too long to keep.)`);
+  return {
+    ...now,
+    spent,
+    version: now.version + 1,
+    tries: now.tries.map((one) => (one !== found ? one : { ...one, used: came.used, failed, answers: failed === null ? { from: cut(came.answers.from!), to: cut(came.answers.to!) } : null })),
+  };
+}
+
+/** The record as the page may see it: which model wrote which answer only once there is a pick. */
+export function shown(now: Kept): Shown {
+  return {
+    ...now,
+    tries: now.tries.map((one) => ({
+      ...one,
+      first: one.pick === null ? null : one.first,
+      used: one.pick === null ? null : one.used,
+      answers: one.answers === null ? null : one.first === "from" ? [one.answers.from, one.answers.to] : [one.answers.to, one.answers.from],
+    })),
+  };
+}

@@ -1,0 +1,32 @@
+# Budget Keeper
+
+See what each teammate costs, find a cheaper model, and try it blind before you switch.
+
+![Writer costs 65% of your spend, with a cheaper model to try](screenshot.png)
+
+## Try it in two minutes
+
+1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.0.0.fsd-plugin`, approve it and restart.
+3. Press **Budget Keeper** in the sidebar. If your team has worked before, you see your own numbers. If not, a sample is open.
+4. Press **Try it blind**, then **Get both answers**. Pick the better one, or **I can't tell**. Then you see which was which and what each cost.
+
+To try cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
+
+## Where the numbers come from
+
+- **Tokens** are what Teammates recorded for each teammate, model and day, from before you added this too. Days are counted in UTC.
+- **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read.
+- **What has no price** is shown in tokens and left out of the total, and the screen says so. A coding tool's cost counts only when the tool reported one.
+- **A task's cost** reads "up to" when more than one model may have worked on it, since a task records one sum.
+- **"Held up in 2 of 3 blind tries"** counts the times you picked the cheaper model or couldn't tell. It is your judgement on those jobs, not a test of quality.
+
+A blind try sends one job to both models with the teammate's instructions, but without its tools or files. Both calls cost money, and are added to your total on a line of their own.
+
+**Switch** changes the teammate's model, as editing the teammate does. **Switch back** gives it the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
+
+The budget is a line to watch. It doesn't stop anyone.
+
+## Remove it
+
+**Settings**, **Plugins**, **Remove**. Teammates you switched keep the model they have, so switch them back first if you want that. Its records stay in the app's own store and nothing shows them.

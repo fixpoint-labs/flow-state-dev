@@ -1,0 +1,269 @@
+/**
+ * The `budget-keeper` example plugin in the real Teammates host: what is packed, what its numbers
+ * mean, and the blind try from the job to the switch. Its screens: `example-budget-keeper-ui.test.tsx`.
+ */
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
+import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
+import {
+  apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
+  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictOf,
+} from "../../../plugins/budget-keeper/ui/rules";
+import { closePlugins, openPlugin, type OpenedPlugin, packExample } from "./example-plugin-host";
+
+const SLUG = "budget-keeper";
+const WRITER = "teammates.writer";
+const [DEAR, CHEAP, UNKNOWN] = ["openai/gpt-6-sol", "openai/gpt-6-luna", "lab/secret-1"];
+afterEach(closePlugins);
+
+const list = { on: "2026-12-23", prices: { [DEAR]: [2, 10], [CHEAP]: [0.1, 0.5], "x/mid": [1, 5], "x/almost": [1.9, 9.5] } } as const;
+const prices = pricesOf({}, list);
+const model = (source: string, inputTokens: number, outputTokens = 0): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens });
+const tool = (over: Partial<Source>): Source => ({ ...model("claude-code", 0), kind: "harness", ...over });
+const by = (worker: string, ...bySource: Source[]): Usage => ({ worker, gone: false, bySource });
+const name = (worker: string) => worker;
+
+describe("what the numbers mean", () => {
+  it("shares the spend by money, not by tokens, when prices are known", () => {
+    // Ed used ten times Ann's tokens, on a model twenty times cheaper.
+    const spend = spendOf([by("Ed", model(CHEAP, 10_000_000)), by("Ann", model(DEAR, 1_000_000, 100_000))], prices);
+    expect(spend.usd).toBeCloseTo(4);
+    expect(headline(spend, name)).toBe("Ann costs 75% of your spend");
+  });
+
+  it("never turns an unknown price into $0, and says the share leaves it out", () => {
+    const spend = spendOf([by("Ann", model(DEAR, 1_000_000)), by("Bo", model(UNKNOWN, 9_000_000)), by("Cy", tool({ billing: "subscription", inputTokens: 5 }))], prices);
+    expect(spend.usd).toBeCloseTo(2);
+    expect(spend.unpriced).toEqual([UNKNOWN, "claude-code"]);
+    expect(spend.costs.find((one) => one.worker === "Bo")).toMatchObject({ usd: null, share: null });
+    expect(headline(spend, name)).toBe("Ann is all of your priced spend");
+    // Nothing priced at all: tokens, and it says tokens.
+    const bare = spendOf([by("Ann", model(UNKNOWN, 300)), by("Bo", model(UNKNOWN, 100))], prices);
+    expect(bare.usd).toBeNull();
+    expect(headline(bare, name)).toBe("Ann uses 75% of your tokens");
+  });
+
+  it("uses a charge a coding tool reported as it is", () => {
+    const spend = spendOf([by("Coder", tool({ billing: "api-key", costUsd: 3, inputTokens: 1, outputTokens: 1 })), by("Ann", model(DEAR, 500_000))], prices);
+    expect(spend.costs[0]).toMatchObject({ worker: "Coder", usd: 3, share: 0.75 });
+  });
+
+  it("puts the user's own price before the list, and finds a model however its id is written", () => {
+    const own = pricesOf(apply(EMPTY, { do: "price", model: "Anthropic/claude-haiku-5.5", price: [7, 9] }).own, LISTED);
+    expect(own("anthropic/claude-haiku-5-5")).toEqual({ price: [7, 9], own: true });
+    expect(own("openrouter:anthropic/claude-opus-5-6-20261101")).toEqual({ price: LISTED.prices["anthropic/claude-opus-5.6"], own: false });
+    // A model the list doesn't have is unknown, not priced as its nearest relative.
+    expect(own("anthropic/claude-opus-5.6-mega")).toBeNull();
+  });
+
+  it("says what a task cost only as far as its record allows", () => {
+    const spend = { harness: null, model: CHEAP, inputTokens: 1_000_000, outputTokens: 0 };
+    expect(taskCost(spend, [CHEAP], prices)).toEqual({ usd: 0.1, how: "about" });
+    // The teammate runs on the dear one and its memory on the cheap one: the record has one sum for both.
+    expect(taskCost(spend, [DEAR, CHEAP], prices)).toEqual({ usd: 2, how: "up to" });
+    expect(taskCost(spend, [UNKNOWN], prices)).toBeNull();
+    expect(taskCost({ ...spend, harness: "codex", costUsd: null }, [CHEAP], prices)).toBeNull();
+    expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, [], prices)).toEqual({ usd: 0.4, how: "reported" });
+  });
+
+  it("offers only models worth it, on the work that would move, and puts one your picks spoke against last", () => {
+    const [cost] = spendOf([by("Ann", model(DEAR, 1_000_000), model("x/mid", 9_000_000))], prices).costs;
+    const all = ["x/almost", "x/mid", DEAR, CHEAP, UNKNOWN];
+    const offers = cheaperFor(cost!, DEAR, all, prices, []);
+    expect(offers.map((one) => one.model)).toEqual([CHEAP, "x/mid"]);
+    // Only the dear model's own $2 moves, not the $9 on the other.
+    expect(offers[0]!.usd).toBeCloseTo(1.9);
+    const lost = judged(["from"]);
+    expect(heldBack(verdictOf(shown(lost).tries, "Ann", DEAR, CHEAP))).toBe(true);
+    expect(cheaperFor(cost!, DEAR, all, prices, shown(lost).tries).map((one) => one.model)).toEqual(["x/mid", CHEAP]);
+  });
+
+  it("rounds without lying, and reads like a person wrote it", () => {
+    expect([percent(0.004), percent(0.9999), percent(1), percent(0.64)]).toEqual(["under 1%", "over 99%", "100%", "64%"]);
+    expect([money(15), money(3.4), money(0.0042), money(0.00001), money(0)]).toEqual(["$15", "$3.40", "0.42¢", "under 0.01¢", "$0"]);
+    expect(jobPrices([0.0026, 0.00006])).toEqual(["$2.60 for 1,000 like it", "$0.06 for 1,000 like it"]);
+    expect(jobPrices([0.2, null])).toEqual(["$0.20", "cost not known"]);
+    expect([modelName("openai/gpt-6-luna"), modelName("anthropic/claude-sonnet-5-6"), modelName("claude-haiku-5.5-20261001")]).toEqual(["GPT 6 Luna", "Sonnet 5.6", "Haiku 5.5"]);
+    expect(daysThisMonth(Date.UTC(2026, 11, 1, 0, 5))).toBe(1);
+  });
+
+  it("reads the public list's per-token prices as per-million, and leaves out what isn't a priced language model", () => {
+    const row = (id: string, type: string, input: string | null) => ({ id, type, pricing: { input, output: "0.00001" } });
+    const read = readPrices({ data: [row("a/b", "language", "0.000002"), row("a/b-batch", "language", "0.000001"), row("a/pic", "image", "0.1"), { id: "a/none", type: "language" }] }, Date.UTC(2026, 11, 24));
+    expect(read).toEqual({ on: "2026-12-24", prices: { "a/b": [2, 10] } });
+    expect(() => readPrices({ data: [] }, 0)).toThrow("empty");
+  });
+});
+
+const T0 = Date.UTC(2026, 11, 23, 12);
+const asked = (id: string, first: "from" | "to" = "to") => ({ id, worker: "Ann", name: "Ann", job: "Write it", from: DEAR, to: CHEAP, first, at: T0 });
+const came = { answers: { from: "Dear words", to: "Cheap words" }, used: { from: { input: 10, output: 5 }, to: { input: 10, output: 4 } }, why: null };
+/** A record with one judged try for each side picked. */
+function judged(sides: ("from" | "to" | "same")[]): Kept {
+  return sides.reduce<Kept>((now, side, at) => {
+    const id = `t${at}`;
+    const answered = finish(begin(now, asked(id)), id, came, T0);
+    return apply(answered, { do: "pick", id, pick: side === "same" ? "same" : side === "to" ? "first" : "second" });
+  }, EMPTY);
+}
+
+describe("a blind try", () => {
+  it("keeps which model wrote which until there is a pick, and the first pick stands", () => {
+    const ready = finish(begin(EMPTY, asked("t")), "t", came, T0);
+    const [before] = shown(ready).tries;
+    expect(before).toMatchObject({ answers: ["Cheap words", "Dear words"], first: null, used: null });
+    const picked = apply(ready, { do: "pick", id: "t", pick: "first" });
+    expect(pickedSide(shown(picked).tries[0]!)).toBe("to");
+    expect(apply(picked, { do: "pick", id: "t", pick: "second" }).tries[0]!.pick).toBe("first");
+    const other = apply(finish(begin(EMPTY, asked("t", "from")), "t", came, T0), { do: "pick", id: "t", pick: "first" });
+    expect(pickedSide(shown(other).tries[0]!)).toBe("from");
+  });
+
+  it("counts as held up when the cheaper one was picked or nobody could tell, and only for that move", () => {
+    const { tries } = shown(judged(["to", "same", "from"]));
+    expect(verdictOf(tries, "Ann", DEAR, CHEAP)).toEqual({ judged: 3, held: 2 });
+    expect(verdictOf(tries, "Bo", DEAR, CHEAP).judged).toBe(0);
+    expect(verdictOf(tries, "Ann", "x/mid", CHEAP).judged).toBe(0);
+  });
+
+  it("refuses a second while one runs, but not once that one was lost to a restart", () => {
+    const running = begin(EMPTY, asked("t"));
+    expect(() => begin(running, asked("u"))).toThrow(Refused);
+    expect(() => apply(running, { do: "pick", id: "t", pick: "same" })).toThrow("aren't in yet");
+    const later = T0 + LOST_AFTER + 1;
+    expect(stateOf(running.tries[0]!, later)).toBe("failed");
+    expect(begin(running, { ...asked("u"), at: later }).tries).toHaveLength(2);
+    expect(() => begin(EMPTY, { ...asked("t"), job: "  " })).toThrow("what the job is");
+  });
+
+  it("counts what a try used, a failed one too, by day", () => {
+    const failed = finish(begin(EMPTY, asked("t")), "t", { ...came, answers: { from: "Words", to: null }, used: { from: { input: 10, output: 5 }, to: null }, why: "No key." }, T0);
+    expect(failed.tries[0]).toMatchObject({ answers: null, failed: "GPT 6 Luna didn't answer. No key." });
+    const both = finish(begin(failed, asked("u")), "u", came, T0);
+    expect(both.spent).toEqual([{ day: "2026-12-23", model: DEAR, input: 20, output: 10 }, { day: "2026-12-23", model: CHEAP, input: 10, output: 4 }]);
+    expect(triesUsage(both.spent, 7, T0 + 6 * 86_400_000)!.bySource).toHaveLength(2);
+    expect(triesUsage(both.spent, 7, T0 + 7 * 86_400_000)).toBeNull();
+  });
+
+  it("drops the oldest past the limit, never one still waiting for a pick", () => {
+    let now = finish(begin(EMPTY, asked("waiting")), "waiting", came, T0);
+    for (let i = 0; i < MOST_TRIES + 3; i += 1) now = apply(finish(begin(now, asked(`t${i}`)), `t${i}`, came, T0), { do: "pick", id: `t${i}`, pick: "same" });
+    expect(now.tries).toHaveLength(MOST_TRIES);
+    expect(now.tries[0]!.id).toBe("waiting");
+  });
+
+  it("remembers where a teammate started over two moves, and forgets a move that came back", () => {
+    const once = apply(EMPTY, { do: "switched", change: { worker: "Ann", from: DEAR, to: "x/mid" } });
+    const twice = apply(once, { do: "switched", change: { worker: "Ann", from: "x/mid", to: CHEAP } });
+    expect(twice.switches).toEqual([{ worker: "Ann", from: DEAR, to: CHEAP }]);
+    expect(apply(twice, { do: "switched", change: { worker: "Ann", from: CHEAP, to: DEAR } }).switches).toEqual([]);
+  });
+});
+
+/** Models that answer by their id, and count tokens. `broken` throws. */
+export function models(broken: ReadonlySet<string> = new Set()) {
+  const calls: { model: string; text: string; tools: number }[] = [];
+  const resolver = ((id: string): GeneratorModel => {
+    const generate: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+      const text = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      calls.push({ model: id, text, tools: options.tools?.length ?? 0 });
+      if (broken.has(id)) throw new Error("That model is asleep.");
+      const blind = text.includes("no tools or files here");
+      return { text: blind ? `Written by ${id === DEAR ? "the first" : "the other"}` : (options.tools ?? []).length === 0 ? '{"items":[]}' : "Done.", finishReason: "stop", usage: { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 } } as never;
+    };
+    return { modelId: id, generate, generateStep: generate } as GeneratorModel;
+  }) as unknown as ModelResolver;
+  return { calls, resolver: Object.assign(resolver, { resolveId: (id: string) => id }) as ModelResolver };
+}
+
+const view = async <T,>(app: OpenedPlugin, flow: string, which: string, input: object = {}, user?: string) => (await app.client(user).view(viewRef(flow, which), input as never)).value as T;
+const record = (app: OpenedPlugin, user?: string) => view<Shown>(app, SLUG, "show", {}, user);
+let sent = 0;
+const run = async (app: OpenedPlugin, action: string, input: object) => {
+  const request = await app.client().flow(SLUG).send(action, input as never, { sessionId: `s${(sent += 1)}` });
+  return (await request.result()) as { status: string; output: { shown: Shown; refused?: string } };
+};
+const edit = (app: OpenedPlugin, one: Edit) => run(app, "edit", { edit: one });
+const attempt = (id: string) => ({ id, worker: WRITER, name: "Writer", job: "Write a note.", from: DEAR, to: CHEAP, instructions: "You write." });
+
+describe("budget-keeper plugin", () => {
+  it("is packed as committed", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+  });
+
+  it("reads usage Teammates recorded, in the shape the rules take", async () => {
+    const { resolver } = models();
+    const app = await openPlugin(SLUG, { model: resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: WRITER });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    await vi.waitFor(async () => expect((await view<{ workers: Usage[] }>(app, "workforce-roster", "workerUsage", { days: 7 })).workers).toHaveLength(1));
+    const { workers } = await view<{ workers: Usage[] }>(app, "workforce-roster", "workerUsage", { days: 7 });
+    const spend = spendOf(workers, pricesOf({}, LISTED));
+    expect(spend.unpriced).toEqual([]);
+    const tokens = workers[0]!.bySource[0]!;
+    expect(tokens.inputTokens).toBeGreaterThan(0);
+    expect(spend.usd).toBeCloseTo((tokens.inputTokens * 0.1 + tokens.outputTokens * 0.5) / 1e6);
+  });
+
+  it("puts one job to both models, tells nobody which is which before the pick, and keeps it all over a restart", async () => {
+    const { resolver, calls } = models();
+    let app = await openPlugin(SLUG, { model: resolver });
+    const { status, output } = await run(app, "try", attempt("t1"));
+    expect(status).toBe("completed");
+    expect(calls.map((call) => call.model).sort()).toEqual([CHEAP, DEAR]);
+    expect(calls.every((call) => call.text.includes("You write.") && call.text.includes("Write a note.") && call.tools === 0)).toBe(true);
+
+    const [ready] = output.shown.tries;
+    expect([...ready!.answers!].sort()).toEqual(["Written by the first", "Written by the other"]);
+    expect(ready).toMatchObject({ first: null, used: null });
+    expect(output.shown.spent).toEqual(expect.arrayContaining([expect.objectContaining({ model: DEAR, input: 1000, output: 100 }), expect.objectContaining({ model: CHEAP, input: 1000, output: 100 })]));
+
+    app = await app.restart();
+    const cheapFirst = (await record(app)).tries[0]!.answers![0] === "Written by the other";
+    const picked = (await edit(app, { do: "pick", id: "t1", pick: cheapFirst ? "first" : "second" })).output.shown;
+    expect(picked.tries[0]!.first).toBe(cheapFirst ? "to" : "from");
+    expect(verdictOf(picked.tries, WRITER, DEAR, CHEAP)).toEqual({ judged: 1, held: 1 });
+    expect((await record(app, "bob")).tries).toEqual([]);
+  });
+
+  it("says which model didn't answer, and still counts what the other used", async () => {
+    const app = await openPlugin(SLUG, { model: models(new Set([CHEAP])).resolver });
+    const { status, output } = await run(app, "try", attempt("t1"));
+    expect(status).toBe("completed");
+    expect(output.shown.tries[0]).toMatchObject({ answers: null, failed: "GPT 6 Luna didn't answer. That model is asleep." });
+    expect(output.shown.spent).toEqual([expect.objectContaining({ model: DEAR, input: 1000 })]);
+  });
+
+  it("answers a refused change in words and changes nothing", async () => {
+    const app = await openPlugin(SLUG);
+    await edit(app, { do: "budget", usd: 20 });
+    const before = await record(app);
+    expect((await edit(app, { do: "budget", usd: -1 })).output.refused).toBe("A budget is an amount above $0.");
+    expect((await run(app, "try", { ...attempt("t"), job: " " })).output.refused).toBe("Say what the job is first.");
+    expect(await record(app)).toEqual(before);
+  });
+
+  it("keeps fetched prices, and the old ones when the list can't be read", async () => {
+    const app = await openPlugin(SLUG);
+    const kept = () => view<{ list: unknown }>(app, SLUG, "prices");
+    const real = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => Response.json({ data: [{ id: DEAR, type: "language", pricing: { input: "0.000003", output: "0.00001" } }] })) as typeof fetch;
+      expect((await run(app, "refresh", {})).status).toBe("completed");
+      expect(await kept()).toMatchObject({ list: { prices: { [DEAR]: [3, 10] } } });
+      globalThis.fetch = (async () => new Response("no", { status: 503 })) as typeof fetch;
+      expect((await run(app, "refresh", {})).status).toBe("failed");
+      expect(await kept()).toMatchObject({ list: { prices: { [DEAR]: [3, 10] } } });
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+});

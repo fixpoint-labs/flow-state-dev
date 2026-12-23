@@ -1,0 +1,156 @@
+/** The `budget-keeper` example plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { closePlugins, loadScreen, openPlugin, type OpenedPlugin } from "./example-plugin-host";
+
+const SLUG = "budget-keeper";
+const WRITER = "teammates.writer";
+const DEAR = "openai/gpt-6-sol";
+const CHEAP = "openai/gpt-6-luna";
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => {
+  localStorage.clear();
+  team.models = undefined;
+  vi.stubEnv("OPENAI_API_KEY", "not-a-key");
+});
+afterEach(async () => {
+  cleanup();
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+/** The models the team may use, which a user lists in Settings. Set before `open`. */
+const team = vi.hoisted(() => ({ models: undefined as string[] | undefined }));
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, ...(team.models === undefined ? {} : { models: team.models }) }) };
+});
+const later = { timeout: 5_000 };
+
+/** A model that says which it is, and counts tokens. */
+const generate = (id: string): NonNullable<GeneratorModel["generateStep"]> => async (options) => {
+  const blind = JSON.stringify(options.messages).includes("no tools or files here");
+  const text = blind ? `Words from ${id === DEAR ? "one" : "another"}` : (options.tools ?? []).length === 0 ? '{"items":[]}' : "Done.";
+  return { text, finishReason: "stop", usage: { promptTokens: 1000, completionTokens: 100, totalTokens: 1100 } } as never;
+};
+const resolver = Object.assign((id: string) => ({ modelId: id, generate: generate(id), generateStep: generate(id) }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
+
+const open = async () => {
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (options: { fetcher?: typeof fetch; links?: Record<string, unknown> } = {}) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={options.fetcher ?? app.fetcher}>
+        <Launch />
+        <Sheet {...options.links} />
+      </FlowProvider>,
+    );
+  return { app, show };
+};
+const roster = async (app: OpenedPlugin) => (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; settings: { model?: string } }[];
+const work = async (app: OpenedPlugin, worker: string) => {
+  const workforce = createWorkforceClient(app.client());
+  const session = await workforce.ensureWorkerSession({ worker });
+  const { requestId } = await workforce.send(session.id, "Hi");
+  await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+  const used = async () => ((await app.client().view(viewRef("workforce-roster", "workerUsage"), { days: 7 } as never)).value as { workers: { worker: string }[] }).workers;
+  await vi.waitFor(async () => expect((await used()).some((one) => one.worker === worker)).toBe(true));
+};
+describe("budget-keeper screens", () => {
+  it("opens on a labelled sample that goes from the headline to the switch, and stores none of it", async () => {
+    const { app, show } = await open();
+    show();
+    await screen.findByText("Sample.");
+    expect(screen.getByRole("heading", { name: "Writer costs 65% of your spend." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try it blind" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
+    const better = await screen.findByRole("button", { name: "A is better" }, later);
+    // No name anywhere while it is blind.
+    expect(screen.queryByText("Haiku 5.5")).toBeNull();
+    expect(screen.queryByText("Opus 5.6")).toBeNull();
+    fireEvent.click(better);
+    expect(await screen.findByRole("heading", { name: "You picked the one that costs 98% less." })).toBeTruthy();
+    expect(screen.getByRole("article", { name: "Answer A, by Haiku 5.5" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch Writer to Haiku 5.5" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Done" }));
+    expect(await screen.findByText("Writer moved from Opus 5.6 to Haiku 5.5.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch back" }));
+    await waitFor(() => expect(screen.queryByText(/moved from/)).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    expect(await screen.findByRole("heading", { name: "See what each teammate costs" })).toBeTruthy();
+    expect((await app.client().view(viewRef(SLUG, "show"), {} as never)).value).toMatchObject({ version: 0, tries: [], switches: [] });
+    expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBeUndefined();
+  });
+
+  it("shows real usage instead of the sample, and says why there is nothing cheaper to try", async () => {
+    const { app, show } = await open();
+    await work(app, WRITER);
+    show();
+    expect(await screen.findByRole("heading", { name: "Writer is all of your spend." }, later)).toBeTruthy();
+    expect(screen.queryByText("Sample.")).toBeNull();
+    expect(screen.getByText(/has one model to run on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "See a sample" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to your team" }));
+    expect(await screen.findByRole("heading", { name: "Writer is all of your spend." })).toBeTruthy();
+  });
+
+  it("tries a real teammate blind, switches it, and switches it back", async () => {
+    team.models = [CHEAP, DEAR];
+    const { app, show } = await open();
+    const setModel = async (model: string) => (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model } } as never, { sessionId: `set-${model}` })).result();
+    await setModel(DEAR);
+    await work(app, WRITER);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Try it blind" }, later));
+    fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
+    fireEvent.click(screen.getByRole("button", { name: "Get both answers" }));
+    fireEvent.click(await screen.findByRole("button", { name: "I can't tell" }, later));
+    expect(await screen.findByRole("heading", { name: "You couldn't tell, and one costs 95% less." }, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch Writer to GPT 6 Luna" }));
+    expect(await screen.findByText("Writer runs on GPT 6 Luna now.", {}, later)).toBeTruthy();
+    expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    // The two calls of the try are in the total, on a line of their own.
+    expect(screen.getByText("What comparing models used")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Switch back" }));
+    await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(DEAR), later);
+  });
+
+  it("keeps a budget, a typed price, and shows both in another window", async () => {
+    const { app, show } = await open();
+    await work(app, WRITER);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Set a monthly budget" }, later));
+    fireEvent.change(screen.getByLabelText(/Monthly budget/), { target: { value: "20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText(/left of your \$20 budget/)).toBeTruthy();
+    // Another window makes Luna dear enough to go over.
+    const price = await app.client().flow(SLUG).send("edit", { edit: { do: "price", model: CHEAP, price: [10_000, 10_000] } } as never, { sessionId: "elsewhere" });
+    await price.result();
+    expect((await screen.findAllByText(/over your \$20 budget|over budget/, {}, later)).length).toBeGreaterThan(0);
+  });
+
+  it("opens each teammate's models by keyboard and says what each cost", async () => {
+    const { show } = await open();
+    show();
+    const entry = await screen.findByRole("button", { name: /^Writer Runs on Opus/ });
+    expect(entry.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(entry);
+    expect(within(screen.getByRole("list", { name: "Cheaper models for Writer" })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("says so when the numbers don't load, and tries again", async () => {
+    const { app, show } = await open();
+    let down = true;
+    show({ fetcher: (input, init) => (down ? Promise.reject(new Error("offline")) : app.fetcher(input, init)) });
+    await screen.findByText("The numbers didn't load.", {}, later);
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Sample.", {}, later)).toBeTruthy();
+  });
+});
