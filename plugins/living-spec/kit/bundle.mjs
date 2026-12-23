@@ -28,6 +28,21 @@ var words = (text, most, what) => {
 };
 var plain = (text) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 var same = (a, b) => b !== void 0 && plain(a) === plain(b);
+var ON = "(?:(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}])[\\p{L}\\p{N}_])";
+var [STARTS, ENDS] = [new RegExp(`^${ON}`, "u"), new RegExp(`${ON}$`, "u")];
+var GOES_ON = new RegExp(`^(?:${ON}|[.]\\d|,\\d{3}(?!\\d))`, "u");
+var BEGAN = new RegExp(`(?:${ON}|\\d[.])$`, "u");
+function says(flat2, quote) {
+  const [first, last, thousands] = [STARTS.test(quote), ENDS.test(quote), /^\d{3}(?!\d)/.test(quote)];
+  for (let at = flat2.indexOf(quote); at !== -1; at = flat2.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    const goesOn = last && GOES_ON.test(flat2.slice(end, end + 5));
+    const before = flat2.slice(Math.max(0, at - 2), at);
+    const began = first && (BEGAN.test(before) || thousands && /\d,$/.test(before));
+    if (!goesOn && !began) return true;
+  }
+  return false;
+}
 var isHeading = (text) => text.startsWith("#");
 var headingText = (text) => text.replace(/^#+\s*/, "");
 var lineOf = (spec, id2) => {
@@ -91,7 +106,7 @@ function changed(spec, edit2, maker) {
       if (!edit2.is) return swap(line2, { leans: line2.leans.filter((id2) => id2 !== on.id) });
       if (line2.leans.includes(on.id)) return spec;
       if (line2.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
-      return swap(line2, { leans: [...line2.leans, on.id], checks: line2.checks.map((check) => ({ ...check, leaned: { ...check.leaned, [on.id]: on.text } })) });
+      return swap(line2, { leans: [...line2.leans, on.id], checks: line2.checks.map((check) => ({ ...check, leaned: { [on.id]: on.text, ...check.leaned } })) });
     }
     case "check": {
       const line2 = lineOf(spec, edit2.id);
@@ -113,9 +128,10 @@ function changed(spec, edit2, maker) {
         quote,
         words: line2.text,
         leaned: Object.fromEntries(leans.map((id2) => [id2, lineOf(spec, id2).text])),
-        whileGone: edit2.says === "no" && line2.checks.some((one) => one.says === "yes" && fits(spec, line2, one) && maker.seen.checks[one.id]?.holds === false)
+        whileGone: edit2.says === "no" && maker.seen.checks[line2.checks.find((one) => one.says === "yes" && fits(spec, line2, one))?.id ?? ""]?.holds === false
       };
-      const kept = line2.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      const orphaned = (one) => line2.leans.some((id2) => !canLean(id2) && one.leaned[id2] !== void 0);
+      const kept = line2.checks.filter((one) => !orphaned(one) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line2, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
@@ -138,7 +154,7 @@ function alone(spec, seen, line2) {
   const fitting = line2.checks.filter((check) => fits(spec, line2, check));
   const proofs = fitting.filter((check) => check.says === "yes");
   const said = fitting.find((check) => check.says !== "unsure");
-  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) ? proofs.find((check) => holds(seen, check)) ?? said : said;
+  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) && proofs[0] !== void 0 && holds(seen, proofs[0]) ? proofs[0] : said;
   if (newest === void 0) {
     if (fitting[0] !== void 0) return { state: "open", why: "unsure", check: fitting[0], blame: null };
     const lost = line2.checks.find((check) => check.says === "yes");
@@ -225,16 +241,6 @@ async function textOf(place, path) {
     if (read.size > 200) read.delete(read.keys().next().value);
   }
   return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
-}
-function says(flat2, quote) {
-  const [first, last] = [/^[\p{L}\p{N}_]/u.test(quote), /[\p{L}\p{N}_]$/u.test(quote)];
-  for (let at = flat2.indexOf(quote); at !== -1; at = flat2.indexOf(quote, at + 1)) {
-    const end = at + quote.length;
-    const goesOn = last && /^(?:[\p{L}\p{N}_]|[.]\d|,\d{3}(?!\d))/u.test(flat2.slice(end, end + 5));
-    const began = first && /(?:[\p{L}\p{N}_]|\d[.])$/u.test(flat2.slice(Math.max(0, at - 2), at));
-    if (!goesOn && !began) return true;
-  }
-  return false;
 }
 async function mustSay(root, path, quote) {
   const flat2 = squeezed(quote).trim();

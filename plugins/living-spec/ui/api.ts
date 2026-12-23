@@ -50,10 +50,10 @@ function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Hel
         shown.current = after;
         setProblem(undefined);
         const next = back === undefined ? undefined : { said: back.said, edits: back.edits, from: back.from ?? null, lost: lost(judge(before, seen), judge(after, seen)), n: (turn.current += 1) };
-        // An edit that didn't hold has nothing to take back. What it replaced is offered again, so a failed Undo can be tried once more.
+        // An edit that didn't hold has nothing to take back. A failed Undo (it has no way back itself) is offered again.
         const replaced = offered.current;
         commit(edits, () => {
-          setUndo((now) => (now === next ? replaced : now));
+          setUndo((now) => (now === next ? (back === undefined ? replaced : undefined) : now));
           setUndone(undefined);
         });
         setUndo(next);

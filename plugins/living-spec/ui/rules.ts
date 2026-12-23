@@ -103,6 +103,25 @@ const words = (text: string, most: number, what: string): string => {
 const plain = (text: string) => oneLine(text).toLowerCase().replace(/[.\s]+$/, "");
 const same = (a: string, b: string | undefined) => b !== undefined && plain(a) === plain(b);
 
+/** What a word or number goes on with. Scripts that put no spaces between words are left out. */
+const ON = "(?:(?![\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}])[\\p{L}\\p{N}_])";
+const [STARTS, ENDS] = [new RegExp(`^${ON}`, "u"), new RegExp(`${ON}$`, "u")];
+const GOES_ON = new RegExp(`^(?:${ON}|[.]\\d|,\\d{3}(?!\\d))`, "u");
+const BEGAN = new RegExp(`(?:${ON}|\\d[.])$`, "u");
+
+/** Whether `flat` holds `quote` as it stands: `DAYS = 7` isn't in `DAYS = 70` or `DAYS = 7.5`, nor `10,000` in `10,000,000` or `110,000`. */
+export function says(flat: string, quote: string): boolean {
+  const [first, last, thousands] = [STARTS.test(quote), ENDS.test(quote), /^\d{3}(?!\d)/.test(quote)];
+  for (let at = flat.indexOf(quote); at !== -1; at = flat.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    const goesOn = last && GOES_ON.test(flat.slice(end, end + 5));
+    const before = flat.slice(Math.max(0, at - 2), at);
+    const began = first && (BEGAN.test(before) || (thousands && /\d,$/.test(before)));
+    if (!goesOn && !began) return true;
+  }
+  return false;
+}
+
 export const isHeading = (text: string): boolean => text.startsWith("#");
 export const headingText = (text: string): string => text.replace(/^#+\s*/, "");
 
@@ -182,8 +201,8 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       if (!edit.is) return swap(line, { leans: line.leans.filter((id) => id !== on.id) });
       if (line.leans.includes(on.id)) return spec;
       if (line.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
-      // What was found so far counts together with that line's words of today.
-      return swap(line, { leans: [...line.leans, on.id], checks: line.checks.map((check) => ({ ...check, leaned: { ...check.leaned, [on.id]: on.text } })) });
+      // What was found so far counts together with that line's words of today, unless it once counted with other words.
+      return swap(line, { leans: [...line.leans, on.id], checks: line.checks.map((check) => ({ ...check, leaned: { [on.id]: on.text, ...check.leaned } })) });
     }
     case "check": {
       const line = lineOf(spec, edit.id);
@@ -206,10 +225,11 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
         quote,
         words: line.text,
         leaned: Object.fromEntries(leans.map((id) => [id, lineOf(spec, id).text])),
-        whileGone: edit.says === "no" && line.checks.some((one) => one.says === "yes" && fits(spec, line, one) && maker.seen.checks[one.id]?.holds === false),
+        whileGone: edit.says === "no" && maker.seen.checks[line.checks.find((one) => one.says === "yes" && fits(spec, line, one))?.id ?? ""]?.holds === false,
       };
-      // The newest of each kind for each wording, so changing the words back finds their proof.
-      const kept = line.checks.filter((one) => !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
+      // The newest of each kind for each wording, so changing the words back finds their proof. What rested on a line that is gone goes with it.
+      const orphaned = (one: Check) => line.leans.some((id) => !canLean(id) && one.leaned[id] !== undefined);
+      const kept = line.checks.filter((one) => !orphaned(one) && !(one.says === check.says && same(one.words, check.words) && sameLeaned(one.leaned, check.leaned)));
       return swap(line, { leans, checks: [check, ...kept].slice(0, MOST.checks) });
     }
     case "job": {
@@ -250,7 +270,7 @@ function alone(spec: Spec, seen: Seen, line: Line): Verdict {
   const proofs = fitting.filter((check) => check.says === "yes");
   const said = fitting.find((check) => check.says !== "unsure");
   // A "no" said only because the proof's text was missing gives way once the text is back, unless what it found is still there.
-  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) ? (proofs.find((check) => holds(seen, check)) ?? said) : said;
+  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) && proofs[0] !== undefined && holds(seen, proofs[0]) ? proofs[0] : said;
   if (newest === undefined) {
     if (fitting[0] !== undefined) return { state: "open", why: "unsure", check: fitting[0], blame: null };
     const lost = line.checks.find((check) => check.says === "yes");

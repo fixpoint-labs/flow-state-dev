@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPEC, NOTHING_SEEN, offers, Refused, type Seen, type Spec, stampOf, tally } from "../../../plugins/living-spec/ui/rules";
+import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPEC, NOTHING_SEEN, offers, Refused, says, type Seen, type Spec, stampOf, tally } from "../../../plugins/living-spec/ui/rules";
 import { SAMPLE, TRY } from "../../../plugins/living-spec/ui/sample";
 import { flat, reason } from "../../../plugins/living-spec/ui/words";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -66,6 +66,10 @@ describe("why a line has its color", () => {
     const denied = check(PROVEN, "a", { says: "no", path: "", quote: "", note: "Gone." }, without(PROVEN, "a"));
     expect(states(denied, without(PROVEN, "a")).a).toBe("broken/contradicted");
     expect(states(denied).a).toBe("proven/file");
+    // Only the newest proof can: one it replaced says nothing about today.
+    const replaced = check(make(check(PROVEN, "b"), { do: "lean", id: "b", on: "a", is: false }), "b", { quote: "newer" });
+    const gone: Seen = { checks: { [lineIn(replaced, "b").checks[0]!.id]: { holds: false, missing: "text" } } };
+    expect(states(check(replaced, "b", { says: "no", path: "", quote: "", note: "Gone." }, gone), gone).b).toBe("broken/contradicted");
     // Unless what it found instead is still there too.
     const found = check(PROVEN, "a", { says: "no", path: "a.ts", quote: "MAX = 5", note: "It is 5." }, without(PROVEN, "a"));
     expect(states(found).a).toBe("broken/contradicted");
@@ -77,6 +81,11 @@ describe("why a line has its color", () => {
     const gone = make(PROVEN, { do: "remove", id: "a" });
     expect(states(make(gone, { do: "lean", id: "b", on: "c", is: true })).b).toBe("open/leaned");
     expect(states(check(gone, "b")).b).toBe("proven/file");
+    // Nor by somebody who couldn't tell.
+    expect(states(check(gone, "b", { says: "unsure", path: "", quote: "" })).b).toBe("open/unsure");
+    // Nor by taking the lean away and back, for a proof made with older words.
+    const newer = check(make(PROVEN, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." }), "a");
+    expect(states(make(newer, { do: "lean", id: "b", on: "a", is: false }, { do: "lean", id: "b", on: "a", is: true })).b).toBe("open/leaned");
     // A lean added while the line was grey counts for its old proof too.
     const away = make(PROVEN, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." }, { do: "lean", id: "b", on: "c", is: true });
     const back = make(away, { do: "reword", id: "a", text: "Holds 10,000 rows.", from: "Holds rows." });
@@ -194,6 +203,8 @@ describe("living-spec plugin", () => {
       write("src/limits.ts", `export const MAX_ROWS = ${other};\n`);
       expect((await statesOf(app)).a).toBe("broken/gone");
     }
+    expect([["at most 1,500,000 rows", "500,000 rows"], ["10,000,000 rows", "10,000"], ["[1,200]", "200"]].map(([file, quote]) => says(file!, quote!))).toEqual([false, false, false]);
+    expect([["保存期間は7日です。", "7日"], ["limit(10,20)", "limit(10"], ["MAX = 7;", "MAX = 7"], ["up to 7.", "to 7"]].map(([file, quote]) => says(file!, quote!))).toEqual([true, true, true, true]);
     write("src/limits.ts", "export const MAX_ROWS = 500;\n");
     expect((await statesOf(app)).a).toBe("broken/gone");
     app = await app.restart();

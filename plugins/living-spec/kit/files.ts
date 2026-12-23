@@ -7,7 +7,7 @@ import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { type Check, type Seen, Refused, type Spec } from "../ui/rules";
+import { type Check, type Seen, Refused, says, type Spec } from "../ui/rules";
 
 const MOST_BYTES = 1_000_000;
 /** Folders nobody writes by hand, and what holds secrets or the app's own data. */
@@ -60,18 +60,6 @@ async function textOf(place: string, path: string): Promise<{ text: string; flat
     if (read.size > 200) read.delete(read.keys().next().value!);
   }
   return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
-}
-
-/** Whether `flat` holds `quote` as it stands: `DAYS = 7` isn't in `DAYS = 70` or `DAYS = 7.5`, nor `10,000` in `10,000,000`. */
-export function says(flat: string, quote: string): boolean {
-  const [first, last] = [/^[\p{L}\p{N}_]/u.test(quote), /[\p{L}\p{N}_]$/u.test(quote)];
-  for (let at = flat.indexOf(quote); at !== -1; at = flat.indexOf(quote, at + 1)) {
-    const end = at + quote.length;
-    const goesOn = last && /^(?:[\p{L}\p{N}_]|[.]\d|,\d{3}(?!\d))/u.test(flat.slice(end, end + 5));
-    const began = first && /(?:[\p{L}\p{N}_]|\d[.])$/u.test(flat.slice(Math.max(0, at - 2), at));
-    if (!goesOn && !began) return true;
-  }
-  return false;
 }
 
 /** Refuse a proof whose file doesn't hold its text. Spacing and line breaks make no difference. */
