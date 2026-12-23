@@ -512,6 +512,40 @@ describe("createFallbackModel", () => {
       expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
     });
 
+    it("keeps the last model's half answer: no reset when no model is left to try", async () => {
+      const failed = retryableError("overloaded");
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) })],
+        retryPolicy: FAST_RETRY,
+      });
+      const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
+      expect(error).toBe(failed);
+      expect(chunks.map((c) => c.type)).toEqual(["text_delta"]);
+    });
+
+    it("does not move on after a model it does not know streamed a tool result", async () => {
+      const failed = retryableError("overloaded");
+      const next = vi.fn(answering);
+      async function* toolThenFail(): AsyncGenerator<any> {
+        yield { type: "tool_result" as const, toolResult: { toolCallId: "c1", toolName: "search", result: {} } };
+        yield { type: "text_delta" as const, textDelta: "half" };
+        throw failed;
+      }
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [
+          mockEntry("anthropic/claude-haiku", { streamStep: toolThenFail }),
+          mockEntry("openai/gpt-6-luna", { streamStep: next }),
+        ],
+        retryPolicy: FAST_RETRY,
+      });
+      const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
+      expect(error).toBe(failed);
+      expect(next).not.toHaveBeenCalled();
+      expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
+    });
+
     it("on the multi-step stream path, fails instead of starting the next model after the half answer", async () => {
       const failed = retryableError("overloaded");
       const next = vi.fn(answering);

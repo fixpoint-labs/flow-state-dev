@@ -199,6 +199,8 @@ describe("AI SDK adapter — mid-answer provider error", () => {
     expect(error).toBeDefined();
     expect(String((error as Error).name ?? error)).toMatch(/abort/i);
     expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
+    // The failed attempt was billed: what it spent rides on the abort, so it is counted.
+    expect(attemptUsageOf(error)).toMatchObject({ promptTokens: 7, completionTokens: 2 });
   });
 
   it("ends the multi-step stream path with a ModelStreamError too, without a retry", async () => {

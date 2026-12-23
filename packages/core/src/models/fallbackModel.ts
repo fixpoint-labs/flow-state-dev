@@ -232,7 +232,8 @@ async function executeWithFallback<T>(
  * after it started its answer moves on only on the step path (`restartable`,
  * one call is one step): it yields `step_reset` first, carrying what the
  * failed call spent, so the half answer is cleared before the next model's
- * answer. Not when something ran inside the failed call (`isNoRestart`), and
+ * answer. Not when something ran inside the failed call (a `tool_result` it
+ * streamed, or `isNoRestart`), not when no model is left to try, and
  * never on the multi-step `stream` path, where one call spans steps and tools
  * and a restart could run a tool twice: there the error surfaces.
  * `pickStream` selects which streaming method to run per candidate
@@ -264,6 +265,7 @@ async function* executeStreamWithFallback(
       continue;
     }
     let yieldedFirstChunk = false;
+    let ranInside = false;
     try {
       for await (const chunk of streamFn.call(
         entry.model,
@@ -273,6 +275,7 @@ async function* executeStreamWithFallback(
           yieldedFirstChunk = true;
           onResolved?.(entry);
         }
+        if (chunk.type === "tool_result") ranInside = true;
         yield chunk;
       }
       return;
@@ -295,7 +298,9 @@ async function* executeStreamWithFallback(
         throw error;
       }
       if (yieldedFirstChunk) {
-        if (!restartable || isNoRestart(error)) throw error;
+        // With no model left to try, the half answer stays and the error ends the call.
+        const nextModel = models.slice(i + 1).some((next) => pickStream(next.model) !== undefined);
+        if (!restartable || ranInside || isNoRestart(error) || !nextModel) throw error;
         yield { type: "step_reset", usage: attemptUsageOf(error) };
       }
       // Retryable — fall back to next model

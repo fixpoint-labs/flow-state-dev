@@ -1236,7 +1236,13 @@ async function* streamStepWithRetry(
       if (!retryable) throw err;
       retried = true;
       console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);
-      await waitBeforeRetry(retryDelayMs(err), options.signal);
+      try {
+        await waitBeforeRetry(retryDelayMs(err), options.signal);
+      } catch (cancelled) {
+        // Cancelled during the wait: the failed attempt was still billed.
+        if (cancelled instanceof Error && attemptUsageOf(cancelled) === undefined) setAttemptUsage(cancelled, attemptUsageOf(err));
+        throw cancelled;
+      }
       yield { type: "step_reset", usage: attemptUsageOf(err), resolvedIdentity: lastIdentity };
     }
   }
