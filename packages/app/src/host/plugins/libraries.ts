@@ -12,9 +12,11 @@
  *   against one registry named on the command line, with empty user and global npm config, a temp
  *   `HOME` (so a fresh cache) and no token in its environment. It then holds what npm laid down to
  *   what the card listed, since npm reads more than the lockfile (a shrinkwrap, a dependency named
- *   by address), and only then runs the libraries' install scripts, when the caller allows them
- *   (`npm rebuild`). It hands back the installed tree, `node_modules` included, and its hash: what
- *   the enable records, so a changed `node_modules` fails the gate.
+ *   by address). Only then, and only when the caller allows the libraries' install scripts, it
+ *   installs once more with them on, from the cache that first install filled: npm runs the scripts
+ *   of the libraries it was held to, and leaves out an optional one whose script fails. It hands
+ *   back the installed tree, `node_modules` included, and its hash: what the enable records, so a
+ *   changed `node_modules` fails the gate.
  *
  * Which hosts the lockfile may send npm to is `add`'s check (`librariesOf`), run before
  * the card is shown.
@@ -126,6 +128,8 @@ export function onRegistry(url: string, registry: string): boolean {
  * @throws Error naming the first library that isn't one of them, or came from elsewhere.
  */
 function checkInstalled(tree: string, shown: readonly PluginLibrary[], label: string, registry: string): void {
+  // Every library left out: npm lays down nothing, and records nothing.
+  if (!existsSync(join(tree, PLUGIN_LIBRARIES_DIR))) return;
   const listed = new Set(shown.map((library) => `${library.name}@${library.version}`));
   const { packages } = JSON.parse(readFileSync(join(tree, PLUGIN_LIBRARIES_DIR, INSTALLED_LOCKFILE), "utf8")) as { packages: Record<string, LockEntry> };
   for (const [path, { version, resolved }] of Object.entries(packages)) {
@@ -204,9 +208,10 @@ export async function installLibraries(
     ).catch((error: { stderr?: string; message: string }) => {
       throw new Error(`${label}: npm ${args[0]} could not install its libraries: ${error.stderr?.trim() || error.message}`, { cause: error });
     });
-  await runNpm("ci", "--omit=dev", "--omit=peer", "--ignore-scripts");
+  const install = ["ci", "--omit=dev", "--omit=peer"];
+  await runNpm(...install, "--ignore-scripts");
   checkInstalled(tree, shown.libraries, label, registry);
-  if (scripts) await runNpm("rebuild");
+  if (scripts) await runNpm(...install, "--prefer-offline");
   await writeFile(manifestPath, shownManifest);
   if (scripts) await removeCommandLinks(join(tree, PLUGIN_LIBRARIES_DIR));
   const { files, refused } = await listFiles(tree, new Set(), { droppings: true });

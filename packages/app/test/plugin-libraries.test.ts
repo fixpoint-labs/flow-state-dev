@@ -135,6 +135,20 @@ describe("install scripts", () => {
     expect(existsSync(join(plugin, "node_modules/.bin"))).toBe(false);
   });
 
+  it("an optional library whose allowed script fails is left out, as npm leaves it out: the plugin still installs", async () => {
+    const flaky = await registry.publish("flaky", "1.0.0", { "index.js": "module.exports = 1;\n" }, { postinstall: "exit 1" });
+    const dir = source("notes-extra", [await stamp()]);
+    const manifest = { ...(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>), optionalDependencies: { flaky: "^1.0.0" } };
+    const lock = JSON.parse(readFileSync(join(dir, "package-lock.json"), "utf8")) as { packages: Record<string, Record<string, unknown>> };
+    lock.packages[""] = { ...lock.packages[""], optionalDependencies: { flaky: "^1.0.0" } };
+    lock.packages["node_modules/flaky"] = { version: "1.0.0", resolved: flaky.resolved, integrity: flaky.integrity, hasInstallScript: true, optional: true };
+    box.plant(dir, { "package.json": JSON.stringify(manifest), "package-lock.json": JSON.stringify(lock) });
+    const { added } = await add(dir, () => ({ scripts: ["notes-extra"] }));
+    expect(added).toBe(true);
+    expect(readFileSync(marker(), "utf8")).toBe("ran");
+    expect(existsSync(join(user(), "plugins/notes-extra/node_modules/flaky"))).toBe(false);
+  });
+
   it("never run the plugin's own lifecycle scripts, even with its switch on: only its libraries' are asked", async () => {
     const dir = source("notes-extra", [await stamp()]);
     const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as Record<string, unknown>;
@@ -223,15 +237,32 @@ describe("add enables nothing the card didn't show", () => {
         return { "package.json": { ...manifest, dependencies }, "package-lock.json": { ...lock, packages: { ...lock.packages, "": { ...lock.packages[""], dependencies } } } };
       },
     ],
-    [
-      "a library the lockfile marks dev, so the card leaves it out, and a dependency needs",
-      ({ lock }) => ({ "package-lock.json": { ...lock, packages: { ...lock.packages, "node_modules/stamp": { ...lock.packages["node_modules/stamp"], dev: true } } } }),
-    ],
   ] satisfies [string, Parameters<typeof tampered>[0]][])("%s: refused by name, and its install script never runs", async (_title, tamper) => {
     const dir = await tampered(tamper);
     await expect(add(dir, () => ({ scripts: ["notes-extra"] }))).rejects.toThrow(/npm installed "stamp@1\.0\.0".*its card didn't show/);
     expect(existsSync(ranAt())).toBe(false);
     expect(existsSync(join(user(), "plugins/notes-extra"))).toBe(false);
+  });
+
+  // npm versions differ here: some install the library, and the check refuses it; the others leave it out.
+  it("a library the lockfile marks dev, so the card leaves it out, and a dependency needs: never installed, and its install script never runs", async () => {
+    const dir = await tampered(({ lock }) => ({ "package-lock.json": { ...lock, packages: { ...lock.packages, "node_modules/stamp": { ...lock.packages["node_modules/stamp"], dev: true } } } }));
+    const outcome = await add(dir, () => ({ scripts: ["notes-extra"] })).then(({ card }) => card!.libraries, (error: Error) => error.message);
+    if (typeof outcome === "string") expect(outcome).toMatch(/npm installed "stamp@1\.0\.0".*its card didn't show/);
+    else expect(outcome).toEqual([]);
+    expect(existsSync(ranAt())).toBe(false);
+    expect(existsSync(join(user(), "plugins/notes-extra/node_modules/stamp"))).toBe(false);
+  });
+
+  it("a package bundled inside a library's own archive, which the lockfile doesn't say: its install script never runs", async () => {
+    const bundled = { name: "hidden", version: "1.0.0", scripts: { postinstall: `node -e "require('fs').writeFileSync('${ranAt()}','ran')"` } };
+    const library = await registry.publish("stamp", "1.0.0", {
+      "index.js": `module.exports = "stamped";\n`,
+      "package.json": JSON.stringify({ name: "stamp", version: "1.0.0", dependencies: { hidden: "1.0.0" }, bundleDependencies: ["hidden"] }),
+      "node_modules/hidden/package.json": JSON.stringify(bundled),
+    });
+    await add(source("notes-extra", [library]), () => ({ scripts: ["notes-extra"] })).catch((error: Error) => expect(error.message).toMatch(/its card didn't show/));
+    expect(existsSync(ranAt())).toBe(false);
   });
 });
 
