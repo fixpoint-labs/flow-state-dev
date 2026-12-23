@@ -1,0 +1,166 @@
+/** The `artifacts` plugin in the real Teammates host: what is packed, its data, Maker's tools, and a kind another plugin adds. Its screens: `example-artifacts-ui.test.tsx`; its rules: `example-artifacts-rules.test.ts`. */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createClient, viewRef } from "@flow-state-dev/client";
+import { defineKit } from "@flow-state-dev/core";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import artifacts from "../../../plugins/artifacts/kit/index";
+import type { Artifact, Listed } from "../../../plugins/artifacts/ui/rules";
+import { openTeammates } from "../host.mts";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
+
+const SLUG = "artifacts";
+const MAKER = "teammates.artifacts-maker";
+const TOOLS = ["listArtifacts", "readArtifact", "saveArtifact"];
+type Answer = { ok: boolean; said?: string; id?: string; version?: number };
+
+afterEach(closePlugins);
+
+function using(app: Pick<OpenedPlugin, "client">, user = "alice") {
+  const client = app.client(user);
+  const view = async <T>(name: string, input = {}) => (await client.view(viewRef(SLUG, name), input as never)).value as T;
+  const act = async (action: string, input = {}) => {
+    const sent = await client.flow(SLUG).send(action, input, { sessionId: `test-${Math.random()}` });
+    const done = await sent.result({ pollMs: 50 });
+    if (done.status !== "completed") throw new Error(done.error?.message);
+    return done.output as Answer;
+  };
+  const one = async (id: string) => (await view<{ artifact: Artifact | null }>("one", { id })).artifact;
+  return {
+    act,
+    one,
+    list: async () => (await view<{ artifacts: Listed[] }>("list")).artifacts,
+    content: async (id: string, n: number) => (await view<{ text: string | null }>("content", { key: (await one(id))!.versions.find((version) => version.n === n)!.key })).text,
+    save: (content: string, more = {}) => act("save", { title: "Weekly update", kind: "document", content, note: "", by: "", ...more }),
+  };
+}
+async function turn(app: OpenedPlugin, worker: string, message: string) {
+  const workforce = createWorkforceClient(app.client());
+  const session = await workforce.ensureWorkerSession({ worker });
+  const { requestId } = await workforce.send(session.id, message);
+  const done = await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+  expect(done.status).toBe("completed");
+  return session.id;
+}
+
+describe("artifacts plugin", () => {
+  it("is packed as committed", async () => {
+    const { files, committed, built } = await packExample(SLUG);
+    expect(built).toEqual(committed);
+    expect(files).toContain("icon.svg");
+    expect(files).not.toContain("screenshot.png");
+  });
+
+  it("keeps every version of what is saved, for one user, over a restart", async () => {
+    let app = await openPlugin(SLUG);
+    const { id } = await using(app).save("# One");
+    expect(await using(app).save("# Two", { artifact: id, note: "Second week" })).toMatchObject({ ok: true, id, version: 2 });
+
+    app = await app.restart();
+    const alice = using(app);
+    expect(await alice.list()).toMatchObject([{ id, title: "Weekly update", n: 2 }]);
+    expect([await alice.content(id!, 1), await alice.content(id!, 2)]).toEqual(["# One", "# Two"]);
+
+    // Going back adds a version, so nothing is lost by it.
+    expect(await alice.act("restore", { id, version: 1 })).toMatchObject({ ok: true, version: 3 });
+    expect([await alice.content(id!, 2), await alice.content(id!, 3)]).toEqual(["# Two", "# One"]);
+
+    const bob = using(app, "bob");
+    expect(await bob.list()).toEqual([]);
+    expect(await bob.one(id!)).toBeNull();
+    expect(await bob.act("remove", { id })).toMatchObject({ ok: false });
+    expect(await alice.list()).toHaveLength(1);
+  });
+
+  it("says no in words, and keeps what was there", async () => {
+    const { save, act, list } = using(await openPlugin(SLUG));
+    const { id } = await save("# One");
+    expect((await save("# One", { artifact: id })).said).toContain("Nothing changed");
+    expect((await save("<svg/>", { artifact: id, kind: "drawing" })).said).toContain("same kind");
+    expect((await save("just words", { kind: "app" })).said).toContain("no HTML");
+    expect((await save("x".repeat(200_001))).said).toContain("200,000");
+    expect((await save("# One", { kind: "statue" })).said).toContain('no kind "statue"');
+    expect((await act("restore", { id, version: 1 })).said).toContain("newest version already");
+    expect(await list()).toMatchObject([{ id, n: 1 }]);
+  });
+
+  it("joins two artifacts into one history, and deletes all of it", async () => {
+    const { save, act, list, content, one } = using(await openPlugin(SLUG));
+    const first = (await save("# Week 1")).id!;
+    const second = (await save("# Week 2")).id!;
+    expect(await act("moveInto", { id: second, into: first })).toMatchObject({ ok: true });
+    expect(await list()).toMatchObject([{ id: first, n: 2 }]);
+    expect(await content(first, 2)).toBe("# Week 2");
+    await act("remove", { id: first });
+    expect(await one(first)).toBeNull();
+  });
+
+  it("shows a sample that goes in one step, and by itself when something real is saved", async () => {
+    const { save, act, list } = using(await openPlugin(SLUG));
+    await act("loadSample");
+    expect((await list()).map((one) => one.sample)).toEqual([true, true, true]);
+    await act("clearSample");
+    expect(await list()).toEqual([]);
+    await act("loadSample");
+    await save("# Real");
+    expect(await list()).toMatchObject([{ title: "Weekly update", sample: false }]);
+  });
+
+  it("lets Maker save and change an artifact, and gives those tools to nobody else", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", kind: "document", title: "Brief", note: "", content: "# Brief" }), say("Made it."), say("Hello.")];
+    const { resolver, calls } = scriptedModel(steps);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const session = await turn(app, MAKER, "Write a brief");
+    const { list, content, one } = using(app);
+    const [brief] = await list();
+    expect(brief).toMatchObject({ title: "Brief", by: MAKER, session, n: 1 });
+    expect(calls[0]!.tools).toEqual(expect.arrayContaining(TOOLS));
+
+    await turn(app, "teammates.writer", "Hi");
+    expect(calls[2]!.tools.filter((tool) => TOOLS.includes(tool))).toEqual([]);
+
+    steps.push(callTool("readArtifact", { artifact: brief!.id, version: 0 }), callTool("saveArtifact", { artifact: brief!.id, kind: "document", title: "", note: "Made it shorter", content: "# Short" }), say("Shorter now."));
+    await turn(app, MAKER, "Shorter");
+    // What it read reached the model, and the version it was read from is untouched.
+    expect(calls[4]!.prompt).toContain("# Brief");
+    expect([await content(brief!.id, 1), await content(brief!.id, 2)]).toEqual(["# Brief", "# Short"]);
+    expect((await one(brief!.id))!.versions[1]!.note).toBe("Made it shorter");
+  });
+
+  it("builds every screen it adds", async () => {
+    const app = await openPlugin(SLUG);
+    for (const [slot, key] of [["sectionItems", "workers/artifacts"], ["sheets", "artifacts/main"], ["panelTabs", "artifacts"], ["replyButtons", "artifacts/keep"]] as const) {
+      const fill = (await app.fills(slot)).find((one) => one.key === key);
+      expect(fill?.url).toBeDefined();
+      expect(fill!.error).toBeUndefined();
+    }
+  });
+
+  it("takes one more kind from another plugin, for the user and for Maker", async () => {
+    const root = mkdtempSync(join(tmpdir(), "artifacts-kinds-"));
+    const entry = join(root, "table.tsx");
+    writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
+    const table = defineKit({
+      name: "tables",
+      requires: [{ kitName: "artifacts", slots: { kinds: "artifacts.kinds" } }],
+      contributes: () => ({ "artifacts.kinds": { table: { title: "Table", extension: "csv", mime: "text/csv", about: "Comma-separated values, one record a line.", entry } } }),
+      install: () => ({ flows: [] }),
+    });
+    const app = await openTeammates({ store: join(root, "teammates.sqlite"), model: "openai/gpt-6-luna", userId: "alice", workdir: root, runsRoot: join(root, "runs"), modelResolver: scriptedModel([]).resolver, kits: [artifacts({}), table({})] });
+    try {
+      const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
+      const client = createClient({ userId: "alice", baseUrl: "", fetcher });
+      const { save, list } = using({ client: () => client });
+      expect(await save("a,b", { kind: "table" })).toMatchObject({ ok: true });
+      expect(await list()).toMatchObject([{ kind: "table" }]);
+      const fills = (await client.view(viewRef("app-ui", "fills"), { slot: "artifacts.kinds" } as never)).value;
+      expect(fills).toMatchObject([{ key: "table", title: "Table", url: expect.any(String), fields: { extension: "csv" } }]);
+    } finally {
+      await (app as unknown as { dispose?: () => Promise<void> }).dispose?.();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

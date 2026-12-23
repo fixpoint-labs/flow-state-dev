@@ -1,0 +1,813 @@
+/* Artifacts' own look. Colour comes from Teammates' variables, so Paper and Night both work. */
+.af-root .af-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.af-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+.af-title > span:first-child {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-sign {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--ink2);
+}
+.af-sign svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* Rows of controls */
+.af-bar,
+.af-strip,
+.af-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.af-new {
+  margin-left: auto;
+}
+.af-search {
+  flex: 1 1 160px;
+  width: auto;
+}
+.af-line .af-field {
+  flex: 1 1 160px;
+  width: auto;
+  min-width: 0;
+}
+.af-btn[aria-pressed="true"] {
+  border-color: var(--line3);
+  background: var(--wash2);
+}
+.af-btn.af-back {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s3));
+}
+.af-select {
+  min-height: 32px;
+  max-width: 100%;
+  padding: 0 28px 0 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center / 9px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  appearance: none;
+}
+.af-select:disabled {
+  opacity: 0.5;
+}
+.af-choice {
+  display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.af-choice button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.af-choice button:hover {
+  color: var(--ink);
+}
+.af-choice button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.af-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.af-link:hover {
+  color: var(--ink);
+}
+
+/* Menu */
+.af-menu {
+  position: relative;
+}
+.af-menu [role="menu"] {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  padding: 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
+  animation: af-appear var(--quick) both;
+}
+.af-menu [role="menuitem"] {
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.af-menu [role="menuitem"]:is(:hover, :focus) {
+  background: var(--wash2);
+  outline: none;
+}
+.af-menu [role="menuitem"][data-danger] {
+  color: var(--red);
+}
+
+/* The list */
+.af-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.af-list button {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 60px;
+  padding: var(--s2) var(--s2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--quick);
+}
+.af-list button:hover {
+  background: var(--wash);
+}
+.af-list .af-n {
+  flex: none;
+}
+.af-list time {
+  flex: none;
+  width: 84px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Adding */
+.af-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+}
+.af-maker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.af-maker > label,
+.af-panel > label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.af-maker textarea {
+  resize: vertical;
+}
+.af-maker-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.af-maker-foot [type="submit"] {
+  margin-left: auto;
+  order: 9;
+}
+.af-code,
+.af-edit textarea {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.af-note[data-working] strong {
+  background: linear-gradient(90deg, var(--ink) 35%, var(--ink4) 50%, var(--ink) 65%) 0 0 / 300% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: af-sheen 2.4s linear infinite;
+}
+@keyframes af-sheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+
+/* One artifact */
+.af-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.af-head > div {
+  min-width: 0;
+}
+.af-head h2 {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.af-changed {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.af-body {
+  min-width: 0;
+  container: af-body / inline-size;
+}
+.af-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.af-edit textarea {
+  min-height: min(52vh, 520px);
+  resize: vertical;
+  tab-size: 2;
+}
+.af-window-body {
+  gap: var(--s3);
+}
+.af-window .af-head h2 {
+  display: none;
+}
+.af-wide .af-body {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 360px;
+}
+.af-wide .af-body > * {
+  flex: 1;
+}
+
+/* Across the main area: the work, and beside it asking for a change and the versions. */
+.af-page {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 20px 24px;
+  container: af-page / inline-size;
+}
+.af-page > .af-root {
+  flex: 1;
+  width: 100%;
+}
+.af-window-body {
+  container: af-page / inline-size;
+}
+.af-wide {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.af-work,
+.af-beside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.af-history {
+  display: none;
+}
+.af-history h3 {
+  margin-bottom: var(--s1);
+  font-size: 13px;
+  font-weight: 500;
+}
+.af-history ol {
+  margin: 0 calc(-1 * var(--s2));
+  padding: 0;
+  list-style: none;
+}
+.af-history button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-history button > span:first-child {
+  display: flex;
+  justify-content: space-between;
+}
+.af-history button:hover {
+  background: var(--wash);
+}
+.af-history button[aria-current] {
+  background: var(--wash2);
+}
+@container af-page (min-width: 900px) {
+  .af-wide {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+  .af-beside {
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    gap: var(--s5);
+    max-height: calc(100vh - 100px);
+    padding: 0 var(--s2);
+    overflow-y: auto;
+  }
+  .af-history {
+    display: block;
+  }
+  .af-wide .af-changed,
+  .af-select[data-pick] {
+    display: none;
+  }
+}
+
+/* A document */
+.af-paper {
+  padding: var(--s5) clamp(var(--s4), 5%, var(--s6));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.af-paper[data-fill] {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-content: start;
+  gap: 0 var(--s5);
+}
+.af-document {
+  width: 100%;
+  max-width: 70ch;
+  margin: 0 auto;
+  font-size: 15px;
+  line-height: 1.65;
+  overflow-wrap: break-word;
+}
+.af-document > :first-child {
+  margin-top: 0;
+}
+.af-document > :last-child {
+  margin-bottom: 0;
+}
+.af-root .af-document :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  scroll-margin-top: var(--s4);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.af-root .af-document h1 {
+  font-size: 26px;
+}
+.af-root .af-document h2 {
+  font-size: 19px;
+}
+.af-root .af-document h3 {
+  font-size: 16px;
+}
+.af-root .af-document :is(h4, h5, h6) {
+  font-size: 15px;
+}
+.af-root .af-document > :first-child {
+  margin-top: 0;
+}
+.af-root .af-document p {
+  margin: 0 0 0.9em;
+  text-wrap: pretty;
+}
+.af-document :is(ul, ol) {
+  margin: 0 0 0.9em;
+  padding-left: 1.5em;
+}
+.af-document ul {
+  list-style: disc;
+}
+.af-document ol {
+  list-style: decimal;
+}
+.af-document li {
+  margin: 0.25em 0;
+}
+.af-document li :is(ul, ol) {
+  margin: 0.25em 0;
+}
+.af-document li[data-box] {
+  list-style: none;
+}
+.af-document li[data-box] > input {
+  width: 15px;
+  height: 15px;
+  margin: 0 0.5em 0 -1.5em;
+  vertical-align: -2px;
+}
+.af-document blockquote {
+  margin: 0 0 0.9em;
+  padding-left: 1em;
+  border-left: 3px solid var(--line2);
+  color: var(--ink2);
+}
+.af-document a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.af-document code {
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+  background: var(--wash2);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.af-document pre,
+.af-source pre {
+  margin: 0 0 0.9em;
+  padding: var(--s3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.af-document pre code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+.af-document hr {
+  margin: 1.6em 0;
+  border: 0;
+  border-top: 1px solid var(--line2);
+}
+.af-table {
+  margin: 0 0 0.9em;
+  overflow-x: auto;
+}
+.af-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.af-table :is(th, td) {
+  padding: 7px 12px 7px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: normal;
+}
+.af-table th {
+  border-bottom-color: var(--line3);
+  font-weight: 600;
+}
+.af-contents {
+  margin: 0 auto var(--s4);
+  width: 100%;
+  /* As wide as the document, whose letters are larger. */
+  max-width: 80.8ch;
+  font-size: 13px;
+}
+.af-contents summary {
+  color: var(--ink3);
+  cursor: pointer;
+}
+.af-contents ol {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.af-contents button {
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.af-contents button:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+@container af-body (min-width: 1100px) {
+  .af-paper[data-fill]:has(.af-contents) {
+    grid-template-columns: 200px minmax(0, 1fr) 200px;
+  }
+  .af-paper[data-fill] .af-contents {
+    position: sticky;
+    top: var(--s4);
+    align-self: start;
+  }
+}
+
+/* An app */
+.af-app,
+.af-drawing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.af-app .af-btn {
+  margin-left: auto;
+}
+.af-stage {
+  position: relative;
+  height: min(64vh, 600px);
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--wash2);
+}
+/* Out of the flow: drawn larger than the stage and made smaller, it would stretch what measures it. */
+.af-stage iframe {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  border: 0;
+  background: #fff;
+  transform-origin: top center;
+}
+.af-app[data-fill] .af-stage {
+  flex: 1;
+  height: auto;
+  min-height: 320px;
+}
+.af-paused {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  min-height: 220px;
+  padding: var(--s5);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+  color: var(--ink2);
+  text-align: center;
+}
+
+/* A drawing */
+.af-canvas {
+  display: flex;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  /* Drawings set their own colours, for light paper more often than not. */
+  background: #fff;
+}
+.af-canvas img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: min(64vh, 620px);
+  margin: auto;
+  object-fit: contain;
+}
+.af-canvas[data-large] {
+  max-height: min(70vh, 680px);
+}
+.af-canvas[data-large] img {
+  flex: none;
+  width: 200%;
+  max-height: none;
+  margin: 0;
+}
+.af-drawing[data-fill] .af-canvas:not([data-large]) img {
+  max-height: 72vh;
+}
+
+/* Comparing */
+.af-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.af-compare .af-strip label {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.af-side {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: var(--s4);
+}
+.af-side figure {
+  min-width: 0;
+  margin: 0;
+}
+.af-side figcaption {
+  margin-bottom: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.af-wide .af-side .af-stage {
+  height: 62vh;
+}
+.af-changes {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s4) 0;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.af-change {
+  display: flex;
+  gap: var(--s2);
+  padding: 4px var(--s4);
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+.af-change[data-as="heading"] {
+  padding-top: 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.af-change[data-as="row"] {
+  font-size: 14px;
+}
+.af-change[data-as="line"] > span:last-child {
+  flex: 1;
+  height: 0;
+  margin: 12px 0;
+  border-top: 1px solid var(--line2);
+}
+.af-change[data-as="code"] {
+  padding-block: 0;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+.af-change[data-is="new"] {
+  border-left-color: var(--done);
+  background: var(--donebg);
+}
+.af-change[data-is="gone"] {
+  border-left-color: var(--red);
+  background: var(--redbg);
+  color: var(--ink2);
+}
+.af-change[data-is="gone"]:not([data-as="code"]) > span:last-child {
+  text-decoration: line-through;
+  text-decoration-color: var(--red);
+}
+.af-change:is([data-is="changed"], [data-is="formatted"]) {
+  border-left-color: var(--line3);
+}
+.af-change del + ins {
+  margin-left: 3px;
+}
+.af-change ins {
+  border-radius: 3px;
+  background: var(--donebg);
+  box-shadow: inset 0 -2px var(--done);
+  text-decoration: none;
+}
+.af-change del {
+  border-radius: 3px;
+  background: var(--redbg);
+  color: var(--ink2);
+  text-decoration-color: var(--red);
+}
+.af-mark {
+  flex: none;
+  min-width: 1em;
+  color: var(--ink3);
+}
+.af-fold {
+  margin: 4px 0;
+  padding: 4px var(--s4);
+  border: 0;
+  background: var(--wash);
+  color: var(--ink3);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.af-fold:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+
+/* In the conversation, and in the panel beside it */
+.af-root.af-card {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s3);
+  max-width: 520px;
+  margin: var(--s2) 0;
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.af-root.af-tab {
+  gap: var(--s2);
+}
+.af-open {
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.af-open:hover {
+  border-color: var(--line3);
+}
+.af-tab-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .af-list .af-n {
+    display: none;
+  }
+  .af-list time {
+    width: auto;
+  }
+  .af-paper {
+    padding: var(--s4);
+  }
+  .af-menu [role="menu"] {
+    max-width: calc(100vw - 48px);
+  }
+}
+@media (pointer: coarse) {
+  .af-select,
+  .af-choice button,
+  .af-menu [role="menuitem"] {
+    min-height: 44px;
+  }
+}

@@ -1,0 +1,104 @@
+/**
+ * The closed box an app runs in, and the memory of which ones were running when the page stopped
+ * answering.
+ *
+ * Two frames, one in the other, both sandboxed without the page's origin. The inner one holds the
+ * app. One frame alone isn't enough: a sandboxed page may still navigate itself, and take what it
+ * knows along in the address. The outer frame's policy forbids that, since it decides what its
+ * child may load.
+ *
+ * What is left: a browser may look up the host of an address before it refuses to go there, so
+ * hostile code can still say a few letters to a server that listens. Nothing here can stop that.
+ */
+const POLICY = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-src 'none'";
+/** Scripts, and forms so a form's submit handler runs; the policy still stops the form from going anywhere. Never the page's origin, windows, dialogs or downloads. */
+export const SANDBOX = "allow-scripts allow-forms";
+
+const policy = `<meta http-equiv="Content-Security-Policy" content="${POLICY}">`;
+const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+
+/**
+ * Runs before the app's own code, which shares its page: what this uses later it takes now, before
+ * the code can swap it.
+ *
+ * - No policy covers WebRTC, so it goes, and so does any frame made inside, which would bring a
+ *   fresh one, and every way to a shadow tree one could hide in.
+ * - The real localStorage throws in a sandboxed frame. This one keeps what it is given until the
+ *   app restarts.
+ * - A link away would replace the app with the browser's own error, so it is stopped and said.
+ * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
+ */
+const PRELUDE = `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
+function tell(m){post(m,"*")}
+["RTCPeerConnection","webkitRTCPeerConnection","RTCDataChannel","WebTransport"].forEach(function(n){try{Object.defineProperty(window,n,{value:undefined,writable:false,configurable:false})}catch(e){}});
+[Element.prototype,ShadowRoot.prototype,Document.prototype,Document].forEach(function(o){Object.getOwnPropertyNames(o).forEach(function(n){if(/^attachShadow$|^(write|writeln|open)$|unsafe/i.test(n))try{delete o[n]}catch(e){}})});
+var doc=document,run=Reflect.apply,find=Document.prototype.querySelector,drop=Element.prototype.remove;new MutationObserver(function(){for(var e;e=run(find,doc,["iframe,frame,object,embed"]);)run(drop,e,[])}).observe(doc,{childList:true,subtree:true});
+function store(){var held=new Map(),own={getItem:function(k){k=str(k);return held.has(k)?held.get(k):null},setItem:function(k,v){held.set(str(k),str(v))},removeItem:function(k){held.delete(str(k))},clear:function(){held.clear()},key:function(i){return Array.from(held.keys())[i]===undefined?null:Array.from(held.keys())[i]}};
+return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k]:held.has(k)?held.get(k):undefined},set:function(t,k,v){held.set(str(k),str(v));return true},deleteProperty:function(t,k){held.delete(k);return true},has:function(t,k){return k in t||held.has(k)},ownKeys:function(){return Array.from(held.keys())},getOwnPropertyDescriptor:function(t,k){return held.has(k)?{value:held.get(k),enumerable:true,configurable:true,writable:true}:undefined}})}
+["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:store(),configurable:true})}catch(e){}});
+addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!/^\\s*#/.test(a.getAttribute("href"))){e.preventDefault();tell({app:"blocked",what:str(a.href)})}},true);
+addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
+addEventListener("securitypolicyviolation",function(e){tell({app:"blocked",what:str(e.blockedURI)})});
+addEventListener("error",function(e){if(e.message)tell({app:"error",text:str(e.message)})});
+addEventListener("unhandledrejection",function(e){tell({app:"error",text:str(e.reason&&e.reason.message||e.reason)})});
+})()</script>`;
+
+/** The document of the outer frame, with the app inside. */
+export function boxed(html: string): string {
+  // A doctype of the app's own after the prelude is ignored, so the page is never drawn in quirks mode.
+  const inner = `<!doctype html>${policy}${PRELUDE}${html}`;
+  return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="App" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
+}
+
+/** What an app's own frame said, or nothing when the message came from anywhere else. Its words are the app's: short, and never more than words. */
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | undefined {
+  const outer = frame?.contentWindow;
+  // Asking a closed frame for a child it doesn't have yet throws.
+  if (!outer?.length || event.source !== outer[0]) return undefined;
+  const said = event.data as { app?: unknown; text?: unknown; what?: unknown } | null;
+  if (said?.app === "escape") return { escape: true };
+  if (said?.app === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160) };
+  if (said?.app === "blocked") return { blocked: hostIn(String(said.what)) };
+  return undefined;
+}
+/** The site in an address, which is all of it worth showing. */
+function hostIn(address: string): string {
+  try {
+    return new URL(address).host.slice(0, 80) || "the web";
+  } catch {
+    return "the web";
+  }
+}
+
+// An endless loop in a frame can stop the whole page, and would again each time the app opens. So a
+// running app leaves a mark that only a page that still answers can renew or take away.
+const KEY = "artifacts.running.";
+/** A mark older than this, in milliseconds, was left by a page that stopped answering. */
+const COLD = 8_000;
+const BEAT = 1_000;
+
+/** Keep the mark of `id` fresh while it runs in a window that is looked at. The answer stops it. */
+export function watch(id: string): () => void {
+  const beat = () => {
+    // A hidden window's timers sleep, which would look like a page that stopped.
+    if (document.visibilityState === "visible") localStorage.setItem(KEY + id, String(Date.now()));
+    else forgive(id);
+  };
+  const leave = () => forgive(id);
+  beat();
+  const timer = setInterval(beat, BEAT);
+  document.addEventListener("visibilitychange", beat);
+  window.addEventListener("pagehide", leave);
+  return () => {
+    clearInterval(timer);
+    document.removeEventListener("visibilitychange", beat);
+    window.removeEventListener("pagehide", leave);
+    leave();
+  };
+}
+/** Let `id` run again. */
+export const forgive = (id: string): void => localStorage.removeItem(KEY + id);
+export const stoppedThePage = (id: string): boolean => {
+  const left = localStorage.getItem(KEY + id);
+  return left !== null && Date.now() - Number(left) > COLD;
+};
