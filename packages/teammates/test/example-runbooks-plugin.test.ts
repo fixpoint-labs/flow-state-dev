@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { closePlugins, openPlugin, packExample, type OpenedPlugin } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 import { hands, RELEASE, scriptedTeam, SLUG, step, type Script } from "./example-runbooks-model";
 
 afterEach(closePlugins);
@@ -131,6 +131,19 @@ describe("runbooks plugin", () => {
       await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
       expect(heard.filter((one) => one.tools.length > 0).at(-1)!.tools.includes("readRunbookRuns")).toBe(has);
     }
+  }, 40_000);
+
+  it("lets Runbook Clerk say where a run stands", async () => {
+    const { resolver, calls } = scriptedModel([callTool("readRunbookRuns", {}), say("It waits for you.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    await mine.save({ ...RELEASE, steps: [step("only", "Sign the contract", null)] });
+    await mine.start();
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.runbooks-clerk" });
+    const { requestId } = await workforce.send(session.id, "Where are we?");
+    await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
+    expect(calls[1]!.prompt).toMatch(/step 1 of 1.*Sign the contract.*waiting for the user to do it/);
   }, 40_000);
 
   it("adds screens that build", async () => {
