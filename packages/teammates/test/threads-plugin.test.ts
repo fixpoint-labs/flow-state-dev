@@ -4,7 +4,7 @@
  * turns get a brief. What a person sees is `goals/teammates-lab/a-thread-from-a-reply`.
  */
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -116,6 +116,21 @@ async function turnWith(seen: Seen[], words: string): Promise<Seen> {
   await expect.poll(() => seen.some((turn) => turn.said.includes(words) && !turn.said.includes("TELL")), { timeout: 15_000 }).toBe(true);
   return seen.find((turn) => turn.said.includes(words) && !turn.said.includes("TELL"))!;
 }
+
+describe("the committed plugin", () => {
+  it("is what packing it now produces, so an edit to kit/ that wasn't packed again is caught", async () => {
+    const root = mkdtempSync(join(tmpdir(), "teammates-threads-pack-"));
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    const copy = join(root, "threads");
+    cpSync(PLUGIN_DIR, copy, { recursive: true });
+    await packPlugin(copy, join(root, "out"));
+    /** The bundle names each source file in a comment, with a path that depends on where it was packed. */
+    const bundle = (folder: string) => readFileSync(join(folder, "kit/bundle.mjs"), "utf8").replace(/^\/\/ .*\/kit\/[^\n]+$/gm, "// <kit-file>");
+    const manifest = (folder: string) => JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as unknown;
+    expect(bundle(PLUGIN_DIR)).toBe(bundle(copy));
+    expect(manifest(PLUGIN_DIR)).toEqual(manifest(copy));
+  });
+});
 
 describe("examples/plugins/threads: the thread list", () => {
   it("keeps one thread per reply: the first session recorded wins, and closing keeps the entry", async () => {
