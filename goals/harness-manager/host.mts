@@ -245,9 +245,12 @@ export function harnessGoalFlow(options: HarnessGoalFlowOptions) {
     uses: [board.mixin],
     resources: { [RUNS]: runRecordCollection },
     execute: async (input, ctx) => {
-      const tasksOnBoard = await ctx.fns[boardId].listTasks();
+      // A durable board lists its tasks in play, and reads the finished ones as history.
+      const inPlay = await ctx.fns[boardId].listTasks();
+      const history = await ctx.fns[boardId].listTasks({ limit: 50 });
+      const finished = history.tasks.filter((task) => !inPlay.some((open) => open.id === task.id));
       const rows = [];
-      for (const task of tasksOnBoard) {
+      for (const task of [...inPlay, ...finished]) {
         const payload = harnessTaskInputSchema.safeParse(task.input);
         const issue = payload.success ? payload.data.issue : null;
         const phaseName = payload.success ? payload.data.phase : null;

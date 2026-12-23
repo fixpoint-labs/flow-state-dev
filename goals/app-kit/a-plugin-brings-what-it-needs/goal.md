@@ -34,3 +34,5 @@
 | 2026-12-21 | e60c29797 + fix | n/a | PASS | All ten signals; 3 card trees, 3 lockfile libraries, 3 page trees. |
 | 2026-12-21 | e60c29797 + fix | n/a | FAIL (expected), CONTROL HELD | `no-resolve` (patch target updated to the merged `add.ts`): `d:card` red, also red exactly `d:folder`, `d:order`, `d:one`, `d:scripts`, `d:range`, `d:remove`, `d:dev`. |
 | 2026-12-21 | install 7c9dab71e merged | n/a | PASS | All ten signals, after Git libraries and other-scheme lockfile addresses are refused and a developer folder others can write never loads. |
+| 2026-12-23 | 963b5a73f7 | n/a | FAIL | `d:dev` only: the plugin's `npm test` passed, but the check read `# pass 1` and this Node prints `ℹ pass 1` |
+| 2026-12-23 | 963b5a73f7 + this change | n/a | PASS | All ten signals |
