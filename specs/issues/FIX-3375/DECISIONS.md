@@ -27,7 +27,7 @@ Solid edges are what you're signing. Dashed edges lost, and the label says why.
 | | |
 |---|---|
 | **Instead of** | Skipping stream retries: a provider error after output started fails the turn, with the half answer kept and the error named. (Today is worse than either: the turn ends as if it had finished, see *Ending a failed attempt*.) Also, inside "retry": the SDK's stream retry (`streamRetries`, alone or with `onError`) |
-| **Because** | The errors a provider sends mid-answer are mostly load errors (overloaded, a 5xx relayed in the stream) that a second call clears, and the turn has already paid for its earlier steps; failing it throws them away. FSD already calls the model once per step (`streamStep`), so the adapter makes the failing step's call again and earlier steps and their tool results stay. One retry, and only when the provider marks the error retryable, because a content refusal should not be asked twice. FSD's own loop, not the SDK's stream retry: that retries every error part, retryable or not (POC case C), hands both attempts over with no seam (case B), and holds back tool input while a retry is possible. Philosophy tenet 2: the framework absorbs what serves every app; an app cannot do this itself, since the seam is inside the adapter |
+| **Because** | The errors a provider sends mid-answer are mostly load errors (overloaded, a 5xx relayed in the stream) that a second call clears (where the provider package marks them: `@ai-sdk/openai` and Anthropic's packages do; `@ai-sdk/openai-compatible` marks a load error in the stream retryable only for a few exact messages, so behind it many fail the turn instead), and the turn has already paid for its earlier steps; failing it throws them away. FSD already calls the model once per step (`streamStep`), so the adapter makes the failing step's call again and earlier steps and their tool results stay. One retry, and only when the provider marks the error retryable, because a content refusal should not be asked twice. FSD's own loop, not the SDK's stream retry: that retries every error part, retryable or not (POC case C), hands both attempts over with no seam (case B), and holds back tool input while a retry is possible. Philosophy tenet 2: the framework absorbs what serves every app; an app cannot do this itself, since the seam is inside the adapter |
 | **Locks in** | Every generator on the AI SDK adapter retries a retryable mid-answer error once, with no option to turn it off. A second model call's cost on that path. The person sees the half answer vanish and the new one stream (D2). A step that had started a tool call when it failed is not retried: it fails the turn, so a half-formed tool call never needs withdrawing. FSD owns the backoff (a short wait, or the provider's retry-after, cut short by the request's abort signal). A count above one stays an additive change to FSD's loop. Skipping stays a one-line change in the adapter if it is ever wanted |
 
 ![D1: what a turn does when the provider errors mid-answer. Retry once, retryable errors only, chosen, beside skip and fail the turn. Decides it: an overloaded error that a second call clears no longer loses the turn and its earlier steps. Price: one more model call on that path, and text that vanishes and restarts. Tie: a non-retryable error or a dropped connection fails the turn either way. Flips if: mid-answer errors from our providers are mostly not transient](figures/d1-retry-once.svg)
@@ -111,8 +111,10 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   `error` finish that an error part causes; what FSD does with `length` and other incomplete
   finishes is a separate product decision, not this spec's.
 - **Which errors.** Core's `isRetryableError` (`fallbackModel.ts`), the rule the fallback
-  list already uses, made to read through a `ModelStreamError` to its cause (today it reads
-  only the wrapper, so a wrapped provider error never counts as retryable), asked by the adapter's retry loop. It reads an error's `isRetryable`,
+  list already uses, made to read through a `ModelStreamError` to its cause and through the SDK's `RetryError`
+  to its `lastError` (today it reads only the wrapper, so a wrapped provider error never
+  counts as retryable, and a streaming list stops at a model whose 429 used up `maxRetries`;
+  the goal's `fallback-429` leg holds it), asked by the adapter's retry loop. It reads an error's `isRetryable`,
   which the SDK's exported `StreamProviderError` carries (the SDK builds it from a
   provider's error part, reading `isRetryable`, the status code, or a message such as
   "overloaded"). One rule, not a third: the mechanism list already flags two
@@ -128,10 +130,13 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
   with the turn's error.
 - **History.** The stored message is the rewound text, and the next step's messages come from
   the attempt that finished, the only call result the adapter returns. No history change.
-- **Spend.** A withdrawn attempt was billed. Each attempt is its own call with its own
-  usage, and both are reported through the existing per-step spend report (`onGeneratorModelResult`, `request-spend-ledger.ts`), so they reach `tokenBudget`. No new ledger. Most providers report usage only
-  at the end of a stream, so a cut-off attempt usually reports none; then the trace marks the
-  attempt as unmetered, and the budget cannot see it. The bound is one extra call per step.
+- **Spend.** Usage reported by any failed attempt, withdrawn or final, is counted before the
+  reset or the throw, through the existing per-step spend report (`onGeneratorModelResult`,
+  `request-spend-ledger.ts`). No new ledger. The final one matters: today an error part still
+  yields a `finish` with its usage, which `reportStepSpend` counts; once the adapter throws,
+  that path is skipped unless the count comes first. Providers rarely report usage on a
+  cut-off stream (OpenAI, OpenAI-compatible and Anthropic reported none in review), so this
+  seldom fires. The bound is one extra call per step.
 - **The trace.** The generator's model-call trace records the adapter's withdrawn attempt:
   the error and that a retry followed. Shape is the implementer's. Why a fallback list
   moved on is FIX-3373's.
@@ -205,6 +210,13 @@ Round 2 (Jake, on PR 6767). Folded, each thread's heading verbatim:
 - "Refactor opportunity (optional, could be a follow-up): one retry rule for streaming and non-streaming." Filed as FIX-3379, with retries at one level. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964256))
 - "The "Today" column is wrong for a provider error part, and the fix is missing from "What changes"." Already folded in round 1 (*Ending a failed attempt*, *Which errors*). ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964239))
 
+Round 3 (Jake, second look on PR 6770). Folded, verbatim:
+
+- "Reading through to `cause` doesn't cover the most common case: a 429 before any output." The rule also reads `RetryError.lastError`; *What stays as it is* corrected; a `fallback-429` leg. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013285))
+- "The goal check's "retryable" payload is not retryable on `@ai-sdk/openai-compatible`." The check uses `@ai-sdk/openai` chat with a `baseURL`; D1's *Because* names the limit. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013292))
+- "usage reported by any failed attempt, withdrawn or final, is counted before the reset or the throw." *Spend*; the unmetered mark is dropped. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013316))
+- Withdraw on `streamStep` only, and the plain loop: already folded in round 2. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6770#discussion_r5026013323))
+
 ## Analysis
 
 2026-12-23 · watermark: FIX-3375 filed 2026-12-22, `main` at 04fceaaab · **Right approach, with changes.**
@@ -243,3 +255,6 @@ Validation (2026-12-23, technical and scope, then goal, blind):
 - **Review round 2** — the retry moved from the SDK's stream retry with a seam marker to FSD's
   own loop in `streamStep`, and withdrawal is on the step path only. Text-to-speech joined the
   readers. Jake.
+- **Review round 3** — retryability also reads the SDK's `RetryError`, which fixes a
+  streaming list that stopped at a 429 before output; the goal check moved to `@ai-sdk/openai`;
+  a final failed attempt's usage is counted before the throw. Jake.
