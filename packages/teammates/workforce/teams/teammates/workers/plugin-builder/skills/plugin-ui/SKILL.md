@@ -47,6 +47,8 @@ screen names, a teammate, a task or an item, make it a button that opens it:
 - `openPage(key, item?)` opens a page in the main area, on one record or none, and closes the sheet.
   A page opened on another record stays mounted and gets the new `item`; opening anything else
   unmounts it, so keep a half-written draft in a record. `item` is one short id, shown in the address.
+  A record that takes the list's place opens at its top, and the list comes back where it was left;
+  one shown beside its list leaves the page where it is.
 
 A page and a sheet get the same props, so one component can be both.
 
