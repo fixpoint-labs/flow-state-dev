@@ -97,7 +97,7 @@ export const humanReview = handler({
 | `intentRouter`, `consultSessionHistoryTool` | sequencer | yes | `intent/utility` |
 | `cascadingRouter` | sequencer | the evaluators you pass | none, each evaluator carries its own |
 | `sessionTitleGenerator` | sequencer | yes | `openai/gpt-6-luna` |
-| `historySummary` | not a block: `{ mixin, fold, resource }` | through the `summarize` block you pass | none |
+| `historySummary` | not a block: `{ mixin, fold, answering, compact, resource }` | through the `summarize` block you pass | none |
 
 `intent/utility` is an intent name your app maps to a real model. See [Models](../concepts/models.md).
 
@@ -283,7 +283,7 @@ For example, `{ level: "root", on: "team", ambiguous: "no-confidence", choice: "
 | --- | --- | --- | --- |
 | `sessionTitleGenerator` | Writes a session title from recent turns | `model` (a model id string, default `openai/gpt-6-luna`) | `{ title }` |
 | `consultSessionHistoryTool` | Answers a question from another of the user's sessions | `name`, `model`, `budgetTokens`, `description`, `target` | A reading or a refusal |
-| `historySummary` | Keeps a running summary of turns that left the history window | `summarize`, `name` | `{ mixin, fold, resource }` |
+| `historySummary` | Keeps a running summary of older turns | `summarize`, `name`, `foldAt` | `{ mixin, fold, answering, compact, resource }` |
 
 ### `sessionTitleGenerator`
 
@@ -326,24 +326,76 @@ A session with no finished turns returns a reading of `That conversation has no 
 
 ### `historySummary`
 
-Not a block. `utility.historySummary({ summarize, name? })` returns three parts.
+Keeps a long conversation going: older turns are folded into a running summary that the model reads instead of them. Folding never deletes or rewrites a stored item.
+
+```ts title="src/flows/support/blocks/chat.ts"
+import { z } from "zod";
+import { generator, sequencer, utility } from "@flow-state-dev/core";
+
+export const earlier = utility.historySummary({
+  summarize: utility.summarizer({ name: "earlier-turns", granularity: "detailed" }),
+  foldAt: { tokens: 100_000 },
+});
+
+const answer = generator({
+  name: "answer",
+  model: "openai/gpt-6-luna",
+  prompt: "You answer customer support messages.",
+  inputSchema: z.object({ message: z.string() }),
+  user: (input) => input.message,
+  history: true,
+  uses: [earlier.mixin],
+});
+
+export const chat = sequencer({
+  name: "chat",
+  inputSchema: z.object({ message: z.string() }),
+}).step(earlier.answering(answer));
+```
+
+```ts title="src/flows/support/flow.ts"
+import { defineFlow } from "@flow-state-dev/core";
+import { chat, earlier } from "./blocks/chat";
+
+export default defineFlow({
+  kind: "support",
+  actions: {
+    chat: { block: chat, userMessage: (input) => input.message },
+    compact: { block: earlier.compact },
+  },
+})();
+```
+
+| Option | Meaning |
+| --- | --- |
+| `summarize` | Required. A block taking `{ summary: string \| null, turns: LLMMessage[], instructions? }` and returning `{ summary: string, keyPoints? }` |
+| `name` | The resource's accessor name and storage key. Default `historySummary` |
+| `foldAt` | `{ tokens: number }`, a positive number. A token budget for the summary plus the turns after it |
+
+`utility.historySummary(...)` is not a block. It returns these parts.
 
 | Part | Use |
 | --- | --- |
 | `mixin` | Goes in the answering generator's `uses`. Presets `context` (adds the summary in an `<earlier-conversation>` section) and `history` (reads history from after the last summarized turn) are both on by default. `mixin.with({ history: false })` keeps the summary and reads the whole window |
-| `fold` | A step to run before the answering generator, as `.tap(earlier.fold)`. A turn that reaches the oldest quarter of the history window is folded, up to a quarter of the window's turns at a time. An unsettled turn is folded once it settles |
+| `answering(answer)` | Wraps the answering block. The fold runs beside the answer, so the answer does not wait for a summary call. It also recovers from a [context overflow](./errors.md#context-overflow) |
+| `fold` | The fold as a step of its own, `.tap(earlier.fold)` before the generator. The answer waits for it, and nothing recovers an overflow |
+| `compact` | A block that folds every settled turn on request. Run it as an action |
 | `resource` | The session-scoped resource that holds the summary |
 
-`summarize` is a block taking `{ summary: string | null, turns: LLMMessage[] }` and returning `{ summary: string, keyPoints? }`. `name` is the resource's accessor name and storage key, default `historySummary`.
+**When a fold runs.** A turn that reaches the oldest quarter of the history window is folded, up to a quarter of the window's turns at a time. With `foldAt`, a fold also runs once the summary and the turns after it pass the budget, and takes the oldest settled turns until about three quarters of the budget is left. Tokens are counted with the flow's token counter, an estimate by default. A turn that is not settled is folded once it settles. `foldAt` is not the history read's `limit: { tokens }`, which drops turns instead of folding them.
 
-If `summarize` throws, the fold step catches it, logs a warning and keeps the previous summary, and the next turn tries again. Turns that leave the history window in the meantime mark the summary `gap: true` and `complete: false`.
+**Overflow.** When the answer's first model call overflows the model's context window, `answering` waits for the fold, compacts every settled turn, and runs the answer once more with the same input. An overflow after a tool has run, or on the second run, fails the turn with `ContextLengthError`, so a tool that ran is not run again. [Context overflow](./errors.md#context-overflow) has the one exception.
+
+**`compact`.** Input is optional, `{ instructions?: string }`, handed to `summarize` with each batch. It works a batch at a time, at most a quarter of `foldAt` (or of the window's turns, without it) per `summarize` call. A single turn bigger than that goes to `summarize` alone, over the limit. An open turn stays pending. It returns `{ throughRequestId, complete, folds, foldsBy }`.
+
+**Failures.** If `summarize` throws during `fold` or the fold beside an answer, the error is logged as a warning, the previous summary stays, and the next turn tries again. `compact` does not catch it. Turns that leave the history window before a fold succeeds mark the summary `gap: true` and `complete: false`.
 
 | Situation | What the `context` preset does |
 | --- | --- |
-| Turns have left the window and no fold step has run in the conversation | Throws `historySummary "<name>": turns have left the history window and no fold has run`. Run `fold` before the generator. |
-| A turn was suspended or parked, for example waiting on a user's answer, and the window filled before it resumed | Answers with the summary there is. The next fold marks the turns that left as lost: `gap: true`, `complete: false`. |
+| Turns have left the window and no fold step has run in the conversation | Throws `historySummary "<name>": turns have left the history window and no fold has run`. Use `answering`, or run `fold` before the generator |
+| A turn was suspended or parked, for example waiting on a user's answer, and the window filled before it resumed | Answers with the summary there is. The next fold marks the turns that left as lost: `gap: true`, `complete: false` |
 
-The resource's state has `gap`, `true` once a turn has left the window without being summarized and never reset, and `foldStepRan`, `true` once a fold step has run in the conversation, whether or not it folded anything. The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
+The resource's state has `gap` (`true` once a turn has left the window without being summarized, and never reset), `folds`, `foldsBy`, which counts folds by why they ran (`turns`, `tokens`, `overflow`, `manual`), and `foldStepRan` (`true` once a fold step has run in the conversation). The stored summary is capped at 8,000 characters, key points under a `Key points:` header.
 
 ## What is stored
 
@@ -354,7 +406,7 @@ Only `upsertResource`, `sessionTitleGenerator` and `historySummary` keep anythin
 | `upsertResource`'s instance | The collection you declare | What that collection's `client` config exposes | Where the collection's scope and store put it | One per `key(input)` value |
 | `sessionTitleGenerator`'s title | The session, as metadata `title` | Clients reading the session (`useSession`, `session?.title`) | The session's metadata | One per session, replaced by later runs |
 
-`historySummary`'s resource is session-scoped and holds the summary. Clients see only `throughRequestId` (the last turn summarized), `complete` and `folds` (how many folds have run), never the summary's text.
+`historySummary`'s resource is session-scoped and holds the summary. Clients see only `throughRequestId` (the last turn summarized), `complete`, `folds` and `foldsBy`, never the summary's text.
 
 ## Next
 

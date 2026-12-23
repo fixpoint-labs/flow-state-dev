@@ -6,9 +6,9 @@ description: Run a Claude Code agent as a coding harness for a worker, or as one
 
 # Claude Code
 
-`@flow-state-dev/claude-code` runs Claude Code as a block. Claude Code already has its own loop, its own tools and its own idea of when a turn is over, so the framework does not drive it step by step. The block starts or resumes a Claude Code run in a directory you choose, sends one prompt, turns what the run says and does into items in the flow's stream, and returns a result, called a handle.
+`@flow-state-dev/claude-code` runs Claude Code as a block. Claude Code has its own loop and tools, so the framework does not drive it step by step. The block starts or resumes a Claude Code run in a directory you choose, sends one prompt, turns what the run says and does into items in the flow's stream, and returns a result, called a handle.
 
-The handle has the same shape for Codex and Cursor, the other coding agents Flow State runs. How a run fits inside its checkout and verdict is on [Coding harnesses](../../concepts/coding-harnesses.md).
+Codex and Cursor return the same shape. How a run fits inside its checkout and verdict is on [Coding harnesses](../../concepts/coding-harnesses.md).
 
 ## What you get
 
@@ -68,11 +68,11 @@ Do what the task describes. Keep the change small.
 
 A `claude-code` run uses `Read`, `Write`, `Edit` and `Bash` without asking, and edits are approved. `extraAllowedTools` adds to that list. `Skill`, `Grep` and `Glob` are offered to a run only when you name them there, and naming `Grep` and `Glob` skips their path prompts, for paths outside the working directory too. `disableSkillShellExecution: true` keeps shell snippets in skill files from running.
 
-The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
+The run loads the checkout's `CLAUDE.md` and `.claude/settings.json` and no other settings file, and hooks do not run. `claudeCodeHarness({ userSettings: true })` also loads the operator's `~/.claude` (`CLAUDE.md`, skills, plugins, MCP servers and settings), with hooks off. It starts with only the environment variables Claude Code needs. `extraEnv` sets more on every run, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`.
 
 `claudeCodeHarness({ plan: true })` is a second value with the id `claude-code-plan`, for a worker that reads and plans and changes nothing. Its runs are always `read-only`, the narrowest of the levels below.
 
-A run uses the model its task or session picked. With none picked, Claude Code uses its own default.
+A run uses its task's model, or else Claude Code's default. `claudeCodeHarness({ effort: "high" })` sets how hard runs think (`low` to `max`); an effort named with the model wins.
 
 Slots it opens: none. Slots it fills: `harnesses`. The harness kit's `readiness` view has a row for each value.
 
@@ -92,7 +92,7 @@ A workspace host sets the level for its checkouts: add `access: "contained"` to 
 
 ## Which credential it needs
 
-A run needs an `ANTHROPIC_API_KEY`, a `CLAUDE_CODE_OAUTH_TOKEN`, or a sign-in made with `claude`. Claude Code takes a key over a sign-in when it finds both. On a server that holds a key for its own model calls and a sign-in for coding, the `FSD_CLAUDE_CODE_AUTH` variable decides whether the key reaches Claude Code:
+A run needs an `ANTHROPIC_API_KEY`, a `CLAUDE_CODE_OAUTH_TOKEN`, or a sign-in made with `claude`, and takes a key over a sign-in. On a server that holds a key for its own model calls and a sign-in for coding, the `FSD_CLAUDE_CODE_AUTH` variable decides whether the key reaches Claude Code:
 
 | Value | The key |
 | --- | --- |
@@ -119,7 +119,7 @@ export async function assertClaudeCodeCanRun(): Promise<void> {
 }
 ```
 
-The probe spends no model turn and never throws. It reports where a credential would come from, not that it works: a key that is set but rejected reads `account`. `listClaudeCodeModels({ env })` asks the same way for the models Claude Code offers.
+The probe spends no model turn and never throws. A key that is set but rejected reads `account`.
 
 ## As a step
 
@@ -188,6 +188,8 @@ Claude Code's stream becomes items in the flow's stream as the run goes:
 | Starts a sub-agent | A `container` item |
 | Fails | An `error` item |
 | Starts, retries an API call, compacts its context | A transient status such as "Starting Claude Code..." |
+
+Each run also writes one `claude-code-loaded` data item: its model, `CLAUDE.md` files, skills and effort. Read it with `readClaudeCodeLoaded`, which client components import from `@flow-state-dev/claude-code/browser`.
 
 When the run ends, a kept status says `Claude Code agent run completed in ...` or `... errored (<reason>).`
 

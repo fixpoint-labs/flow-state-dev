@@ -21,6 +21,7 @@ This page builds on a server with workforce and the harness kit
 ## 1. Set up the reviewer list and the GitHub connection
 
 ```ts title="fsdev.config.ts"
+import { mkdirSync } from "node:fs";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState, createWebhookTransportAdapter, githubWebhookVerifier } from "@flow-state-dev/engine";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
@@ -29,6 +30,9 @@ import { githubTrustedReviewers, operatorGitHub, operatorGitHubToken } from "@fl
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
 import { signedInUser } from "./src/lib/auth";
+
+// The SQLite store does not create its folder.
+mkdirSync(".flow-state/data/app", { recursive: true });
 
 const operator = "maya";
 const repo = "/work/acme-shop";
@@ -74,7 +78,7 @@ export default createFlowState({
   ],
   resolvePrincipal: ({ source, request }) =>
     source === "webhook" ? { userId: "github", orgId: "acme" } : signedInUser(request),
-  stores: { default: { primary: sqliteStores({ filename: ".fsdev/acme-shop.sqlite" }) } },
+  stores: { default: { primary: sqliteStores({ filename: ".flow-state/data/app/acme-shop.sqlite" }) } },
   dispatchDrainTimeoutMs: codingDrainBudgetMs({}),
 });
 ```
@@ -86,6 +90,8 @@ export default createFlowState({
 GITHUB_REVIEWERS=octocat,dependabot[bot]
 GITHUB_WEBHOOK_SECRET=a-long-random-string
 ```
+
+Run `fsdev init --trust` first.
 
 [`operatorGitHub`](../../reference/workforce.md#operatorgithuboptions) reads GitHub as one user, the operator, with `GITHUB_TOKEN` or, without one,
 what `gh auth token` prints. Only the operator's runs follow their pull requests, and another
@@ -130,15 +136,15 @@ In the repository settings, add a webhook:
 - **Events:** Pull requests, Pull request reviews, Pull request review comments, Issue comments
   and Check runs.
 
-A failed check reaches the run whoever ran it, so `github-actions[bot]` never needs listing. The run gets the check's name, outcome, head commit and
-link. One that passed, was skipped, came back neutral or was cancelled doesn't reach it.
+A failed check reaches the run whoever ran it, so `github-actions[bot]` never needs listing. The run gets its name, outcome, head commit and
+link. Passed, skipped, neutral and cancelled checks don't reach it.
 
 ## 4. Let the run answer
 
 `replies: github.reviewReplies` in step 1 lets a run answer what it hears. The run never posts on
 GitHub: it writes one `.md` file per reply in a reply folder its brief names, the comment's
-link on the first line, the reply below. Add `.fsdev/` to the repository's
-`.gitignore`: the reply folder sits under it. When the turn ends, a draft is posted only when:
+link on the first line, the reply below. The reply folder is under `.flow-state/data/harness-manager/`
+in the run's checkout. When the turn ends, a draft is posted only when:
 
 - the session is the operator's;
 - its link names the task's own pull request, or one the operator linked in a message they typed;

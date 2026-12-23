@@ -856,9 +856,9 @@ export const ENTRIES = [
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {
     term: "Project coordinator",
-    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. Published pages name it until the release's docs drop it; new code and prose don't. Never a room or a talk session.",
+    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. New code and prose don't name it. Never a room or a talk session.",
     decision: "FIX-3312 amendment (2026-12-21) cut it; the retired words stay retired",
-    published: true,
+    published: false,
     retires: [
       {
         id: "room",

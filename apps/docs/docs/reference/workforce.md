@@ -1,7 +1,7 @@
 ---
 title: Workforce
 type: reference
-description: "The workforce kit's options and slots, session fields, the roster and its refusals, what a worker flow's tasks take, coordinator routing, discovery, projects and workstreams, inventory, usage, standing rules, the error reporter, GitHub and the panels."
+description: "The workforce kit's options and slots, session fields, turning tools off, the roster and its refusals, what a worker flow's tasks take, coordinator routing, discovery, projects, inventory, usage, standing rules, the error reporter, GitHub and the panels."
 ---
 
 # Workforce
@@ -13,10 +13,17 @@ This page is the lookup for the `workforce` kit and what it serves. [Workers](..
 The examples belong to one support app. It has a standard worker `billing`, a coordinator, and users who hire workers of their own, such as `scribe`.
 
 ```ts title="fsdev.config.ts"
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = fileURLToPath(new URL(".", import.meta.url));
+
 export default createFlowState({
+  folders: {
+    scopes: [{ path: appRoot, scope: "folder" }],
+    trusted: (root) => root === appRoot,
+  },
   kits: [
     workforce({
       agent: { model: "openai/gpt-6-luna" },
@@ -41,19 +48,16 @@ export async function setUpRoster(userId: string, baseUrl: string) {
 
 ## Who owns each stored part
 
-A browser is a client reading through a session.
-
 | Part | Owner | Who can see it | Where it is stored | How many |
 | --- | --- | --- | --- | --- |
 | A user's own worker: hired, forked, or the copy made by editing a standard worker | The user who made it, in one organization | Only that user. A browser reads `flow`, `name`, `description`, `forkedFrom` and the settings the flow shows. Instructions and other settings stay on the server | One row at `workforce/workers/<id>`, user scope, per organization, shared across flows | One per worker id per user per organization. A user in two organizations has a separate roster in each |
 | A standard worker | The app's files | Every user in every organization of the installation. A browser reads `flow`, `description`, `name`, `teamName` and the shown settings | Read from the files each time and projected as `workforce/standard-workers/*` | One per `WORKER.md` |
-| A conversation's delegate list and fallback | The conversation | The session's user | Server-written session state `delegates` and `fallback`, `null` until first read or changed | One list per conversation, at most 25 records |
+| A conversation's delegate list and fallback | The conversation | The session's user | Server-written session state `delegates` and `fallback`, `null` until the list is changed or a coordinator routes its first message. Routing leaves it `null` under `delegates: all` | One list per conversation, at most 25 records |
 | Standing rules | The user, for one worker | The user. A browser may read the state, never write it | `standing-rules/<worker>` resource, user scope, one bucket per worker flow copy | One record per worker per user, at most 20 rules |
 | Worker usage | The user who made the requests | Only that user | `worker-usage/<YYYY-MM-DD>/<worker>`, user scope, not browser-readable | One record per worker per UTC day, one entry per source |
 | Inventory | The organization | Every user in the organization | `inventory/workers/<id>`, organization scope, shared across flows | One row per standard worker |
-| A project | Its creator | Shared: everyone in the organization reads it, and `members` decide who opens workstreams. Private: its owner only | `projects/<id>`, organization scope (shared) or the owner's user scope (private) | One per id per visibility. A private `apollo` and a shared `apollo` are two projects |
+| A project | Its creator | Shared: everyone in the organization reads it, and `members` decide who may work in and change it. Private: its owner only | `projects/<id>`, organization scope (shared) or the owner's user scope (private) | One per id per visibility. A private `apollo` and a shared `apollo` are two projects |
 | A project's files | The project | Those in `members`, through `readProjectFiles`. No browser read | `project-files/<projectId>/<path>`, scope by visibility | One row per file |
-| A workstream entry | The user who opened it | Shared project: everyone in the organization reads it. Private: its owner. Only the owner writes | `workstreams/<projectId>/<~owner>/<workstreamId>`, scope by visibility | One per owner per workstream id. Two users' `checkout` are two entries |
 | A user's key for a project's MCP server | The user | The server only, never the model or a browser | `mcp-credentials/<server>`, user scope | One per server per user |
 | Error reports | The organization | The operator. A user sees only their own failures, through the error history | `error-reports/*`, organization scope, no browser read | One per fingerprint, plus held requests and storm reports |
 
@@ -63,8 +67,7 @@ A browser is a client reading through a session.
 
 | Key | Type | What it does |
 | --- | --- | --- |
-| `directory` | string, read against the working directory | Where the kit's folder is, instead of `workforce/`. `fsdev gen --root` takes the same path |
-| `agent` | the built-in `agent` flow's options, plus `showSettings` and `retiredSettings` | Options for the flow that runs every worker naming no flow: model, tools catalog, `uses`, `afterAnswer`, `beforeAnswer`, `maxSteps`, `isolateUserState`, `skills`, `settings` and more. The two extra keys are the flow's [marks](#marks-on-a-registration). Omitted, the defaults, unless `workerFlows` holds an `agent` |
+| `agent` | the built-in `agent` flow's options, plus `showSettings` and `retiredSettings` (names only) | Options for the flow that runs every worker naming no flow: model, tools catalog, `uses`, `hooks`, `maxSteps`, `isolateUserState`, `skills`, `settings` and more. The two extra keys are the flow's [marks](#marks-on-a-registration). Omitted, the defaults, unless `workerFlows` holds an `agent` |
 | `coordinator` | the coordinator flow's options | `routeModel` (required), `agent`, `roundDeadlineMs`, `routines`. Omitted, no coordinator flow, unless `workerFlows` holds one. See [Coordinators](#coordinators) |
 | `consult` | `ConsultSessionsOptions` | The model and budget for consulting another of the user's conversations |
 | `routines` | `RoutinesOptions` | The schedule index, event providers, polling and the app's declared routines |
@@ -73,17 +76,25 @@ A browser is a client reading through a session.
 | `internalEvents` | internal service flow options | The topics a session may publish and a routine may follow. Omitted, none |
 | `generated` | `GeneratedWorkforce` | The module `fsdev gen` writes to `workforce/workforce.gen.ts`, passed whole. Its keys are `workerFlows`, `blocks`, `resourceModules`, `workerBlocks` and `packageBlocks`. Any other key is refused |
 | `taskChainLimit` | whole number, 1 or more | The most tasks one top task may have under it, finished ones included. Default 100. A filing past it is refused `total_task_cap_exceeded`. A chain is never more than 5 boards deep, whatever this says |
-| `messages` | `{ budget?, perTurn? }` | Limits on messages between workers. See below |
-| `projectCoordinator` | non-empty string | The id of the standard worker each user's project coordinator runs as. It must be a standard worker on the `coordinator` flow, or the app does not start |
+| `messages` | `{ budget?, perTurn?, boardWindow?, check?, resolveSession? }` | Limits on messages between workers. See below |
 
-A `messages` value that is not a whole number of at least 1 throws at start: `hireWorkforce: messages.<key> must be a whole number of at least 1; got <value>.`
+A `budget`, `perTurn` or `boardWindow` that is not a whole number of at least 1 throws at start: `hireWorkforce: messages.<key> must be a whole number of at least 1; got <value>.`
 
-| Key | Default | Meaning |
+| `messages` key | Default | Meaning |
 | --- | --- | --- |
-| `budget` | 6 | The most worker messages a chain passes with no user turn between them |
+| `budget` | 60 | The most worker messages a chain passes with no user turn between them |
 | `perTurn` | 3 | The most messages one turn sends |
+| `boardWindow` | 20 | How many of a message board's latest messages a turn on it reads |
+| `check` | `{ model: "intent/utility" }` | The loop check's model. It reads each window of 6 messages in a chain, and a chain making no progress pauses until the user writes |
+| `resolveSession` | the id as written | `(ctx, session) => string`: the session id that a message to `{ session }` names |
 
 `DEFAULT_MESSAGE_BUDGET` and `DEFAULT_MESSAGES_PER_TURN` are exported from `@flow-state-dev/workforce`. A `taskChainLimit` that is not a whole number of at least 1 is refused when the kit is configured: `kit "workforce": its config is invalid: taskChainLimit: <message>`.
+
+### Where the kit reads files
+
+The kit reads `workforce/` under every root `createFlowState`'s `folders` names: the user's `.flow-state/`, a repository's, each enabled plugin's, and the app's own folder. With no `folders`, it reads no files. Code files load only from the app's own folder scope, and a file under `workforce/` that nothing reads is a line in the install report. On one worker id, a later scope's file wins. [The workforce folder](./workforce-folder.md) lists the layout.
+
+`readWorkforceRoster(folders)` from `@flow-state-dev/workforce/loader` reads the workers in those folders without hiring anything.
 
 ### Slots the kit opens
 
@@ -91,8 +102,11 @@ A `messages` value that is not a whole number of at least 1 throws at start: `hi
 | --- | --- | --- |
 | `workerFlows` | keyed | A worker flow beside the built-in `agent`: a flow, `{ flow, ...marks }`, or a `workerFlow(build, marks)` builder, with the [marks](#marks-on-a-registration) below. An entry keyed `agent` or `coordinator` replaces the kit's own |
 | `uses` | list | Mixins added to the agent and coordinator flows the kit builds |
-| `flows` | keyed | A builder handed the installation that returns flows built on it, such as an app's projects flow. The kit ships none |
-| `sessionFields` | keyed | An app field on every worker session, `{ schema, written }`. See [Session fields](#session-fields) |
+| `flows` | keyed | A builder handed the installation that returns flows built on it. The kit ships none |
+| `sessionFields` | keyed | An app field on every worker session, `{ schema }`. See [Session fields](#session-fields) |
+| `hooks` | hook fills | Blocks run at `requestStarted`, `requestFinished` and `taskSettled`. Workforce's own run first, other kits' in install order, the app's last |
+
+Its other slots, `workers`, `teams`, `skills`, `packages`, `resources`, `references`, `instructionFills` and `code`, are filled from the [folders](#where-the-kit-reads-files). An `instructionFills` entry is one line, at most 250 characters, for a slot that a worker's `instructionSlots:` declares: a file at `<worker folder>/slots/<slot>.md`, or `{ worker, slot, text }` in code.
 
 The kit adds three mixins of its own to the agent and coordinator flows: consulting another conversation (`consultSessions`), the routine tools, and hiring and firing (`hireWorkers`). A worker gets each only when its file picks it, or names its tools in its `tools:` line. The kit does not add the discovery tool and does not write the inventory.
 
@@ -108,15 +122,14 @@ Once the app serves, the kit puts every user's enabled clock routines and poll s
 | `agent` is configured and the worker flows also hold an `agent` | `` workforce: `agent` is configured, and the app's worker flows hold an "agent" flow too. Keep one. `` The same for `coordinator` |
 | A `sessionFields` entry named like a field workforce keeps on the session | `` workforce: session field "<name>" is one workforce keeps on the session. Name it otherwise. `` |
 | Two contributors fill one `sessionFields` name | The app does not start, and the error names both |
-| A `work` entry's task input uses a step that can break a JSON round trip, or is not an object schema | The flow is not built. See [What a flow's tasks take](#what-a-flows-tasks-take) |
+| A task entry's input uses a step that can break a JSON round trip, or is not an object schema | The flow is not built. See [What a flow's tasks take](#what-a-flows-tasks-take) |
 | A worker file names `flow: coordinator` and the kit has no `coordinator` key | The app does not start. The error names the flow and lists the worker flows passed |
-| Any file in the workforce folder failed to load, or no reader claimed it | The app does not start. One error lists every problem, as `<layer> <path>: <message>` lines |
-
-`readWorkforceFolder` from `@flow-state-dev/workforce/loader` is the reader the kit uses. It throws when anything in the tree failed to load, naming every problem.
+| `generated` is missing code that a folder declares | A message starting `workforce:` that says to run `fsdev gen` |
+| A skill that does not parse, two skills with one name, a skill, package or document under a worker id that no folder or plugin declares with a `WORKER.md`, or a resource and a reference with one name | The app does not start |
 
 ## Session fields
 
-A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema, written }`: a zod schema, and who writes the value and when. A value sent when a session is created is refused. The session's browser reads every field, so never put a secret in one. `SessionField`, `SessionFields` and `SessionFieldWritten` are exported types.
+A session field is an app value on every worker session, declared by filling the kit's `sessionFields` slot. Each entry is `{ schema }`, a zod schema. The session's own user writes the value once, when the session opens. It is carried down to the task and delegate sessions filed from it. The session's browser reads every field, so never put a secret in one. `SessionField` and `SessionFields` are exported types.
 
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
@@ -127,9 +140,7 @@ export default createFlowState({
   kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
   fill: {
     [workforce.slots.sessionFields]: {
-      account: { schema: z.string().min(1), written: "open" },
-      tone: { schema: z.enum(["brief", "detailed"]), written: "turn" },
-      escalated: { schema: z.boolean(), written: "server" },
+      account: { schema: z.string().min(1) },
     },
   },
 });
@@ -137,33 +148,62 @@ export default createFlowState({
 
 Another kit can fill the slot too. `workforce({ sessionFields })` is refused as an unknown key.
 
-| `written` | Who writes it, and when | How often | On tasks and delegates filed from the session |
-| --- | --- | --- | --- |
-| `"open"` | The server, when the user's conversation opens: `startSession(worker, { fields })` or `setSessionFields` | Once. A second write is refused | Carried: a task's session and a delegate's start with the filer's value, however many hops down |
-| `"turn"` | The server, when a user's turn starts, from the `fields` sent beside the message. `setSessionFields` writes it too, after any turn in flight has ended | Each turn that sends it. A turn with no `fields` keeps the last value | Never carried |
-| `"server"` | The app's own code, on the session it runs in: `ctx.session.patchState({ escalated: true })`. No request can set it | Whenever the code writes | Each task filed below the session that wrote it carries the value |
-
-The `respond` action of the `agent` and `coordinator` flows takes an optional `fields` beside `message` when the app declares a turn field.
-
 | Client call | What it does |
 | --- | --- |
-| `workforce.send(sessionId, message, { fields })` | Sends the turn's fields with the line. It rejects before sending when the worker flow's `respond` action takes no `fields` (the inventory's `doorTakesFields`), or when the inventory can't be read |
-| `workforce.setSessionFields(sessionId, fields)` | Writes fields with no line sent. Resolves to what the server stored, as each schema parsed it. If a turn sent after this call has already written a turn field, that field is left out of the result |
-| `workforce.startSession(worker, { fields })` | Opens a new conversation and writes its fields before it resolves |
+| `workforce.startSession(worker, { fields })` | Opens a new conversation and writes its fields before it resolves. A refused field rejects, and the session stays open without it |
+| `workforce.setSessionFields(sessionId, fields)` | Writes fields on a session that has none for those names |
 
-`workforce` here is the client from `createWorkforceClient`. A send whose `fields` are refused is refused whole: neither the fields nor the message is stored. A refused `setSessionFields` stores nothing. The first two refusals below come from checking the send's input and carry no prefix. The rest start `Refused: `.
+`workforce` here is the client from `createWorkforceClient`. A refused write stores nothing, and its message starts `Refused: `.
 
 | What was sent | The refusal |
 | --- | --- |
-| A turn's `fields` naming a field that is not a turn field, an open or undeclared one included | `"<name>" is no field a turn writes; the turn fields are "<a>", "<b>".` |
-| A turn's `fields` with a value its schema does not parse | The schema's own messages, under the field's name |
-| `setSessionFields` with a value its schema does not parse | `"<name>": <the schema's messages>.` |
-| `setSessionFields` naming an undeclared field | `"<name>" is no session field this app declares.` |
-| `setSessionFields` naming a server field | `"<name>" is written only by the app's own code, and can't be set.` |
-| An open field that already has a value | `"<name>" is set when the session opens, and it already has one.` |
-| Fields sent into a task's, a delegate's, a workstream lead's or a project coordinator's session | `this is <what the session is>. Its fields come from where it was opened, and can't be set.` |
+| A value its schema does not parse | `"<name>": <the schema's messages>.` |
+| An undeclared name | `"<name>" is no session field this app declares.` |
+| A field that already has a value | `"<name>" is set when the session opens, and it already has one.` |
+| No field at all | `name at least one field.` |
+| A task's or a delegate's session | `this is <what the session is>. Its fields come from where it was opened, and can't be set.` |
 | Anyone but the session's own user | `only the session's own user sets its fields.` |
+| A session that runs no worker, or another worker | `this session runs no worker.` or `this session runs "X", not "Y". Name the session's own worker.` |
 | A session create that seeds a field | See [Sessions and turns](#sessions-and-turns) |
+
+## Turn tools off for a session
+
+Open a session with `disabledTools` and the model goes without those tools for the life of that session. The worker's other sessions keep them, and so do your app's own actions.
+
+```ts title="src/lib/quiet-session.ts"
+import { createClient } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+
+export async function openWithoutHiring(userId: string, baseUrl: string) {
+  const workforce = createWorkforceClient(createClient({ userId, baseUrl }));
+  return workforce.startSession("billing", { disabledTools: ["hire", "fire"] });
+}
+```
+
+| Point | Detail |
+| --- | --- |
+| Where it is stored | The session state `disabledTools`, a list of tool names. A create with `state: { workerId, disabledTools }` sets it too |
+| Which flows follow it | `agent` and `coordinator`. A worker flow of your own ignores it unless its generator reads it, as below |
+| What it covers | Every tool the generator offers, including control tools, provider tools and search (`web_search`, or `google_search` on Google) |
+| A name that matches no tool | Turns nothing off. Each turn logs `[generator] "<block>" disabledTools names no tool it has: "x". Nothing was turned off for it.` |
+
+On a worker flow of your own, declare the state with `session: installation.session({ disabledTools: z.array(z.string()).optional() })` and give its generator the option:
+
+```ts title="src/flows/refund-desk/turn.ts"
+import { generator } from "@flow-state-dev/core";
+import { z } from "zod";
+
+export const refundTurn = generator({
+  name: "refund-desk-turn",
+  model: "openai/gpt-6-luna",
+  prompt: "Handle the refund request.",
+  inputSchema: z.object({ message: z.string() }),
+  user: (input) => input.message,
+  disabledTools: (_input, ctx) => (ctx.session.state as { disabledTools?: readonly string[] }).disabledTools ?? [],
+});
+```
+
+The function is read once, when the run starts.
 
 ## Hiring and the roster actions
 
@@ -221,21 +261,58 @@ A worker's flow is the `flow:` of its file or row. Absent, it is `agent`. A flow
 | The standard configuration | `workerConfigSchema()` composed into `configSchema`. A key it declares must accept the value a worker brings and keep it as given |
 | One door | Exactly one public action that declares `userMessage` and takes `{ message }`, named `respond` |
 | A session that names its worker | `session: installation.session()`, which gives every session a readonly `workerId`, checked at create |
-| A message entry | An `onMessageReceived` internal action built by `messageReceivedEntry`, or the board factory's |
+| A message entry | `onMessageReceived`, or an internal action built by `messageReceivedEntry` |
 | Shared resources | Any resource with `writtenBy` declared through `sharedResource()` |
-| Role entries | The entries of each role the flow declares |
 
 A flow passed under a key that is not its own `kind` is refused.
 
+### Entry points
+
+A flow that files, takes or hears tasks returns its definition, not a defined flow, from `workerFlow((installation, taskBoard) => ({ ... }))`, and declares up to three entry points beside its actions. The builder adds the session's task board: the task tools' actions, views and internal entries.
+
+| Entry point | When it runs |
+| --- | --- |
+| `onMessageReceived` | Another worker's message to this worker, with the message as the prompt |
+| `onTaskReceived` | A task filed for this worker: a turn block, or a `workerTaskEntry(...)` |
+| `onTaskSettled` | A task this worker filed ended. Without it, the ending lands as a line and wakes nothing |
+
+```ts title="workforce/flows/workers/refund-desk.ts"
+import { workerConfigSchema, workerFlow } from "@flow-state-dev/workforce";
+import { z } from "zod";
+import { refundTurn } from "../../../src/flows/refund-desk/turn";
+
+export default workerFlow((installation, taskBoard) => ({
+  kind: "refund-desk",
+  configSchema: workerConfigSchema(),
+  session: installation.session({ disabledTools: z.array(z.string()).optional() }),
+  resources: { ...installation.resources },
+  actions: { respond: { block: refundTurn, userMessage: (input: { message: string }) => input.message } },
+  onMessageReceived: refundTurn,
+  onTaskReceived: refundTurn,
+  onTaskSettled: refundTurn,
+}));
+```
+
+Put `taskBoard.tools` in the turn's `uses` for the task tools (`createTask`, `updateTask`, `getTask`, `listTasks`, while the session files), `askUser`, `reportProgress`, `listDelegates` and `tell`. `taskBoard` also has `planned`, `triggerPass`, `tasks(ctx)` and `files(ctx)`. `WORKER_ENTRY_POINTS`, `WorkerEntryPoint`, `WorkerFlowEntryPoints` and `WorkerTaskBoard` are exported.
+
+| Refused | Why |
+| --- | --- |
+| A key matching `on[A-Z]` that is not an entry point | It would be dropped silently |
+| `onTaskReceived` declared under `task.actions` | Declare it beside `actions` |
+| An action, view or entry the board installs, declared by hand | The builder adds it |
+| `roles` beside a definition | They are read from the entry points |
+
+A builder that returns a defined flow (`defineFlow({ ... })`) gets no task board and files nothing. Declare what such a flow does with `roles`, on `workerFlow(build, { roles })` or `{ flow, roles }` in `workerFlows`.
+
 ### Roles
 
-A flow declares what else it does with `roles` on its registration: `workerFlow(build, { roles })`, or `{ flow, roles }` in `workerFlows`. The roles are `contributor`, `manager` and `coordinator`.
+The roles are `contributor`, `manager` and `coordinator`.
 
-| Role | What the flow does | Entries it needs | Built by |
+| Role | What the flow does | Entries | Comes from |
 | --- | --- | --- | --- |
-| `contributor` | Takes tasks other workers file for it | task entry `work` | `workerTaskEntry` |
-| `manager` | Runs a delegation board: files tasks for delegates and hears how each ended | internal entries `dispatch` and `onTaskSettled` | `defineSessionBoard`'s `entries(turn)` |
-| `coordinator` | Routes each message to delegates | a manager's, plus internal `routeOn`, `roundDeadline` and `changeWorkstreamDelegate` | `defineCoordinatorFlow` |
+| `contributor` | Takes tasks other workers file for it | task entry `onTaskReceived` | an `onTaskReceived` in a definition, or `workerTaskEntry` |
+| `manager` | Files tasks for delegates and hears how each ended | internal `dispatch` and `onTaskSettled` | a `workerFlow` definition |
+| `coordinator` | Routes each message to delegates | a manager's, plus internal `routeOn` and `roundDeadline` | `defineCoordinatorFlow` |
 
 The built-in `agent` declares `contributor`, and `manager` when it has a board. The `coordinator` declares all three. A flow that declares no role takes no task and files none, so a worker on it cannot be a delegate.
 
@@ -243,14 +320,14 @@ Roles are checked both ways. A role is refused when an entry is missing, was not
 
 ### What a flow's tasks take
 
-A flow declares the input its tasks take on its `work` entry: `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, options) })`. `turn` is the flow's block for one message, `{ message }` in and the answer out, and the answer is the task's result. Pass `block` in its place for work that is not one message and one answer, such as a coding run: that block is handed the task itself. A flow that declares nothing takes any object.
+A flow declares the input its tasks take on its task entry, `onTaskReceived`: `workerTaskEntry({ name, turn, inputSchema: taskInputSchema(schema, options) })`. `turn` is the flow's block for one message, `{ message }` in and the answer out, and the answer is the task's result. Pass `block` in its place for work that is not one message and one answer, such as a coding run: that block is handed the task itself. A flow that declares nothing takes any object.
 
-```ts title="src/flows/refund-desk/work.ts"
+```ts title="src/flows/refund-desk/tasks.ts"
 import { taskInputSchema, workerTaskEntry } from "@flow-state-dev/workforce";
 import { z } from "zod";
-import { refundTurn } from "./blocks/refund-turn";
+import { refundTurn } from "./turn";
 
-export const refundWork = workerTaskEntry({
+export const refundTasks = workerTaskEntry({
   name: "refund-desk",
   turn: refundTurn,
   inputSchema: taskInputSchema(
@@ -266,7 +343,7 @@ export const refundWork = workerTaskEntry({
 });
 ```
 
-`refundTurn` is the block that answers the task, in its own file under `blocks/`. The flow puts `refundWork` in its task entries.
+`refundTurn` is the block that answers the task. The flow passes `refundTasks` as its `onTaskReceived`.
 
 | Option | What it does |
 | --- | --- |
@@ -284,7 +361,7 @@ export const refundWork = workerTaskEntry({
 | A task is filed for one of the flow's workers | The input is checked before anything is written. A misfit is refused `input_refused`, naming the delegate, its flow, the field and what was expected. A batch is refused whole |
 | The task is claimed | The stored row is parsed again and the worker's block is handed the parsed input. A row that does not fit fails its attempt |
 
-The filing check covers `createTask`, a batch, a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the ledger handles from `filingConversationBoard()` and `conversationLedgers()`.
+The filing check covers `createTask`, a batch, a routed task, a step filed `session: "new"`, `updateTask` (its input, and a move to another worker), and the ledger handles from `filingTaskBoard()` and `conversationLedgers()`.
 
 `listDelegates` shows each delegate's `inputSchema`: `{ jsonSchema, project }`, or `null` for a flow that declares none. `jsonSchema` is JSON Schema draft-07 with references inlined and server-owned fields left out. A model reads it before it files, so a rule only `check` or `refuse` enforces belongs in the field's `.describe()` text.
 
@@ -297,14 +374,13 @@ A `no_project` refusal reads `"<assignee>" works in a project's files, and this 
 | `standardOnly: true` | Only standard workers may run on the flow. A user's own worker naming it is refused. A worker that names no flow runs on `agent`, and the mark is checked after that |
 | `roles` | See above |
 | `showSettings` | The flow's settings a user may see on the roster row. A name that is part of every worker's configuration (`instructions`, `skills`), a key the hire reads itself, or one the flow does not declare in its `configSchema` is refused |
-| `retiredSettings` | Names of settings the flow has retired. A worker stored with one is read without it. A hire or an edit naming one is refused, naming the setting and the flow, and writes nothing |
-| `settingsOnSave` | A function from the settings a save would store to the settings it stores, run on the hire and each edit of a user's own worker. Its result is checked as the save's own. A standard worker's copy is never rewritten |
+| `retiredSettings` | Settings the flow has retired: a name, or `{ name, drops(value) }` to choose which stored values are left out. A stored worker is read without them. A hire or an edit naming one is refused and writes nothing |
 
 The built-in `agent` declares a fixed set of settings. `defineAgentWorkerFlow({ settings })` adds app settings a worker's file may set, such as an icon or a color, and a name the flow already uses is refused. Name an added setting in the flow's `showSettings` and its value appears in the worker's roster entry, under `settings`, for a screen to read. The agent flow never reads an added setting, so it cannot change how a worker runs.
 
 ## The roster
 
-A roster entry, as `rosterView` and `roster()` answer, has nine fields: `id`, `flow`, `standard`, `description`, `name`, `teamName`, `forkedFrom`, `edited` and `settings`. It has no status field. The view lists the user's own workers first, then the standard workers, each part sorted by id.
+A roster entry, as `rosterView` and `roster()` answer, has ten fields: `id`, `flow`, `standard`, `description`, `name`, `teamName`, `forkedFrom`, `edited`, `settings` and `userSession`. It has no status field. The view lists the user's own workers first, then the standard workers, each part sorted by id.
 
 | State | What it is | `standard` | `edited` | `forkedFrom` | `teamName` |
 | --- | --- | --- | --- | --- | --- |
@@ -312,6 +388,8 @@ A roster entry, as `rosterView` and `roster()` answer, has nine fields: `id`, `f
 | Edited | A standard worker the user changed: their own copy under the same id. Listed once, as the copy, on its file's team | `true` | `true` | `null` | the file's |
 | Forked | A user's own worker made from another worker's configuration under a new id | `false` | `false` | the source id | `null` |
 | Hired | A user's own worker made from scratch | `false` | `false` | `null` | `null` |
+
+`userSession` says how a screen offers the worker a conversation with the user: `"ongoing"`, `"as-needed"` (the default) or `"none"`. It is a setting in `WORKER.md` or in a hire's `settings`, and it refuses nothing. A flow that answers only inside a task is always `"none"`, and any other value on one is refused: `"userSession" says "<v>", but this worker's flow answers only inside a task, so it is always "none". Leave the setting out`.
 
 - A hired worker's id is one path segment, not starting with `/` or `~`. The naming rules for file workers do not apply. An id that belongs to a standard worker is refused.
 - A fork copies the flow, description, instructions, the team instructions a standard worker carried, skill names and settings. A later change to the files does not reach the fork, and the standard worker is unchanged for everyone. A fork starts with no conversations.
@@ -386,6 +464,7 @@ For a standard worker, every one of these is a start-up failure. `hireWorkforce`
 | `flow:` not a string | The same, quoting the value |
 | `flow:` names a flow not passed | `names flow "<flow>", which is not in the worker flows passed to hireWorkforce. Worker flows passed: "agent", ...` |
 | A standard worker's `delegates:` names a worker that is not standard | `` createWorkerInstallation: standard worker "<id>" names "<x>" in `delegates:`, which isn't a standard worker. A standard worker's delegates must be standard workers too. `` `delegates: all` is exempt |
+| `delegates:` names no worker that takes tasks, on a flow with a task board | `` worker "<id>" lists "a", "b" in `delegates:`, and none of them takes tasks: a delegate takes tasks when its flow declares onTaskReceived. List a delegate that does, or leave `delegates:` off. `` |
 | A settings key its flow never declared, or a required one missing | The flow's own schema message |
 | An unresolved `packages:`, `references:` or `resources:` entry, a name clash, or a grant collision | Named by case |
 
@@ -398,18 +477,16 @@ For a standard worker, every one of these is a start-up failure. `hireWorkforce`
 | A row that cannot be read | `Worker "<id>" can't be used: <problem>.` |
 | A session on the wrong flow | `Worker "<id>" runs on flow "<flow>", not "<kind>". Create its session on "<flow>".` |
 | A user's own worker on a flow kept for standard workers | `Worker "<id>" <standardOnly reason>.` |
-| A create naming `taskId`, `taskTitle`, `filingFlow`, `filingWorkerId`, `taskChain`, `taskFlow`, `filingWorkstreamId` or `filingProjectId`, except when a board files a task | `"<key>" is set only when a session's board hands a task over; a caller cannot set it.` (400) |
+| A create naming `taskId`, `taskTitle`, `filingFlow`, `filingWorkerId`, `taskChain`, `taskFlow`, or `filingProjectId`, except when a board files a task | `"<key>" is set only when a session's board hands a task over; a caller cannot set it.` (400) |
 | A create naming an app session field | `"<key>" is written only by the server, when the session opens or a task is handed over; a caller cannot set it.` (400) |
 | A create naming `filingSessionId` | `"filingSessionId" is set only when a conversation opens the session; a caller cannot set it.` (400) |
 | A create naming `workerName` | `"workerName" is written from the worker when the session is created; no create can set it.` (400) |
+| A create naming `messageBoardId` | `"messageBoardId" is set only when a message opens a worker's session on its board; a caller cannot set it.` (400) |
 | A create naming `delegates` on a coordinator | `Session state field "delegates" is written only by flow "coordinator"; a caller cannot set it.` (400) |
 | A turn on a session naming no worker | `This session of flow "<flow>" names no worker, so this turn has no worker to run as.` |
 | A turn on a flow that is not a worker flow | `Flow "<flow>" isn't a worker flow here, so worker "<id>" can't run on it.` |
 | A turn on a fired or moved worker | See [Fire](#fire) |
 | A turn on a worker whose configuration fails its check | `Worker "<id>" can't run: <problems joined by "; ">.` |
-| A `projectId` create on a flow other than the project coordinator | `Only a session of the project coordinator "<id>" links to a project, not one of "<worker>".` |
-| A project coordinator session at an id of the user's own choosing | `A project's coordinator is one session per user per project, at the id derived for it: create it with ensureWorkerSession({ worker, projectId }), with no session id of your own.` |
-| A project link naming a project the user cannot read | `You have no private project "<id>".` or `This organization has no project "<id>" you can read.`, status 404 |
 
 ## Coordinators
 
@@ -431,6 +508,7 @@ A custom `coordinator` flow in `workerFlows` replaces the kit's only when the ki
 | Key | Type, default | Meaning |
 | --- | --- | --- |
 | `delegates` | list of worker ids (at most 25), or `all`. Default `[]` | The defaults each conversation starts from. Any worker may list them. A standard worker may name only standard workers |
+| `delegatesExcept` | list of worker ids. Default `[]` | Workers that are never this worker's delegates, under `delegates: all` too. An id that names no worker is accepted |
 | `routing` | `judgment` (default), `best-fit`, `round-robin`, `everyone` | How a message finds its delegates |
 | `fallback` | one of `delegates` | Where best fit sends a message it cannot place |
 | `minConfidence` | number from 0 to 1, no default, only with `best-fit` | The lowest confidence at which a delegate pick is used |
@@ -472,7 +550,7 @@ A round closes when every delegate in it has answered, failed or been cancelled,
 
 ### Delegates
 
-The file's `delegates:` seeds each conversation. The conversation copies it the first time its delegates are read or changed. `addDelegate`, `removeDelegate` and `setFallback` change only that copy, and the file is never written.
+A conversation reads the file's `delegates:` until its list is changed, or a coordinator routes its first message. From then it keeps its own copy, which `addDelegate`, `removeDelegate` and `setFallback` change. The file is never written. Routing never copies a `delegates: all` list. The first change does: it writes the roster as it stands as the conversation's list, fixed from then. `delegates` and `delegatesExcept` show on the roster entry's `settings`.
 
 These actions are on any worker whose flow carries the board.
 
@@ -490,6 +568,7 @@ Each returns the conversation's list after the call: `{ delegates, fallback, max
 | `addDelegate` for a worker not on the user's roster | `No worker "<id>" on your roster.` |
 | A row that cannot be read | `Worker "<id>" can't be a delegate: <problem>.` |
 | The worker's flow takes no task | `Worker "<id>" runs on flow "<flow>", which takes no task, so it can't be a delegate.` |
+| `addDelegate` or `setFallback` of an excepted worker | ``"<id>" can't be a delegate here: this worker's `delegatesExcept` setting names it. Take it off that setting first.`` |
 | `addDelegate` of one already listed | `"<label>" is already a delegate in this conversation.` |
 | A 26th delegate | `This conversation already has 25 delegates, the most it can hold. Remove one first.` |
 | `removeDelegate` of one not listed | `"<label>" isn't a delegate in this conversation.` It checks only the list, so a fired delegate can be removed |
@@ -504,6 +583,7 @@ A worker hands work to the workers in its conversation's delegate list, and to n
 1. It is on the filing user's own roster at the time of the filing, either their own worker or a standard one. Another user's worker is not there.
 2. Its stored row can be read.
 3. Its flow declares the `contributor` role. The built-in `agent` and `coordinator` flows declare it, so workers on them, another coordinator included, are eligible with no setup.
+4. The worker's `delegatesExcept` does not name it.
 
 More rules:
 
@@ -511,7 +591,8 @@ More rules:
 - The coordinator skips itself when routing and refuses a task filed for itself: `"<id>" is you: answer the message yourself rather than file it for yourself.`
 - A standard worker may name only standard workers in `delegates:`, or the app does not start. `delegates: all` is exempt.
 - A task for a worker not in the conversation's delegates is refused, and the refusal names the worker: `unknown_assignee: "<id>" is not on this board's team. Available: ...`. Nothing is stored. Another user's worker and a worker nobody holds get the same answer.
-- A custom flow is a delegate with the `contributor` role plus a `work` task entry built with `workerTaskEntry`. Either without the other is refused at start, and the refusal names the flow, the role and the entry.
+- A flow of your own takes tasks by declaring [`onTaskReceived`](#entry-points).
+- A task filed with a `target` is refused `target_unavailable`, except a `target` naming a workgroup the assignee is in. An assignee outside it is refused `not_a_member`, and such a task keeps its assignee (`assignee_fixed`). [Messaging](../catalog/workforce/messaging.md) covers message boards.
 - A flow whose tasks come only from a board of its own registers without `contributor`. `listDelegates` then reports `takes: "nothing"`, routing skips it and `createTask` refuses it.
 - A flow of the app's own that is a delegate is handed the message only, unless its generator sets `history: routedTaskHistory`, from `@flow-state-dev/workforce`.
 - A task with no `assignee` goes to the conversation's only task-taking delegate. With several, it waits unassigned.
@@ -569,24 +650,23 @@ The discovery tool is `discover`. It is added by `createWorkforceMixin({ roster,
 | Narrowing | A worker's `discover:` list in its file keeps only the domains it names. Omitted, every domain the scope carries. `[]`, none. It only subtracts: a domain the app did not install cannot be added. A misspelt domain is refused at start, by name |
 | The `workers` domain needs the inventory | With no inventory key given, the domain has no source and the tool carries one domain fewer, not an error |
 
-## Projects and workstreams
+## Projects {/* #projects-and-workstreams */}
 
-A project holds a brief, an optional repository, and the MCP servers and checks its runs use. A workstream is one user's line of work in a project, led by one of their workers.
+Projects come from `@flow-state-dev/projects`. A project holds a brief, an optional repository, and the MCP servers and checks its runs use. [Projects](../catalog/workforce/projects.md) shows how to use them, and [Workstreams](../build/workstreams.md) covers work that runs in milestones.
 
 ### Addresses and who may do what
 
 - A project's address is its visibility plus its id: `{ visibility: "shared" | "private", id }`. A private and a shared project with one id are two projects. Every read and write after the create takes an address.
 - A private address reaches only the caller's own user scope. Another user's private project is refused as if it did not exist (`no-such-project`).
-- Visibility and `members` are fixed at creation. No action changes either. Only `createProject` writes `members`, from its `members` input; the creator is always included.
-- These keys and names are stable, so an app may read or match them: `projects/*`, `project-files/**`, `workstreams/...`, the flow `projects` (`PROJECTS_FLOW`), the views `checkRepository` and `projectSetup`, and the connector-keys path `/api/flows/mcp-credentials`.
+- Visibility and `members` are fixed at creation. Only `createProject` writes `members`, and the creator is always included.
+- These keys and names are stable, so an app may read or match them: `projects/*`, `project-files/**`, the flow `projects` (`PROJECTS_FLOW`), the view `checkRepository`, and the connector-keys path `/api/flows/mcp-credentials`.
 
-The host registers the actions with `defineProjectBlocks(options)` on the flow `projects`: `createProject`, `setRepository`, `setMcpServers`, `setChecks`, `setScreenshots`, `setBrief`, `readProject`, `listProjects` and `readProjectFiles`. It also registers the views `projectSetup` (always) and `checkRepository` (only when the host gives `checkRepository`), and the `connectorKeys` transport adapter. `setRepository`, `setMcpServers`, `setChecks`, `setScreenshots` and `setBrief` are for `members` only.
+The host calls `defineProjectBlocks({ mcpServers?, checkRepository? })` and registers its `actions` and `views` on the flow `projects`: `createProject`, `setRepository`, `setMcpServers`, `setChecks`, `setBrief`, `readProject`, `listProjects` and `readProjectFiles`. It also returns the `connectorKeys` transport adapter. The `checkRepository` view is present only when the host gives `checkRepository`. Every `set*` action takes `project`, the address, and is for `members` only.
 
 | Option | Meaning |
 | --- | --- |
 | `mcpServers` | The names the host offers. Absent, none, and every name is refused `unknown-mcp-server` |
 | `checkRepository` | Asks whether a run could check a repository out |
-| `projectCoordinator` | The worker each user's project coordinator runs as |
 
 ### `createProject`
 
@@ -598,67 +678,28 @@ Input is strict.
 | `title` | Required |
 | `brief` | What the project is for. Stored as `null` when omitted |
 | `visibility` | `shared` (default) or `private` |
-| `members` | Who besides the creator may open workstreams. The creator is always included. A private project may name nobody else (`private-has-members`) |
+| `members` | Who besides the creator may work in and change it. A private project may name nobody else (`private-has-members`) |
 | `repository` | A git remote. Omitted or `null`: none. Not a bare path, not starting with `-`, with no credential in it |
 | `mcpServers` | Names the host offers. Omitted: none |
 | `checks` | Commands that check the code. Omitted: none |
-| `screenshots` | `[{ command, paths }]`: commands that photograph the project's screens, each with the paths (globs) whose change runs it. Omitted: none |
 
-It returns `{ project, visibility, created }`. `created` is `false` when the same owner re-sends an id it already holds. The row comes back unchanged, and the host's repository check is not asked again. The owner is the session's user, recorded as `ownerUserId`. The id of a shared project is first come, first held: another owner's row holds it (`project-id-held`). Row defaults are `status: "active"`, `brief: null`, `repository: null`, `mcpServers: []`, `checks: []` and `screenshots: []`. A browser reads every field of the row.
+It returns `{ project, visibility, created }`. `created` is `false` when the same owner re-sends an id it already holds: the row comes back unchanged. The id of a shared project is first come, first held (`project-id-held`). A browser reads every field of the row. A stored project with a non-empty `screenshots` field is refused by name.
 
-`listProjects` returns the projects the caller is a member of, shared first, then private, each with `visibility`, `id`, `title`, `repository` and `brief`. `readProject({ project })` returns `{ project, visibility, workstreams, progress }`: every workstream's entry, oldest first, with reports left out, and the progress worked out from them.
+`listProjects` returns the projects the caller is a member of, shared first, then private, each with `visibility`, `id`, `title`, `repository` and `brief`. `readProject({ project })` returns `{ project, visibility }`. `setBrief({ project, brief })` clears the brief with `null`.
 
-| `progress` field | Meaning |
-| --- | --- |
-| `workstreams` | The count |
-| `byStatus` | Counts by status |
-| `objectives` | `{ met, total }` |
-| `nextDue` | The nearest due date among workstreams not `done` |
-| `stale` | Entries unchanged for 7 days |
+### Tools and the project a run works in
 
-`setBrief({ project?, brief })` is for `members` only. `brief: null` clears it. With no `project`, it is the project the conversation is linked to. It returns `{ project }`.
+`projectTools(blocks)` gives a worker `listProjects` (with a `forCoding` note), `createProject`, `setRepository` and `setBrief`. `setRepository`, and `createProject` with a repository, wait for the user's approval. Workforce adds `setWorkProject`, as a tool (`setWorkProjectTool`), an action (`setWorkProjectAction`) and a client call, `setWorkProject(worker, { visibility, id }, { sessionId? })`.
 
-`setScreenshots({ project?, screenshots })` replaces the whole list, and `[]` names none. It returns `{ project }`. The harness kit runs them for you with `project: true` and `screenshots: {}`, as [its options](./kits.md) list. An app that wires its own `commandCheck` passes it `projectScreenshots()`, as it passes `projectChecks()` for the checks.
+A coding run works in the first of these that names a project:
 
-**Which project a task runs in.** A task carries the project of the conversation that filed it. A root task filed from a conversation with no project carries the one its `input.project` names. A follow-up runs in its root's project, whatever it names.
+1. The session's own project: the one its user set with `setWorkProject`, or the one its task was filed from.
+2. The project stamped on the task the session holds.
+3. The task's `input.project`, as `{ visibility, id }`.
 
-The tools a worker calls are `listProjects`, `createProject`, `setRepository` and `setBrief`, plus `setWorkProject`, and for workstreams `openWorkstream`, `updateWorkstream`, `editWorkstream` and `listLeads`. The `setRepository` tool stops for the user's approval before it writes.
+With none, the run is refused `no-project`. A task whose `input.project` names a different project than the first two is refused `other-project`. `runProjectLookup` from `@flow-state-dev/workforce` is that rule. Pass it to `projectWorkspace(lookup, options)` or `projectWorkspaceMixin(lookup)` from `@flow-state-dev/projects`.
 
-### `openWorkstream`
-
-Input: `project?` (an address; absent, the linked project), `id`, `title`, `lead`, `due?` and `objectives?` (strings). It returns the entry with `opened`. The preconditions, in order:
-
-1. The id is one path segment (`invalid-workstream-id`).
-2. On a shared project, the caller is one of its `members` (`not-a-member`). A private project is the owner's.
-3. The lead is a worker on the caller's own roster (`no-such-worker`), whose flow can lead and that lists delegates (`cannot-lead`). `delegates: all` counts.
-4. If the entry exists, its lead is the same (`lead-differs`).
-5. With a project coordinator named, the owner has fewer than 25 open workstreams there, open meaning not `done` (`too-many-workstreams`).
-6. On the tool a worker calls, a fit check about the chosen lead runs only when `leadFit` is set and the worker has a description. `lead-doesnt-fit` comes only when the check answers that none fits. A check that cannot answer lets the open through. Opening again is not checked. The user's own `openWorkstream` action is not checked.
-
-The effects, in order: the entry is created with status `on-track`, then the lead's workstream session is created (the caller's, naming the lead as its worker and the workstream as its `workstreamId`), then the session id is written on the entry. Opening twice leaves one entry and one session. An open that made the entry but not its session is finished by opening again. With a project coordinator, each open workstream is one delegate record on the owner's coordinator for that project.
-
-### Workstream entries
-
-An entry lives at `workstreams/<project>/<~owner>/<id>`. The engine refuses a create, update or delete from anyone but the user the key names, whichever flow writes, with nothing changed. The lead is chosen at open and never changes. Nothing deletes an entry: `done` is a status.
-
-| Field | Meaning |
-| --- | --- |
-| `title`, `lead` | Set at open |
-| `sessionId` | `null` until the open names it |
-| `status` | A label, trimmed, not empty, at most `WORKSTREAM_STATUS_MAX_LENGTH` characters. Default `on-track`. `done` is the one label with a meaning: a done workstream stays listed, is never stale and is never the next due date |
-| `due` | `YYYY-MM-DD` |
-| `objectives` | `{ text, met, metAt, metBy }` each |
-| `openedAt`, `updatedAt`, `writtenBy` | Stamps. `writtenBy` is for display and never decides a write |
-
-The latest report is the entry's content. `updateWorkstream` takes `project`, `owner?` (naming another owner is refused by the store), `id` and the changes `title?`, `status?`, `due?`, `objectives?` and `report?`. The lead's own tool writes only the workstream its session leads, read from the readonly `workstreamId`, and takes no title.
-
-### The project coordinator
-
-There is one coordinator session per user per project, private to that user, at an id derived from the user, organization, flow and project. Its delegates are the user's open workstreams in the project, one record per workstream, so two workstreams led by one worker are two delegates. The list is seeded the first time it is read, then changes only when a workstream opens, is marked `done`, or moves back out of `done`.
-
-Its `readProject` tool returns the project, every workstream's entry, `progress`, and `yours: true` on the caller's own. On a shared project the organization's entries are read, and it hands work only to its user's. A task naming another user's workstream is refused as an unknown assignee. With no workstream of the user's own, it reads and answers without delegating.
-
-The session is left out of the ordinary worker-session list. Asking for one on a project the caller cannot read is refused with a 404.
+`projectWorkspace`'s `checkouts` option answers a shared project with a checkout on the server's machine in place of a clone. An entry is `{ remote, checkout, projects, baseRef?, live? }`: the remote exactly as the project stores it in `repository`, the checkout's absolute path, and the projects by `orgId`, `id` and optional `tenantId`. `live: { userId }` lets that one user's runs work in the checkout itself. Every other run gets a worktree of it. A refused run stops before any file or clone exists, with the reasons in [Harness runs](./harness-runs.md#workspace-options).
 
 ### Project refusals
 
@@ -666,7 +707,7 @@ The session is left out of the ordinary worker-session list. Asking for one on a
 
 | `reason` | When |
 | --- | --- |
-| `not-a-member` | The session's user is not in the project's `members` (changing a field, opening a workstream) |
+| `not-a-member` | The session's user is not in the project's `members` |
 | `no-such-project` | No row holds the id at that visibility. Another user's private project gets this too |
 | `private-has-members` | A private create names someone besides its owner |
 | `invalid-project-id` | The id is `unassigned`, empty, or not one path segment |
@@ -676,20 +717,6 @@ The session is left out of the ordinary worker-session list. Asking for one on a
 | `invalid-mcp-server` | An MCP server is not a bare name (lowercase letters, digits, hyphens) |
 | `unknown-mcp-server` | The host does not offer a server of that name |
 | `invalid-check` | A check command is not one program and its arguments, run with no shell |
-| `invalid-screenshot` | A screenshot command is empty, is one a shell would read as more than one program, or names no paths |
-| `invalid-workstream-id` | A workstream id is empty or not one path segment |
-| `no-such-worker` | The lead is not on the caller's roster. Another user's worker gets this too |
-| `cannot-lead` | The lead's flow cannot lead, or the worker lists no delegates |
-| `lead-doesnt-fit` | The fit check answered that none fits a worker's own pick of lead |
-| `lead-differs` | The workstream is open already with another lead: `workstream "<id>" is already open, led by "<lead>". A workstream's lead doesn't change.` |
-| `no-such-workstream` | The caller has no such workstream |
-| `not-a-workstream-session` | The lead's tool ran on a session that leads no workstream |
-| `too-many-workstreams` | The owner has 25 open workstreams in the project and the installation names a project coordinator |
-| `other-project` | A write from a conversation linked to one project names another |
-
-A run whose source is `projectWorkspace()` is refused before any file or clone exists. The reasons are listed in [Harness runs](./harness-runs.md#workspace-options).
-
-`projectWorkspace({ checkouts })` answers a shared project with a checkout on the server's machine in place of a clone. An entry is `{ remote, checkout, projects, baseRef?, live? }`: the remote exactly as the project stores it in `repository`, the checkout's absolute path, and the projects by `orgId`, `id` and optional `tenantId`. `live: { userId }` lets that one user's runs work in the checkout itself. Every other run gets a worktree of it.
 
 ### Project MCP servers
 
@@ -707,14 +734,13 @@ The inventory is one organization-scoped collection, `inventory/workers/<id>`, w
 | `kind` | The flow it runs on |
 | `door` | The one public action that takes a user's message (`respond`), or `null` when the flow has none |
 | `doorTakesTask` | Whether the door also takes a `taskId`. Send the key only when `true` |
-| `doorTakesFields` | Whether the door takes a turn's [`fields`](#session-fields) |
 | `name` | The display name from the file's `name:`, or `null` |
 | `teamName` | Its team's display name, or `null` |
 | `rules` | Whether the worker keeps standing rules: its flow declares the `standingRules` action |
 | `hired` | `false` for a worker the files declare |
 | `incarnation` | `null` for a declared worker |
 
-A browser reads all ten fields, by scope or through a session by the pattern `inventory/workers/*`. The page size defaults to 50, and `limit` runs from 1 to 200. A bad ref is a 404 `ClientHttpError`. Another organization's rows are never returned.
+A browser reads all nine fields, by scope or through a session by the pattern `inventory/workers/*`. The page size defaults to 50, and `limit` runs from 1 to 200. A bad ref is a 404 `ClientHttpError`. Another organization's rows are never returned.
 
 `openInventory(workers, { run, workerWriter: { flowKind, sessionId? }, userId, orgId })` writes the rows and returns `{ workers, problems }`. `workers` is how many were written. Failures go in `problems` rather than throwing. It throws, naming what to pass, when `orgId` is absent (`DEFAULT_ORG_ID` from `@flow-state-dev/core` is the explicit value for no authentication), or when workers are given and `workerWriter` is not. Running it again writes the same rows, one per worker id. Each write runs in a session the server keeps for it, one per writer flow, organization and user. A `workerWriter.sessionId` you pass is used as given. Session ids that start `fsd-internal.` are reserved to the server, so no caller can create or name one. The `run` callback must reject on a failed run and must forward `source`. The rows are the workers the files declare, from `inventoryWorkers(installation)`. A user's own workers are not listed.
 
@@ -724,7 +750,7 @@ Shift Manager reads the organization's `inventory/workers/*` by organization sco
 
 Screens re-read on another session's change, and poll every 30 seconds where the Lab cannot push. An "as of" summary is a read, not a live value.
 
-Shift Manager finds the Shift Coordinator by name: a worker whose id, after the first `.`, is exactly `shift-coordinator`, either an organization worker (`shift-coordinator`) or a team's (`ops.shift-coordinator`). One match is it. No match shows `This Lab declares no shift coordinator`, with a line saying to declare one on the coordinator flow at `org/workers/shift-coordinator/`. Two or more matches name no worker, and the screen lists the ids. The conversation that opens is the user's one conversation with that worker, a session at an address derived from the user, organization, flow and worker. It appears once the session list holds it, and the user's first line opens it.
+Shift Manager finds the Shift Coordinator by name: a worker whose id, after the first `.`, is exactly `shift-coordinator`, either an organization worker (`shift-coordinator`) or a team's (`ops.shift-coordinator`). It matches by name alone, so the worker may run on any worker flow, `agent` included. One match is it. No match shows `This Lab declares no shift coordinator`, with a line saying to declare one on the coordinator flow at `org/workers/shift-coordinator/`. Two or more matches name no worker, and the screen lists the ids. The conversation that opens is the user's one conversation with that worker, a session at an address derived from the user, organization, flow and worker. It appears once the session list holds it, and the user's first line opens it.
 
 ## Usage
 
@@ -788,7 +814,7 @@ When an add is refused for a full list, the user sees `✎ Rule not added: the l
 
 - **The line.** Each successful write posts a line in the conversation, written by the tool, shown to the user and kept out of the model's history. `STANDING_RULES_LINE` (`standing-rules`) is the `agentName` a renderer tells it by.
 - **Which workers carry the tools.** Workers on the `agent` and `coordinator` flows. A worker's `tools:` line neither needs to list them nor can remove them, because they are control tools.
-- **When they are offered.** Only on a turn a user started. A task turn, a coordinator's post to a delegate, a delegate's answer reaching a coordinator, a task-ended notice and a workstream's open never get them. A caller naming the tool anyway is refused: `standing rules change only on a turn a user started; this one can't edit them.`
+- **When they are offered.** Only on a turn a user started. A task turn, a coordinator's post to a delegate, a delegate's answer reaching a coordinator, and a task-ended notice never get them. A caller naming the tool anyway is refused: `standing rules change only on a turn a user started; this one can't edit them.`
 - **In the prompt.** When the list is not empty, the prompt gets `Standing rules (notes this user asked you to keep; follow them on every turn):` followed by the rules numbered. An empty list adds nothing. An edit counts from the next turn.
 - **Unreadable.** The turn runs without them and posts a status line, `This turn runs without standing rules: they couldn't be read (<reason>).` The turn does not fail.
 - **Stored.** In the `standing-rules` resource, user scope, one bucket per worker flow copy, so rules do not carry over when a worker moves to a different worker flow. A browser may read the state and not write it.
@@ -799,7 +825,7 @@ From a client, `standingRules(workerId, input)` runs in the user's session with 
 
 The error reporter watches for failures, groups them, drafts a report from the code with a harness, asks an operator, and files the report in a tracker.
 
-**What reaches it.** The engine's `errorCapture` sends one event per request that ends failed, after retries, so a failure a retry fixed is not reported. An errored task on a conversation board is reported, including one that gave up without throwing. A cancelled task is not. A crash in a coordinator's own judgment turn is reported too, even though the message completes. A user can describe a problem to it, optionally naming a session, task or project, and a named session is read only against the user who named it. It never reports its own failures and is never routed through a coordinator.
+**What reaches it.** The engine's `errorCapture` sends one event per request that ends failed, after retries, so a failure a retry fixed is not reported. A failed task on a conversation board is reported, including one that gave up without throwing. A cancelled task is not. A crash in a coordinator's own judgment turn is reported too, even though the message completes. A user can describe a problem to it, optionally naming a session, task or project, and a named session is read only against the user who named it. It never reports its own failures and is never routed through a coordinator.
 
 **Grouping.** Failures with the same flow, action, block path, error code and message, with ids, numbers and paths taken out and lower-cased, share one report. Repeats raise its count, and redelivering one occurrence counts it once.
 
@@ -847,9 +873,9 @@ A repeat of a filed report adds one counted comment at most once per comment int
 
 | Flow | Views | Browser handles |
 | --- | --- | --- |
-| `workforce-roster` | `roster`, `workerUsage`, `workerInstructions`, `workerSessions`, `sessionTurns`, `workerMessages`, `inbox`, `conversationBoard`, `workstreamReport` and `routines` | `rosterView`, `workerUsageView`, `workerSessionsViewRef`, `sessionTurnsViewRef`, `workerMessagesViewRef`, `inboxViewRef`, `conversationBoardViewRef`, `workstreamReportView`, `routinesView`. `workerInstructions` is read with the client's `instructions(id)` |
-| `projects` (the host's) | `checkRepository` only when the host supplies `checkRepository`, and `projectSetup` always | `checkRepositoryView`, from `@flow-state-dev/workforce/browser` |
-| `coordinator`, and any flow built with `defineSessionBoard` | `listTasks_tasks` and `delegates` | none |
+| `workforce-roster` | `roster`, `workerUsage`, `workerInstructions`, `workerSessions`, `sessionTurns`, `workerMessages`, `inbox`, `conversationBoard` and `routines` (only when routines are configured) | `rosterView`, `workerUsageView`, `workerSessionsViewRef`, `sessionTurnsViewRef`, `workerMessagesViewRef`, `inboxViewRef`, `conversationBoardViewRef`, `routinesView`. `workerInstructions` is read with the client's `instructions(id)` |
+| `projects` (the host's) | `checkRepository`, only when the host supplies `checkRepository` | `checkRepositoryView`, from `@flow-state-dev/projects/browser` |
+| `agent`, `coordinator` and any `workerFlow` definition | `listTasks_tasks` and `delegates` | none |
 
 The roster flow's views are read at user scope with no session, so the roster is available before any session is opened. `listTasks_tasks` returns the conversation board plus the `plan` board, the steps a worker files for itself. A session with no plan steps has an empty `plan` board.
 
@@ -881,7 +907,7 @@ A client component imports from `@flow-state-dev/workforce/browser`. The package
 
 | Behaviour | Detail |
 | --- | --- |
-| Columns | `BOARD_STATUS_COLUMNS` is `pending`, `in_progress`, `held`, `completed`, `errored`, `cancelled`, in that order. A status this version does not know becomes a column after them |
+| Columns | `BOARD_STATUS_COLUMNS` is `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`, in that order. A status this version does not know becomes a column after them |
 | Paging | `limit` is the page size requested each time, not a cap. The read follows `nextCursor` to the end, up to 1,000 pages. A server that repeats a cursor or keeps returning one gives an error line with Retry, never the rows read so far. The route's default page is 50 and its largest 200 |
 | Live | `live` re-reads on another session's change. The panel's `client` is read-only |
 | Empty `BoardColumns` | `This board has no rows. Boards are wired to a worker explicitly, so the likely reason is that nothing drains this one yet.` |
@@ -899,12 +925,33 @@ A card's row is the conversation board's client row. Its fields, and the ones ne
 | `agent.model` | The default model for workers that name none. A worker's own `model:` setting wins, then `agent.model`, then `intent/chat`, a provider-neutral intent the app's resolver turns into a concrete model |
 | `agent.maxSteps` | Model steps per turn. Default 50. The last step offers no tools |
 | `agent.uses` | Mixins every worker on the flow carries. A worker picks presets from them with `mixins:` in its file. A `tools:` line fences tool-carrying presets, and control tools are not fenced |
-| `agent.afterAnswer` | A block run after the worker answers, as a side chain. It cannot change the answer and receives the answer text as a string |
+| `agent.hooks` | `{ answerStarted?: Block[], answerCompleted?: Block[] }`. `answerStarted` blocks run before the worker answers, with the turn's input, and are waited for. `answerCompleted` blocks run alongside, after it answers, with the answer text. They cannot change the answer and never fail a conversation turn. They fail a task attempt, unless the task's result goes to the conversation |
 | `agent.isolateUserState` | When `true`, each flow copy gets its own user-scoped state. Default `false`: every worker on the installation's one `agent` copy shares a user's state |
 
-Long-term memory belongs to the user and is shared across that user's workers on `agent`. A worker carrying memory records nothing of its own without `afterAnswer`, so it stays empty.
+Long-term memory belongs to the user and is shared across that user's workers on `agent`. A memory mixin in `uses` reads and records, and `mem.mixin.with({ capture: false })` only reads. A worker file that names a preset carrying hooks, such as memory's `capture`, is refused.
 
-**Conversation window.** A worker on `agent`, and the coordinator's own turn, read the last 50 turns word for word. As the conversation nears 50 turns, the oldest turns, up to a quarter of the window (about 12) at a time, are replaced by a running summary. The summary stands in for the folded turns and is kept in the conversation from then on. A worker turns it off with `historySummary: false` under `defaults:` in its file.
+`defineAgentWorkerFlow({ workerFlow })` registers the agent turn as a worker flow under another name, which a file names as its `flow:`. That worker's file can add a mixin and cannot drop one.
+
+### Conversation window
+
+A worker on `agent`, and the coordinator's own turn, read recent turns word for word, never more than 50. Older turns are folded into a running summary that is kept in the conversation. Folding starts early: once more than 38 earlier turns are waiting, up to 12 of the oldest are folded, which leaves at least 27 word for word. A size or overflow fold can leave fewer. The worker's own model writes it beside the answer, so the answer starts at once.
+
+| Trigger | What is folded |
+| --- | --- |
+| More than 38 turns are not yet folded, the current one aside | Up to a quarter of the window (about 12) of the oldest settled turns |
+| The summary and the unfolded turns are estimated over 100,000 tokens | The oldest settled turns, until about three quarters of that remains. The estimate uses the flow's `tokenCounter` |
+| The answer's first model call fails as too long | Every settled turn, then the worker answers once more |
+
+If a model call is too long after a tool has run, or a second time, the turn fails with a context-length error. A fold that fails logs a warning and is tried again on the next turn.
+
+The `compact` action on the `agent` and `coordinator` flows (`COMPACT_ACTION`, from `@flow-state-dev/workforce` and its `/browser` entry) folds on request. Its input is `{ instructions?: string }`, strict. It runs after the turn in flight ends, deletes no stored item, and returns `{ throughRequestId, complete, folds, foldsBy }`, where `foldsBy` counts folds by `turns`, `tokens`, `manual` and `overflow`. A browser reads the summary through `historySummaryResource` from the `/browser` entry.
+
+A worker turns all of this off with `historySummary: false` under `defaults:` in its file: nothing is folded, a too-long call is not retried, and `compact` is refused.
+
+| `compact` refused | Message |
+| --- | --- |
+| The worker's summary is off | `` Refused: this worker's history summary is off (`defaults: { historySummary: false }`), so there is nothing to compact. `` |
+| The flow's summary is the app's own | `` Refused: this flow's history summary is the app's own; compact it with that summary's `compact`. `` |
 
 ### Skills
 
@@ -962,5 +1009,6 @@ Pass `githubTrustedReviewers(...).follow(github)` as the harness kit's `onPullRe
 
 - [Workers](../concepts/workers.md): the idea of a worker, and who owns each stored part.
 - [Coordinators](../catalog/workforce/coordinators.md): putting a coordinator in front of delegates.
+- [Projects](../catalog/workforce/projects.md) and [Workstreams](../build/workstreams.md): work a worker does for a project, and work that runs in milestones.
 - [Worker messaging](./worker-messaging.md): how workers message each other, and its limits.
 - [`WORKER.md`](./worker-md.md): every setting a worker file takes.
