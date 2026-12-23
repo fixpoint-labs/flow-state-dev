@@ -1,6 +1,9 @@
 /**
  * Markdown as data: blocks, and the words inside them. The part of GitHub's Markdown that documents
  * use. HTML in it is text like any other, so nothing in a document can run.
+ *
+ * Its own and not a library: a comparison needs the same blocks as the drawing, line by line, and a
+ * parser with its plugins would weigh more than the rest of the screen.
  */
 
 export type Block =
@@ -106,13 +109,14 @@ function blocksOf(lines: readonly string[], depth: number): Block[] {
       continue;
     }
     const held = [line.trimStart()];
-    for (at += 1; at < lines.length && lines[at]!.trim() !== "" && !interrupts(lines, at); at += 1) {
+    for (at += 1; at < lines.length && lines[at]!.trim() !== ""; at += 1) {
       const under = /^ {0,3}(=+|-+)[ \t]*$/.exec(lines[at]!);
       if (under !== null) {
         blocks.push({ t: "heading", level: under[1]!.startsWith("=") ? 1 : 2, text: held.splice(0).join(" ").trim() });
         at += 1;
         break;
       }
+      if (interrupts(lines, at)) break;
       held.push(lines[at]!.trimStart());
     }
     if (held.length > 0) blocks.push({ t: "text", text: held.join("\n").trimEnd() });

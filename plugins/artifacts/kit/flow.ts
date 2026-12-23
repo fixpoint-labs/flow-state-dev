@@ -16,7 +16,7 @@ const changing = (ctx: BlockContext, next: (now: Library) => Library) =>
 const id = z.string().min(1).max(100);
 const text = z.string().max(400).default("");
 
-const listedSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), session: z.string(), sample: z.boolean(), by: z.string(), n: z.number(), at: z.number(), replies: z.array(z.string()) });
+const listedSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), sample: z.boolean(), by: z.string(), n: z.number(), at: z.number(), sessions: z.array(z.string()), replies: z.array(z.string()) });
 
 const list = defineView({
   scope: "user",

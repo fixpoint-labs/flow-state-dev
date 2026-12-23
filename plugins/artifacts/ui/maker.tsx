@@ -1,5 +1,5 @@
 /** Asking Maker, and how it is going. */
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Order } from "./api";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
@@ -14,12 +14,21 @@ export interface MakerFormProps {
   readonly onSend: (text: string) => Promise<void>;
   readonly busy?: boolean;
   readonly autoFocus?: boolean;
+  /** Each new number puts the keyboard at the end of the words. */
+  readonly start?: number;
   /** More to choose, beside the button. */
   readonly children?: ReactNode;
 }
 
-export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, children }: MakerFormProps) {
+export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, children }: MakerFormProps) {
   const id = useId();
+  const box = useRef<HTMLTextAreaElement>(null);
+  // Words put in from elsewhere: go on writing after them.
+  useEffect(() => {
+    if (start === undefined || start === 0) return;
+    box.current!.focus();
+    box.current!.setSelectionRange(box.current!.value.length, box.current!.value.length);
+  }, [start]);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
   const ready = text.trim() !== "" && !busy && !sending;
@@ -46,6 +55,7 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
     >
       <label htmlFor={id}>{label}</label>
       <textarea
+        ref={box}
         id={id}
         className="af-field"
         rows={2}

@@ -5,8 +5,8 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Artifact, add, addVersion, dropped, EMPTY, find, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
 
-export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), reply: z.string() });
-export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), session: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
+export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string() });
+export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
 const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
 
 /** What a block that reads or changes the list declares. */
@@ -79,11 +79,11 @@ export async function save(ctx: BlockContext, kinds: readonly string[], one: Sav
   }
   const id = one.artifact ?? `a-${crypto.randomUUID().slice(0, 13)}`;
   const key = `c-${crypto.randomUUID()}`;
-  const version: NewVersion = { key, at: Date.now(), by: one.by, note: one.note, size: one.content.length, reply: one.reply };
+  const version: NewVersion = { key, at: Date.now(), by: one.by, note: one.note, size: one.content.length, session: one.session, reply: one.reply };
   // The content first, so a version in the list always has it.
   await contentsOf(ctx).upsert(key, { text: one.content });
   try {
-    const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind, session: one.session }, version) : addVersion(now, id, one.kind, version)));
+    const after = await change(ctx, (now) => (one.artifact === undefined ? add(now, { id, title: one.title, kind: one.kind }, version) : addVersion(now, id, one.kind, version)));
     return { id, version: after.artifacts.find((artifact) => artifact.id === id)!.versions.find((saved) => saved.key === key)!.n };
   } catch (error) {
     await contentsOf(ctx).delete(key);

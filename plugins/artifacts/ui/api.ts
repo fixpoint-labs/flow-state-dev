@@ -1,6 +1,6 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { viewRef, type Client } from "@flow-state-dev/client";
+import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import type { Artifact, Listed } from "./rules";
 import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
 import { errorText, useLive, usePageClient, useRun, useTeam } from "./shared/page";
@@ -94,6 +94,9 @@ export interface Order {
   readonly flow: string;
   readonly sessionId: string;
   readonly requestId: string;
+  /** For a change: the version it starts from, and the newest one there was then. */
+  readonly from?: number;
+  readonly newest?: number;
   readonly state: "working" | "done" | "failed";
   /** Maker's words once it is done, or what went wrong. */
   readonly said?: string;
@@ -110,12 +113,15 @@ const readOrders = (): readonly Order[] => {
 let orders: readonly Order[] | undefined;
 const listeners = new Set<() => void>();
 const allOrders = (): readonly Order[] => (orders ??= readOrders());
-function setOrders(next: readonly Order[]) {
-  orders = next;
-  localStorage.setItem(STORED, JSON.stringify(next));
+/** Starts from what is stored, not what this window last saw: another one may have written since. */
+function setOrders(change: (now: readonly Order[]) => readonly Order[]) {
+  orders = change(readOrders());
+  localStorage.setItem(STORED, JSON.stringify(orders));
   for (const tell of listeners) tell();
 }
 const subscribe = (tell: () => void) => {
+  // Nobody listened, so another window's changes went by unheard.
+  if (listeners.size === 0) orders = readOrders();
   listeners.add(tell);
   // Another window, or another part of this page, asked or finished.
   const elsewhere = (event: StorageEvent) => {
@@ -132,19 +138,23 @@ const subscribe = (tell: () => void) => {
 
 /** Requests this page is waiting on already. */
 const followed = new Set<string>();
+/** Between two tries to reach the server, in milliseconds. */
+const AGAIN = 2_000;
 function follow(client: Client, one: Order) {
   if (followed.has(one.requestId)) return;
   followed.add(one.requestId);
-  const end = (state: "done" | "failed", said: string) => setOrders(allOrders().map((other) => (other.requestId === one.requestId ? { ...other, state, said } : other)));
-  client
+  const end = (state: "done" | "failed", said: string) => setOrders((now) => now.map((other) => (other.requestId === one.requestId ? { ...other, state, said } : other)));
+  const wait = (): Promise<void> => client
     .flow(one.flow)
     .request(one.requestId)
     .result()
     .then((result) => (result.status === "completed" ? end("done", typeof result.output === "string" ? result.output : "") : end("failed", result.error?.message ?? "Maker stopped before it was done.")))
     .catch((error: unknown) => {
-      followed.delete(one.requestId);
-      end("failed", errorText(error));
+      // Only the server can say it is over. Not reaching it says nothing about Maker, who works on.
+      if (error instanceof ClientHttpError && error.status === 404) return end("failed", "Teammates doesn’t know about it any more.");
+      setTimeout(() => void wait(), AGAIN);
     });
+  void wait();
 }
 
 type Row = { id: string; flow: string };
@@ -167,11 +177,11 @@ export function useMaker(about: string) {
   useEffect(() => {
     for (const one of all) if (one.state === "working") follow(client, one);
   }, [client, all]);
-  const forget = useCallback(() => setOrders(allOrders().filter((one) => one.about !== about)), [about]);
+  const forget = useCallback(() => setOrders((now) => now.filter((one) => one.about !== about)), [about]);
   const send = useCallback(
-    async (text: string, message: string, session = "") => {
-      const sent = await post(client, message, session);
-      setOrders([...allOrders().filter((one) => one.about !== about), { about, text, state: "working", ...sent }]);
+    async (text: string, message: string, change?: { session: string; from: number; newest: number }) => {
+      const sent = await post(client, message, change?.session ?? "");
+      setOrders((now) => [...now.filter((one) => one.about !== about), { about, text, state: "working", from: change?.from, newest: change?.newest, ...sent }]);
     },
     [client, about],
   );

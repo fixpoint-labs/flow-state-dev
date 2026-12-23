@@ -45,7 +45,8 @@ function Running({ id, content, title, fill, onProblem, onEscape }: BuiltInProps
       const said = heard(event, frame.current);
       if (said === undefined) return;
       if ("escape" in said) tell.current.onEscape?.();
-      else if ("error" in said) tell.current.onProblem?.(`The app reported an error: ${said.error}`);
+      else if ("error" in said) tell.current.onProblem?.(`The app reported this error: “${said.error}”`);
+      else if ("cannot" in said) tell.current.onProblem?.(said.cannot === "download" ? "The app tried to download a file, which apps can’t do in here." : "The app tried to open a pop-up message, which apps can’t do in here.");
       else tell.current.onProblem?.(`The app tried to reach ${said.blocked}. Nothing from the web loads in here.`);
     };
     window.addEventListener("message", listen);

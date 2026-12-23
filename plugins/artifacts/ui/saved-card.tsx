@@ -26,7 +26,7 @@ export default function SavedCard({ item }: { item: { value: { id: string; versi
         ) : null}
       </span>
       {artifact ? <Button onClick={() => setOpen(true)}>Open</Button> : null}
-      {open ? <Viewer id={id} onClose={() => setOpen(false)} /> : null}
+      {open ? <Viewer id={id} version={version} onClose={() => setOpen(false)} /> : null}
     </section>
   );
 }

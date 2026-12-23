@@ -121,9 +121,8 @@ const make = (now: number, id: string, kind: string, title: string, versions: re
     id: `sample-${id}`,
     title,
     kind,
-    session: "",
     sample: true,
-    versions: versions.map(({ ago, by, note, content }, at) => ({ n: at + 1, key: `sample-${id}-${at + 1}`, at: now - ago * HOUR, by, note, size: content.length, reply: "" })),
+    versions: versions.map(({ ago, by, note, content }, at) => ({ n: at + 1, key: `sample-${id}-${at + 1}`, at: now - ago * HOUR, by, note, size: content.length, session: "", reply: "" })),
   } satisfies Artifact,
 });
 

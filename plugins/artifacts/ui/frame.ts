@@ -26,7 +26,8 @@ const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quo
  * - The real localStorage throws in a sandboxed frame. This one keeps what it is given until the
  *   app restarts.
  * - A sandboxed frame may not use the clipboard, so copying goes the old way, which works on a press.
- * - A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped and said.
+ * - Pop-up questions and downloads do nothing in here, which it says instead of leaving a dead button.
+ * - A link within the page would load the host's address, so it scrolls instead. A link away, or a form sent off, would replace the app with the browser's own error, so it is stopped and said.
  * - It passes on Escape, which a frame keeps to itself, errors, and what the policy refused.
  */
 const PRELUDE = `<script>(function(){var up=parent.parent,post=up.postMessage.bind(up),str=String;
@@ -39,7 +40,11 @@ return new Proxy(own,{get:function(t,k){return k==="length"?held.size:k in t?t[k
 ["localStorage","sessionStorage"].forEach(function(n){try{Object.defineProperty(window,n,{value:store(),configurable:true})}catch(e){}});
 function copy(t){var b=doc.createElement("textarea"),was=doc.activeElement;b.value=str(t);b.style.cssText="position:fixed;opacity:0";doc.body.appendChild(b);b.select();var done=doc.execCommand("copy");b.remove();if(was&&was.focus)was.focus();return done?Promise.resolve():Promise.reject(new Error("Copying was refused."))}
 try{Object.defineProperty(navigator,"clipboard",{value:{writeText:copy},configurable:true})}catch(e){}
-addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!/^\\s*#/.test(a.getAttribute("href"))){e.preventDefault();tell({app:"blocked",what:str(a.href)})}},true);
+["alert","confirm","prompt"].forEach(function(n){window[n]=function(){tell({app:"cannot",what:"question"});return n==="confirm"?false:n==="prompt"?null:undefined}});
+var press=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.isConnected)return press.call(this);follow(this)&&press.call(this)};
+function follow(a){var to=a.getAttribute("href")||"";if(/^\\s*javascript:/i.test(to))return true;if(/^\\s*#/.test(to)){location.hash=to.trim();return false}
+if(a.hasAttribute("download")||/^\\s*(blob|data):/i.test(to))tell({app:"cannot",what:"download"});else tell({app:"blocked",what:str(a.href)});return false}
+addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(a&&!e.defaultPrevented&&!follow(a))e.preventDefault()});
 addEventListener("submit",function(e){if(!e.defaultPrevented){e.preventDefault();if(e.target.getAttribute("action"))tell({app:"blocked",what:str(e.target.action)})}});
 addEventListener("keydown",function(e){if(e.key==="Escape"&&!e.defaultPrevented)tell({app:"escape"})});
 addEventListener("securitypolicyviolation",function(e){tell({app:"blocked",what:str(e.blockedURI)})});
@@ -50,18 +55,20 @@ addEventListener("unhandledrejection",function(e){tell({app:"error",text:str(e.r
 /** The document of the outer frame, with the app inside. */
 export function boxed(html: string): string {
   // A doctype of the app's own after the prelude is ignored, so the page is never drawn in quirks mode.
-  const inner = `<!doctype html>${policy}${PRELUDE}${html}`;
+  // A shadow tree written in the page itself is made by the browser, out of the prelude's sight, and could hide a frame.
+  const inner = `<!doctype html>${policy}${PRELUDE}${html.replace(/shadowrootmode/gi, "data-shadow")}`;
   return `<!doctype html>${policy}<style>html,body,iframe{display:block;margin:0;border:0;width:100%;height:100%;overflow:hidden}</style><iframe title="App" sandbox="${SANDBOX}" srcdoc="${quoted(inner)}"></iframe>`;
 }
 
 /** What an app's own frame said, or nothing when the message came from anywhere else. Its words are the app's: short, and never more than words. */
-export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | undefined {
+export function heard(event: MessageEvent, frame: HTMLIFrameElement | null): { escape: true } | { error: string } | { blocked: string } | { cannot: "question" | "download" } | undefined {
   const outer = frame?.contentWindow;
   // Asking a closed frame for a child it doesn't have yet throws.
   if (!outer?.length || event.source !== outer[0]) return undefined;
   const said = event.data as { app?: unknown; text?: unknown; what?: unknown } | null;
   if (said?.app === "escape") return { escape: true };
   if (said?.app === "error") return { error: String(said.text).replace(/\s+/g, " ").slice(0, 160) };
+  if (said?.app === "cannot") return { cannot: said.what === "download" ? "download" : "question" };
   if (said?.app === "blocked") return { blocked: hostIn(String(said.what)) };
   return undefined;
 }

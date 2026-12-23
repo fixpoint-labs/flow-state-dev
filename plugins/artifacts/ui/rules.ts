@@ -15,6 +15,8 @@ export interface Version {
   readonly note: string;
   /** Its length in characters. */
   readonly size: number;
+  /** The conversation it came from, or "". */
+  readonly session: string;
   /** The reply it was kept from, or "". */
   readonly reply: string;
 }
@@ -23,8 +25,6 @@ export interface Artifact {
   readonly title: string;
   /** The id of its kind. */
   readonly kind: string;
-  /** The conversation it came from, or "". */
-  readonly session: string;
   /** Oldest first, never empty. */
   readonly versions: readonly Version[];
   readonly sample: boolean;
@@ -39,16 +39,18 @@ export interface Listed {
   readonly id: string;
   readonly title: string;
   readonly kind: string;
-  readonly session: string;
   readonly sample: boolean;
   /** Who made the newest version, its number and its time. */
   readonly by: string;
   readonly n: number;
   readonly at: number;
+  /** Every conversation its versions came from. */
+  readonly sessions: readonly string[];
   /** Every reply kept in it. */
   readonly replies: readonly string[];
 }
 
+/** The most artifacts a user keeps, the newest versions kept of each, and lengths in characters. `maker` is the longest content Maker may read or write. */
 export const LIMITS = { artifacts: 300, versions: 30, title: 120, note: 200, content: 200_000, maker: 60_000 } as const;
 
 /** Why a change was refused, in words for the user or a teammate. */
@@ -60,15 +62,22 @@ export const oneLine = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, most - 1).trimEnd()}…`;
 };
 
+/** A title of at most the length one may have, cut between words. */
+export const titled = (text: string): string => {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length <= LIMITS.title ? line : line.slice(0, LIMITS.title + 1).replace(/\s\S*$/, "").slice(0, LIMITS.title);
+};
+
 export const latest = (artifact: Artifact): Version => artifact.versions.at(-1)!;
 export const find = (library: Library, id: string): Artifact => {
   const found = library.artifacts.find((one) => one.id === id);
   if (found === undefined) throw new Refused("That artifact isn't there any more.");
   return found;
 };
-export const listed = ({ id, title, kind, session, sample, versions }: Artifact): Listed => {
+export const listed = ({ id, title, kind, sample, versions }: Artifact): Listed => {
   const { by, n, at } = versions.at(-1)!;
-  return { id, title, kind, session, sample, by, n, at, replies: versions.flatMap((one) => (one.reply === "" ? [] : [one.reply])) };
+  const given = (of: (one: Version) => string) => [...new Set(versions.map(of).filter((one) => one !== ""))];
+  return { id, title, kind, sample, by, n, at, sessions: given((one) => one.session), replies: given((one) => one.reply) };
 };
 
 const put = (library: Library, artifact: Artifact): Library => ({ artifacts: library.artifacts.map((one) => (one.id === artifact.id ? artifact : one)) });
@@ -81,7 +90,7 @@ export type NewVersion = Omit<Version, "n">;
 export function add(library: Library, artifact: Omit<Artifact, "versions" | "sample">, version: NewVersion): Library {
   const real = library.artifacts.filter((one) => !one.sample);
   if (real.length >= LIMITS.artifacts) throw new Refused(`Artifacts holds ${LIMITS.artifacts} at most. Delete one you don't need first.`);
-  return { artifacts: [...real, { ...artifact, title: oneLine(artifact.title, LIMITS.title) || "Untitled", sample: false, versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
+  return { artifacts: [...real, { ...artifact, title: titled(artifact.title) || "Untitled", sample: false, versions: [{ ...version, note: oneLine(version.note, LIMITS.note), n: 1 }] }] };
 }
 
 /** Add a version to artifact `id`. Its kind stays: a document's next version is a document. */
@@ -92,7 +101,7 @@ export function addVersion(library: Library, id: string, kind: string, version: 
 }
 
 export function rename(library: Library, id: string, title: string): Library {
-  const next = oneLine(title, LIMITS.title);
+  const next = titled(title);
   if (next === "") throw new Refused("Give it a title.");
   return put(library, { ...find(library, id), title: next });
 }
@@ -147,7 +156,7 @@ export const BUILT_IN: readonly KindFacts[] = [
     extension: "html",
     mime: "text/html",
     about:
-      "One complete HTML page with its own <style> and <script>: a calculator, a form, a mock-up of a screen, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. localStorage works but is forgotten when the page reloads.",
+      "One complete HTML page with its own <style> and <script>: a calculator, a form, a mock-up of a screen, a small game. It runs in a closed box, so nothing from the web loads: no libraries, fonts, images by address or requests. Draw with CSS, SVG or canvas. It must work from 360 pixels wide up, set all its own colours, use real buttons and labels, and every control must do its job. To copy, call navigator.clipboard.writeText on a press. alert, confirm, prompt and downloads don't work: ask and answer in the page. localStorage works but is forgotten when the page reloads.",
   },
   {
     id: "drawing",
@@ -169,7 +178,8 @@ export function wrongWith(kind: string, content: string): string | undefined {
 }
 
 const FENCE = /^(`{3,}|~{3,})[ \t]*([\w+-]*)[^\n]*\n([\s\S]*?)^\1[ \t]*$/gm;
-const inTag = (text: string, tag: string) => new RegExp(`<${tag}[^>]*>([^<]+)</${tag}>`, "i").exec(text)?.[1]?.trim();
+const SIGNS: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+const inTag = (text: string, tag: string) => new RegExp(`<${tag}[^>]*>([^<]+)</${tag}>`, "i").exec(text)?.[1]?.replace(/&(amp|lt|gt|quot|#39);/g, (_, sign: string) => SIGNS[sign]!).trim();
 const heading = (markdown: string) => /^#{1,3}[ \t]+(.+?)[ \t#]*$/m.exec(markdown.replace(FENCE, ""))?.[1]?.replace(/[*_`]/g, "");
 
 export interface Found {
@@ -177,7 +187,23 @@ export interface Found {
   readonly title: string;
   readonly content: string;
 }
-const titled = (text: string) => oneLine(text, 80);
+
+/** The code blocks of a reply. One of Markdown runs on past the blocks inside it. */
+function blocksIn(text: string): { language: string; content: string }[] {
+  const outer = /^(`{3,})[ \t]*(?:markdown|md)[ \t]*\n/im.exec(text);
+  if (outer !== null) {
+    const lines = text.slice(outer.index + outer[0].length).split("\n");
+    let inside = false;
+    for (const [at, line] of lines.entries()) {
+      const fence = /^(`{3,})[ \t]*(\S*)/.exec(line);
+      if (fence === null) continue;
+      if (fence[2] !== "") inside = true;
+      else if (inside) inside = false;
+      else if (fence[1]!.length >= outer[1]!.length) return [{ language: "markdown", content: lines.slice(0, at).join("\n").trim() }];
+    }
+  }
+  return [...text.matchAll(FENCE)].map((match) => ({ language: match[2]!.toLowerCase(), content: match[3]!.trim() }));
+}
 
 /**
  * What is worth keeping in a reply, or nothing: the app, the drawing or the block of another kind it
@@ -185,9 +211,10 @@ const titled = (text: string) => oneLine(text, 80);
  */
 export function worthKeeping(reply: string, kinds: readonly KindFacts[] = BUILT_IN): Found | undefined {
   const text = reply.trim();
-  const blocks = [...text.matchAll(FENCE)].map((match) => ({ language: match[2]!.toLowerCase(), content: match[3]!.trim() }));
+  const blocks = blocksIn(text);
   const bare = blocks.length === 0 && /^(<!doctype html|<html[\s>]|<svg[\s/>])/i.test(text) ? [{ language: "", content: text }] : [];
   const candidates = [...blocks, ...bare].flatMap(({ language, content }): Found[] => {
+    if (/^(markdown|md)$/.test(language)) return [{ kind: "document", content, title: titled(heading(content) ?? heading(text) ?? "Document") }];
     if (/<svg[\s/>]/i.test(content) && /^(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)?<svg[\s/>]/i.test(content)) return [{ kind: "drawing", content, title: titled(inTag(content, "title") ?? heading(text) ?? "Drawing") }];
     if (/^(html)?$/.test(language) && /<(!doctype|html|body|style|script)[\s>]/i.test(content)) return [{ kind: "app", content, title: titled(inTag(content, "title") ?? inTag(content, "h1") ?? heading(text) ?? "App") }];
     const other = kinds.find((kind) => !BUILT_IN.some((one) => one.id === kind.id) && language !== "" && (kind.id === language || kind.extension === language));
@@ -218,4 +245,16 @@ export const titleOf = (content: string, kind: string): string =>
 export function fileName(title: string, n: number, extension: string): string {
   const base = title.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "").toLowerCase().slice(0, 60);
   return `${base || "artifact"}-v${n}.${extension}`;
+}
+
+/** Words named from each end of a longer part. */
+const EDGE = 6;
+/**
+ * Which part is meant, by its first and last words. Enough for Maker to find it, and short, because a
+ * request counts as the user's own words and the document's are not.
+ */
+export function partCalled(text: string): string {
+  const words = text.trim().split(/\s+/);
+  const some = (from: readonly string[]) => `“${from.join(" ").slice(0, 60)}”`;
+  return words.length <= EDGE * 2 ? `In the part ${some(words)}` : `In the part from ${some(words.slice(0, EDGE))} to ${some(words.slice(-EDGE))}`;
 }

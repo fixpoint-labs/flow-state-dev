@@ -40,7 +40,7 @@ export default function KeepButton({ workerId, sessionId, replyId, text, openPag
     }
   };
   // The list is newest first, so this is the last one kept from this conversation.
-  const before = artifacts.find((one) => one.session === sessionId && one.kind === found.kind && !one.sample);
+  const before = artifacts.find((one) => one.sessions.includes(sessionId) && one.kind === found.kind && !one.sample);
   const failed = typeof state === "object" ? state.failed : undefined;
   return (
     <>

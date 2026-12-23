@@ -19,7 +19,7 @@ export default function ConversationTab({ sessionId, openPage, SheetItem }: TabP
   // A task filed here runs in a conversation of its own, and what it made belongs here too.
   const { value: tasks } = useLive<readonly { run?: { sessionId?: string } | null }[]>("workforce-roster", "conversationBoard", { sessionId });
   const from = useMemo(() => new Set([sessionId, ...(tasks ?? []).flatMap((task) => task.run?.sessionId ?? [])]), [sessionId, tasks]);
-  const here = artifacts?.filter((one) => from.has(one.session));
+  const here = artifacts?.filter((one) => one.sessions.some((session) => from.has(session)));
   return (
     <div className="af-root af-tab">
       {failed === undefined ? null : <Problem onRetry={refresh}>{here === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}

@@ -124,7 +124,7 @@ export function DocumentView({ content, title, fill }: BuiltInProps) {
           <ol>
             {headings.map((one, at) => (
               <li key={at} style={{ paddingLeft: Math.min(one.level - top, 3) * 14 }}>
-                <button type="button" onClick={() => root.current!.querySelectorAll("[data-heading]")[at]?.scrollIntoView({ block: "start" })}>
+                <button type="button" onClick={() => root.current!.querySelectorAll(":scope > [data-heading]")[at]?.scrollIntoView({ block: "start" })}>
                   {plain(one.text)}
                 </button>
               </li>

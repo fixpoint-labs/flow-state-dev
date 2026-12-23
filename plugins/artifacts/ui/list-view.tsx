@@ -1,8 +1,8 @@
 /** Everything kept, newest change first, and the ways to add to it. */
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useAct, useMaker, useNames } from "./api";
 import { MakerForm, Progress } from "./maker";
-import { exactly, Sign, when } from "./bits";
+import { exactly, settleOn, Sign, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
 import { errorText } from "./shared/page";
@@ -10,6 +10,8 @@ import { Button, Problem, SampleNote, Welcome } from "./shared/parts";
 
 /** With this many, a list needs a search. */
 const MANY = 6;
+/** How the list was left, for coming back to it: what it was narrowed to, and the row that was opened. */
+const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
 
 export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; onOpen: (id: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
@@ -18,14 +20,38 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
   const [adding, setAdding] = useState<"ask" | "file">();
   const [draft, setDraft] = useState("");
   const [as, setAs] = useState("");
-  const [search, setSearch] = useState("");
-  const [only, setOnly] = useState("");
+  const [search, setSearch] = useState(left.search);
+  const [picked, setOnly] = useState(left.only);
+  const list = useRef<HTMLUListElement>(null);
 
   const sample = artifacts.some((one) => one.sample);
   const there = kinds.filter((kind) => artifacts.some((one) => one.kind === kind.id));
+  // The last of its kind may be gone.
+  const only = there.some((kind) => kind.id === picked) ? picked : "";
   const shown = artifacts.filter((one) => (only === "" || one.kind === only) && one.title.toLowerCase().includes(search.trim().toLowerCase()));
   // What the last ask made: the newest thing from the conversation it was put in.
-  const made = order?.state === "done" ? artifacts.find((one) => one.session === order.sessionId) : undefined;
+  const made = order?.state === "done" ? artifacts.find((one) => one.sessions.includes(order.sessionId)) : undefined;
+
+  useEffect(() => {
+    left.search = search;
+    left.only = only;
+  });
+  // Back on the row that was opened, or the one that took its place.
+  useEffect(() => {
+    const { row } = left;
+    if (row === undefined) return;
+    const timer = settleOn(() => {
+      left.row = undefined;
+      const rows = [...(list.current?.querySelectorAll<HTMLElement>("button") ?? [])];
+      return rows.find((one) => one.dataset.id === row.id) ?? rows[Math.min(row.at, rows.length - 1)];
+    });
+    return () => clearTimeout(timer);
+  }, []);
+  const open = (id: string) => {
+    left.row = { id, at: shown.findIndex((one) => one.id === id) };
+    onOpen(id);
+  };
+  useEscape(adding === "ask", () => setAdding(undefined));
 
   const forms = (
     <>
@@ -43,7 +69,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
               look="primary"
               onClick={() => {
                 forget();
-                onOpen(made.id);
+                open(made.id);
               }}
             >
               Open
@@ -144,13 +170,13 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
       {shown.length === 0 ? (
         <p className="af-quiet">Nothing here matches.</p>
       ) : (
-        <ul className="af-list">
+        <ul ref={list} className="af-list">
           {shown.map((one) => (
             <li key={one.id}>
-              <button type="button" onClick={() => onOpen(one.id)}>
+              <button type="button" data-id={one.id} onClick={() => open(one.id)}>
                 <Sign kind={one.kind} />
                 <span className="af-title">
-                  <span>{one.title}</span>
+                  <span title={one.title}>{one.title}</span>
                   <span className="af-quiet">
                     {kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by {names(one.by)}
                   </span>
@@ -173,7 +199,7 @@ function AddFile({ onSaved, onClose }: { onSaved: (id: string) => void; onClose:
   const kinds = useKinds();
   const act = useAct();
   const [text, setText] = useState("");
-  const [title, setTitle] = useState("");
+  const [title, setTitle] = useState<string>();
   const [kind, setKind] = useState("");
   const [file, setFile] = useState("");
   const [problem, setProblem] = useState<string>();
@@ -181,7 +207,8 @@ function AddFile({ onSaved, onClose }: { onSaved: (id: string) => void; onClose:
   const chooser = useRef<HTMLInputElement>(null);
   const id = useId();
   const is = kind || kindOf(text, file, kinds);
-  const called = title || titleOf(text, is) || file.replace(/\.\w+$/, "");
+  const found = titleOf(text, is) || file.replace(/\.\w+$/, "");
+  useEscape(text.trim() === "", onClose);
 
   const read = async (chosen: File | undefined) => {
     if (chosen === undefined) return;
@@ -193,13 +220,13 @@ function AddFile({ onSaved, onClose }: { onSaved: (id: string) => void; onClose:
     setText(content);
     setFile(chosen.name);
     setKind("");
-    setTitle("");
+    setTitle(undefined);
   };
   const save = async () => {
     setSaving(true);
     setProblem(undefined);
     try {
-      onSaved((await act("save", { title: called, kind: is, content: text, note: "", by: "" })).id!);
+      onSaved((await act("save", { title: title?.trim() || found, kind: is, content: text, note: "", by: "" })).id!);
     } catch (error) {
       setProblem(errorText(error));
       setSaving(false);
@@ -225,7 +252,7 @@ function AddFile({ onSaved, onClose }: { onSaved: (id: string) => void; onClose:
         <Button onClick={() => chooser.current!.click()}>Choose a file</Button>
         {text.trim() === "" ? null : (
           <>
-            <input className="af-field" aria-label="Title" placeholder="Title" value={title || called} maxLength={LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
+            <input className="af-field" aria-label="Title" placeholder="Title" value={title ?? found} maxLength={LIMITS.title} onChange={(event) => setTitle(event.target.value)} />
             <select className="af-select" aria-label="Kind" value={is} onChange={(event) => setKind(event.target.value)}>
               {kinds.map((one) => (
                 <option key={one.id} value={one.id}>

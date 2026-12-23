@@ -12,7 +12,7 @@ export interface Pair {
 }
 
 export function CompareView({ artifact, kinds, pair, onPair, onDone, onEscape }: { artifact: Artifact; kinds: ReturnType<typeof useKinds>; pair: Pair; onPair: (pair: Pair) => void; onDone: () => void; onEscape?: () => void }) {
-  const [side, setSide] = useState(false);
+  const [side, setSide] = useState(artifact.kind !== "document");
   const from = artifact.versions.find((one) => one.n === pair.from) ?? artifact.versions[0]!;
   const to = artifact.versions.find((one) => one.n === pair.to) ?? artifact.versions.at(-1)!;
   const old = useContent(from.key);
@@ -36,7 +36,7 @@ export function CompareView({ artifact, kinds, pair, onPair, onDone, onEscape }:
         {pick("to", to, (n) => onPair({ from: from.n, to: n }))}
         <div className="af-choice" role="group" aria-label="How to compare">
           <button type="button" aria-pressed={!side} onClick={() => setSide(false)}>
-            Changes
+            {artifact.kind === "document" ? "Changes" : "Source changes"}
           </button>
           <button type="button" aria-pressed={side} onClick={() => setSide(true)}>
             Side by side
@@ -62,7 +62,7 @@ export function CompareView({ artifact, kinds, pair, onPair, onDone, onEscape }:
           {([[from, old.text], [to, fresh.text]] as const).map(([version, content], at) => (
             <figure key={at}>
               <figcaption>Version {version.n}</figcaption>
-              <Drawn kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={`${artifact.title}, version ${version.n}`} version={version.n} onEscape={onEscape} />
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={`${artifact.title}, version ${version.n}`} version={version.n} onEscape={onEscape} />
             </figure>
           ))}
         </div>

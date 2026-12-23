@@ -7,12 +7,13 @@ import { createClient, viewRef } from "@flow-state-dev/client";
 import { defineKit } from "@flow-state-dev/core";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import artifacts from "../../../plugins/artifacts/kit/index";
 import type { Artifact, Listed } from "../../../plugins/artifacts/ui/rules";
 import { openTeammates } from "../host.mts";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
 const SLUG = "artifacts";
+/** As source: its own packages are found through this one's, which is what the packed plugin gets from its host. Named in a variable because the plugin has no packages for the typecheck to follow. */
+const KIT = "../../../plugins/artifacts/kit/index.ts";
 const MAKER = "teammates.artifacts-maker";
 const TOOLS = ["listArtifacts", "readArtifact", "saveArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
@@ -116,7 +117,7 @@ describe("artifacts plugin", () => {
     const session = await turn(app, MAKER, "Write a brief");
     const { list, content, one } = using(app);
     const [brief] = await list();
-    expect(brief).toMatchObject({ title: "Brief", by: MAKER, session, n: 1 });
+    expect(brief).toMatchObject({ title: "Brief", by: MAKER, sessions: [session], n: 1 });
     expect(calls[0]!.tools).toEqual(expect.arrayContaining(TOOLS));
 
     await turn(app, "teammates.writer", "Hi");
@@ -143,6 +144,7 @@ describe("artifacts plugin", () => {
     const root = mkdtempSync(join(tmpdir(), "artifacts-table-"));
     const entry = join(root, "table.tsx");
     writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
+    const { default: artifacts } = (await import(/* @vite-ignore */ KIT)) as { default: ReturnType<typeof defineKit> };
     const table = defineKit({
       name: "tables",
       requires: [{ kitName: "artifacts", slots: { kinds: "artifacts.kinds" } }],

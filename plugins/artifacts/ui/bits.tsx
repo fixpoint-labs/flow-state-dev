@@ -1,5 +1,5 @@
 /** Small parts of the plugin's own: a kind's sign, a menu, times. */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./shared/parts";
 
 const SIGNS: Record<string, string> = {
@@ -31,6 +31,34 @@ export function when(at: number, now = Date.now()): string {
 /** The exact time, for a tooltip. */
 export const exactly = (at: number): string => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
+/** Puts the keyboard on `find`'s element when it is nowhere in particular: on the page, or on the region around it that Teammates picks. It picks a frame or two after a page is drawn, so this waits longer. */
+export const settleOn = (find: () => HTMLElement | null | undefined) =>
+  setTimeout(() => {
+    const node = find();
+    if (node && document.activeElement !== node && document.activeElement?.contains(node)) node.focus({ preventScroll: true });
+  }, 60);
+
+/** While `on`, Escape does this and nothing beneath hears it. An open menu goes first. */
+export function useEscape(on: boolean, run: () => void) {
+  const latest = useRef(run);
+  useEffect(() => {
+    latest.current = run;
+  });
+  useEffect(() => {
+    if (!on) return;
+    const onKey = (event: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (event.key !== "Escape" || event.isComposing || document.querySelector(".af-menu [role=menu]") !== null) return;
+      if (at !== document.body && at?.closest(".af-root") == null) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      latest.current();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [on]);
+}
+
 export interface Choice {
   readonly label: string;
   readonly run: () => void;
@@ -40,6 +68,12 @@ export interface Choice {
 export function Menu({ label, choices, disabled }: { label: string; choices: readonly Choice[]; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // It hangs from the button's right edge, or its left where that would run off the screen's side.
+  useLayoutEffect(() => {
+    const edge = root.current!.closest(".af-root")?.getBoundingClientRect().left ?? 0;
+    if (list.current !== null && list.current.getBoundingClientRect().left < edge) list.current.dataset.side = "left";
+  }, [open]);
   const id = useId();
   const items = () => [...root.current!.querySelectorAll<HTMLElement>("[role=menuitem]")];
   const button = () => root.current!.querySelector<HTMLElement>("[aria-haspopup]")!;
@@ -76,6 +110,7 @@ export function Menu({ label, choices, disabled }: { label: string; choices: rea
       </Button>
       {open ? (
         <div
+          ref={list}
           id={id}
           role="menu"
           aria-label={label}

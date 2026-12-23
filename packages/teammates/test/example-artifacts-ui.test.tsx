@@ -22,6 +22,11 @@ const over = (app: OpenedPlugin, children: ReactNode) => (
 );
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
 
+const saved = async (app: OpenedPlugin, more: { content: string; artifact?: string; session?: string }) => {
+  const sent = await app.client().flow(SLUG).send("save", { title: "Weekly update", kind: "document", note: "", by: "", ...more }, { sessionId: `test-${Math.random()}` });
+  return (await sent.result({ pollMs: 50 })).output as { id: string };
+};
+
 describe("artifacts screens", () => {
   it("starts empty, shows a labelled sample, and removes it in one press", async () => {
     const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
@@ -94,5 +99,59 @@ describe("artifacts screens", () => {
     cleanup();
     render(over(app, <Keep {...reply} replyId="r-3" text="# Plan, again" />));
     expect(await screen.findByRole("button", { name: "Save as version 2 of “Plan”" })).toBeTruthy();
+  });
+
+  it("brings back unsaved changes, and says when a newer version came meanwhile", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    const first = render(over(app, <Sheet item={id} />));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement).disabled).toBe(false));
+    await press("Edit");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Source of version 1" }), { target: { value: "# One, by hand" } });
+    first.unmount();
+    await saved(app, { artifact: id, content: "# Two" });
+
+    render(over(app, <Sheet item={id} />));
+    await screen.findByText("You have unsaved changes to version 1.");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Continue editing" }) as HTMLButtonElement).disabled).toBe(false));
+    await press("Continue editing");
+    expect(((await screen.findByRole("textbox", { name: "Source of version 1" })) as HTMLTextAreaElement).value).toBe("# One, by hand");
+    expect(screen.getByText(/version 2 is the newest/)).toBeTruthy();
+    await press("Save as a new version");
+    expect(await screen.findByRole("heading", { name: "One, by hand" }, { timeout: 5_000 })).toBeTruthy();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps waiting for Maker when the server can't be reached for a moment", async () => {
+    const { resolver } = scriptedModel([say("Nothing to change.")]);
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx")]);
+    const { id } = await saved(app, { content: "# One" });
+    let failures = 0;
+    const flaky = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (/\/requests\//.test(String(input instanceof Request ? input.url : input)) && failures < 2) {
+        failures += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return app.fetcher(input as never, init);
+    }) as typeof app.fetcher;
+    render(over({ ...app, fetcher: flaky }, <Sheet item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
+    expect(failures).toBeGreaterThan(0);
+    // It saved nothing, so there is nothing to compare.
+    expect(screen.queryByRole("button", { name: "See what changed" })).toBeNull();
+  });
+
+  it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {
+    const [app, Card, Tab] = await Promise.all([openPlugin(SLUG), loadScreen<{ item: { value: { id: string; version: number } } }>(SLUG, "saved-card.tsx"), loadScreen<{ sessionId: string; SheetItem: (props: { children: ReactNode }) => ReactNode }>(SLUG, "conversation-tab.tsx")]);
+    const { id } = await saved(app, { content: "# First words", session: "s-1" });
+    await saved(app, { artifact: id, content: "# Later words", session: "s-2" });
+    render(over(app, <Card item={{ value: { id, version: 1 } }} />));
+    await press("Open");
+    expect(await screen.findByRole("heading", { name: "First words" })).toBeTruthy();
+    cleanup();
+    render(over(app, <Tab sessionId="s-2" SheetItem={({ children }) => <button>{children}</button>} />));
+    expect(await screen.findByText("Weekly update")).toBeTruthy();
   });
 });

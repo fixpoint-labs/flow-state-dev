@@ -164,7 +164,7 @@ export function compare(kind: string, before: string, after: string): Row[] {
 
 /** "2 changed, 1 added", or that nothing did. */
 export function summary(rows: readonly Row[]): string {
-  const count = (...kinds: Row["is"][]) => rows.filter((row) => kinds.includes(row.is) && (row.is === "changed" || row.line.text.trim() !== "")).length;
+  const count = (...kinds: Row["is"][]) => rows.filter((row) => kinds.includes(row.is) && (row.is === "changed" || row.line.as !== "text" || row.line.text.trim() !== "")).length;
   const said = [
     [count("changed"), "changed"],
     [count("new"), "added"],
