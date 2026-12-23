@@ -9,7 +9,7 @@ import { z as z2 } from "zod";
 
 // ../../plugins/prototype-wall/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
 // ../../plugins/prototype-wall/ui/rules.ts
@@ -164,10 +164,9 @@ var codesOf = (ctx) => ctx.resources.prototypeCode;
 var readWall = (ctx) => refOf(ctx).state;
 var readCode = async (ctx, version) => (await codesOf(ctx).getOptional(version))?.state.html;
 var writeCode = (ctx, version, html) => codesOf(ctx).upsert(version, { html });
-var wait = (ms) => new Promise((done) => setTimeout(done, ms));
-async function editWall(ctx, plan, tries = 8) {
-  try {
-    return await updateStateWith(refOf(ctx), (now) => {
+async function editWall(ctx, plan) {
+  return await retryOnConflict(
+    () => updateStateWith(refOf(ctx), (now) => {
       try {
         const wall = apply(now, plan(now), Date.now());
         return { state: wall, result: { wall } };
@@ -175,12 +174,8 @@ async function editWall(ctx, plan, tries = 8) {
         if (!(error instanceof Refused)) throw error;
         return { state: now, result: { wall: now, refused: error.message } };
       }
-    });
-  } catch (error) {
-    if (tries <= 1 || !(error instanceof Error && error.message.includes("concurrent modifications"))) throw error;
-    await wait(20 + Math.random() * 120);
-    return editWall(ctx, plan, tries - 1);
-  }
+    })
+  );
 }
 async function dropCode(ctx, before, after) {
   const left = new Set(after.versions.map((one2) => one2.id));

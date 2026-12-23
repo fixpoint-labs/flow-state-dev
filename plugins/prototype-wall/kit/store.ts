@@ -1,6 +1,6 @@
 /** Where the wall lives: one record per user for what hangs on it, and one per version for its code. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
-import { updateStateWith } from "@flow-state-dev/core/helpers";
+import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { apply, type Edit, NO_WALL, Refused, type Wall } from "../ui/rules";
@@ -69,12 +69,11 @@ export const readWall = (ctx: BlockContext): Wall => refOf(ctx).state;
 export const readCode = async (ctx: BlockContext, version: string): Promise<string | undefined> => (await codesOf(ctx).getOptional(version))?.state.html;
 export const writeCode = (ctx: BlockContext, version: string, html: string): Promise<unknown> => codesOf(ctx).upsert(version, { html });
 
-const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
 /** Make the edits `plan` asks for on the wall as it is now, in one step, all or none. A refusal comes back in words. */
-export async function editWall(ctx: BlockContext, plan: (now: Wall) => readonly Edit[], tries = 8): Promise<{ wall: Wall; refused?: string }> {
-  try {
-    return (await updateStateWith(refOf(ctx) as never, (now: Wall) => {
+export async function editWall(ctx: BlockContext, plan: (now: Wall) => readonly Edit[]): Promise<{ wall: Wall; refused?: string }> {
+  // Three builders pin at the same moment, and the write alone gives up after three tries. That would lose a finished prototype.
+  return (await retryOnConflict(() =>
+    updateStateWith(refOf(ctx) as never, (now: Wall) => {
       try {
         const wall = apply(now, plan(now), Date.now());
         return { state: wall, result: { wall } } as never;
@@ -82,14 +81,8 @@ export async function editWall(ctx: BlockContext, plan: (now: Wall) => readonly 
         if (!(error instanceof Refused)) throw error;
         return { state: now, result: { wall: now, refused: error.message } } as never;
       }
-    })) as { wall: Wall; refused?: string };
-  } catch (error) {
-    // Three builders write at the same moment, and the store gives up after three tries in step
-    // with each other. A random wait lets them pass; losing here would lose a finished prototype.
-    if (tries <= 1 || !(error instanceof Error && error.message.includes("concurrent modifications"))) throw error;
-    await wait(20 + Math.random() * 120);
-    return editWall(ctx, plan, tries - 1);
-  }
+    }),
+  )) as { wall: Wall; refused?: string };
 }
 
 /** Delete the code of the versions `before` had and `after` doesn't. */
