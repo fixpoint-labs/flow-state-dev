@@ -208,6 +208,22 @@ describe("doctor", () => {
     expect(readiness).toHaveBeenCalledWith(box.root);
   });
 
+  it("asks the app's readiness with the keys start would run it on: the trusted folder's, never over the shell's", async () => {
+    box.plant(box.root, { ".flow-state/settings.json": "{}", ".flow-state/.env": "NOTE_APP_TOKEN=from-folder\nPATH=/from-folder\n" });
+    const asked: (string | undefined)[] = [];
+    const readiness = async () => (asked.push(process.env.NOTE_APP_TOKEN, process.env.PATH), []);
+    // Unset, and put back as it was after the test.
+    vi.stubEnv("NOTE_APP_TOKEN", undefined);
+    try {
+      await cli({ readiness }).run(["doctor", box.root], io());
+      await cli().run(["init", box.root, "--trust"], io());
+      await cli({ readiness }).run(["doctor", box.root], io());
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(asked).toEqual([undefined, process.env.PATH, "from-folder", process.env.PATH]);
+  });
+
   it("names a key left in ~/.flow-state/.env as not read, and where this folder's keys go, without failing", async () => {
     await cli().run(["init", box.root, "--trust"], io());
     box.plant(box.home, { ".flow-state/.env": "OPENAI_API_KEY=sk-home\n" });

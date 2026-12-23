@@ -115,6 +115,16 @@ export interface OpenedFolder<S = unknown> {
 }
 
 /**
+ * Set each key `read` found in `process.env` where it is unset, never over a launch name: the one
+ * place start-up keys reach it. They are the launch environment's, `--dotenv`'s and the trusted
+ * install's `.env`, the keys every principal's model calls use (`readKeys` reads no user scope).
+ */
+export function applyKeys(read: ReadKeysResult): void {
+  const launched = launchEnv();
+  for (const [name, value] of Object.entries(read.keys)) if (!(name in launched)) process.env[name] ??= value;
+}
+
+/**
  * Open `workingRoot` for `app`.
  *
  * Keys are per install, on any host: every key `readKeys` finds (the launch
@@ -156,10 +166,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
   for (const file of keys.ignored) write(`ignored ${file}: ${IGNORED_HOME_KEYS} ${keysGoIn(workingRoot)}`);
-  // The one place start-up keys reach process.env, never over a launch name: the launch environment,
-  // --dotenv and the trusted install's .env, the keys every principal's model calls use (`readKeys`
-  // reads no user scope).
-  for (const [name, value] of Object.entries(keys.keys)) if (!(name in launched)) process.env[name] ??= value;
+  applyKeys(keys);
 
   const settings = await kitSettings(o.kit).read(where);
   const dataRoot = dataDir(workingRoot, o.app);
