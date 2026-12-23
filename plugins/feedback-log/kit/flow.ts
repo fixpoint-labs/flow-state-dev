@@ -18,7 +18,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("editTheme"), id, title: words, about: words }),
   z.object({ do: z.literal("removeTheme"), id }),
   z.object({ do: z.literal("mergeTheme"), id, into: id }),
-  z.object({ do: z.literal("splitTheme"), id, told: z.array(id).max(MOST.requests).optional() }),
+  z.object({ do: z.literal("splitTheme"), id }),
   z.object({ do: z.literal("link"), id, link: linkSchema }),
   z.object({ do: z.literal("ship"), id, on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }),
   z.object({ do: z.literal("release"), id, themes: z.array(id).min(1).max(MOST.themes), on: day, out: z.boolean() }),
@@ -33,9 +33,9 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("removeSource"), id }),
   z.object({
     do: z.literal("restore"),
-    requests: z.array(z.object({ id, theme: id.nullable(), state: requestState })).max(MOST.requests),
+    requests: z.array(z.object({ id, theme: id.nullable(), state: requestState, left: z.object({ theme: id.nullable(), state: requestState }) })).max(MOST.requests),
     themes: z.array(themeSchema).max(MOST.themes),
-    made: id.optional(),
+    made: z.object({ id, title: words }).optional(),
   }),
 ]);
 const outcome = z.object({ refused: z.string().optional(), undo: z.unknown().optional() });

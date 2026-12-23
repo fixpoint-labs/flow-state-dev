@@ -353,7 +353,7 @@ function matched(log, source, batch, groups, now, newId2) {
     if (id2 === void 0) {
       if (nameKey(title) === "" || themes.length >= MOST.themes) continue;
       id2 = newId2();
-      themes.push({ id: id2, title, about: clip(group2.about, LONGEST.about), state: "proposed", into: null, link: null, shippedOn: null, told: [] });
+      themes.push({ id: id2, title, about: clip(group2.about, LONGEST.about), state: "proposed", into: null, link: null, shippedOn: null, told: [], alike: false });
     }
     for (const one of ids2) goes.set(one, id2);
   }
@@ -380,7 +380,7 @@ var customerOf = (log, id2) => {
   return customer;
 };
 var setCustomer = (log, id2, next) => ({ ...log, customers: log.customers.map((one) => one.id === id2 ? next(one) : one) });
-var spot = ({ id: id2, theme, state }) => ({ id: id2, theme, state });
+var spot = ({ theme, state }) => ({ theme, state });
 var titled = (log, title, but) => {
   const name = clip(title, LONGEST.title);
   if (nameKey(name) === "") throw new Refused("Give the theme a name.");
@@ -389,11 +389,13 @@ var titled = (log, title, but) => {
 };
 function toldOf(log) {
   const root = customerRoots(log);
-  const known = /* @__PURE__ */ new Map();
-  return ({ id: id2, told }) => {
-    if (!known.has(id2)) known.set(id2, new Set(told.map((one) => root(one)?.id)));
-    return known.get(id2);
-  };
+  const byId = new Map(log.themes.map((one) => [one.id, one]));
+  const known = new Map(log.themes.map((one) => [one.id, /* @__PURE__ */ new Set()]));
+  for (const { told, ...theme } of log.themes) {
+    const who = told.map((one) => root(one)?.id);
+    for (let its = theme; its !== void 0; its = its.into === null || !its.alike ? void 0 : byId.get(its.into)) for (const one of who) known.get(its.id).add(one);
+  }
+  return ({ id: id2 }) => known.get(id2);
 }
 function untold(log, customer) {
   const told = toldOf(log);
@@ -414,10 +416,9 @@ function apply(log, edit2, now, newId2) {
     if (list.length === 0) throw new Refused("Those requests aren't here any more.");
     return list;
   };
-  const back = (requests, themes = []) => ({ do: "restore", requests: requests.map(spot), themes });
-  const place = (list, next) => {
-    const ids2 = new Set(list.map((one) => one.id));
-    return { ...log, requests: log.requests.map((one) => ids2.has(one.id) ? next(one) : one) };
+  const place = (list, next, themes = []) => {
+    const after = new Map(list.map((one) => [one.id, next(one)]));
+    return { placed: { ...log, requests: log.requests.map((one) => after.get(one.id) ?? one) }, back: { do: "restore", requests: list.map((one) => ({ id: one.id, ...spot(one), left: spot(after.get(one.id)) })), themes } };
   };
   switch (edit2.do) {
     case "accept": {
@@ -425,12 +426,13 @@ function apply(log, edit2, now, newId2) {
       if (list.length === 0) throw new Refused("Those have been decided already, or have no theme yet.");
       const themes = new Set(list.map((one) => one.theme));
       const proposed = log.themes.filter((one) => one.state === "proposed" && themes.has(one.id));
-      const moved = place(list, (one) => ({ ...one, state: "counted" }));
-      return { log: { ...moved, themes: moved.themes.map((one) => proposed.includes(one) ? { ...one, state: "open" } : one) }, undo: back(list, proposed) };
+      const { placed, back } = place(list, (one) => ({ ...one, state: "counted" }), proposed);
+      return { log: { ...placed, themes: placed.themes.map((one) => proposed.includes(one) ? { ...one, state: "open" } : one) }, undo: back };
     }
     case "skip": {
       const list = picked(edit2.requests).filter((one) => one.state !== "skipped");
-      return { log: place(list, (one) => ({ ...one, state: "skipped" })), undo: back(list) };
+      const { placed, back } = place(list, (one) => ({ ...one, state: "skipped" }));
+      return { log: placed, undo: back };
     }
     case "move": {
       const list = picked(edit2.requests);
@@ -440,7 +442,7 @@ function apply(log, edit2, now, newId2) {
       if (edit2.title !== void 0) {
         if (log.themes.some((one) => one.id === theme)) throw new Refused("That theme is there already.");
         if (log.themes.length >= MOST.themes) throw new Refused(`There is no place for more than ${MOST.themes} themes.`);
-        from = [...from, { id: theme, title: titled(log, edit2.title), about: "", state: "open", into: null, link: null, shippedOn: null, told: [] }];
+        from = [...from, { id: theme, title: titled(log, edit2.title), about: "", state: "open", into: null, link: null, shippedOn: null, told: [], alike: false }];
       } else {
         const root = themeOf(log, theme);
         theme = root.id;
@@ -449,7 +451,9 @@ function apply(log, edit2, now, newId2) {
           from = from.map((one) => one.id === theme ? { ...one, state: "open" } : one);
         }
       }
-      return { log: { ...place(list, (one) => ({ ...one, theme, placed: true, state: "counted" })), themes: from }, undo: { ...back(list, touched), ...edit2.title === void 0 ? {} : { made: theme } } };
+      const { placed, back } = place(list, (one) => ({ ...one, theme, placed: true, state: "counted" }), touched);
+      const made = edit2.title === void 0 ? void 0 : from.find((one) => one.id === theme);
+      return { log: { ...placed, themes: from }, undo: made === void 0 ? back : { ...back, made: { id: made.id, title: made.title } } };
     }
     case "editTheme": {
       const { id: id2 } = themeOf(log, edit2.id);
@@ -462,22 +466,20 @@ function apply(log, edit2, now, newId2) {
       const gone = log.themes.filter((one) => root(one.id)?.id === theme.id);
       const ids2 = new Set(gone.map((one) => one.id));
       const list = log.requests.filter((one) => one.theme !== null && ids2.has(one.theme));
-      const next = place(list, (one) => ({ ...one, theme: null, state: one.state === "skipped" ? "skipped" : "suggested" }));
-      return { log: { ...next, themes: next.themes.filter((one) => !ids2.has(one.id)) }, undo: back(list, gone) };
+      const { placed, back } = place(list, (one) => ({ ...one, theme: null, state: one.state === "skipped" ? "skipped" : "suggested" }), gone);
+      return { log: { ...placed, themes: placed.themes.filter((one) => !ids2.has(one.id)) }, undo: back };
     }
     case "mergeTheme": {
       const [from, into] = [themeOf(log, edit2.id), themeOf(log, edit2.into)];
       if (from.id === into.id) throw new Refused("Those are one theme already.");
       if (into.state === "proposed") throw new Refused("Accept that theme first.");
-      const told = from.state === "shipped" && into.state === "shipped" ? from.told.filter((one) => !into.told.includes(one)) : [];
-      const merged = setTheme(log, from.id, (one) => ({ ...one, into: into.id, state: one.state === "proposed" ? "open" : one.state }));
-      return { log: setTheme(merged, into.id, (one) => ({ ...one, told: [...one.told, ...told] })), undo: { do: "splitTheme", id: from.id, told } };
+      const alike = from.state === "shipped" && into.state === "shipped";
+      return { log: setTheme(log, from.id, (one) => ({ ...one, into: into.id, alike, state: one.state === "proposed" ? "open" : one.state })), undo: { do: "splitTheme", id: from.id } };
     }
     case "splitTheme": {
       const theme = log.themes.find((one) => one.id === edit2.id);
       if (theme === void 0) throw new Refused("That theme isn't here any more.");
-      const from = theme.into === null || edit2.told === void 0 ? log : setTheme(log, theme.into, (one) => ({ ...one, told: one.told.filter((id2) => !edit2.told.includes(id2)) }));
-      return { log: setTheme(from, theme.id, (one) => ({ ...one, into: null })), ...theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } } };
+      return { log: setTheme(log, theme.id, (one) => ({ ...one, into: null })), ...theme.into === null ? {} : { undo: { do: "mergeTheme", id: theme.id, into: theme.into } } };
     }
     case "link": {
       const theme = themeOf(log, edit2.id);
@@ -544,18 +546,25 @@ function apply(log, edit2, now, newId2) {
       const known = same.find((one) => one.into === null) ?? (same[0] && customerRoots(log)(same[0].id));
       const made = known !== void 0 || nameKey(name) === "" ? void 0 : { id: newId2(), name, was: [], company: true, emails: [], into: null, apart: [] };
       const customer = known?.id ?? made?.id ?? null;
-      return { log: { ...place([request], (one) => ({ ...one, customer })), customers: made === void 0 ? log.customers : [...log.customers, made] } };
+      return { log: { ...place([request], (one) => ({ ...one, customer })).placed, customers: made === void 0 ? log.customers : [...log.customers, made] } };
     }
     case "removeSource": {
       const source = sourceOf(log, edit2.id);
       return { log: { ...log, sources: log.sources.filter((one) => one.id !== source.id), requests: log.requests.filter((one) => one.source !== source.id) } };
     }
     case "restore": {
-      const was = new Map(edit2.requests.map((one) => [one.id, one]));
+      const at = new Map(log.requests.map((one) => [one.id, one]));
+      const was = new Map(edit2.requests.filter(({ id: id2, left }) => at.get(id2)?.theme === left.theme && at.get(id2)?.state === left.state).map((one) => [one.id, one]));
+      if (was.size === 0 && edit2.requests.length > 0) throw new Refused("Those have changed since.");
       const themes = new Map(edit2.themes.map((one) => [one.id, one]));
+      const made = edit2.made === void 0 ? void 0 : { ...edit2.made, about: "", link: null };
+      const same = (one, then) => one.title === then.title && one.about === then.about && one.link?.title === then.link?.title && one.link?.url === then.link?.url;
       const busy = new Set(log.requests.filter((one) => one.state === "counted" && !was.has(one.id)).map((one) => one.theme));
       const idle = (one) => one.state === "open" && !busy.has(one.id) && !log.themes.some((other) => other.into === one.id);
-      const kept = log.themes.filter((one) => one.id !== edit2.made || !idle(one)).map((one) => themes.has(one.id) && idle(one) ? { ...one, state: themes.get(one.id).state } : one);
+      const kept = log.themes.filter((one) => one.id !== made?.id || !idle(one) || !same(one, made)).map((one) => {
+        const then = themes.get(one.id);
+        return then !== void 0 && idle(one) && same(one, then) ? { ...one, state: then.state } : one;
+      });
       const all = [...kept, ...edit2.themes.filter((one) => !log.themes.some((other) => other.id === one.id))];
       const known = new Set(all.map((one) => one.id));
       return {
@@ -982,7 +991,7 @@ import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 var id = z.string().min(1).max(80);
 var day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
-var linkSchema = z.object({ title: z.string().max(300), url: z.string().max(2e3).nullable().default(null), task: z.object({ sessionId: z.string().max(200), taskId: z.string().max(200) }).nullable().default(null) }).nullable().default(null);
+var linkSchema = z.object({ title: z.string().max(300), url: z.string().max(2e3).regex(/^https?:/i).nullable().default(null), task: z.object({ sessionId: z.string().max(200), taskId: z.string().max(200) }).nullable().default(null) }).nullable().default(null);
 var themeSchema = z.object({
   id,
   title: z.string().max(200),
@@ -991,7 +1000,8 @@ var themeSchema = z.object({
   into: z.string().nullable().default(null),
   link: linkSchema,
   shippedOn: day,
-  told: z.array(z.string())
+  told: z.array(z.string()),
+  alike: z.boolean()
 });
 var requestState = z.enum(["suggested", "counted", "skipped"]);
 var logSchema = z.object({
@@ -1372,7 +1382,7 @@ var editInput = z4.discriminatedUnion("do", [
   z4.object({ do: z4.literal("editTheme"), id, title: words, about: words }),
   z4.object({ do: z4.literal("removeTheme"), id }),
   z4.object({ do: z4.literal("mergeTheme"), id, into: id }),
-  z4.object({ do: z4.literal("splitTheme"), id, told: z4.array(id).max(MOST.requests).optional() }),
+  z4.object({ do: z4.literal("splitTheme"), id }),
   z4.object({ do: z4.literal("link"), id, link: linkSchema }),
   z4.object({ do: z4.literal("ship"), id, on: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() }),
   z4.object({ do: z4.literal("release"), id, themes: z4.array(id).min(1).max(MOST.themes), on: day, out: z4.boolean() }),
@@ -1387,9 +1397,9 @@ var editInput = z4.discriminatedUnion("do", [
   z4.object({ do: z4.literal("removeSource"), id }),
   z4.object({
     do: z4.literal("restore"),
-    requests: z4.array(z4.object({ id, theme: id.nullable(), state: requestState })).max(MOST.requests),
+    requests: z4.array(z4.object({ id, theme: id.nullable(), state: requestState, left: z4.object({ theme: id.nullable(), state: requestState }) })).max(MOST.requests),
     themes: z4.array(themeSchema).max(MOST.themes),
-    made: id.optional()
+    made: z4.object({ id, title: words }).optional()
   })
 ]);
 var outcome = z4.object({ refused: z4.string().optional(), undo: z4.unknown().optional() });

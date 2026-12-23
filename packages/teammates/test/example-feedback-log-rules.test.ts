@@ -232,6 +232,17 @@ describe("what must not go wrong over months", () => {
     expect(back.themes.map((one) => [one.title, one.state])).toEqual([["Export", "proposed"]]);
     expect(shown(back, NOW).review.groups[0]!.requests).toHaveLength(2);
   });
+  it("takes back only what nobody has decided on since", () => {
+    const all = log(EMPTY, "a", { text: "Need export one", customer: "Acme" }, { text: "Need export two", customer: "Beta" });
+    const [one, two] = all.requests;
+    const move = apply(all, { do: "move", requests: [one!.id, two!.id], theme: "new", title: "New" }, NOW, newId);
+    const back = go(go(move.log, { do: "skip", requests: [two!.id] }), move.undo!);
+    expect(back.requests.map((each) => [each.theme, each.state])).toEqual([[one!.theme, "counted"], ["new", "skipped"]]);
+    expect(() => go(move.log, { do: "skip", requests: [one!.id, two!.id] }, move.undo!)).toThrow("changed since");
+    // A theme the move made stays once it was renamed or linked.
+    for (const edit of [{ do: "editTheme", id: "new", title: "Mine", about: "" }, { do: "link", id: "new", link: { title: "Task", url: null, task: null } }] as Edit[]) expect(go(move.log, edit, move.undo!).themes.map((each) => each.id)).toContain("new");
+    expect(go(move.log, move.undo!).themes.map((each) => each.id)).not.toContain("new");
+  });
   it("knows a renamed customer by the old name, until the rename is taken back", () => {
     const one = log(EMPTY, "a", { text: "Need export one", customer: "Acme" });
     const renamed = apply(one, { do: "renameCustomer", id: who(one, "Acme"), name: "Beta" }, NOW, newId);
@@ -255,6 +266,13 @@ describe("what must not go wrong over months", () => {
     expect(letters(early).map((one) => one.name)).toEqual(["Acme", "Beta"]);
     const merge = apply(go(all, { do: "tell", themes: [from.theme!], customer: who(all, "Acme"), told: true }), { do: "mergeTheme", id: from.theme!, into: "other" }, NOW, newId);
     expect(go(merge.log, merge.undo!).themes.find((one) => one.id === "other")!.told).toEqual([]);
+    // Merged on by another window, and the first merge taken back: what they were told goes with it.
+    const asked = log(merge.log, "b", { text: "Need export three", customer: "Acme" });
+    const third = asked.requests.at(-1)!;
+    const on = go(asked, { do: "move", requests: [third.id], theme: "third", title: "Third" }, { do: "ship", id: "third", on: "2026-12-10" }, { do: "mergeTheme", id: "other", into: "third" });
+    const names = (of: Log) => letters(of).map((one) => [one.name, one.about.length]);
+    expect(names(on)).toEqual([["Beta", 1]]);
+    expect(names(go(on, merge.undo!))).toEqual([["Acme", 1], ["Beta", 1]]);
 
     const wrote = go(all, { do: "reply", customer: who(all, "Acme"), text: "old" }, { do: "reply", customer: who(all, "Beta"), text: "older" }, { do: "mergeCustomer", id: who(all, "Acme"), into: who(all, "Beta") }, { do: "reply", customer: who(all, "Beta"), text: "mine" });
     expect(letters(wrote).map((one) => one.reply)).toEqual(["mine"]);

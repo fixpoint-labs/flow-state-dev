@@ -8,7 +8,7 @@ import { apply, type Edit, EMPTY, type Entry, type Log, Refused, tidy } from "..
 export const id = z.string().min(1).max(80);
 export const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null);
 export const linkSchema = z
-  .object({ title: z.string().max(300), url: z.string().max(2_000).nullable().default(null), task: z.object({ sessionId: z.string().max(200), taskId: z.string().max(200) }).nullable().default(null) })
+  .object({ title: z.string().max(300), url: z.string().max(2_000).regex(/^https?:/i).nullable().default(null), task: z.object({ sessionId: z.string().max(200), taskId: z.string().max(200) }).nullable().default(null) })
   .nullable()
   .default(null);
 export const themeSchema = z.object({
@@ -20,6 +20,7 @@ export const themeSchema = z.object({
   link: linkSchema,
   shippedOn: day,
   told: z.array(z.string()),
+  alike: z.boolean(),
 });
 export const requestState = z.enum(["suggested", "counted", "skipped"]);
 const logSchema = z.object({
