@@ -12,9 +12,13 @@ export function usePageClient(): Client {
   return useMemo(() => createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), [userId, baseUrl, apiPath, fetcher]);
 }
 
-/** A thrown value in words. A browser says a lost connection in its own terms, so that one gets ours. */
-export const errorText = (error: unknown): string =>
-  error instanceof TypeError ? "Teammates isn’t answering. Try again in a moment." : error instanceof Error && error.message !== "" ? error.message : String(error);
+/** What Chrome, Firefox and Safari say when a request can't reach its server. */
+const UNREACHABLE = /^(Failed to fetch|NetworkError when attempting|Load failed)/;
+/** A thrown value in words. */
+export function errorText(error: unknown): string {
+  const text = error instanceof Error && error.message !== "" ? error.message : String(error);
+  return UNREACHABLE.test(text) ? "Teammates isn’t answering. Try again in a moment." : text;
+}
 
 /** A new id with `prefix`. `randomUUID` is missing on a page served over plain HTTP from another machine. */
 export function newId(prefix: string): string {
