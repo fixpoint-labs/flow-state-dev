@@ -25,3 +25,6 @@
 | 2026-12-22 | main at d53fda2db2 | n/a | control `no-workstream`: held | `a:review-on-the-pushed-head` and `a:one-workstream` red |
 | 2026-12-22 | main at f8d4a768ae with #6724, #6734, #6735 and #6736 merged locally | n/a | leg a: PASS | After `a:red-is-not-green` moved to the second pull request. With `checksOf` taking a failed check as passed, the leg fails on that assertion alone |
 | 2026-12-23 | FIX-3351, before its PR | n/a | PASS | Legs a, b and c, 12 minutes. The coder is a folder worker that names its own coding agent |
+| 2026-12-23 | feat/FIX-3353, before this check waited for the task's answered run to finish | n/a | FAIL | Legs a and c pass. Leg b: `b:done-at-the-merge`; the merge landed while that run was finishing (FIX-3362) |
+| 2026-12-23 | feat/FIX-3353 at 72ccee7aed | n/a | PASS | Legs a, b and c, with the review posted by Workforce from a judge. Leg a: 4 steers, none from the workstream. Leg b: 6 of 20, 2 from the workstream |
+| 2026-12-23 | feat/FIX-3353 at 72ccee7aed | n/a | control `no-workstream`: held | `a:review-on-the-pushed-head` and `a:one-workstream` red |
