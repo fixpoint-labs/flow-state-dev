@@ -70,6 +70,7 @@ export const SAMPLE: Run = {
   ],
   beat: 0,
   stopped: false,
+  turn: 0,
   outcome: null,
   version: 1,
 };

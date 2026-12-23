@@ -82,6 +82,8 @@ export interface Run {
   /** When something last landed. */
   readonly beat: number;
   readonly stopped: boolean;
+  /** How often it was finished again. Answers asked for before the last time aren't started any more. */
+  readonly turn: number;
   readonly outcome: Outcome | null;
   readonly version: number;
 }
@@ -113,20 +115,22 @@ export const MOST = { requests: 12, checks: 5, runs: 30 } as const;
 /** How often each version answers a request, and how often once the two differ. */
 export const ROUNDS = [3, 6] as const;
 /** A test nothing has landed in for this long was cut off. */
-export const QUIET = 90_000;
+export const QUIET = 180_000;
 
 /** A change that isn't made, with the reason in the user's words. */
 export class Refused extends Error {}
 
 // ---- Deciding a check
 
-/** Words as a reader counts them: a dash or a bullet by itself is none. */
-export const countWords = (text: string): number => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+/** Words as a reader counts them: a dash or a bullet by itself is none. Chinese and Japanese put no spaces between words, so each character counts. */
+export const countWords = (text: string): number =>
+  (text.match(UNSPACED)?.length ?? 0) + text.replace(UNSPACED, " ").split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
+const MARKUP = /[*_`#>]+/g;
 /** Text with its markup, spacing, quote marks and capitals evened out, so the same words compare equal. */
-const even = (text: string): string =>
-  text
-    .replace(/[*_`#>]+/g, "")
+const even = (text: string, keepMarks = false): string =>
+  (keepMarks ? text : text.replace(MARKUP, ""))
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
     .replace(/\s+/g, " ")
@@ -134,11 +138,13 @@ const even = (text: string): string =>
     .toLowerCase();
 /** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely". */
 export function contains(text: string, phrase: string): boolean {
-  const wanted = even(phrase);
+  // "C#" and "snake_case" are looked for as they are written.
+  const keepMarks = phrase.search(MARKUP) !== -1;
+  const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
   const edge = (char: string) => /[\p{L}\p{N}]/u.test(char);
   const source = `${edge(wanted[0]!) ? "(?<![\\p{L}\\p{N}])" : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${edge(wanted.at(-1)!) ? "(?![\\p{L}\\p{N}])" : ""}`;
-  return new RegExp(source, "u").test(even(text));
+  return new RegExp(source, "u").test(even(text, keepMarks));
 }
 /** Whether a quote's words really stand in `text`, in a row. Punctuation is left out: a judge rarely copies an arrow or a dash as it was. */
 export function quoted(text: string, quote: string): boolean {
@@ -165,7 +171,8 @@ export function decide(check: Check, text: string): Mark {
 export interface Ruling {
   readonly check: number;
   readonly met: boolean;
-  readonly quote: string | null;
+  /** Empty when nothing in the answer shows it. */
+  readonly quote: string;
   readonly why: string;
 }
 const UNJUDGED = "The judge gave no answer on this.";
@@ -173,7 +180,7 @@ const UNJUDGED = "The judge gave no answer on this.";
 export function weigh(ruling: Ruling | undefined, text: string): Mark {
   if (ruling === undefined) return { met: null, quote: null, why: UNJUDGED };
   const why = ruling.why.trim().slice(0, LONGEST.quote) || null;
-  const quote = ruling.quote?.trim() ?? "";
+  const quote = ruling.quote.trim().replace(/^[.,;:]\s*|\*\*|`/g, "");
   // A judge asked about something that isn't there may "quote" a lone comma.
   if (countWords(quote) === 0) return { met: ruling.met, quote: null, why };
   if (!quoted(text, quote)) return { met: null, quote: null, why: `The judge quoted words that aren't in the answer: “${cut(quote, 120)}”` };
@@ -221,6 +228,7 @@ export const worstFirst = (tests: readonly Tested[]): Tested[] => [...tests].sor
 
 export interface Job {
   readonly run: string;
+  readonly turn: number;
   readonly test: string;
   readonly side: Side;
   readonly n: number;
@@ -236,7 +244,7 @@ export const missing = (run: Run): Job[] =>
   run.tests.flatMap((test) => {
     const wanted = Array.from({ length: owed(test) }, (_, n) => n);
     // By run, then by version, so both sides fill up together.
-    return wanted.flatMap((n) => SIDES.filter((side) => !test[side].some((one) => one.n === n)).map((side) => ({ run: run.id, test: test.id, side, n })));
+    return wanted.flatMap((n) => SIDES.filter((side) => !test[side].some((one) => one.n === n)).map((side) => ({ run: run.id, turn: run.turn, test: test.id, side, n })));
   });
 export const progress = (run: Run): { landed: number; wanted: number } => {
   const landed = run.tests.reduce((sum, test) => sum + test.now.length + test.changed.length, 0);
@@ -253,6 +261,7 @@ export const stateOf = (run: Pick<Summary, "landed" | "wanted" | "stopped" | "be
 // ---- Words for a result
 
 const times = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+export const OUTCOME: Readonly<Record<Outcome, string>> = { applied: "applied", dropped: "not used", undone: "applied, then undone" };
 export const VERDICT: Readonly<Record<Verdict, string>> = { worse: "Got worse", better: "Got better", close: "Too close to call", unsure: "Couldn't tell", same: "No change seen" };
 export const countsOf = (run: Run): Record<Verdict, number> => {
   const counts = { worse: 0, better: 0, close: 0, unsure: 0, same: 0 };
@@ -362,7 +371,7 @@ export const summaryOf = (run: Run): Summary => ({
 
 /** A result to paste elsewhere, in Markdown. */
 export function markdown(run: Run): string {
-  const lines = [`# ${run.name}: ${headline(countsOf(run))}`, "", `Change: ${changeWords(run)}`, `Tested ${new Date(run.at).toISOString().slice(0, 10)}${run.outcome === null ? "" : `, ${run.outcome}`}`];
+  const lines = [`# ${run.name}: ${headline(countsOf(run))}`, "", `Change: ${changeWords(run)}`, `Tested ${new Date(run.at).toISOString().slice(0, 10)}${run.outcome === null ? "" : `, ${OUTCOME[run.outcome]}`}`];
   for (const test of worstFirst(run.tests)) {
     lines.push("", `## ${VERDICT[resultOf(test)]}: ${cut(oneLine(test.request), 90)}`, "");
     if (test.call !== null) lines.push(`Your call. The checks said: ${VERDICT[verdictOf(test)].toLowerCase()}.`, "");
@@ -392,7 +401,6 @@ export function problemWith(request: string, checks: readonly Check[], material 
       if (check.count === null || !Number.isInteger(check.count) || check.count < 1 || check.count > 10_000) return "A word count is a whole number from 1 to 10,000.";
     } else if (check.words.trim() === "") return "One of the checks is empty.";
     else if (check.words.length > LONGEST.words) return `A check is over ${LONGEST.words} characters.`;
-    else if (check.kind !== "judged" && even(check.words) === "") return "A check has no letters or numbers to look for.";
   }
   return undefined;
 }
@@ -435,7 +443,7 @@ export const tooMany = (kept: Kept, worker: string): string[] =>
     .map((one) => one.id);
 
 export type RunEdit =
-  | ({ readonly do: "land"; readonly answer: Answer } & Omit<Job, "run" | "n">)
+  | ({ readonly do: "land"; readonly answer: Answer } & Omit<Job, "run" | "turn" | "n">)
   | { readonly do: "stop" }
   | { readonly do: "resume" }
   | { readonly do: "call"; readonly test: string; readonly call: Call | null }
@@ -453,7 +461,7 @@ export function change(run: Run, edit: RunEdit, at: number): Run {
       return next({ stopped: true });
     case "resume": {
       const given = (answers: readonly Answer[]) => answers.filter((one) => !failed(one));
-      return next({ stopped: false, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed) })) });
+      return next({ stopped: false, turn: run.turn + 1, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed) })) });
     }
     case "call":
       return next({ tests: tests(edit.test, (test) => ({ ...test, call: edit.call })) });
@@ -471,6 +479,7 @@ export function begin(input: Pick<Run, "id" | "worker" | "name" | "fixed" | "now
     at,
     beat: at,
     stopped: false,
+    turn: 0,
     outcome: null,
     version: 1,
     tests: saved.map(({ id, request, material, checks }) => ({ id, request, material, checks, now: [], changed: [], call: null })),

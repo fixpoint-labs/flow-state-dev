@@ -56,11 +56,11 @@ const edit = handler({
 
 // --- One answer ----------------------------------------------------------------------------
 
-const job = z.object({ run: id, test: id, side, n: z.number() });
+const job = z.object({ run: id, turn: z.number(), test: id, side, n: z.number() });
 type AnswerJob = z.infer<typeof job>;
 const task = z.object({ job, model: z.string(), system: z.string(), user: z.string() });
 const written = z.object({ text: z.string().nullable(), why: z.string().nullable() });
-const ruling = z.object({ check: z.number(), met: z.boolean(), quote: z.string().nullable(), why: z.string() });
+const ruling = z.object({ check: z.number(), met: z.boolean(), quote: z.string(), why: z.string() });
 
 const quiet = { client: false, history: false } as const;
 const write = generator({
@@ -109,7 +109,7 @@ const land = handler({
     const test = run?.tests.find((one) => one.id === given.test);
     if (test === undefined) return;
     const marks: Mark[] = text === null ? [] : test.checks.map((check, at) => (check.kind === "judged" ? weigh((rulings as Ruling[]).find((one) => one.check === at), text) : decide(check, text)));
-    const answer: Answer = { n: given.n, text: text?.slice(0, LONGEST.answer) ?? null, why, words: text === null ? 0 : countWords(text), marks };
+    const answer: Answer = { n: given.n, text: text !== null && text.length > LONGEST.answer ? `${text.slice(0, LONGEST.answer)}\n\n[The rest isn't shown. The checks read all of it.]` : text, why, words: text === null ? 0 : countWords(text), marks };
     await editRun(ctx, given.run, { do: "land", test: given.test, side: given.side, answer });
   },
 });
@@ -119,6 +119,8 @@ const answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job })
     const found = await testOf(ctx, given);
     // Stopped: nothing new is written. What was already written is still judged and kept.
     if (found === null || found.run.stopped) return null;
+    // Stopped and finished again meanwhile, or written by another window's "Finish it": it isn't paid for twice.
+    if (found.run.turn !== given.turn || found.test[given.side].some((one) => one.n === given.n)) return null;
     const version = found.run[given.side];
     return { job: given, model: runnable(version.model), system: answering(version), user: requestWords(found.test) };
   })
@@ -186,7 +188,13 @@ const goOn = handler({
   inputSchema: resumeInput,
   outputSchema: started,
   resources,
-  execute: ({ run }, ctx) => refusable(run, () => editKnownRun(ctx, run, { do: "resume" })),
+  execute: ({ run }, ctx) =>
+    refusable(run, async () => {
+      const found = await readRunNow(ctx, run);
+      // Before it counts as running again: a key may have gone since it started.
+      for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version.model);
+      await editKnownRun(ctx, run, { do: "resume" });
+    }),
 });
 // Two rounds: the second is owed only where the first one's answers differ.
 const test = sequencer({ name: "instruction-tests-test", inputSchema: testInput, outputSchema: answered }).step(start).tap(round("first")).tap(round("second")).step(finish);

@@ -23,6 +23,11 @@ afterEach(async () => {
   vi.unstubAllEnvs();
   await closePlugins();
 });
+// Two models the team may use, as a user lists them in Settings.
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, models: ["openai/gpt-6-luna", "openai/gpt-6-sol"] }) };
+});
 const later = { timeout: 8_000 };
 
 /** Told to be warm, it writes a long answer, and a short one otherwise. */
@@ -46,7 +51,10 @@ const open = async () => {
 };
 const kept = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Kept;
 const added = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "workerInstructions"), { id: WRITER } as never)).value as { additionalInstructions: string | null }).additionalInstructions;
-const roster = async (app: OpenedPlugin, input: Record<string, unknown>) => (await app.client().flow("workforce-roster").send("edit", { id: WRITER, ...input } as never, { sessionId: `edit-${Math.random()}` })).result();
+const roster = async (app: OpenedPlugin, input: Record<string, unknown>) => {
+  const done = await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, ...input } as never, { sessionId: `edit-${Math.random()}` })).result();
+  expect(done.error).toBeFalsy();
+};
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }, later));
 const save = async (app: OpenedPlugin) => {
   const saved = { id: "price", worker: WRITER, request: "What does it cost?", material: "", checks: [{ id: "c", kind: "most", words: "", count: 10 }], reply: null };
@@ -79,7 +87,7 @@ describe("instruction-tests screens", () => {
   it("goes from a saved request to a tested change, on the teammate and back", async () => {
     const { app, show } = await open();
     show();
-    await press("Add a request");
+    await press("Add your first request");
     fireEvent.change(await screen.findByLabelText("Request"), { target: { value: "What does it cost?" } });
     await press("Save request");
     expect(await screen.findByText(/Add at least one check/)).toBeTruthy();
@@ -147,9 +155,57 @@ describe("instruction-tests screens", () => {
     await screen.findAllByText(/was changed since this test/, {}, later);
     expect(await added(app)).toBe("Mine.");
     expect((await kept(app)).runs[0]!.outcome).toBeNull();
-    // The change is taken up again on what the Writer has now.
+    // Taking the change up again says that it would replace what the Writer has now.
     await press("Edit the change");
     expect(((await screen.findByLabelText("Additional instructions")) as HTMLTextAreaElement).value).toBe("Be warm.");
+    expect(await screen.findByText(/Your text would replace them/, {}, later)).toBeTruthy();
+  });
+
+  it("leaves another half-written change alone when a result is put aside", async () => {
+    const { app, show } = await open();
+    await save(app);
+    show();
+    await tryChange();
+    await screen.findByRole("heading", { name: "1 request got worse" }, later);
+    await press("← Writer");
+    fireEvent.change(await screen.findByLabelText("Additional instructions", {}, later), { target: { value: "Something else." } });
+    await press(/Added “Be warm\.”/);
+    await press("Don't use it");
+    await screen.findByText(/You chose not to use this change/, {}, later);
+    await press("← Writer");
+    expect(((await screen.findByLabelText("Additional instructions", {}, later)) as HTMLTextAreaElement).value).toBe("Something else.");
+  });
+
+  it("doesn't move a teammate back to the model it had when the words were written", async () => {
+    const { app, show } = await open();
+    await save(app);
+    const first = show();
+    fireEvent.change(await screen.findByLabelText("Additional instructions", {}, later), { target: { value: "Be warm." } });
+    first.unmount();
+    await roster(app, { settingsPatch: { model: "openai/gpt-6-sol" } });
+    show();
+    await press("Test this change");
+    await press("Apply to Writer");
+    await press("Put the old version back");
+    const team = (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; settings: { model?: string } }[];
+    expect(team.find((one) => one.id === WRITER)!.settings.model).toBe("openai/gpt-6-sol");
+  });
+
+  it("says when a request was saved again elsewhere, and survives an address cut by hand", async () => {
+    const { app, show } = await open();
+    await save(app);
+    const first = show("price");
+    fireEvent.change(await screen.findByLabelText("Request", {}, later), { target: { value: "Half typed" } });
+    first.unmount();
+    const newer = { id: "price", worker: WRITER, request: "Newer words", material: "", checks: [{ id: "c", kind: "most", words: "", count: 99 }], reply: null };
+    await (await app.client().flow(SLUG).send("edit", { edit: { do: "save", saved: newer } } as never, { sessionId: "elsewhere" })).result();
+    const second = show("price");
+    await screen.findByText(/was changed after you started editing it/, {}, later);
+    await press("Show the saved one");
+    expect((screen.getByLabelText("Request") as HTMLTextAreaElement).value).toBe("Newer words");
+    second.unmount();
+    show("100%");
+    expect(await screen.findByRole("heading", { name: /Saved requests/ }, later)).toBeTruthy();
   });
 
   it("keeps a half-written change over closing, and removes a request", async () => {
@@ -162,7 +218,9 @@ describe("instruction-tests screens", () => {
     expect(((await screen.findByLabelText("Additional instructions", {}, later)) as HTMLTextAreaElement).value).toBe("Be brief.");
     await press(/What does it cost\?/);
     await press("Remove request");
-    await screen.findByRole("heading", { name: "See what a change breaks before it goes live" }, later);
+    expect((await kept(app)).saved).toHaveLength(1);
+    await press("Remove request for good");
+    await screen.findByRole("heading", { name: "Test a change to a teammate's instructions" }, later);
     expect((await kept(app)).saved).toEqual([]);
   });
 
@@ -194,7 +252,7 @@ describe("instruction-tests screens", () => {
     show(item);
     await screen.findByRole("heading", { name: "Save this reply as a test" }, later);
     expect((screen.getByLabelText("Request") as HTMLTextAreaElement).value).toBe("What does it cost?");
-    expect((screen.getByLabelText("What the answer may draw on") as HTMLTextAreaElement).value).toContain("User: Hello there");
+    expect((screen.getByLabelText("Facts the answer needs") as HTMLTextAreaElement).value).toContain("User: Hello there");
     await press("Must contain");
     fireEvent.change(screen.getByLabelText("Contains"), { target: { value: "$59" } });
     expect(screen.getByText("This reply fails")).toBeTruthy();

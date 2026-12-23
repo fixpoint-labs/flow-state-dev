@@ -86,7 +86,7 @@ export interface Actions {
   readonly stop: (run: string) => Done;
   readonly call: (run: string, test: string, call: Call | null) => Done;
   readonly forget: (run: string) => Done;
-  readonly drop: (run: string) => Done;
+  readonly drop: (run: Run) => Done;
   /** Put the tested change on its teammate, or take it back, as long as the teammate is as the result says. */
   readonly put: (run: Run, how: "applied" | "undone") => Done;
 }
@@ -128,11 +128,14 @@ export function useActions(onDone: () => void): Actions {
         const problem = await begun("test", { id, worker: teammate.id, name: teammate.name, fixed: live.fixed, now: live.version, changed }, async () => (await readRun(id)) !== null);
         return problem === undefined ? { id } : { problem };
       },
-      resume: (id) => begun("resume", { run: id }, async () => (await readRun(id))?.stopped === false),
+      resume: async (id) => {
+        const turn = await readRun(id).then((run) => run?.turn, () => undefined);
+        return begun("resume", { run: id }, async () => (await readRun(id))?.turn !== turn);
+      },
       stop: (id) => edit({ do: "stop", run: id }),
       call: (id, test, call) => edit({ do: "call", run: id, test, call }),
       forget: (id) => edit({ do: "forget", run: id }),
-      drop: (id) => edit({ do: "outcome", run: id, outcome: "dropped" satisfies Outcome }),
+      drop: ({ id }) => edit({ do: "outcome", run: id, outcome: "dropped" satisfies Outcome }),
       put: async (tested, how) => {
         const [from, to] = how === "applied" ? [tested.now, tested.changed] : [tested.changed, tested.now];
         try {
@@ -193,7 +196,13 @@ export interface ReplyRef {
 }
 export const replyItem = ({ worker, session, reply }: ReplyRef): string => ["reply", worker, session, reply].map(encodeURIComponent).join("/");
 export function replyRef(item: string | undefined): ReplyRef | undefined {
-  const [what, worker, session, reply] = (item ?? "").split("/").map(decodeURIComponent);
+  let parts: string[];
+  try {
+    parts = (item ?? "").split("/").map(decodeURIComponent);
+  } catch {
+    return undefined; // An address typed or cut by hand.
+  }
+  const [what, worker, session, reply] = parts;
   return what === "reply" && worker && session && reply ? { worker, session, reply } : undefined;
 }
 
@@ -270,7 +279,8 @@ export function useDraft<T>(key: string): [T | undefined, (value: T | undefined)
 /** A change being written. `base` is what the teammate had when it was started. */
 export interface Draft {
   readonly words: string;
-  readonly model: string;
+  /** Only once the user picks one, so a teammate moved to another model meanwhile isn't moved back. */
+  readonly model?: string;
   readonly base: string;
 }
 export const draftKey = (user: string, worker: string) => `instruction-tests.change.${user}.${worker}`;
@@ -279,5 +289,19 @@ export interface RequestDraft {
   readonly request: string;
   readonly material: string;
   readonly checks: readonly Check[];
+  /** The saved request it was started from, as `savedWords` gives it. */
+  readonly base?: string;
+}
+export const savedWords = ({ request, material, checks }: Pick<Saved, "request" | "material" | "checks">): string => JSON.stringify([request, material, checks.map((one) => [one.kind, one.words, one.count])]);
+
+/** The time, read again every few seconds while `on`: a test that was cut off changes nothing that would draw it again. */
+export function useClock(on: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
 }
 export { sameModel, usePageClient };

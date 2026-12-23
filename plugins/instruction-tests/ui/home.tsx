@@ -1,8 +1,8 @@
 /** A teammate's page: the change to test, its saved requests, and the changes tested before. */
 import { useEffect, useRef, useState } from "react";
-import { type Actions, type Draft, draftKey, type Live, sameModel, type Teammate, useDraft, useUser } from "./api";
+import { type Actions, type Draft, draftKey, type Live, sameModel, type Teammate, useClock, useDraft, useUser } from "./api";
 import { listed, modelName } from "./models";
-import { checkWords, type Kept, LONGEST, MOST, ownOf, ROUNDS, sameVersion, type Saved, SIDES, stateOf, type Summary, type Verdict, VERDICT, type Version } from "./rules";
+import { checkWords, type Kept, LONGEST, MOST, OUTCOME, ownOf, ROUNDS, sameVersion, type Saved, SIDES, stateOf, type Summary, type Verdict, VERDICT, type Version } from "./rules";
 import { day, Pill } from "./result";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -64,7 +64,7 @@ export function Home({ teammate, live, failed, retry, models, kept, actions, onR
                     <Counts run={one} />
                     <span className="it-dim">
                       {day(one.at)}
-                      {one.outcome === null ? "" : { applied: ", applied", dropped: ", dropped", undone: ", put back" }[one.outcome]}
+                      {one.outcome === null ? "" : `, ${OUTCOME[one.outcome]}`}
                     </span>
                   </span>
                   {one.broke.length === 0 || stateOf(one, Date.now()) !== "done" ? null : <span className="it-dim">Broke: {one.broke.join("; ")}</span>}
@@ -79,7 +79,7 @@ export function Home({ teammate, live, failed, retry, models, kept, actions, onR
 }
 
 function Counts({ run }: { run: Summary }) {
-  const state = stateOf(run, Date.now());
+  const state = stateOf(run, useClock(run.landed < run.wanted && !run.stopped));
   if (state !== "done") return <Pill verdict="waiting">{state === "running" ? `${run.landed} of ${run.wanted} answers` : state === "stopped" ? "Stopped" : "Cut off"}</Pill>;
   const said = (["worse", "better", "unsure", "close"] as const).filter((one) => run.counts[one] > 0);
   const words: Record<Verdict, string> = { worse: "worse", better: "better", unsure: "unclear", close: "too close", same: "same" };
@@ -108,8 +108,8 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
   const options = [version.model, ...models.filter((one) => !sameModel(one, version.model))];
   const set = (over: Partial<Draft>) => {
     setProblem(undefined);
-    const next = { words, model, base: draft?.base ?? own, ...over };
-    setDraft(next.words === own && next.model === version.model ? undefined : next);
+    const next = { words, model: draft?.model, base: draft?.base ?? own, ...over };
+    setDraft(next.words === own && (next.model ?? version.model) === version.model ? undefined : next);
   };
   const start = async () => {
     setBusy(true);
@@ -154,7 +154,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
       {options.length < 2 ? null : (
         <div className="it-field-group">
           <label htmlFor="it-model">Model</label>
-          <select id="it-model" className="it-field" value={model} onChange={(event) => set({ model: event.target.value })}>
+          <select id="it-model" className="it-field" value={model} onChange={(event) => set({ model: event.target.value === version.model ? undefined : event.target.value })}>
             {options.map((one) => (
               <option key={one} value={one}>
                 {modelName(one)}
@@ -171,11 +171,13 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
         <Button look="primary" disabled={same || busy || !runs} aria-describedby="it-test-hint" onClick={() => void start()}>
           {busy ? "Starting" : "Test this change"}
         </Button>
-        <p className="it-dim it-hint" id="it-test-hint">
-          {same ? "Edit the text above first. " : ""}
-          {teammate.name} isn't changed until you apply it. {count === 1 ? "Your request is" : `Your ${count} requests are`} answered {ROUNDS[0]} times each way, so {count * ROUNDS[0] * SIDES.length} answers or more, without tools, files, memory or team instructions.
+        <p className="it-hint" id="it-test-hint">
+          {same ? "Write a change above to test it." : `${teammate.name} stays as it is until you apply the change.`}
         </p>
       </div>
+      <p className="it-dim">
+        A test writes {count * ROUNDS[0] * SIDES.length} to {count * ROUNDS[1] * SIDES.length} answers, without tools, files, memory or team instructions.
+      </p>
     </section>
   );
 }

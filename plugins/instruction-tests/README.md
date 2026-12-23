@@ -10,10 +10,10 @@ You save a few requests you really make of a teammate, and what a good answer to
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/instruction-tests --out /tmp`. In Teammates, open **Settings**, then **Plugins**, add `/tmp/instruction-tests-1.0.0.fsd-plugin`, approve it and restart.
 2. Open **Instruction Tests** on the left. The first screen holds a sample result to look around in.
-3. Press **Add a request**. Write "Tell a customer their order is late", add a **Word limit** of 60, and save.
+3. Press **Add your first request**. Write "Tell a customer their order is late", add a **Word limit** of 60, and save.
 4. Under **Additional instructions**, write "Be warm, and show that you understand how the customer feels." Press **Test this change**.
 5. Read the result, worst first. Open a request to compare the answers.
-6. **Apply** it, **Edit the change**, or **Drop it**. An applied change can be put back.
+6. **Apply** it, **Edit the change**, or choose **Don't use it**. An applied change can be put back.
 
 You can also press **Save as test** under any reply. The request, the talk before it and what the teammate's tools read are filled in for you.
 
@@ -27,7 +27,7 @@ You can also press **Save as test** under any reply. The request, the talk befor
 
 ## What a test leaves out
 
-Both versions answer without tools, files, memory, skills or the team's shared instructions, so a test shows what the instructions do, not everything the teammate can. Paste in what an answer needs. Teammates that hand their work to a coding tool, and those that manage plugins, can't be tested.
+Both versions answer without tools, files, memory, skills or the team's shared instructions, so a test shows what the instructions do, not everything the teammate can. Paste the facts an answer needs. Teammates that hand their work to a coding tool, and those that manage plugins, can't be tested.
 
 Tests use your model keys: 6 to 12 answers for each saved request, plus one judging call for each answer that has a judged check. A test runs only on the models listed in `ui/models.ts`.
 

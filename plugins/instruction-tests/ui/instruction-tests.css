@@ -85,8 +85,12 @@
   width: 200px;
   min-width: 0;
 }
-.it-welcome .it-picker {
+.it-welcome-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
+  gap: var(--s3);
 }
 .it-actions {
   display: flex;
@@ -97,6 +101,8 @@
 .it-hint {
   flex: 1 1 260px;
   padding-left: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
   text-wrap: pretty;
 }
 
@@ -136,6 +142,9 @@
 }
 
 /* Forms */
+.it-root .it-field {
+  border-color: color-mix(in srgb, var(--ink4) 75%, transparent);
+}
 .it-field-group {
   display: flex;
   flex-direction: column;
@@ -161,10 +170,10 @@ textarea.it-field {
 .it-chips button,
 .it-tabs button,
 .it-call > button:not(.it-btn) {
-  min-height: 28px;
-  padding: 3px 10px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid var(--line2);
-  border-radius: 14px;
+  border-radius: 16px;
   background: transparent;
   color: var(--ink2);
   font: inherit;
@@ -180,8 +189,8 @@ textarea.it-field {
   background: var(--wash2);
 }
 .it-tabs button {
-  min-width: 28px;
-  padding: 3px 6px;
+  min-width: 32px;
+  padding: 4px 6px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -465,14 +474,22 @@ textarea.it-field {
   gap: var(--s4);
   padding: var(--s1) var(--s4) var(--s4);
 }
+.it-table caption {
+  padding-bottom: 4px;
+  color: var(--ink3);
+  font-size: 12px;
+  text-align: left;
+}
 .it-table {
-  width: 100%;
+  width: auto;
+  min-width: min(100%, 560px);
+  align-self: flex-start;
   border-collapse: collapse;
   font-size: 13px;
 }
 .it-table th,
 .it-table td {
-  padding: 6px 0 6px var(--s3);
+  padding: 6px 0 6px 24px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -480,11 +497,11 @@ textarea.it-field {
 }
 .it-table th:first-child {
   padding-left: 0;
+  padding-right: 32px;
   overflow-wrap: anywhere;
 }
 .it-table td,
 .it-table thead th:not(:first-child) {
-  width: 76px;
   white-space: nowrap;
 }
 .it-table thead th {
@@ -493,6 +510,9 @@ textarea.it-field {
 }
 .it-table tr[data-verdict="worse"] td:last-child {
   color: var(--red);
+  font-weight: 600;
+}
+.it-table tr[data-verdict="close"] td:last-child {
   font-weight: 600;
 }
 .it-table tr[data-verdict="better"] td:last-child {
@@ -573,6 +593,9 @@ textarea.it-field {
 }
 
 @container (max-width: 520px) {
+  .it-tabs {
+    gap: 4px;
+  }
   .it-pair {
     grid-template-columns: 1fr;
   }
@@ -582,12 +605,23 @@ textarea.it-field {
   .it-test-head .it-pill {
     grid-column: 1 / -1;
   }
+  .it-actions > .it-end {
+    margin-left: 0;
+  }
 }
 /* Each check on a line of its own, its two scores under it. */
 @container (max-width: 380px) {
   .it-table thead {
     position: absolute;
+    display: block;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
+  }
+  .it-table {
+    width: 100%;
+    min-width: 0;
   }
   .it-table tr {
     display: grid;

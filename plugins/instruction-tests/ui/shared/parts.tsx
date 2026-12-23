@@ -1,11 +1,32 @@
 /** The parts every plugin of this set draws the same way. Styles in `shared.css`. */
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { type ButtonHTMLAttributes, type ReactNode, useState } from "react";
 import { PluginIcon } from "./icon";
 import "./shared.css";
 
 /** A button. `primary` once per screen. */
 export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: "primary" | "quiet" | "danger" }) {
   return <button type="button" data-look={look} {...rest} className={`it-btn ${rest.className ?? ""}`} />;
+}
+
+/** A button for something that can't be undone: the first press asks. */
+export function Sure({ children, busy, onSure, className = "" }: { children: string; busy?: boolean; onSure: () => void; className?: string }) {
+  const [asked, setAsked] = useState(false);
+  if (!asked)
+    return (
+      <Button look="quiet" className={`it-start ${className}`} disabled={busy} onClick={() => setAsked(true)}>
+        {children}
+      </Button>
+    );
+  return (
+    <div className={`it-actions ${className}`} role="group" aria-label={children}>
+      <Button look="danger" disabled={busy} onClick={onSure}>
+        {children} for good
+      </Button>
+      <Button autoFocus disabled={busy} onClick={() => setAsked(false)}>
+        Keep it
+      </Button>
+    </div>
+  );
 }
 
 /** The sidebar row's words: the icon, the plugin's name and one live line. */
@@ -25,7 +46,7 @@ export function Launch({ name, line }: { name: string; line: string }) {
 export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
   return (
     <div className="it-welcome">
-      <PluginIcon size={64} />
+      <PluginIcon size={44} />
       <h2>{title}</h2>
       <p>{children}</p>
       {body === undefined ? null : <div className="it-welcome-body">{body}</div>}

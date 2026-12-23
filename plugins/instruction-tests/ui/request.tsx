@@ -1,18 +1,18 @@
 /** One saved request: its words, what the answer may draw on, and what a good answer must do. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { type Actions, type FromReply, readReply, type ReplyRef, type RequestDraft, type Teammate, useDraft, useFinished, usePageClient } from "./api";
+import { type Actions, type FromReply, readReply, type ReplyRef, type RequestDraft, savedWords, type Teammate, useDraft, useFinished, usePageClient } from "./api";
 import { type Check, checkWords, decide, type Kind, LONGEST, MOST, problemWith, type Saved } from "./rules";
 import { errorText, newId } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
+import { Button, Loading, Problem, Sure } from "./shared/parts";
 import { Words } from "./words";
 
 const EMPTY_FORM: RequestDraft = { request: "", material: "", checks: [] };
 const ADD: readonly [Kind, string][] = [
+  ["judged", "In your own words"],
   ["most", "Word limit"],
   ["least", "Minimum words"],
   ["has", "Must contain"],
   ["lacks", "Must not contain"],
-  ["judged", "Something a model judges"],
 ];
 
 export function RequestForm({ teammate, saved, from, actions, onClose }: { teammate: Teammate; saved?: Saved; from?: ReplyRef; actions: Actions; onClose: () => void }) {
@@ -42,8 +42,10 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
   const form: RequestDraft = draft ?? (saved !== undefined ? saved : read !== undefined ? { ...EMPTY_FORM, request: read.request, material: read.material } : EMPTY_FORM);
   const set = (over: Partial<RequestDraft>) => {
     setProblem(undefined);
-    setDraft({ request: form.request, material: form.material, checks: form.checks, ...over });
+    setDraft({ request: form.request, material: form.material, checks: form.checks, base: draft?.base ?? (saved && savedWords(saved)), ...over });
   };
+  // Saved again elsewhere after this was begun.
+  const stale = saved !== undefined && draft?.base !== undefined && draft.base !== savedWords(saved);
   const leave = () => {
     setDraft(undefined);
     onClose();
@@ -96,18 +98,16 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
         {saved === undefined && from === undefined && form.request === "" ? <Ideas teammate={teammate} onPick={(request) => set({ request })} /> : null}
         <textarea id="it-request" className="it-field" rows={3} value={form.request} maxLength={LONGEST.request} placeholder={`What you ask ${teammate.name}`} onChange={(event) => set({ request: event.target.value })} />
       </div>
-      <details className="it-fold" open={form.material !== ""}>
-        <summary>
-          What the answer may draw on <span className="it-dim">{form.material === "" ? "optional" : `${form.material.length.toLocaleString("en")} characters`}</span>
-        </summary>
+      <div className="it-field-group">
+        <label htmlFor="it-material">Facts the answer needs</label>
         <p className="it-dim" id="it-material-hint">
-          In a test, {teammate.name} can't open files, search or remember. Paste in what the answer needs.
+          In a test, {teammate.name} can't open files, search or remember. Paste any prices, dates or notes it needs.
         </p>
-        <textarea aria-label="What the answer may draw on" aria-describedby="it-material-hint" className="it-field" rows={6} value={form.material} onChange={(event) => set({ material: event.target.value })} />
-      </details>
+        <textarea id="it-material" aria-describedby="it-material-hint" className="it-field" rows={form.material === "" ? 2 : 8} value={form.material} onChange={(event) => set({ material: event.target.value })} />
+      </div>
       <fieldset className="it-field-group">
         <legend>What a good answer must do</legend>
-        {form.checks.length === 0 ? <p className="it-dim">Add at least one. All but the last kind are checked exactly, without a model.</p> : null}
+        {form.checks.length === 0 ? <p className="it-dim">Add at least one. A model decides the ones in your own words, and the rest are counted exactly.</p> : null}
         <ul className="it-checks-edit">
           {form.checks.map((check, at) => (
             <CheckRow
@@ -118,7 +118,7 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
               onChange={(next) => set({ checks: form.checks.map((one) => (one.id === check.id ? next : one)) })}
               onRemove={() => {
                 set({ checks: form.checks.filter((one) => one.id !== check.id) });
-                document.getElementById(at === 0 ? "it-add-most" : `it-check-${form.checks[at - 1]!.id}`)?.focus();
+                document.getElementById(at === 0 ? "it-add-judged" : `it-check-${form.checks[at - 1]!.id}`)?.focus();
               }}
             />
           ))}
@@ -134,6 +134,12 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
           </div>
         )}
       </fieldset>
+      {stale ? (
+        <div className="it-note">
+          <span>This request was changed after you started editing it. Saving replaces it with what you see here.</span>
+          <Button onClick={() => setDraft(undefined)}>Show the saved one</Button>
+        </div>
+      ) : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="it-actions">
         <Button type="submit" look="primary" disabled={busy}>
@@ -143,9 +149,9 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
           Cancel
         </Button>
         {saved === undefined ? null : (
-          <Button look="danger" className="it-end" disabled={busy} onClick={() => void act(() => actions.remove(saved.id))}>
+          <Sure className="it-end" busy={busy} onSure={() => void act(() => actions.remove(saved.id))}>
             Remove request
-          </Button>
+          </Sure>
         )}
       </div>
     </form>
@@ -172,7 +178,7 @@ const LABELS: Readonly<Record<Kind, [before: string, after: string, placeholder:
   least: ["At least", "words", ""],
   has: ["Contains", "", "the exact words"],
   lacks: ["Doesn't contain", "", "the exact words"],
-  judged: ["A model judges", "", "Names a price"],
+  judged: ["The answer", "", "names a price"],
 };
 function CheckRow({ check, focus, reply, onChange, onRemove }: { check: Check; focus: boolean; reply?: string; onChange: (check: Check) => void; onRemove: () => void }) {
   const field = useRef<HTMLInputElement>(null);

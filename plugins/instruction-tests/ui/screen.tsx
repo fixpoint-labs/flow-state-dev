@@ -1,6 +1,6 @@
 /** Everything the plugin shows, on its page or in its sheet: the first time a sample, then a teammate's page, a request or a result. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Actions, type Done, type Draft, draftKey, type Live, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser } from "./api";
+import { type Actions, type Done, type Draft, draftKey, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser } from "./api";
 import { Home } from "./home";
 import { RequestForm } from "./request";
 import { Change, Result, Tests } from "./result";
@@ -53,20 +53,33 @@ interface Given {
   readonly toTop: () => void;
 }
 function Desk(given: Given) {
-  const { item, onOpen, team, kept } = given;
+  const { item, onOpen, team, kept, toTop } = given;
   const user = useUser();
   const [last, setLast] = useDraft<string>(`instruction-tests.teammate.${user}`);
-  const place = placeOf(item, kept);
+  const open = placeOf(item, kept);
   // What is open says whose it is. Otherwise the one last looked at, or one with something kept.
-  const owner = place.at === "result" ? kept.runs.find((one) => one.id === place.id)?.worker : place.at === "request" ? (place.saved?.worker ?? place.from?.worker) : undefined;
+  const owner = open.at === "result" ? kept.runs.find((one) => one.id === open.id)?.worker : open.at === "request" ? (open.saved?.worker ?? open.from?.worker) : undefined;
+  const here = owner === undefined || team.some((one) => one.id === owner);
+  // A request of a teammate who left can't be saved for another.
+  const place: Place = open.at === "request" && !here ? { at: "home" } : open;
   const picked = owner ?? last ?? kept.runs[0]?.worker ?? kept.saved[0]?.worker;
   const teammate = team.find((one) => one.id === picked) ?? team.find((one) => one.id === "teammates.writer") ?? team[0]!;
   // So going back from it lands on its teammate.
   useEffect(() => {
-    if (owner !== undefined && owner !== last) setLast(owner);
-  }, [owner, last, setLast]);
+    if (owner !== undefined && here && owner !== last) setLast(owner);
+  }, [owner, here, last, setLast]);
+  const fresh = kept.saved.length === 0 && kept.runs.length === 0;
+  const been = useRef({ item, fresh });
+  // What is opened starts at its top, not where the last was scrolled to. Coming back, or once the first request
+  // is in, what was pressed is gone, so the keyboard goes to the page's first field.
+  useEffect(() => {
+    const before = been.current;
+    been.current = { item, fresh };
+    if (item === undefined && (before.item !== undefined || before.fresh !== fresh)) document.getElementById("it-teammate")?.focus();
+    toTop();
+  }, [item, fresh, toTop]);
   const picker = <Picker team={team} teammate={teammate} onPick={setLast} />;
-  if (place.at === "home" && kept.saved.length === 0 && kept.runs.length === 0) return <First onStart={() => onOpen(NEW)} picker={picker} />;
+  if (place.at === "home" && fresh) return <First onStart={() => onOpen(NEW)} picker={picker} />;
   return <Page key={teammate.id} {...given} teammate={teammate} place={place} picker={picker} user={user} />;
 }
 
@@ -78,27 +91,22 @@ function Page({ item, onOpen, teammate, kept, teamModel, models, place, picker, 
     readLive();
   }, [refresh, readLive]);
   const actions = useActions(done);
-  const [, setDraft] = useDraft<Draft>(draftKey(user, teammate.id));
-  const been = useRef(item);
-  // A place's screen starts at its top, not where the last one was scrolled to, and the keyboard with it.
-  useEffect(() => {
-    if (been.current !== item && item === undefined) document.getElementById("it-teammate")?.focus();
-    been.current = item;
-    toTop();
-  }, [item, toTop]);
-  /** Once a tested change is applied, dropped or put back, it is no longer half-written work. */
-  const over = async (made: Done): Done => {
+  const [draft, setDraft] = useDraft<Draft>(draftKey(user, teammate.id));
+  /** Once a tested change is applied, turned down or put back, it is no longer half-written work. Another one still is. */
+  const over = async (run: Run, made: Done): Done => {
     const why = await made;
-    if (why === undefined) setDraft(undefined);
+    const same = draft?.words === ownOf(run.changed, run.fixed) && (draft.model ?? run.now.model) === run.changed.model;
+    if (why === undefined && same && run.worker === teammate.id) setDraft(undefined);
     return why;
   };
-  const editAgain = (run: Run, now: Live | undefined) => {
-    setDraft({ words: ownOf(run.changed, run.fixed), model: run.changed.model, base: ownOf(now?.version ?? run.now, run.fixed) });
+  // Its base is what the teammate had then, so the editor says when that was changed since.
+  const editAgain = (run: Run) => {
+    setDraft({ words: ownOf(run.changed, run.fixed), model: run.now.model === run.changed.model ? undefined : run.changed.model, base: ownOf(run.now, run.fixed) });
     home();
   };
-  const putAway: Actions = { ...actions, drop: (id) => over(actions.drop(id)), put: (run, how) => over(actions.put(run, how)) };
+  const putAway: Actions = { ...actions, drop: (run) => over(run, actions.drop(run)), put: (run, how) => over(run, actions.put(run, how)) };
   if (place.at === "request") return <RequestForm key={item} teammate={teammate} saved={place.saved} from={place.from} actions={actions} onClose={home} />;
-  if (place.at === "result") return <Result key={place.id} id={place.id} live={live} actions={putAway} toTop={toTop} onClose={home} onEdit={(run) => editAgain(run, live)} />;
+  if (place.at === "result") return <Result key={place.id} id={place.id} worker={teammate.id} live={live} actions={putAway} toTop={toTop} onClose={home} onEdit={editAgain} />;
   return (
     <>
       {picker}
@@ -141,19 +149,22 @@ function First({ onStart, picker }: { onStart: () => void; picker: ReactNode }) 
   return (
     <>
       <Welcome
-        title="See what a change breaks before it goes live"
-        body={picker}
-        actions={
-          <Button look="primary" onClick={onStart}>
-            Add a request
-          </Button>
+        title="Test a change to a teammate's instructions"
+        body={
+          <>
+            {picker}
+            <Button look="primary" onClick={onStart}>
+              Add your first request
+            </Button>
+          </>
         }
+        actions={<p className="it-dim">Or press “Save as test” under any reply you got.</p>}
       >
-        Save a few things you really ask a teammate. When you change its instructions, each is answered both ways, and you see what got better or worse.
+        Save requests you often make. Before a change goes live, see each one answered with the old and the new instructions, and what got better or worse.
       </Welcome>
       {hidden === true ? null : (
         <section className="it-sample" aria-label="Sample result">
-          <SampleNote onRemove={() => setHidden(true)}>An invented teammate was told to be warmer.</SampleNote>
+          <SampleNote onRemove={() => setHidden(true)}>A support teammate was told to be warmer. One answer got too long.</SampleNote>
           <h3>{headline(countsOf(run))}</h3>
           <Change run={run} />
           <Tests run={run} onCall={call} sample />

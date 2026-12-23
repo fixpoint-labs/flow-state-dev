@@ -1,12 +1,12 @@
 /** One tested change: what got worse, the evidence for it, and what to do with it. */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { type Actions, type Live, useTested } from "./api";
+import { type Actions, type Live, useClock, useTested } from "./api";
 import { modelName } from "./models";
 import { type Answer, type Call, checkWords, countsOf, diff, failures, headline, markdown, missing, moved, ownOf, progress, resultOf, type Run, sameVersion, SIDES, stateOf, stillMissed, summaryOf, tally, type Tested, VERDICT, type Verdict, verdictOf, worstFirst } from "./rules";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem, Sure } from "./shared/parts";
 import { Words } from "./words";
 
-export function Result({ id, live, onEdit, ...rest }: { id: string; live: Live | undefined; actions: Actions; toTop: () => void; onClose: () => void; onEdit: (run: Run) => void }) {
+export function Result({ id, worker, live, onEdit, ...rest }: { id: string; /** Whose page this is: not the result's own teammate once that one left. */ worker: string; live: Live | undefined; actions: Actions; toTop: () => void; onClose: () => void; onEdit: (run: Run) => void }) {
   const { run, failed, refresh } = useTested(id);
   if (run === undefined) return failed === undefined ? <Loading label="Reading the result" /> : <Problem onRetry={refresh}>{failed}</Problem>;
   if (run === null)
@@ -18,15 +18,15 @@ export function Result({ id, live, onEdit, ...rest }: { id: string; live: Live |
         </Button>
       </div>
     );
-  return <Shown run={run} failed={failed} live={live} refresh={refresh} onEdit={() => onEdit(run)} {...rest} />;
+  return <Shown run={run} failed={failed} here={run.worker === worker} live={run.worker === worker ? live : undefined} refresh={refresh} onEdit={() => onEdit(run)} {...rest} />;
 }
 
-function Shown({ run, failed, live, actions, refresh, toTop, onClose, onEdit }: { run: Run; failed?: string; live: Live | undefined; actions: Actions; toTop: () => void; refresh: () => void; onClose: () => void; onEdit: () => void }) {
+function Shown({ run, failed, here, live, actions, refresh, toTop, onClose, onEdit }: { run: Run; failed?: string; here: boolean; live: Live | undefined; actions: Actions; toTop: () => void; refresh: () => void; onClose: () => void; onEdit: () => void }) {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const title = useRef<HTMLHeadingElement>(null);
   const { landed, wanted } = progress(run);
-  const state = stateOf(summaryOf(run), Date.now());
+  const state = stateOf(summaryOf(run), useClock(landed < wanted && !run.stopped));
   const counts = countsOf(run);
   const act = async (make: () => Promise<string | undefined>) => {
     setBusy(true);
@@ -40,6 +40,8 @@ function Shown({ run, failed, live, actions, refresh, toTop, onClose, onEdit }: 
     toTop();
   }, [state, run.outcome, toTop]);
   const failing = failures(run);
+  const sure = counts.worse + counts.close + counts.unsure === 0 && failing === 0;
+  const doubtful = counts.close + counts.unsure;
   const inUse = live !== undefined && sameVersion(live.version, run.changed);
   const moved = live !== undefined && !inUse && !sameVersion(live.version, run.now);
   const words = state === "done" ? headline(counts) : state === "running" ? "Writing the answers" : state === "stopped" ? "You stopped this test" : "This test was cut off";
@@ -86,25 +88,25 @@ function Shown({ run, failed, live, actions, refresh, toTop, onClose, onEdit }: 
       {state === "done" ? (
         <>
           <Announce>{headline(counts)}</Announce>
-          {moved && run.outcome === null ? <p className="it-note">{run.name} was changed since this test. Edit the change and test it again on what {run.name} has now.</p> : null}
+          {moved && run.outcome === null ? <p className="it-note">{run.name} was changed since this test. Edit the change to test it on what {run.name} has now.</p> : null}
+          {here ? null : <p className="it-note">{run.name} isn't on your team any more.</p>}
+          {doubtful === 0 || run.outcome !== null ? null : <p className="it-note">{doubtful === 1 ? "One request is too close to call or unclear. Read its answers" : `${doubtful} requests are too close to call or unclear. Read their answers`} before you apply this.</p>}
           <div className="it-actions">
             {inUse ? (
-              run.outcome === "applied" ? (
-                <Button disabled={busy} onClick={() => void act(() => actions.put(run, "undone"))}>
-                  Put the old version back
-                </Button>
-              ) : null
-            ) : (
+              <Button disabled={busy} onClick={() => void act(() => actions.put(run, "undone"))}>
+                Put the old version back
+              </Button>
+            ) : !here ? null : (
               <>
-                <Button look={counts.worse === 0 && !moved ? "primary" : undefined} disabled={busy || moved || live === undefined} onClick={() => void act(() => actions.put(run, "applied"))}>
+                <Button look={sure && !moved ? "primary" : undefined} disabled={busy || moved || live === undefined} onClick={() => void act(() => actions.put(run, "applied"))}>
                   Apply to {run.name}
                 </Button>
                 <Button look={counts.worse > 0 || moved ? "primary" : undefined} disabled={busy} onClick={onEdit}>
                   Edit the change
                 </Button>
                 {run.outcome === null ? (
-                  <Button disabled={busy} onClick={() => void act(() => actions.drop(run.id))}>
-                    Drop it
+                  <Button disabled={busy} onClick={() => void act(() => actions.drop(run))}>
+                    Don't use it
                   </Button>
                 ) : null}
               </>
@@ -116,18 +118,16 @@ function Shown({ run, failed, live, actions, refresh, toTop, onClose, onEdit }: 
       <Change run={run} />
       <Tests run={run} onCall={(test, call) => void act(() => actions.call(run.id, test, call))} busy={busy} />
       {state === "running" ? null : (
-        <Button
-          look="danger"
-          className="it-start"
-          disabled={busy}
-          onClick={async () => {
+        <Sure
+          busy={busy}
+          onSure={async () => {
             const why = await actions.forget(run.id);
             if (why === undefined) onClose();
             else setProblem(why);
           }}
         >
           Delete this result
-        </Button>
+        </Sure>
       )}
     </div>
   );
@@ -139,7 +139,7 @@ const whyFailed = (run: Run): string => {
 };
 
 function Standing({ run, inUse, running }: { run: Run; inUse: boolean; running: boolean }) {
-  const words = inUse ? `${run.name} uses this now.` : run.outcome === "applied" ? "Applied, and changed again since." : run.outcome === "dropped" ? "You dropped this change." : run.outcome === "undone" ? "You put the old version back." : undefined;
+  const words = inUse ? `${run.name} uses this now.` : run.outcome === "applied" ? "Applied, and changed again since." : run.outcome === "dropped" ? "You chose not to use this change." : run.outcome === "undone" ? "You put the old version back." : undefined;
   return (
     <p className="it-dim">
       {running ? "Started" : "Tested"} {day(run.at)}
@@ -263,11 +263,12 @@ function Evidence({ test, judge, onCall, busy, sample }: { test: Tested; judge: 
   return (
     <div className="it-evidence">
       <table className="it-table">
+        <caption>How many answers passed each check</caption>
         <thead>
           <tr>
             <th scope="col">Check</th>
             <th scope="col">Now</th>
-            <th scope="col">Changed</th>
+            <th scope="col">With the change</th>
           </tr>
         </thead>
         <tbody>
@@ -275,10 +276,10 @@ function Evidence({ test, judge, onCall, busy, sample }: { test: Tested; judge: 
             <tr key={check.id} data-verdict={moved(test, at)}>
               <th scope="row">
                 {checkWords(check)}
-                {check.kind === "judged" ? <span className="it-dim"> judged</span> : null}
+                {check.kind === "judged" ? <span className="it-dim"> decided by a model</span> : null}
               </th>
               <td className="it-num" data-side="Now">{score(test.now, at)}</td>
-              <td className="it-num" data-side="Changed">{score(test.changed, at)}</td>
+              <td className="it-num" data-side="With the change">{score(test.changed, at)}</td>
             </tr>
           ))}
         </tbody>
@@ -302,14 +303,14 @@ function Evidence({ test, judge, onCall, busy, sample }: { test: Tested; judge: 
       )}
       {test.material === "" ? null : (
         <details className="it-fold">
-          <summary>What both could draw on</summary>
+          <summary>The facts both were given</summary>
           <pre>{test.material}</pre>
         </details>
       )}
-      {judged ? <p className="it-dim it-small">{sample ? "In the sample, the answers and the judged checks were written beforehand." : `${modelName(judge)} decided the judged checks, one answer at a time, without knowing which version wrote it.`}</p> : null}
+      {judged ? <p className="it-dim it-small">{sample ? "In this sample, the answers and what the model decided were written beforehand." : `${modelName(judge)} decided, one answer at a time, without knowing which version wrote it.`}</p> : null}
       {onCall === undefined ? null : (
         <div className="it-call" role="group" aria-label="Your call">
-          <span className="it-dim">Your call</span>
+          <span className="it-dim">Disagree? Your call counts instead:</span>
           {(["better", "same", "worse"] as const).map((one) => (
             <button key={one} type="button" aria-pressed={test.call === one} disabled={busy} onClick={() => onCall(test.call === one ? null : one)}>
               {{ better: "Better", same: "The same", worse: "Worse" }[one]}
@@ -328,7 +329,8 @@ function Evidence({ test, judge, onCall, busy, sample }: { test: Tested; judge: 
 const pick = (answers: readonly Answer[], n: number) => answers.find((one) => one.n === n);
 const score = (answers: readonly Answer[], check: number): string => {
   const { met, of } = tally(answers, check);
-  return of === 0 ? "?" : `${met} of ${of}`;
+  const unsure = answers.length - of;
+  return `${met} of ${of}${unsure === 0 ? "" : `, ${unsure} undecided`}`;
 };
 
 function AnswerCard({ title, answer, test }: { title: string; answer: Answer | undefined; test: Tested }) {
