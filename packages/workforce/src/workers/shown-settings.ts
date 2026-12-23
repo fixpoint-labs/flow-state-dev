@@ -11,7 +11,6 @@
  */
 import { DELEGATE_SETTINGS } from "../delegates/delegate-keys";
 
-
 /** Which settings a flow shows, by the flow's name; empty for a flow that names none or isn't registered. */
 export type ShownSettingsOf = (flow: string) => readonly string[];
 

@@ -6,8 +6,8 @@
  *
  * - `delegates`: the defaults each conversation starts from, the worker
  *   contract's key (`workerConfigSchema()`), which any worker may list.
- *   Copied into the conversation the first time its delegates are read or
- *   changed; never written back.
+ *   Copied into the conversation when its delegates are changed or its first
+ *   message is routed; never written back.
  * - `routing`: how a post finds its delegates. `judgment` (the default) is the
  *   coordinator's own turn deciding; `best-fit` is one evaluator call;
  *   `round-robin` is the next delegate in list order; `everyone` is each
