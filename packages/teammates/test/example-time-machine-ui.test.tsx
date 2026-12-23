@@ -208,7 +208,7 @@ describe("time-machine screens", () => {
     const flaky: typeof fetch = (input, init) => {
       const url = String(input instanceof Request ? input.url : input);
       if (broken && url.includes("/state")) return Promise.reject(new Error("offline"));
-      if (url.includes("/actions/link")) return Promise.reject(new Error("offline"));
+      if (url.includes("/actions/link")) return Promise.reject(new TypeError("Failed to fetch"));
       return app.fetcher(input, init);
     };
     show({}, flaky);
@@ -223,7 +223,7 @@ describe("time-machine screens", () => {
     await landed();
     fireEvent.click(screen.getByRole("button", { name: "Choose something else" }));
     fireEvent.click(screen.getByRole("button", { name: /The old list is slow/ }));
-    expect(await screen.findByText(/didn't confirm that link/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn't confirm that link. Teammates isn't answering/, {}, later)).toBeTruthy();
     expect(await screen.findByText("Your last answer in this task", {}, later)).toBeTruthy();
   }, 30_000);
 });
