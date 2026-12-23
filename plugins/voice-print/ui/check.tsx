@@ -32,7 +32,7 @@ const rulesOf = (count: number) => (count === 1 ? "your rule" : `your ${count} r
 
 export function Check({ rules, run }: { rules: number; run: Run }) {
   const now = useSyncExternalStore(listen, () => held);
-  if (rules === 0 && now.found === undefined) return <p className="vp-hint">There are no rules to check against yet. Add some under Rules.</p>;
+  if (rules === 0 && now.found === undefined) return <p className="vp-hint">There are no rules in use yet. Add some, or say yes to learned ones, under Rules.</p>;
   return now.found === undefined ? <Paste rules={rules} now={now} run={run} /> : <Found now={now} found={now.found} />;
 }
 

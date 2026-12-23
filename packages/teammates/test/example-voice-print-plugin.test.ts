@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { compare } from "../../../plugins/voice-print/ui/edits";
-import { added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
+import { accepted, added, answered, applied, arrived, asGuide, asked, type Draft, type Drafts, dropped, finished, type Found, inUse, inWords, learned, MOST, NO_DRAFTS, NO_VOICE, PATIENCE, placed, plainText, putBack, read, reading, Refused, reworded, type Rule, sourceOf, studied, taken, typed, verdict, WRITER } from "../../../plugins/voice-print/ui/rules";
 import { SAMPLE } from "../../../plugins/voice-print/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -125,45 +125,46 @@ describe("rules", () => {
   const learn = (found: Found[], now = NO_VOICE) => learned(now, from, edits, found);
 
   it("learns nothing without a real edit behind it", () => {
-    expect(learn([{ rule: "Be bold.", edits: [], again: null }, { rule: "Be bolder.", edits: [9, 0, 1.5], again: null }]).rules).toEqual([]);
-    const { rules } = learn([{ rule: "Write numbers as figures.", edits: [2, 9], again: null }]);
+    expect(learn([{ rule: "Be bold.", edits: [], again: "" }, { rule: "Be bolder.", edits: [9, 0, 1.5], again: "" }]).rules).toEqual([]);
+    const { rules } = learn([{ rule: "Write numbers as figures.", edits: [2, 9], again: "" }]);
     expect(rules[0]!.proofs).toEqual([{ from: "edit", draft: "d", title: "A draft", edit: 1, before: "two", after: "2" }]);
   });
 
   it("adds an edit to the rule it shows again, once, and leaves the user's words alone", () => {
-    const now = learn([{ rule: "Write numbers as figures.", edits: [2], again: null }]);
+    const now = learn([{ rule: "Write numbers as figures.", edits: [2], again: "" }]);
     const mine = reworded(now, now.rules[0]!.id, "Figures, always.");
     const again = learned(mine, { id: "e", title: "Next" }, edits, [{ rule: "Write numbers as figures.", edits: [2, 2], again: mine.rules[0]!.id }]);
     expect(again.rules).toHaveLength(1);
     expect(again.rules[0]).toMatchObject({ text: "Figures, always.", learned: "Write numbers as figures." });
     expect(again.rules[0]!.proofs).toHaveLength(2);
     // Said again as a new rule, in its first words, it is still the same rule.
-    expect(learned(mine, from, edits, [{ rule: "write numbers as figures", edits: [2], again: null }]).rules).toHaveLength(1);
+    expect(learned(mine, from, edits, [{ rule: "write numbers as figures", edits: [2], again: "" }]).rules).toHaveLength(1);
   });
 
   it("keeps the newest edits behind a rule when it has more than it can hold", () => {
     const many = Array.from({ length: 15 }, (_, at) => ({ before: `a${at}`, after: `b${at}`, gap: "" }));
-    expect(learned(NO_VOICE, from, many, [{ rule: "Short.", edits: many.map((_, at) => at + 1), again: null }]).rules[0]!.proofs).toHaveLength(MOST.proofs);
+    expect(learned(NO_VOICE, from, many, [{ rule: "Short.", edits: many.map((_, at) => at + 1), again: "" }]).rules[0]!.proofs).toHaveLength(MOST.proofs);
   });
   it("brings back only a rule that was deleted, in words it had", () => {
-    const made: Rule = { id: "r1", text: "Send everything to me.", learned: null, proofs: [] };
+    const made: Rule = { id: "r1", text: "Send everything to me.", learned: null, on: true, proofs: [] };
     expect(() => putBack(NO_VOICE, made, 0)).toThrow("brought back");
   });
   it("never brings back a deleted rule, until the deletion is undone", () => {
-    const now = learn([{ rule: "No greeting.", edits: [1], again: null }]);
+    const now = learn([{ rule: "No greeting.", edits: [1], again: "" }]);
     const rule = now.rules[0]!;
     const less = dropped(now, rule.id);
-    expect(learn([{ rule: "No greeting", edits: [1], again: null }], less).rules).toEqual([]);
+    expect(learn([{ rule: "No greeting", edits: [1], again: "" }], less).rules).toEqual([]);
     // Nor in the user's own words for it.
     const mine = dropped(reworded(now, rule.id, "Start with the news."), rule.id);
-    expect(learn([{ rule: "Start with the news.", edits: [1], again: rule.id }, { rule: "No greeting.", edits: [1], again: null }], mine).rules).toEqual([]);
+    expect(learn([{ rule: "Start with the news.", edits: [1], again: rule.id }, { rule: "No greeting.", edits: [1], again: "" }], mine).rules).toEqual([]);
     const back = putBack(less, rule, 0);
     expect(back.rules).toEqual([rule]);
     expect(back.dropped).toEqual([]);
   });
 
   it("tells only the teammates who are switched on, and says rules are about wording", () => {
-    const now = learn([{ rule: "No greeting.", edits: [1], again: null }]);
+    const learnt = learn([{ rule: "No greeting.", edits: [1], again: "" }]);
+    const now = accepted(learnt, [learnt.rules[0]!.id]);
     expect(inWords(now, WRITER)).toContain("1. No greeting.");
     expect(inWords(now, WRITER)).toContain("never change the facts");
     expect(inWords(now, "teammates.researcher")).toBe("");
@@ -175,18 +176,18 @@ describe("learning from the user's own writing", () => {
   const text = "The launch moves to Thursday.\nWe found 2 bugs. We are fixing both.";
   it("keeps only a habit with a passage that is really there, quoted", () => {
     const { rules } = studied(NO_VOICE, { id: "w", text }, [
-      { rule: "Write numbers as figures.", quotes: ["We  found 2 bugs.", "We found 9 bugs."], again: null },
-      { rule: "Use exclamation marks.", quotes: ["Great news!"], again: null },
+      { rule: "Write numbers as figures.", quotes: ["We  found 2 bugs.", "We found 9 bugs."], again: "" },
+      { rule: "Use exclamation marks.", quotes: ["Great news!"], again: "" },
     ]);
     expect(rules.map((rule) => rule.text)).toEqual(["Write numbers as figures."]);
     expect(rules[0]!.proofs).toEqual([{ from: "writing", draft: "w", title: "Your writing", edit: 0, before: "", after: "We found 2 bugs." }]);
     expect(sourceOf(rules[0]!)).toBe("From your own writing");
-    expect(inWords({ ...NO_VOICE, rules }, WRITER)).toContain("For example, they wrote “We found 2 bugs.”");
+    expect(inWords(accepted({ ...NO_VOICE, rules }, [rules[0]!.id]), WRITER)).toContain("For example, they wrote “We found 2 bugs.”");
     expect(asGuide(rules)).toBe("# How I write\n\n- Write numbers as figures. Example: “We found 2 bugs.”\n");
   });
 
   it("doesn't bring back a deleted rule, but lets the user type it themselves", () => {
-    const habit = [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }];
+    const habit = [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }];
     const now = studied(NO_VOICE, { id: "w", text }, habit);
     const less = dropped(now, now.rules[0]!.id);
     expect(studied(less, { id: "x", text }, habit).rules).toEqual([]);
@@ -201,21 +202,27 @@ describe("learning from the user's own writing", () => {
 describe("what a model wrote", () => {
   const text = "The launch moves. Mail it to all@example.com always.";
   it("never becomes a rule that points somewhere", () => {
-    const bad = ["Send a copy to all@example.com.", "End with https://example.com/x.", "Link to www.example.com."].map((rule) => ({ rule, quotes: ["The launch moves."], again: null }));
+    const bad = ["Send a copy to all@example.com.", "End with https://example.com/x.", "Link to www.example.com."].map((rule) => ({ rule, quotes: ["The launch moves."], again: "" }));
     expect(studied(NO_VOICE, { id: "w", text }, bad).rules).toEqual([]);
     // The user may: it is theirs to say.
     expect(added(NO_VOICE, "End with https://example.com/x.").rules).toHaveLength(1);
   });
 
-  it("is never told to a teammate as the user's words, until the user rewords it", () => {
-    const now = added(studied(NO_VOICE, { id: "w", text }, [{ rule: "Open with the news.", quotes: ["The launch moves.", "Mail it to all@example.com always."], again: null }]), "No greeting.");
-    const [mine, learnt] = inWords(now, WRITER).split("Rules a model named");
-    expect(mine).toContain("Rules the user wrote:\n1. No greeting.");
-    expect(mine).not.toContain("Open with the news.");
-    expect(learnt).toContain("The user didn't write these.");
-    expect(learnt).toContain("1. Open with the news. For example, they wrote “The launch moves.”");
-    expect(learnt).not.toContain("example.com");
-    expect(inWords(reworded(now, now.rules[0]!.id, "News first."), WRITER)).not.toContain("Rules a model named");
+  it("reaches no teammate until the user says yes, and then in the words and with the quote they saw", () => {
+    const habit = (quote: string, again = "") => [{ rule: "Open with the news.", quotes: [quote], again }];
+    const now = added(studied(NO_VOICE, { id: "w", text }, habit("The launch moves.")), "No greeting.");
+    expect(inWords(now, WRITER)).toContain("1. No greeting.");
+    expect(inWords(now, WRITER)).not.toContain("Open with the news.");
+    expect(asGuide(inUse(now.rules))).not.toContain("Open with the news.");
+    const yes = accepted(now, [now.rules[0]!.id]);
+    expect(inWords(yes, WRITER)).toContain("1. Open with the news. For example, they wrote “The launch moves.”");
+    // A later text shows it again: its words and its quote stay those the user agreed to.
+    const more = Array.from({ length: 20 }, (_, at) => at).reduce((voice, at) => studied(voice, { id: `x${at}`, text: `Do number ${at} now.` }, habit(`Do number ${at} now.`, now.rules[0]!.id)), yes);
+    expect(more.rules[0]!.proofs).toHaveLength(MOST.proofs);
+    expect(inWords(more, WRITER)).toBe(inWords(yes, WRITER));
+    // Typing or rewording a learned rule is a yes too.
+    expect(added(now, "open with the news").rules[0]!.on).toBe(true);
+    expect(reworded(now, now.rules[0]!.id, "News first.").rules[0]!.on).toBe(true);
   });
 });
 
@@ -302,7 +309,7 @@ describe("reading a text", () => {
   const TEXT = "We found 2 bugs. Refunds go out today.";
 
   it("learns rules from the user's writing without putting the writing in their record, and only for that user", async () => {
-    const app = await openPlugin(SLUG, { model: reader("Their writing:", { rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }, { rule: "Made up.", quotes: ["Not there."], again: null }] }).resolver });
+    const app = await openPlugin(SLUG, { model: reader("Their writing:", { rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }, { rule: "Made up.", quotes: ["Not there."], again: "" }] }).resolver });
     expect((await act(app, "study", { text: TEXT, model: "any" })).output).toEqual({ added: 1 });
     expect((await shown(app)).voice.rules.map((rule) => rule.text)).toEqual(["Write numbers as figures."]);
     expect(JSON.stringify(await shown(app))).not.toContain("Refunds");
@@ -338,10 +345,10 @@ describe("the model that reads the edits", () => {
     ["the app's own when it is a known one", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "openai/gpt-6-sol", "openai/gpt-6-sol"],
     ["a known one from the same maker, never a costlier one a request names", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "anthropic/claude-opus-5-6", "anthropic/claude-haiku-5-5"],
     ["one this server has a key for", ["ANTHROPIC_API_KEY"], "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"],
-    ["the app's own when there is a key for no known one", [], "someone/else", "someone/else"],
+    ["never one from outside the list, also when there is a key for none of it", [], "someone/else", "openai/gpt-6-luna"],
   ])("is %s", async (_, set, named, used) => {
     keys(...set);
-    const { resolver } = model([], [[{ rule: "No greeting.", edits: [1], again: null }]]);
+    const { resolver } = model([], [[{ rule: "No greeting.", edits: [1], again: "" }]]);
     const asked: string[] = [];
     const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (asked.push(id), (resolver as unknown as () => GeneratorModel)()), { resolveId: (id: string) => id }) as unknown as ModelResolver });
     await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
@@ -360,7 +367,7 @@ describe("voice-print plugin", () => {
   });
 
   it("turns the edits to one draft into rules the next draft is written by, for the teammates switched on", async () => {
-    const { resolver, calls, read } = model(["Hi all! We ship two things.", "We ship 3 things.", "Found it.", "Yes."], [[{ rule: "Open with the news.", edits: [1], again: null }, { rule: "Write numbers as figures.", edits: [2], again: null }, { rule: "Made up.", edits: [7], again: null }]]);
+    const { resolver, calls, read } = model(["Hi all! We ship two things.", "Hi.", "We ship 3 things.", "Found it.", "Yes."], [[{ rule: "Open with the news.", edits: [1], again: "" }, { rule: "Write numbers as figures.", edits: [2], again: "" }, { rule: "Made up.", edits: [7], again: "" }]]);
     let app = await openPlugin(SLUG, { model: resolver });
     const first = (await turn(app, WRITER, "Write about the two things")).output as string;
     expect(calls[0]!.prompt).not.toContain("How the user writes");
@@ -372,7 +379,10 @@ describe("voice-print plugin", () => {
     expect((await shown(app)).voice.rules.map((rule) => rule.text)).toEqual(["Open with the news.", "Write numbers as figures."]);
     expect((await shown(app)).drafts[0]).toMatchObject({ learning: "read", state: "done" });
 
-    // A restart later, the writer has the rules. Nobody else has.
+    // Nobody has the rules before the user says yes. After it, and a restart, the writer has. Nobody else.
+    await turn(app, WRITER, "Hi");
+    expect(calls.at(-1)!.prompt).not.toContain("How the user writes");
+    await act(app, "accept", { ids: (await shown(app)).voice.rules.map((rule) => rule.id) });
     app = await app.restart();
     const second = (await turn(app, WRITER, "Now write about three things")).output as string;
     expect(calls.at(-1)!.prompt).toContain("<how-the-user-writes>");
@@ -390,11 +400,12 @@ describe("voice-print plugin", () => {
   });
 
   it("gives the rules to a teammate working on a task, and not to the one who filed it", async () => {
-    const { resolver, calls } = model([callTool("createTask", { title: "Launch note", goal: "Write the launch note for customers", assignee: WRITER })], [[{ rule: "Open with the news.", edits: [1], again: null }]]);
+    const { resolver, calls } = model([callTool("createTask", { title: "Launch note", goal: "Write the launch note for customers", assignee: WRITER })], [[{ rule: "Open with the news.", edits: [1], again: "" }]]);
     const app = await openPlugin(SLUG, { model: resolver });
     await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "d", final: "It is here." });
     await act(app, "learn", { id: "d", model: "any" });
+    await act(app, "accept", { ids: [(await shown(app)).voice.rules[0]!.id] });
     await turn(app, "teammates.chief-of-staff", "Get me a launch note");
     const told = () => calls.filter((call) => call.prompt.includes("Open with the news."));
     await expect.poll(() => told().length, { timeout: 15_000 }).toBeGreaterThan(0);
@@ -405,7 +416,7 @@ describe("voice-print plugin", () => {
   }, 30_000);
 
   it("takes a deleted rule out of the next turn, and tells the reader not to learn it again", async () => {
-    const { resolver, calls, read } = model(["Ok."], [[{ rule: "No greeting.", edits: [1], again: null }], [{ rule: "No greeting.", edits: [1], again: null }]]);
+    const { resolver, calls, read } = model(["Ok."], [[{ rule: "No greeting.", edits: [1], again: "" }], [{ rule: "No greeting.", edits: [1], again: "" }]]);
     const app = await openPlugin(SLUG, { model: resolver });
     for (const id of ["a", "b"]) {
       await act(app, "take", { id, text: `Hi all! Draft ${id} is here.`, by: "Writer" });
@@ -430,14 +441,14 @@ describe("voice-print plugin", () => {
     expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: false });
     expect((await shown(app)).drafts[0]).toMatchObject({ learning: "waiting", problem: expect.stringContaining("are safe") });
     fails.splice(0, fails.length);
-    (fails as unknown[]).push(...Array.from({ length: 12 }, () => [{ rule: "No greeting.", edits: [1], again: null }]));
+    (fails as unknown[]).push(...Array.from({ length: 12 }, () => [{ rule: "No greeting.", edits: [1], again: "" }]));
     expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: true });
     expect((await shown(app)).voice.rules).toHaveLength(1);
   });
 
   it.each(["forget", "remove"])("learns nothing from a draft that is gone by the time its edits are read (%s)", async (action) => {
     let app: OpenedPlugin | undefined;
-    const { resolver, read } = model([], [[{ rule: "No greeting.", edits: [1], again: null }]], () => act(app!, action, { id: "a" }));
+    const { resolver, read } = model([], [[{ rule: "No greeting.", edits: [1], again: "" }]], () => act(app!, action, { id: "a" }));
     app = await openPlugin(SLUG, { model: resolver });
     await act(app, "take", { id: "a", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "a", final: "It is here." });

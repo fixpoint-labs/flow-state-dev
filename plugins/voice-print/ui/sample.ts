@@ -58,6 +58,6 @@ const DRAFTS: readonly Draft[] = TEXTS.map(([title, original, final], at) => {
 const RULES: readonly Rule[] = TAUGHT.map(([text, draft, numbers], at) => {
   const { id, title, original, final } = DRAFTS[draft]!;
   const { edits } = compare(original, final);
-  return { id: `sample-rule-${at}`, text, learned: null, proofs: numbers.map((edit) => ({ from: "edit" as const, draft: id, title, edit, before: edits[edit]!.before, after: edits[edit]!.after })) };
+  return { id: `sample-rule-${at}`, text, learned: null, on: true, proofs: numbers.map((edit) => ({ from: "edit" as const, draft: id, title, edit, before: edits[edit]!.before, after: edits[edit]!.after })) };
 });
 export const SAMPLE = { drafts: DRAFTS, rules: RULES } as const;

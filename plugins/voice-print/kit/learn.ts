@@ -14,7 +14,7 @@ const answer = z.object({
     z.object({
       rule: z.string().describe(`The habit as one plain instruction to a writer, at most ${LONGEST.rule - 40} characters.`),
       edits: z.array(z.number()).describe("The numbers of the edits that show it."),
-      again: z.string().nullable().describe("The id of the rule already held that these edits show again, or null for a new rule."),
+      again: z.string().describe("The id of the rule already held that these edits show again. Empty for a new rule."),
     }),
   ),
 });

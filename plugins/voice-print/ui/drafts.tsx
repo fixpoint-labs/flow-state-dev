@@ -262,7 +262,7 @@ function Editor({ text, act, rules, onCount, onFinish, remove }: OpenedProps & {
   );
 }
 
-function Done({ draft, text, rules, onLearn, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
+function Done({ draft, act, text, rules, onLearn, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
   const [problem, setProblem] = useState<string>();
   // A lost answer shows once patience runs out, with nothing else changing on screen.
   const [, look] = useState(0);
@@ -276,13 +276,22 @@ function Done({ draft, text, rules, onLearn, remove }: OpenedProps & { text: Dra
     setProblem(undefined);
     void onLearn(draft.id).then(setProblem);
   };
-  const taught = rules.some((rule) => rule.proofs.some((proof) => proof.draft === draft.id));
+  const taught = rules.filter((rule) => rule.proofs.some((proof) => proof.draft === draft.id));
+  const waiting = taught.filter((rule) => !rule.on);
   return (
     <>
+      {waiting.length === 0 ? null : (
+        <div className="vp-note">
+          <span>{waiting.length === 1 ? "This draft taught a new rule. Your teammates follow it once you say yes." : `This draft taught ${waiting.length} new rules. Your teammates follow them once you say yes.`}</span>
+          <Button look="primary" onClick={() => void act("accept", { ids: waiting.map((rule) => rule.id) })}>
+            {waiting.length === 1 ? "Use it" : `Use all ${waiting.length}`}
+          </Button>
+        </div>
+      )}
       <Marked id={draft.id} original={text.original} final={text.final} rules={rules} />
       <div role="status">
         {draft.learning === "reading" && !slow ? <p className="vp-reading">Reading your edits</p> : null}
-        {draft.learning === "read" && !taught ? <p className="vp-hint">{rules.length >= MOST.rules ? `Nothing new was learned: ${MOST.rules} rules is the most it holds. Delete one to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
+        {draft.learning === "read" && taught.length === 0 ? <p className="vp-hint">{rules.length >= MOST.rules ? `Nothing new was learned: ${MOST.rules} rules is the most it holds. Delete one to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
       </div>
       {draft.learning === "waiting" || slow ? (
         <div className="vp-note" data-tone={draft.problem === null && !slow ? undefined : "problem"}>

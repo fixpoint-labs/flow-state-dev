@@ -244,8 +244,7 @@ li[data-open] .vp-line-title {
   flex-direction: column;
   gap: var(--s3);
 }
-.vp-rules > ul,
-.vp-proofs {
+.vp-lists ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -314,6 +313,24 @@ li[data-open] .vp-line-title {
   font-size: 13px;
 }
 .vp-undo > span {
+  flex: 1;
+}
+
+.vp-lists {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.vp-new {
+  padding: var(--s3) var(--s4) 0;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.vp-new > .vp-acts {
+  padding-bottom: var(--s3);
+}
+.vp-new > .vp-acts > .vp-hint {
   flex: 1;
 }
 
@@ -464,14 +481,11 @@ li[data-open] .vp-line-title {
     align-items: start;
     gap: var(--s4) 40px;
   }
-  .vp-rules > ul {
+  .vp-rules > .vp-lists {
     grid-area: 1 / 1 / span 20;
   }
-  .vp-rules > :not(ul) {
+  .vp-rules > :not(.vp-lists) {
     grid-column: 2;
-  }
-  .vp-rules > ul > .vp-rule:first-child {
-    border-top: 0;
   }
   .vp-found {
     display: grid;

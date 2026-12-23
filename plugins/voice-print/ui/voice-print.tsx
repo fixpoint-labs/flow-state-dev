@@ -5,7 +5,7 @@ import { lostFocus, Sure } from "./buttons";
 import { Check } from "./check";
 import { AskFor, DraftList, Opened } from "./drafts";
 import { Marked } from "./marked";
-import { type Rule, said, verdict } from "./rules";
+import { inUse, type Rule, said, verdict } from "./rules";
 import { FromWriting, Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
 import { errorText, useStartAtTop } from "./shared/page";
@@ -28,6 +28,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   useArrivals(value?.drafts, act);
   const drafts = value?.drafts;
   const rules = value?.voice.rules ?? [];
+  const using = inUse(rules).length;
   const started = drafts !== undefined && drafts.length + rules.length > 0;
   // Opened on nothing in particular: the newest draft still to edit, else the rules. It stays there: deleting the last rule doesn't leave the rules, and its Undo.
   const [landing, setLanding] = useState<string>();
@@ -71,7 +72,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
     const mate = writers.find((one) => one.name === draft.by) ?? writers[0];
     if (mate === undefined) return "Switch on a teammate under Rules first.";
     try {
-      const id = await askFor(mate, draft.ask, rules.length);
+      const id = await askFor(mate, draft.ask, using);
       if (id === undefined) return undefined;
       go(id);
       await act("remove", { id: draft.id });
@@ -80,7 +81,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
       return `${mate.name} didn’t get that. ${errorText(error)}`;
     }
   };
-  const ask = <AskFor act={act} words={words} setWords={setWords} writers={writers} loaded={mates !== undefined} rules={rules.length} first={!started} quiet={editing} onAsked={go} />;
+  const ask = <AskFor act={act} words={words} setWords={setWords} writers={writers} loaded={mates !== undefined} rules={using} first={!started} quiet={editing} onAsked={go} />;
   const title = drafts === undefined ? "" : headline(drafts, rules, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
   const state = drafts?.find((draft) => draft.id === open)?.state;
@@ -119,7 +120,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
             ))}
           </nav>
           {tab === "check" ? (
-            <Check rules={rules.length} run={check} />
+            <Check rules={using} run={check} />
           ) : tab === "rules" ? (
             <>
               <Rules rules={rules} act={act} fresh={fresh} onStudy={onStudy}>

@@ -2,7 +2,7 @@
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Act, Mate } from "./api";
 import { Copy, lostFocus } from "./buttons";
-import { asGuide, LONGEST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
+import { asGuide, inUse, LONGEST, type Proof, type Rule, sourceOf, tooLong } from "./rules";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -15,6 +15,23 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
     // The deleted rule took its button with it. The keyboard goes on from Undo.
     if (gone !== undefined && lostFocus()) undo.current?.focus({ preventScroll: true });
   }, [gone, rules]);
+  const waiting = rules.filter((rule) => !rule.on);
+  const list = (some: readonly Rule[]) => (
+    <ul>
+      {some.map((rule) => (
+        <OneRule
+          key={rule.id}
+          rule={rule}
+          act={act}
+          fresh={fresh !== undefined && rule.proofs[0]?.draft === fresh}
+          onDelete={async () => {
+            const at = rules.indexOf(rule);
+            if ((await act("drop", { id: rule.id })) !== undefined) setGone({ rule, at });
+          }}
+        />
+      ))}
+    </ul>
+  );
   const toggle = (what: "rule" | "writing") => setAdding(adding === what ? undefined : what);
   return (
     <section className="vp-rules" aria-label="Rules">
@@ -26,31 +43,33 @@ export function Rules({ rules, act, fresh, onStudy, children }: { rules: readonl
         <Button aria-expanded={adding === "rule"} onClick={() => toggle("rule")}>
           Add a rule
         </Button>
-        {rules.length === 0 ? null : <Copy text={asGuide(rules)}>Copy as Markdown</Copy>}
+        {waiting.length === rules.length ? null : <Copy text={asGuide(inUse(rules))}>Copy as Markdown</Copy>}
       </div>
       {adding === "rule" ? <NewRule act={act} /> : adding === "writing" ? <FromWriting onStudy={onStudy} /> : null}
-      {gone === undefined || rules.some((rule) => rule.id === gone.rule.id) ? null : (
-        <p className="vp-undo" role="status">
-          <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
-          <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", gone)}>
-            Undo
-          </button>
-        </p>
-      )}
-      {rules.length === 0 ? <p className="vp-hint">No rules yet.</p> : null}
-      <ul>
-        {rules.map((rule, at) => (
-          <OneRule
-            key={rule.id}
-            rule={rule}
-            act={act}
-            fresh={fresh !== undefined && rule.proofs[0]?.draft === fresh}
-            onDelete={async () => {
-              if ((await act("drop", { id: rule.id })) !== undefined) setGone({ rule, at });
-            }}
-          />
-        ))}
-      </ul>
+      <div className="vp-lists">
+        {gone === undefined || rules.some((rule) => rule.id === gone.rule.id) ? null : (
+          <p className="vp-undo" role="status">
+            <span>Deleted “{gone.rule.text}” It won’t be learned again.</span>
+            <button ref={undo} type="button" className="vp-btn" onClick={() => void act("putBack", gone)}>
+              Undo
+            </button>
+          </p>
+        )}
+        {rules.length === 0 ? <p className="vp-hint">No rules yet.</p> : null}
+        {waiting.length === 0 ? null : (
+          <section className="vp-new" aria-label="New rules">
+            <div className="vp-acts">
+              <h3>{waiting.length === 1 ? "1 new rule" : `${waiting.length} new rules`}</h3>
+              <span className="vp-hint">Nobody follows them until you say yes.</span>
+              <Button look="primary" onClick={() => void act("accept", { ids: waiting.map((rule) => rule.id) })}>
+                {waiting.length === 1 ? "Use it" : `Use all ${waiting.length}`}
+              </Button>
+            </div>
+            {list(waiting)}
+          </section>
+        )}
+        {list(inUse(rules))}
+      </div>
     </section>
   );
 }
@@ -137,13 +156,18 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
     if (words !== undefined && words.trim() !== rule.text && (await act("reword", { id: rule.id, text: words })) === undefined) return;
     close();
   };
-  const some = all ? rule.proofs : rule.proofs.slice(-2);
+  const some = all ? rule.proofs : rule.proofs.slice(0, 2);
   return (
     <li className="vp-rule" data-fresh={fresh || undefined}>
       {words === undefined ? (
         <div className="vp-rule-head">
           <p>{rule.text}</p>
           <span>
+            {rule.on ? null : (
+              <Button aria-label={`Use “${rule.text}”`} onClick={() => void act("accept", { ids: [rule.id] })}>
+                Use
+              </Button>
+            )}
             <button ref={change} type="button" className="vp-btn" data-look="quiet" aria-label={`Change “${rule.text}”`} onClick={() => setWords(rule.text)}>
               Change
             </button>

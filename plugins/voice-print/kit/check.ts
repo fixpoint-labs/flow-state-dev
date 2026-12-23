@@ -1,7 +1,7 @@
 /** Checking a text against the rules: one model call points at passages that break one, and only what is really there comes back. The rules stay as they are. */
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { LONGEST, MOST, placed, Refused } from "../ui/rules";
+import { inUse, LONGEST, MOST, placed, Refused } from "../ui/rules";
 import { pickReader } from "./models";
 import { readVoice, resources } from "./store";
 
@@ -29,9 +29,9 @@ const begin = handler({
   outputSchema: job,
   resources,
   execute: (input, ctx) => {
-    const { rules } = readVoice(ctx);
+    const rules = inUse(readVoice(ctx).rules);
     if (input.text.trim() === "") throw new Refused("Paste a text first.");
-    if (rules.length === 0) throw new Refused("There are no rules to check against yet.");
+    if (rules.length === 0) throw new Refused("There are no rules in use to check against yet.");
     return { text: input.text, model: pickReader(input.model), rules: rules.map((rule) => rule.text) };
   },
 });

@@ -22,8 +22,8 @@ function model(teammates: string[]) {
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>
 {
     const prompt = JSON.stringify(options.messages);
-    if (prompt.includes("Their edits to this draft:")) return say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: null }] }));
-    if (prompt.includes("Their writing:")) return say(JSON.stringify({ rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: null }] }));
+    if (prompt.includes("Their edits to this draft:")) return say(JSON.stringify({ rules: [{ rule: "No greeting.", edits: [1], again: "" }] }));
+    if (prompt.includes("Their writing:")) return say(JSON.stringify({ rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }] }));
     if (prompt.includes("The text to check:")) return say(JSON.stringify({ suggestions: [{ rule: 1, quote: "two", better: "2" }, { rule: 1, quote: "three", better: "3" }] }));
     return base.generateStep!(options);
   };
@@ -81,7 +81,14 @@ describe("voice-print screens", () => {
     expect(rules.getByText("Write numbers as figures.")).toBeTruthy();
     expect(rules.getByText("“We found 2 bugs.”")).toBeTruthy();
     expect(rules.getByText(/From your own writing/)).toBeTruthy();
-    fireEvent.click(rules.getByRole("button", { name: "Copy as Markdown" }));
+    // Nothing is checked by it, or copied, until the user says yes.
+    expect(rules.queryByRole("button", { name: "Copy as Markdown" })).toBeNull();
+    tab(/Check a text/);
+    expect(screen.getByText(/no rules in use yet/)).toBeTruthy();
+    tab(/Rules/);
+    fireEvent.click(within(screen.getByRole("region", { name: "New rules" })).getByRole("button", { name: "Use it" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "New rules" })).toBeNull(), later);
+    fireEvent.click(screen.getByRole("button", { name: "Copy as Markdown" }));
     await waitFor(() => expect(copied.at(-1)).toContain("- Write numbers as figures."));
 
     tab(/Check a text/);
@@ -135,6 +142,8 @@ describe("voice-print screens", () => {
     fireEvent.change(await editor(), { target: { value: "We ship today." } });
     fireEvent.click(await screen.findByRole("button", { name: "Learn from 1 edit" }));
     expect(await screen.findByText("What this draft taught", {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Use it" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Use it" })).toBeNull(), later);
     // What was typed isn't saved once more after the draft is closed, which would be refused.
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("region", { name: "Sample" })).toBeNull();

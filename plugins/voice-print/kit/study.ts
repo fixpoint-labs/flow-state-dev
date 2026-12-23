@@ -12,7 +12,7 @@ const answer = z.object({
     z.object({
       rule: z.string().describe(`The habit as one plain instruction to a writer, at most ${LONGEST.rule - 40} characters.`),
       quotes: z.array(z.string()).describe("One to three short passages that show it, copied exactly from the writing, at most 20 words each."),
-      again: z.string().nullable().describe("The id of the rule already held that this shows again, or null for a new rule."),
+      again: z.string().describe("The id of the rule already held that this shows again. Empty for a new rule."),
     }),
   ),
 });

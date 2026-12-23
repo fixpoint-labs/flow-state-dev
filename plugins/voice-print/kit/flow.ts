@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { added, allowed, arrived, asked, cleared, type Drafts, dropped, finished, LONGEST, NO_DRAFTS, putBack, removed, reworded, taken, typed, type Voice } from "../ui/rules";
+import { accepted, added, allowed, arrived, asked, cleared, type Drafts, dropped, finished, LONGEST, MOST, NO_DRAFTS, putBack, removed, reworded, taken, typed, type Voice } from "../ui/rules";
 import { check, checkInput } from "./check";
 import { learn, learnInput } from "./learn";
 import { study, studyInput } from "./study";
@@ -47,6 +47,7 @@ const actions = [
   onDrafts("finish", z.object({ id, final: text }), (now, input) => finished(now, input.id, input.final)),
   onDrafts("remove", z.object({ id }), (now, input) => removed(now, input.id)),
   onVoice("add", z.object({ text: z.string().max(1_000) }), (now, input) => added(now, input.text)),
+  onVoice("accept", z.object({ ids: z.array(id).max(MOST.rules) }), (now, input) => accepted(now, input.ids)),
   onVoice("reword", z.object({ id, text: z.string().max(1_000) }), (now, input) => reworded(now, input.id, input.text)),
   onVoice("drop", z.object({ id }), (now, input) => dropped(now, input.id)),
   onVoice("putBack", z.object({ rule: ruleSchema, at: z.number().int().min(0) }), (now, input) => putBack(now, input.rule, input.at)),
@@ -77,8 +78,8 @@ const show = defineView({
 /** The count on the page's tab. */
 const waiting = defineView({
   scope: "user",
-  description: "How many drafts are there to edit.",
-  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readDrafts(ctx).drafts.filter((one) => one.state === "ready").length }),
+  description: "How many drafts are there to edit, and learned rules to say yes to.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readDrafts(ctx).drafts.filter((one) => one.state === "ready").length + readVoice(ctx).rules.filter((rule) => !rule.on).length }),
 });
 const draft = defineView({
   scope: "user",
