@@ -81,9 +81,30 @@ Tried on `main` at `2b39f9ab7`, in the real app with a scripted model:
 - A teammate shipped by the plugin received text by task, with no change to Teammates. A pasted text and a
   6,218-character result from Writer both arrived whole. Chief of Staff's own tools didn't change.
 
-**Not tried:** a real model. Whether Chief of Staff retypes a long pasted text without changing it is
-open. If it doesn't, the tool also takes the id of a message in the conversation, and the server copies
-that.
+## Considered and dropped
+
+| Alternative | Why not |
+|---|---|
+| A slot of its own for what a plugin takes | It repeated the page's title and key, and a plugin with no page has nowhere for **Open** to go |
+| The user's message copied by its id, from the start | A message holds the request as well as the text ("put this in Draft Review: …"), so the tool would also need to be told where the text begins and ends. Worth it only if the plain way fails |
+
+<a name="open"></a>
+## Open
+
+- **Does a model copy a long pasted text without changing it?** Not tried: no real model has run. The goal
+  check settles it before this ships. If a word changes, the tool also takes a message's id with where the
+  text begins and ends, the server copies that, and this spec is amended to say so.
+
+## Analysis
+
+2026-12-23 · **The separate analysis and reuse passes have not run.** The author's own reading: the one tool
+is composed from `dispatcher`, a page's fill and the task board, and the other shapes are in D1's table.
+
+## How it got here
+
+- **Draft**: a slot of its own, `teammates.takesText`.
+- **Review**: the slot became two fields on a page, because it repeated what the page says. A task is read only
+  from the running conversation, because the draft didn't say where the id was looked up.
 
 ## Notes from review
 
@@ -91,4 +112,3 @@ For the implementer to weigh:
 
 - A plugin's address varies, so `dispatcher`'s own docs point to a router over declared dispatchers.
 - Say how the plugin's session is keyed: one for each conversation and plugin, or one for each send.
-- The id of a message as a third input waits for the real-model check to fail without it.

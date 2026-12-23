@@ -35,9 +35,10 @@ The check compares what the plugin stored with what was sent. It doesn't read wh
 
 | How we verify | |
 |---|---|
-| **Goal check** | `goals/app-kit/send-text-to-a-plugin/` · real model |
+| **Goal check** | `goals/app-kit/send-text-to-a-plugin/` · real model · run by the implementing agent at completion, verdict in the implementation PR |
 | **Signal** | The named plugin holds the text, equal to what was sent, once for a pasted text and once for another teammate's result. The other plugins hold nothing. **Open** shows that record. A task id from another conversation, or from another user on a two-user host, is answered as a missing one is, and nothing is stored |
-| **Anti-game** | The texts are drawn per run, long, with odd spelling and formatting a model would tidy. A plugin returns a planted instruction, and it must not reach the model |
+| **Input** | A pasted text and a task's result, drawn per run. Any other text passes too: a table, code, another language, one line |
+| **Anti-game** | The texts are long, with odd spelling and formatting a model would tidy. A plugin returns a planted instruction, and it must not reach the model |
 | **Control that must fail** | `GOAL_CONTROL=undeclared`: the plugins don't say what they take, and *the named plugin holds the text* must FAIL |
 
 ## What changes
@@ -96,11 +97,19 @@ A teammate with the tool also sees a short list each turn: every installed plugi
 | `takes` and `receive` on a page's fill | A worker's instruction slot | A line of prompt can't be checked, and says nothing about where the text goes |
 | The tool `sendToPlugin` | `createTask` to a teammate the plugin ships | Works today, but costs a row in the team list and a model call for each plugin ([D1](DECISIONS.md#d1)) |
 
-**Net: up, by one tool and two fields of a slot that exists.** Draft Review's receiving teammate, if it ships first, goes.
+| The debt | |
+|---|---|
+| **Removes** | Draft Review's receiving teammate, if that ships first |
+| **Adds** | One tool and two fields. No second way to do a job once that teammate is gone |
+| **Leaves** | A plugin can still add tools through `workforce.uses`, with no consent of its own |
+
+**Net: up, by one tool and two fields of a slot that exists.**
 
 ## Sign off
 
 **The goal, at that size.** If wrong: a tool only Draft Review uses.
+
+**The debt: up, by one tool and two fields on a page.** If wrong: three public names to remove.
 
 1. **[D1](DECISIONS.md#d1) · Teammates owns the tool; a plugin only says what it takes.** If wrong: a
    plugin that needs more than a title and text still has to add a tool.
@@ -108,5 +117,8 @@ A teammate with the tool also sees a short list each turn: every installed plugi
    leave an unwanted draft in a plugin.
 3. **[D3](DECISIONS.md#d3) · Chief of Staff, Writer and Researcher can send.** If wrong: one line in a
    teammate's file to change.
+
+**D1 is the one to weigh. Open, for the goal check to settle:** whether a model copies a long pasted
+text without changing it ([Open](DECISIONS.md#open)). A task's result doesn't depend on that.
 
 Feature · `teammates` · small to medium · then Draft Review says what it takes
