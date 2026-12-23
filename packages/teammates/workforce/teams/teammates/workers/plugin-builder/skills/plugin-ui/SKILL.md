@@ -13,7 +13,8 @@ names it as a slot's `entry` (plugin-kit); Teammates builds it and draws it in t
 Only these, which the page supplies, and the plugin's own `ui/` files (including a `.css` file):
 
 - `react`, `react-dom`
-- `@flow-state-dev/react` (`useView`, `useAction`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/react` (`useView`, `useAction`, `useClient`), `@flow-state-dev/client` (`viewRef`)
+- `@flow-state-dev/workforce/browser` (`createWorkforceClient`, `rosterView`, `inboxViewRef`)
 - `zod`
 
 **Not** `@flow-state-dev/core`, nothing from `kit/`, and no other package: the page doesn't have
@@ -24,14 +25,25 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 
 | Slot | Props |
 |---|---|
-| `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
-| `replyButtons` | `{ workerId, sessionId, replyId, text, openSheet(key, item?), ReplyButton }`: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
-| `sheets` | `{ item? }`: the thing it was opened on, when it was |
+| `panelTabs` | `{ workerId, sessionId, SheetItem }` and the links below: the open teammate, its conversation |
+| `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
+| `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sidebars`, `sections`, `sectionItems` | none |
 | `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }`: the data item the tool wrote; what it carries is `item.value` |
 
 Write the props you use as a local type: the component can't import Teammates' own.
+
+### Links
+
+A panel tab, a reply's button and a sheet each get three calls that open something. Whatever your
+screen names, a teammate, a task or an item, make it a button that opens it:
+
+- `openTeammate(workerId)` opens that teammate's conversation and closes the sheet. An id that isn't
+  on the team any more opens nothing.
+- `openTask({ sessionId, taskId })` opens a task over the conversation. `sessionId` is the
+  conversation that filed it: `ownerSessionId` in the `workforce-roster` `inbox` view.
+- `openSheet(key, item?)` opens a sheet. From a sheet, it takes that sheet's place.
 
 ## Reading and changing data (ui/api.ts)
 
@@ -59,6 +71,30 @@ export function useAddNote(onDone?: () => void) {
   }, [add, onDone]);
 }
 ```
+
+The team, its tasks and its conversations are Workforce's, and its own client reads them. Never type
+out a `workforce-roster` view or work out a conversation's id. These go in `ui/api.ts` too:
+
+```ts
+import { useMemo } from "react";
+import { useClient, useView } from "@flow-state-dev/react";
+import { createWorkforceClient, inboxViewRef, rosterView } from "@flow-state-dev/workforce/browser";
+
+export const useTeam = () => useView(rosterView).value ?? [];
+export const useTasks = () => useView(inboxViewRef, { done: true }).value?.tasks ?? [];
+
+export function useAskTeammate() {
+  const client = useClient();
+  const workforce = useMemo(() => createWorkforceClient(client), [client]);
+  return async (worker: string, message: string) => {
+    const session = await workforce.ensureWorkerSession({ worker });
+    return workforce.send(session.id, message);
+  };
+}
+```
+
+`ensureWorkerSession({ worker })` is the conversation Teammates opens for that teammate. What `send`
+puts there reads as the user's own words: send only what they typed, or showed they agree to.
 
 - `pollIntervalMs` keeps the view current when a teammate's tool changes the data mid-turn.
 - After an action, call the view's `refresh` (`onDone`), so the change shows at once.

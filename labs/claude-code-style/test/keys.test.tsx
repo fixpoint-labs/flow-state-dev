@@ -53,7 +53,11 @@ describe("keys", () => {
     fireEvent.change(input, { target: { value: "new session" } });
     press("Enter", {}, input);
     const picker = await screen.findByRole("region", { name: "Choose a project" });
-    await waitFor(() => expect(document.activeElement).toBe(within(picker).getAllByRole("button")[0]));
+    // Not the harness list's Re-check, which is drawn above the projects.
+    await waitFor(() => expect(document.activeElement?.hasAttribute("data-project")).toBe(true));
+    expect(document.activeElement).toBe(picker.querySelector("li button[data-project]"));
+    fireEvent.click(document.activeElement!);
+    await waitFor(() => expect(document.activeElement).toBe(composer()));
   });
 
   it("Alt+↑ and Alt+↓ step through the view's sessions, from the composer too", async () => {

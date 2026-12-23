@@ -14,6 +14,7 @@ import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { codingTask, stubServer, TestProvider, POPUP_READ } from "./stub-server";
 import { PopupView } from "../src/components/Popups";
 import { scriptedServer, ScriptedProvider, rosterReadsBy, type ScriptedServer } from "./scripted-server";
+import { setUiFills } from "./ui-fills";
 
 const fast = () => scriptedServer({ speed: 0.05 });
 
@@ -149,6 +150,40 @@ describe("the page's address", () => {
     await act(async () => release());
     expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
     expect(params().get("worker")).toBe("teammates.writer");
+  });
+
+  describe("a pick made before the roster is read", () => {
+    /** The app with its first roster read held until `land`, and a sidebar item that opens a plugin's sheet. */
+    function heldApp() {
+      setUiFills([
+        { slot: "sectionItems", key: "workers/spend", fields: { opens: "usage/spend" }, component: () => <span>Spend by teammate</span> },
+        { slot: "sheets", key: "usage/spend", title: "Spend", component: () => <p>Lead spent $8.</p> },
+      ]);
+      const lab = fast();
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const client = rosterReadsBy(lab, (_, read) => held.then(read));
+      const steps = window.history.length;
+      render(<ScriptedProvider server={lab} client={client}><App /></ScriptedProvider>);
+      return { land: () => act(async () => release()), stepsAdded: () => window.history.length - steps };
+    }
+
+    it("adds no Back step for the first teammate when a sheet, which the address doesn't name, was opened", async () => {
+      const app = heldApp();
+      fireEvent.click(await within(workers()).findByRole("button", { name: "Spend by teammate" }));
+      await screen.findByRole("dialog", { name: "Spend" });
+      await app.land();
+      await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
+      expect(app.stepsAdded()).toBe(0);
+    });
+
+    it("keeps the Back step for Settings, which the address names", async () => {
+      const app = heldApp();
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      await app.land();
+      await waitFor(() => expect(params().get("screen")).toBe("settings"));
+      expect(app.stepsAdded()).toBe(1);
+    });
   });
 
   it("keeps a task popup open when it moves to a task in another conversation and back", async () => {
