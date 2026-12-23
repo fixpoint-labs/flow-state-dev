@@ -8,6 +8,7 @@ import * as coderSettings from "./components/coder-settings";
 import * as sidebarBodies from "./components/sidebar-bodies";
 import { App } from "./components/App";
 import { PluginCards } from "./components/lines";
+import { onCaughtError } from "./components/ReplyButtons";
 import { DesktopPacks } from "./components/DesktopPacks";
 import { applyTheme, initialTheme } from "./lib/theme";
 import "./styles.css";
@@ -24,7 +25,7 @@ provideHostLibraries({ "@flow-state-dev/teammates/sidebar": sidebarBodies, "@flo
 // The theme is set before the first paint, so the page never flashes the other one.
 applyTheme(initialTheme());
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, { onCaughtError }).render(
   <StrictMode>
     <AppProvider client={client} connection={connection}>
       {/* Plugins' cards join Teammates' own lines, for everything that decides or draws one. */}

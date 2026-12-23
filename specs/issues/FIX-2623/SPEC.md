@@ -16,7 +16,7 @@
 [FIX-2286 D1](../FIX-2286/DECISIONS.md#d1) made a read the one hook for watching a computed answer.
 It still needs a session, knows nothing of what it depends on, and answers in one untyped piece.
 The owner decided views replace it ([epic O2](../../epics/FIX-2618/DECISIONS.md#o2)); the two
-stage-1 proofs say how ([FIX-2620](../FIX-2620/SPEC.md), [FIX-2621](../FIX-2621/SPEC.md)).
+stage-1 proofs say how ([FIX-2620](../FIX-2620/SPEC.md), [FIX-2621](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/SPEC.md)).
 
 ## The goal, and how we'll know it's met
 
@@ -43,7 +43,7 @@ flowchart LR
 The check reads what the watching client reported and how often its fetcher called, never the
 bus. The control blinds the recorder to the one dependency the probe view has, so a broken
 recorder shows. A board control can't: under publish-all its other reads (`tasks`,
-`workforceWorkers`, the session's state, [FIX-2621's table](../FIX-2621/poc/dependency-check/README.md))
+`workforceWorkers`, the session's state, [FIX-2621's table](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/poc/dependency-check/README.md))
 can wake it on their own topics, so it can pass with the plan ledger unrecorded. Amended by
 [FIX-2625 D3](../FIX-2625/DECISIONS.md#d3): the board's ledgers (`tasks` and the plan ledger) are
 heard only on their board notices, on the session each entry's notices go to, never on the user
@@ -126,7 +126,7 @@ adds no loop of its own ([ER-7](../../epics/FIX-2618/DECISIONS.md#who-owns-what)
 | Flow `reads` ([FIX-2286 D1](../FIX-2286/DECISIONS.md#d1)) | **Amended by O2:** the rule is kept; renamed, with scope, keys and a watch list. Moves: the workforce board (three flows), harness-manager's `changes`, Shift Manager's and Teammates' board calls. The lab's pins and dismissals are FIX-2624's: they become user resources in its first PR, and this issue's PR that removes `reads` waits on that PR |
 | `runRead` and its read-only stores | **Builds on:** becomes the view runner, the one convergence point |
 | [FIX-2620](../FIX-2620/DECISIONS.md#settled)'s no-session mode and [D1](../FIX-2620/DECISIONS.md#d1) | **Builds on, kept:** its patch is this issue's first work; a user or org view has no `ctx.session` |
-| [FIX-2621](../FIX-2621/DECISIONS.md#settled)'s recorder findings and [D1](../FIX-2621/DECISIONS.md#d1) | **Builds on; D1 superseded** by [D1](DECISIONS.md#d1): its mind-changer (negligible cost) fired |
+| [FIX-2621](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/DECISIONS.md#settled)'s recorder findings and [D1](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-2621/DECISIONS.md#d1) | **Builds on; D1 superseded** by [D1](DECISIONS.md#d1): its mind-changer (negligible cost) fired |
 | [FIX-1506](../FIX-1506/DECISIONS.md#decided-not-asked)'s publish rule for `derived` scopes, decided by the writer's own flow today (`createExecutionContext.ts:2744-2745`) | **Amended, host-wide:** once any registered flow declares a view, every user or org resource write publishes, whichever flow writes it, FIX-2624's default write flow and `runBy: { flow }` included; over-notifying stays allowed, missing doesn't |
 | `watchRoster` ([FIX-2412 D1](../FIX-2412/DECISIONS.md#d1)) | **Amended:** reads the roster view through FIX-2551; its roster session leaves the read path (FIX-2624 removes the rest) |
 

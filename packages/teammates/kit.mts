@@ -1,11 +1,10 @@
 /**
- * `@flow-state-dev/teammates/kit`: `teammates`, its `config` Teammates' settings, its UI slots where a plugin adds to
- * the screen (`sidebars`: a sidebar of its own on the left rail; `sections`: a section of the default sidebar;
- * `sectionItems`, keyed `<section>/<item>`: an item that may name the sheet it opens; `sheets`; `panelTabs`: a
- * tab of the right panel, every teammate's or one `worker`'s; `workerSettings`: a part of the *Hire* and *Edit teammate*
- * forms; a fill's props are in `src/components/fill-props.ts`), `coder`, and `teammatesSidebar`, which
- * fills `sections` with the built-in ones. Teammates draws every section's frame. An app withholds a built-in with
- * `teammatesSidebar().without(teammates.slots.sections, key)`; only a kit that requires `teammates` fills it.
+ * `@flow-state-dev/teammates/kit`: `teammates`, its UI slots, filled only by a kit that requires it (`sidebars`: one of its own on the left
+ * rail; `sections`: a section of the default sidebar; `sectionItems`, keyed `<section>/<item>`: an item that may name the sheet it opens;
+ * `sheets`; `replyButtons`: under each reply, beside Copy; `panelTabs`: a tab of the right panel, every teammate's or one `worker`'s;
+ * `workerSettings`: a part of the *Hire* and *Edit teammate* forms; a fill's props are in `src/components/fill-props.ts`), `coder`, and
+ * `teammatesSidebar`, which fills `sections` with the built-in ones. Teammates draws every section's frame. An app withholds a built-in
+ * with `teammatesSidebar().without(teammates.slots.sections, key)`.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +13,7 @@ import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { z } from "zod";
 import { configSchema } from "./server/config-schema.ts";
-export type { TeammatesPanelTabProps, TeammatesSheetProps, TeammatesWorkerSettingsProps } from "./src/components/fill-props.ts";
+export type { TeammatesPanelTabProps, TeammatesReplyButtonProps, TeammatesSheetProps, TeammatesWorkerSettingsProps } from "./src/components/fill-props.ts";
 
 /**
  * Teammates' kit. Its `config` is Teammates' settings, `.flow-state/settings.json` → `teammates`
@@ -30,6 +29,7 @@ export const teammates = defineKit({
     sections: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional() })),
     sectionItems: slot.keyed(uiSlotValueWith({ opens: z.string().min(1).optional() })),
     sheets: slot.keyed(uiSlotValue),
+    replyButtons: slot.keyed(uiSlotValue),
     panelTabs: slot.keyed(uiSlotValueWith({ title: z.string().min(1), order: z.number().optional(), worker: z.string().min(1).optional() })),
     workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
   },

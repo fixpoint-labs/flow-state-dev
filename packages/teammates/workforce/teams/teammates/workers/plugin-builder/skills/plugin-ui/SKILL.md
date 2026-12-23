@@ -25,6 +25,7 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | Slot | Props |
 |---|---|
 | `panelTabs` | `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: the open teammate, its conversation |
+| `replyButtons` | `{ workerId, sessionId, replyId, text, openSheet(key, item?), ReplyButton }`: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }`: the thing it was opened on, when it was |
 | `sidebars`, `sections`, `sectionItems` | none |
 | `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |

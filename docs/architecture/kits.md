@@ -115,6 +115,8 @@ Workforce reads its folder this way: one slot per convention (`workers`, `teams`
 
 A plugin is a folder that fills an app's slots. It is not a kit, and it may carry one. Its code is all in `src/host/plugins/` of `@flow-state-dev/app`, exported from `./host`; `engine` holds no manifest, network or git code.
 
+In this repository, top-level `plugins/` is reserved for first-party FSD app-plugin source. Harness- or third-party-specific tie-ins belong under `integrations/`, including the Claude Code plugin in `integrations/claude-code/flow-state-dev/`. Installed FSD plugins live instead under `.flow-state/plugins/<name>/` in the user or working-root scope.
+
 ```
 release-notes/
   package.json       { name, version, files?, dependencies?: { "<library>": "<range>" }, peerDependencies: { "@flow-state-dev/core": "<npm range>", "<plugin>": "<range | git+https://…#ref | file:../folder>" }, flowState: { required?: [paths], config?: <JSON Schema> } }

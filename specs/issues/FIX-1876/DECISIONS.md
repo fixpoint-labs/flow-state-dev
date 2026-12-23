@@ -3,7 +3,7 @@
 [Spec](SPEC.md) · **Decisions** · [Rules](BUSINESS-RULES.md) · [Plan](PLAN.md) · [Docs](DOCS.md) · [Evolution](EVOLUTION.md)
 
 The vocabulary itself is not decided here. The product owner fixed it in the epic's
-[D3](../../epics/FIX-1870/DECISIONS.md#d3) on 2026-10-11: *ask* is a question to a person,
+[D3](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/DECISIONS.md#d3) on 2026-10-11: *ask* is a question to a person,
 *hand-off* is passing your own work on mid-work, new work is *dispatched*, and a caller *waits*.
 These cards decide how far the rename reaches, what happens to records written under the old
 names, and how the change is cut.
@@ -87,7 +87,7 @@ It comes down to what a reviewer can read: one rename map per PR.
 - **`undispatched` and the `"dispatched"` ending are not opposites.** FIX-1875's mark is a task on a
   conversation's board recorded and not yet started; the ending is a drain-run board's drain finishing
   with every outstanding task in a dispatch run. No page or doc comment pairs them. FIX-1875 owns the
-  mark ([its decisions](../FIX-1875/DECISIONS.md)).
+  mark ([its decisions](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1875/DECISIONS.md)).
 - **The board's `onIdle: "wait"` keeps its name.** It means the board stays alive when idle and
   leaves the exit to `shouldExit`. That is a different sense of *wait* (the board waits for work,
   nobody is parked on a row), and renaming the option is a behavioural API change this issue
@@ -100,7 +100,7 @@ It comes down to what a reviewer can read: one rename map per PR.
   [EVOLUTION.md](EVOLUTION.md), not edited.
 - **The regression checks change by names only.** FIX-1816's check reads a row's `ask` field. P1
   changes that one read to `wait` and lists it in the rename map, which is what
-  [ER-11](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do) allows.
+  [ER-11](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do) allows.
 - **Pending changesets that announce `post-to-mailbox` are amended.** The tool was removed before
   they released, so the next release notes must not announce it. Verdict rows in goal logs that
   mention it are history and are kept.

@@ -56,7 +56,8 @@ slots; `listPluginSlots` lists every slot on this server, another plugin's among
 | `teammates.sidebars` | A sidebar of its own, a button on the left rail: `{ "<key>": { title, order?, entry } }`, `entry` the absolute path of its component under `ui/` |
 | `teammates.sections` | A section of the default sidebar, under the team: `{ "<key>": { title, order?, entry } }` |
 | `teammates.sectionItems` | An item inside a section, keyed `<section>/<item>`: `{ opens?, entry }`, `opens` the sheet it opens |
-| `teammates.sheets` | A sheet an item or a panel tab opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }` |
+| `teammates.sheets` | A sheet an item, a panel tab or a reply's button opens, keyed `<plugin>/<sheet>`: `{ title, entry }`. Opened on one thing, its component gets it as `{ item }` |
+| `teammates.replyButtons` | Buttons under every teammate's reply, beside Copy: `{ "<key>": { title, entry } }`. Its component is drawn once under each finished reply and told which one: draw words that say what is true of that reply, or nothing |
 | `teammates.panelTabs` | A tab of every teammate's right panel, after Tasks, Pull requests and Routines: `{ "<key>": { title, order?, worker?, entry } }`, `worker` a worker's id to show it on that teammate's panel only. Its component gets `{ workerId, sessionId, openSheet(key, item?), SheetItem }`: draw each thing it lists as `<SheetItem sheet item label>`, the card a task gets, which opens that thing's sheet beside the panel |
 | `teammates.workerSettings` | A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting: `{ "<key>": { title, order?, entry } }`. Its component draws its own label, and the form's one Save writes what it stages |
 | `item-renderers.renderers` | A card in the conversation, keyed `data:<plugin>:<card>`: `{ entry }`. A tool writes the card's data with `ctx.emit.data("<plugin>:<card>", value)`; the component draws it where the turn wrote it. Needs `{ kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } }` in `requires` |
@@ -64,9 +65,9 @@ slots; `listPluginSlots` lists every slot on this server, another plugin's among
 | `workforce.hooks.requestStarted` · `workforce.hooks.requestFinished` · `workforce.hooks.taskSettled` | Blocks run on each turn's start, its finish, or a task's end |
 
 Pick `sections` for a list that sits beside the team, `sidebars` for a view that needs the whole
-sidebar, `panelTabs` for something to see beside a conversation, `workerSettings` for a choice made
-when a teammate is hired or edited, `item-renderers.renderers` for a card
-in the conversation itself. A card can only be added for the plugin's own data type: Teammates
+sidebar, `panelTabs` for something to see beside a conversation, `replyButtons` for something to do
+with one reply, `workerSettings` for a choice made when a teammate is hired or edited,
+`item-renderers.renderers` for a card in the conversation itself. A card can only be added for the plugin's own data type: Teammates
 keeps its own lines. An `entry` is found from the kit's own file:
 `join(dirname(fileURLToPath(import.meta.url)), "..", "ui", "<file>.tsx")`. Declare the slot keys
 inline, as above, so the kit imports nothing but the host libraries.

@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 420" role="img" aria-label="D1, what a turn does when the provider errors mid-answer. Chosen: retry once, retryable errors only. Instead of: skip, and fail the turn as today. It comes down to the first row: an overloaded error that a second call clears no longer loses the turn and its earlier steps. The price is the second row: one more model call on that path, and text that vanishes and restarts. The third row is a tie: a non-retryable error or a dropped connection fails the turn either way. Locks in: every generator retries once, with no option. Flips if: mid-answer errors from our providers are mostly not transient."
+<svg viewBox="0 0 940 420" role="img" aria-label="D1, what a turn does when the provider errors mid-answer. Chosen: retry once, retryable errors only. Instead of: skip, and fail the turn. It comes down to the first row: an overloaded error that a second call clears no longer loses the turn and its earlier steps. The price is the second row: one more model call on that path, and text that vanishes and restarts. The third row is a tie: a non-retryable error or a dropped connection fails the turn either way. Locks in: every generator retries once, with no option. Flips if: mid-answer errors from our providers are mostly not transient."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -45,7 +45,7 @@
     <text class="t-h c-code" x="228" y="112">Retry once · retryable only</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Skip · fail the turn as today</text>
+    <text class="t-h c-lost" x="592" y="112">Skip · fail the turn</text>
   </g>
 
   <g id="row-decides">

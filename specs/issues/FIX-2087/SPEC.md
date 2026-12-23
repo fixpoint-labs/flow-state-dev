@@ -113,7 +113,7 @@ a page that doesn't hold when followed is a finding against it.
 | The children's goal checks and named controls | **Builds on.** Composed; `no-sweeper-payment` and `no-cascade` reused, not copied |
 | `goals/vocabulary/one-word-per-thing/sweep.mjs`, a CI sweep with `--control` (FIX-1876) | **Builds on.** The task-surface sweep takes its shape and its place |
 | The goal-local Lab of `goals/workers/files-and-splits-down-the-chain/` | **Builds on.** Leg a's Lab follows it, with the concept's cast |
-| [FIX-1887](../FIX-1887/SPEC.md), the last epic's closure | **Kept.** The same shape: a runner over composed checks and a sweep with a control |
+| [FIX-1887](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1887/SPEC.md), the last epic's closure | **Kept.** The same shape: a runner over composed checks and a sweep with a control |
 | Anything else that grades the assembled set | **None.** Searched `goals/` for `closure`, `onTaskSettled`, `routes-each`, `one-task` |
 
 | The debt | |

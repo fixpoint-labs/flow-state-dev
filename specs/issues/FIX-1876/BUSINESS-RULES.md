@@ -42,7 +42,7 @@ spelling, so a record written before the upgrade is simply the same record.
 | WR-16 | An app imports a renamed export (`parkOnAsk`, `isAskGate`, `AskEndedError`, `createHandOff` and the rest of [the map](PLAN.md#pinned-names)) | It fails to compile, naming the missing export. No alias is kept | Typecheck · the changeset names each pair |
 | WR-17 | An app matches a board's ending against `"handed-off"` | Its match no longer fires on new runs. The changeset says so in its first line, with the new value | The changeset, read in review |
 | WR-18 | A person follows an old link to `task-board#assignees-that-hand-off` | It lands on the renamed section | The docs build's broken-anchor check |
-| WR-19 | One of the epic's regression checks reads a renamed mark (FIX-1816's reads a row's `ask`) | Only that read changes, to the new name, and the change is in the rename map the closure checks | The closure's rename-map script ([ER-11](../../epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)) |
+| WR-19 | One of the epic's regression checks reads a renamed mark (FIX-1816's reads a row's `ask`) | Only that read changes, to the new name, and the change is in the rename map the closure checks | The closure's rename-map script ([ER-11](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-no-child-may-do)) |
 
 ## The sweep
 
@@ -70,5 +70,5 @@ spelling, so a record written before the upgrade is simply the same record.
 - The sweep passes on the commit where all three PRs have merged, and its control fails, both in CI.
 - Leg 2 passes, and fails with the legacy readers removed.
 - The glossary and the task board pages carry the rows and sections in [DOCS.md](DOCS.md).
-- [ER-7](../../epics/FIX-1870/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt) and
-  [ER-17](../../epics/FIX-1870/BUSINESS-RULES.md#the-closure) hold for the closure's docs walk.
+- [ER-7](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#what-a-team-gets-and-what-it-doesnt) and
+  [ER-17](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/BUSINESS-RULES.md#the-closure) hold for the closure's docs walk.
