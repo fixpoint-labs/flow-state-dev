@@ -32,6 +32,7 @@ import {
 } from "./derive-session-id";
 import type { FileContent } from "@flow-state-dev/core/items";
 import {
+  DISABLED_TOOLS_STATE_KEY,
   FILING_SESSION_STATE_KEY,
   ROSTER_FLOW,
   SET_SESSION_FIELDS_ACTION,
@@ -193,9 +194,15 @@ export interface WorkforceClient {
    * writes the app's session fields (the installation's `sessionFields`) once,
    * through the worker flow's `setSessionFields`, before this resolves; a
    * refused field rejects, naming it, and the session stays without it.
+   * With `disabledTools`, the model goes without the named tools in this
+   * session, for as long as it lives; the worker's other sessions keep them,
+   * and so do the app's own actions. The `agent` and `coordinator` flows
+   * follow it. An app's own worker flow ignores it unless it hands the
+   * session's `disabledTools` state to its generator. A name that matches no
+   * tool turns nothing off, and each turn logs a warning.
    * Throws when the worker isn't on the user's roster.
    */
-  startSession(worker: string, options?: { fields?: Record<string, unknown> }): Promise<SessionSummary>;
+  startSession(worker: string, options?: { fields?: Record<string, unknown>; disabledTools?: readonly string[] }): Promise<SessionSummary>;
   /**
    * Write the user's session fields on their own conversation `sessionId`,
    * with no line sent, through its flow's `setSessionFields`: a turn field
@@ -567,7 +574,9 @@ export function createWorkforceClient(fsd: WorkforceClientSource): WorkforceClie
     },
     startSession: async (worker, startOptions) => {
       const flow = flowOf(await readRoster(), worker);
-      const created = await fsd.flow(flow).createSession({ state: { [WORKER_ID_STATE_KEY]: worker } });
+      const created = await fsd.flow(flow).createSession({
+        state: { [WORKER_ID_STATE_KEY]: worker, ...(startOptions?.disabledTools === undefined ? {} : { [DISABLED_TOOLS_STATE_KEY]: startOptions.disabledTools }) }
+      });
       const fields = startOptions?.fields;
       if (fields !== undefined && Object.keys(fields).length > 0) await runIn(flow, created.id, SET_SESSION_FIELDS_ACTION, { worker, fields });
       return created;
