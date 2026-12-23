@@ -35,7 +35,7 @@ function renderOnBoard(board: Record<string, CodingBoardTask[]>, data: Omit<Stub
 
 /** A coding task on `harness`'s worker, filed from Lead's conversation. */
 const coding = (id: string, harness: "cursor" | "codex" | "claude-code", fields: Partial<CodingBoardTask> = {}) =>
-  codingTask({ id, assignee: "teammates.coder", title: "Fix the typo in the README's first line", harness, status: "running", ...fields });
+  codingTask({ id, assignee: "teammates.cursor", title: "Fix the typo in the README's first line", harness, status: "running", ...fields });
 
 /** A coding run's items in its session, in `harness`'s own shapes: it reads the file, says where the typo is, edits it, and runs the docs check. */
 const runItems = (harness: "cursor" | "codex" | "claude-code", requestId: string) => {
@@ -143,6 +143,8 @@ describe("the teammates screen", () => {
     await waitFor(() => expect(within(sidebarEntries()).getAllByRole("listitem")).toHaveLength(3));
     // Coding is a background task, not a teammate: the worker coding tasks run on is not listed.
     for (const coder of ["Claude Code", "Codex", "Cursor"]) expect(workers().querySelector(`[data-worker="${coder}"]`), coder).toBeNull();
+    // Nor is a worker whose own file says it isn't for talking to, on whatever flow it runs.
+    expect(workers().querySelector('[data-worker="Plugin Builder"]')).toBeNull();
     expect(workerRow("Lead").getAttribute("aria-current")).toBe("true");
     expect(within(conversation()).getByRole("heading", { name: "Lead" })).toBeTruthy();
     // Grok Bot's sidebar has no session list and no new chat.

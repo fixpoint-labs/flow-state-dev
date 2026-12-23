@@ -160,6 +160,8 @@ The Postgres shape sidesteps a write-amplification pathology that affected long-
 
 `content.delta` events are non-replayable. The events log only carries the durable boundaries — `item.added`, `content.added`, `content.done`, `item.done`. The running text accumulates into the in-flight `MessageItem.content[i].text` (and `ReasoningItem.summary[i].text`) on each delta and the items snapshot is checkpointed via `persistItems` at the store's natural cadence.
 
+A `content.added` on a part that already holds text replaces that part (FIX-3375). A model step that fails mid-answer and starts again sends one with the text the step started from, so every reader (client store, engine snapshot, `fsdev run`, text-to-speech) drops the half answer instead of appending to it.
+
 This means streaming text fits the same "transient × keyed" cell that other live-only updates occupy: the wire and live observers see every delta; the durable surface is the latest accumulated snapshot keyed by item id. Mid-stream reconnects via `Last-Event-ID` snap forward to the latest snapshot rather than replaying token-by-token; the eventual `item.done` payload supersedes with the authoritative final text. The trade-off is intentional — token-by-token disk persistence under concurrent worker streams serializes every delta behind a single per-request write queue and the request appears to lock up.
 
 Streaming TTS audio (FIX-523, `content.audio.delta`) follows the same rule for the same reasons — see [streaming.md](./streaming.md) for the full exclusion list. The durable representation is the eventual `OutputAudioContent` snapshot; chunks are live transport only.

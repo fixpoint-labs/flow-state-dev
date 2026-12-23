@@ -3,7 +3,7 @@
  * What each component is drawn with is in `src/components/fill-props.ts`. Teammates draws the frame
  * around every one: a page's title, a section's header and fold, a sheet.
  *
- * Pages, sidebars, sections, content tabs and panel tabs go lowest `order` first, the unordered ones last in
+ * Pages, sidebars, sections, content tabs, panel tabs and worker settings go lowest `order` first, the unordered ones last in
  * install order. The left rail's tabs, for pages and sidebars, stand in one order after the team's.
  */
 import { slot } from "@flow-state-dev/core";
@@ -43,4 +43,6 @@ export const slots = {
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, worker: z.string().min(1).optional() })),
+  /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
+  workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
 };
