@@ -1,4 +1,4 @@
-/** The scripted model both Night Shift tests use: it answers by what it is given, since a night's jobs run side by side. */
+/** The scripted model of the Night Shift screen tests: it answers by what it is given, since a night's jobs run side by side. */
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { callTool, say } from "./example-plugin-host";
 
@@ -11,22 +11,20 @@ export const JOBS = {
 } as const;
 export const QUESTION = "Do older customers keep the old price?";
 
-export interface NightCall {
+interface NightCall {
   readonly tools: readonly string[];
   readonly said: string;
   /** The last message alone. */
   readonly last: string;
 }
 
-/** `owl: false` never signs anything off. */
-export function nightModel(options: { owl?: boolean } = {}): { resolver: ModelResolver; calls: NightCall[]; stopped: string[] } {
-  const calls: NightCall[] = [];
+export function nightModel(): { resolver: ModelResolver; stopped: string[] } {
   /** The jobs whose run was stopped while it worked. */
   const stopped: string[] = [];
   const reply = ({ tools, said, last }: NightCall, signal?: AbortSignal): GeneratorModelResult | Promise<GeneratorModelResult> => {
     if (tools.includes("signOffNightJob")) {
       // An ending reaches Owl as the answer to a read of the task, last in its conversation.
-      const task = options.owl === false || !last.includes('"goal"') ? undefined : last.match(/"id":"(task_[\w-]+)"/)?.[1];
+      const task = !last.includes('"goal"') ? undefined : last.match(/"id":"(task_[\w-]+)"/)?.[1];
       if (task === undefined) return say("All right.");
       const sign = (as: string, line: string) => callTool("signOffNightJob", { task, as, line });
       if (last.includes("model exploded")) return sign("blocked", "The file can't be read.");
@@ -50,10 +48,8 @@ export function nightModel(options: { owl?: boolean } = {}): { resolver: ModelRe
     const tools = (request.tools ?? []).map((tool) => tool.name);
     if (tools.length === 0) return say('{"items":[]}');
     const texts = request.messages.map((message: { content?: unknown }) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content)));
-    const call = { tools, said: texts.join("\n"), last: texts.at(-1)! };
-    calls.push(call);
-    return reply(call, (request as { signal?: AbortSignal }).signal);
+    return reply({ tools, said: texts.join("\n"), last: texts.at(-1)! }, (request as { signal?: AbortSignal }).signal);
   };
   const model: GeneratorModel = { modelId: "scripted/night-shift", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), calls, stopped };
+  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), stopped };
 }

@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, caughtUp, CHECK_MS, type Edit, goOn, HAND_OVER_MS, type Heard, inOrder, type Job, labelOf, LONGEST, type Live, MOST_JOBS, type Night, NO_NIGHT, see, skyOf, tally, wordsOf } from "../../../plugins/night-shift/ui/rules";
-import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
-import { nightModel } from "./example-night-shift-model";
+import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "night-shift";
 const OWL = "teammates.night-shift-owl";
@@ -145,7 +144,7 @@ describe("night-shift plugin", () => {
   }, 30_000);
 
   it("gives Owl's tools to nobody else, and Owl only the teammates it names", async () => {
-    const { resolver, calls } = nightModel();
+    const { resolver, calls } = scriptedModel([]);
     const app = await openPlugin(SLUG, { model: resolver });
     const workforce = createWorkforceClient(app.client());
     for (const worker of [OWL, "teammates.writer", "teammates.chief-of-staff"]) {
