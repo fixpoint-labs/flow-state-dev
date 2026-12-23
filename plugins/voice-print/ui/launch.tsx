@@ -1,6 +1,6 @@
 /** The sidebar row that opens Voice Print (`teammates.sectionItems`). */
 import { Launch } from "./shared/parts";
-import { type Shown, useShown } from "./api";
+import { type Shown, useActs, useArrivals, useShown } from "./api";
 
 function line({ drafts, voice }: Shown): string {
   const ready = drafts.filter((draft) => draft.state === "ready").length;
@@ -11,6 +11,9 @@ function line({ drafts, voice }: Shown): string {
 }
 
 export default function LaunchEntry() {
-  const { value } = useShown();
+  const { value, refresh } = useShown();
+  const { act } = useActs(refresh);
+  // The sheet may be closed when a draft is ready.
+  useArrivals(value?.drafts, act);
   return <Launch name="Voice Print" line={value === undefined ? "" : line(value)} />;
 }

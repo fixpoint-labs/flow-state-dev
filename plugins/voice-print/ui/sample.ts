@@ -4,7 +4,7 @@ import type { Draft, Rule } from "./rules";
 
 const TEXTS: readonly (readonly [title: string, original: string, final: string])[] = [
   [
-    "The launch moves to Thursday",
+    "Launch moves to Thursday",
     "Hi everyone! We have decided to move the launch to Thursday. The team found two really bad bugs in checkout, and the team is working super hard on both. About forty customers will notice! Checkout will be down for one hour on Wednesday night, and it is very important that nobody deploys! Refunds are really going out today. Please do not hesitate to reach out with any questions. Best regards, Writer",
     "The launch moves to Thursday. We found 2 bad bugs in checkout, and we are working on both. 40 customers will notice. Checkout will be down for 1 hour on Wednesday night, and nobody deploys. Refunds are going out today. Reply with any questions.",
   ],
@@ -19,7 +19,7 @@ const TEXTS: readonly (readonly [title: string, original: string, final: string]
     "Export works again as of this morning. We found a slow query behind it and replaced it. Files that took 5 minutes now take 10 seconds. If yours still fails, send us its name.",
   ],
   [
-    "Tuesday’s call moves to Wednesday",
+    "Call moves to Wednesday",
     "Tuesday’s call moves to Wednesday at 3. We want the pricing numbers first, and they land on Tuesday night. The agenda stays as it is. Everyone should bring 1 question. We hope that this is okay. Looking forward to it.",
     "Tuesday’s call moves to Wednesday at 3. We want the pricing numbers first, and they land on Tuesday night. The agenda stays as it is. Bring 1 question.",
   ],

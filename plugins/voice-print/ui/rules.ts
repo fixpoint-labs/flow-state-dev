@@ -25,7 +25,7 @@ export interface Rule {
 /** The voice: what teammates are told. */
 export interface Voice {
   readonly rules: readonly Rule[];
-  /** Rules the user deleted, so they aren't learned again. */
+  /** Rules the user deleted, in every wording they had, so they aren't learned again. */
   readonly dropped: readonly string[];
   /** The teammates who write by the rules. */
   readonly writers: readonly string[];
@@ -83,8 +83,6 @@ export const clip = (text: string, most: number): string => {
   const line = oneLine(text);
   return line.length <= most ? line : `${line.slice(0, line.lastIndexOf(" ", most - 1) > most / 2 ? line.lastIndexOf(" ", most - 1) : most - 1)}…`;
 };
-/** An edit's words as a rule quotes them. A break between lines, which has none, is "¶". */
-const quoted = (text: string): string => (text !== "" && text.trim() === "" ? "¶" : clip(text, LONGEST.quote));
 /** A draft's name in the list. */
 export const titleOf = (text: string): string => clip(text.trim().split("\n")[0]!.replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
 /** A draft's name from what was asked: "An email to customers: the launch moves" is about the launch. */
@@ -94,7 +92,7 @@ export const plainText = (markdown: string): string =>
   markdown
     .replace(/\r\n?/g, "\n")
     .replace(/^#{1,6}[ \t]+/gm, "")
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    .replace(/(^|[^\w*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*])/gm, "$1$2")
     .replace(/`([^`\n]+)`/g, "$1")
     .replace(/[ \t]+$/gm, "")
     .trim();
@@ -193,7 +191,7 @@ export function learned(now: Voice, draft: Pick<Draft, "id" | "title">, edits: r
   for (const one of found) {
     const numbers = [...new Set(one.edits)].filter((n) => Number.isInteger(n) && n >= 1 && n <= edits.length).sort((a, b) => a - b);
     if (numbers.length === 0) continue;
-    const proofs = numbers.map((n): Proof => ({ draft: draft.id, title: draft.title, edit: n - 1, before: quoted(edits[n - 1]!.before), after: quoted(edits[n - 1]!.after) }));
+    const proofs = numbers.map((n): Proof => ({ draft: draft.id, title: draft.title, edit: n - 1, before: clip(edits[n - 1]!.before, LONGEST.quote), after: clip(edits[n - 1]!.after, LONGEST.quote) }));
     const text = oneLine(one.rule);
     const held = rules.find((rule) => rule.id === one.again) ?? rules.find((rule) => plain(rule.text) === plain(text) || (rule.learned !== null && plain(rule.learned) === plain(text)));
     if (held !== undefined) {
@@ -214,6 +212,7 @@ const ruleOf = (now: Voice, id: string): Rule => {
   if (rule === undefined) throw new Refused("That rule was already deleted.");
   return rule;
 };
+const wordings = (rule: Rule) => (rule.learned === null ? [rule.text] : [rule.learned, rule.text]);
 export function reworded(now: Voice, id: string, words: string): Voice {
   const rule = ruleOf(now, id);
   const text = oneLine(words);
@@ -224,14 +223,13 @@ export function reworded(now: Voice, id: string, words: string): Voice {
 }
 export function dropped(now: Voice, id: string): Voice {
   const rule = ruleOf(now, id);
-  return { ...now, rules: now.rules.filter((one) => one !== rule), dropped: [...now.dropped, rule.learned ?? rule.text].slice(-MOST.dropped), version: now.version + 1 };
+  return { ...now, rules: now.rules.filter((one) => one !== rule), dropped: [...now.dropped, ...wordings(rule)].slice(-MOST.dropped), version: now.version + 1 };
 }
 /** Undo a deletion: the rule back where it was. */
 export function putBack(now: Voice, rule: Rule, at: number): Voice {
   if (now.rules.some((one) => one.id === rule.id)) return now;
   if (now.rules.length >= MOST.rules) throw new Refused(`Voice Print holds ${MOST.rules} rules. Delete one first.`);
-  const words = rule.learned ?? rule.text;
-  return { ...now, rules: [...now.rules.slice(0, at), rule, ...now.rules.slice(at)], dropped: now.dropped.filter((one) => one !== words), version: now.version + 1 };
+  return { ...now, rules: [...now.rules.slice(0, at), rule, ...now.rules.slice(at)], dropped: now.dropped.filter((one) => !wordings(rule).includes(one)), version: now.version + 1 };
 }
 export const allowed = (now: Voice, worker: string, on: boolean): Voice => ({ ...now, writers: [...now.writers.filter((one) => one !== worker), ...(on ? [worker] : [])], version: now.version + 1 });
 
@@ -251,7 +249,7 @@ export function inWords(voice: Voice, worker: string): string {
 
 /** The edits as the reader sees them, numbered from 1. */
 export function editsInWords(edits: readonly Edit[]): string {
-  const quote = (text: string) => (text === "" ? "(nothing)" : JSON.stringify(clip(text.replaceAll("\n", " ¶ "), 400)));
+  const quote = (text: string) => (text.trim() === "" ? "(nothing)" : JSON.stringify(clip(text, 400)));
   return edits.slice(0, MOST.edits).map((edit, at) => `${at + 1}. ${quote(edit.before)} became ${quote(edit.after)}`).join("\n");
 }
 

@@ -49,8 +49,9 @@ const actions = [
   onVoice("putBack", z.object({ rule: ruleSchema, at: z.number().int().min(0) }), (now, input) => putBack(now, input.rule, input.at)),
   onVoice("allow", z.object({ worker: z.string().min(1).max(200), on: z.boolean() }), (now, input) => allowed(now, input.worker, input.on)),
   action("forget", z.object({}), async (_input, ctx) => {
-    await changeVoice(ctx, (now) => ({ ...NO_VOICE, writers: now.writers, version: now.version + 1 }));
+    // The drafts first: edits being read now find theirs gone and teach nothing.
     await changeDrafts(ctx, (now) => ({ ...NO_DRAFTS, version: now.version + 1 }));
+    await changeVoice(ctx, (now) => ({ ...NO_VOICE, writers: now.writers, version: now.version + 1 }));
   }),
 ];
 

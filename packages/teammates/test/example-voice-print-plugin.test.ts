@@ -30,6 +30,24 @@ describe("counting edits", () => {
     expect(pairs("One is here. Two is here. Three.", "One is here. Three.")).toEqual([["Two is here.", ""]]);
   });
 
+  it("counts a paragraph, a list item or a sign-off as the lines it has, and a line break alone as nothing", () => {
+    expect(pairs("Hi.", "Hi.\n\nCall me.")).toHaveLength(1);
+    expect(pairs("Hi.\n\nCall me.", "Hi.")).toHaveLength(1);
+    expect(pairs("- one\n- two", "- one\n- three\n- two")).toEqual([["", "- three\n"]]);
+    expect(pairs("1. one\n2. two", "1. one\n2. two\n3. three")).toHaveLength(1);
+    expect(pairs("One.\n\nTwo.", "One. Two.")).toEqual([]);
+  });
+
+  it("shows a changed mark with its word", () => {
+    expect(pairs("We ship Thursday! Come.", "We ship Thursday. Come.")).toEqual([["Thursday!", "Thursday."]]);
+  });
+
+  it("counts writing without spaces, and keeps letters and emoji whole", () => {
+    expect(pairs("我们星期五发布。它很大。它很好。", "天气热。走吧。再见。").length).toBeGreaterThanOrEqual(3);
+    expect(pairs("नमस्ते दुनिया", "नमस्कार दुनिया")).toEqual([["नमस्ते", "नमस्कार"]]);
+    expect(pairs("yes 👍🏽 ok", "yes 👋🏽 ok")).toHaveLength(1);
+  });
+
   it("puts the draft back together from its parts, and places each edit in order", () => {
     for (const { original, final } of SAMPLE.drafts) {
       const { edits, parts } = compare(original, final);
@@ -66,6 +84,7 @@ describe("drafts", () => {
   it("takes a reply once, whichever way it came, without its markdown", () => {
     const text = "## News\n\n**We ship** on `main` today.";
     expect(plainText(text)).toBe("News\n\nWe ship on main today.");
+    expect(plainText("Edit __init__.py, 2**3 or 4**5")).toBe("Edit __init__.py, 2**3 or 4**5");
     const first = taken(NO_DRAFTS, { id: "reply-1", text, by: "Writer" });
     expect(taken(first.drafts, { id: "reply-1", text, by: "Writer" }).drafts).toBe(first.drafts);
     expect(taken(start("d", text), { id: "reply-2", text, by: "Writer" }).id).toBe("d");
@@ -114,6 +133,9 @@ describe("rules", () => {
     const rule = now.rules[0]!;
     const less = dropped(now, rule.id);
     expect(learn([{ rule: "No greeting", edits: [1], again: null }], less).rules).toEqual([]);
+    // Nor in the user's own words for it.
+    const mine = dropped(reworded(now, rule.id, "Start with the news."), rule.id);
+    expect(learn([{ rule: "Start with the news.", edits: [1], again: rule.id }, { rule: "No greeting.", edits: [1], again: null }], mine).rules).toEqual([]);
     const back = putBack(less, rule, 0);
     expect(back.rules).toEqual([rule]);
     expect(back.dropped).toEqual([]);
@@ -129,7 +151,7 @@ describe("rules", () => {
 });
 
 /** A model that answers `teammates` in order, and each reading of edits with `readings`, in order. "fail" throws. */
-function model(teammates: string[], readings: (Found[] | "fail")[]) {
+function model(teammates: string[], readings: (Found[] | "fail")[], before: () => Promise<unknown> = async () => undefined) {
   const talk = scriptedModel(teammates.map(say));
   const read: string[] = [];
   const base = (talk.resolver as unknown as () => GeneratorModel)();
@@ -137,6 +159,7 @@ function model(teammates: string[], readings: (Found[] | "fail")[]) {
     const prompt = options.messages.map((one: { content?: unknown }) => (typeof one.content === "string" ? one.content : JSON.stringify(one.content))).join("\n");
     if (!prompt.includes("Their edits to this draft:")) return base.generateStep!(options);
     read.push(prompt);
+    await before();
     const answer = readings[read.length - 1];
     if (answer === undefined || answer === "fail") throw new Error("The model is down");
     return say(JSON.stringify({ rules: answer }));
@@ -225,6 +248,17 @@ describe("voice-print plugin", () => {
     (fails as unknown[]).push(...Array.from({ length: 12 }, () => [{ rule: "No greeting.", edits: [1], again: null }]));
     expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: true });
     expect((await shown(app)).voice.rules).toHaveLength(1);
+  });
+
+  it.each(["forget", "remove"])("learns nothing from a draft that is gone by the time its edits are read (%s)", async (action) => {
+    let app: OpenedPlugin | undefined;
+    const { resolver, read } = model([], [[{ rule: "No greeting.", edits: [1], again: null }]], () => act(app!, action, { id: "a" }));
+    app = await openPlugin(SLUG, { model: resolver });
+    await act(app, "take", { id: "a", text: "Hi all! It is here.", by: "Writer" });
+    await act(app, "finish", { id: "a", final: "It is here." });
+    expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: false });
+    expect(read).toHaveLength(1);
+    expect((await shown(app)).voice.rules).toEqual([]);
   });
 
   it("refuses in words, and forgets everything when asked", async () => {

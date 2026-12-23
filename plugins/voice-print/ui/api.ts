@@ -101,6 +101,7 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
   const client = usePageClient();
   const waiting = useRef(new Set<string>());
   const gone = useRef(false);
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     gone.current = false;
     return () => {
@@ -121,12 +122,19 @@ export function useArrivals(drafts: readonly Line[] | undefined, act: Act) {
             const text = typeof done.output === "string" ? done.output.trim() : "";
             return act("arrived", done.status === "completed" && text !== "" ? { id, text } : { id, problem: `The draft didn't come. ${done.error?.message ?? "The conversation says why."}`.slice(0, 400) });
           },
-          // Teammates isn't answering: the next read of the list tries again.
-          () => undefined,
+          (error: { status?: number }) => {
+            if (gone.current) return;
+            if (error.status === 404) return act("arrived", { id, problem: "The draft was lost. Ask for it again." });
+            // Teammates isn't answering. Look again in a moment.
+            return new Promise((done) => setTimeout(done, 3_000));
+          },
         )
-        .finally(() => waiting.current.delete(id));
+        .finally(() => {
+          waiting.current.delete(id);
+          if (!gone.current) setTries((now) => now + 1);
+        });
     }
-  }, [client, drafts, act]);
+  }, [client, drafts, act, tries]);
 }
 
 /** Everything the reply button needs: whether this reply is a draft here already, and taking it. */

@@ -18,6 +18,7 @@
   line-height: 1.25;
   letter-spacing: -0.01em;
   text-wrap: balance;
+  outline: none;
   animation: vp-appear var(--settle) both;
 }
 .vp-hint {
@@ -68,11 +69,11 @@
 }
 .vp-line {
   display: grid;
-  grid-template-columns: 168px 1fr 76px;
+  grid-template-columns: 200px 1fr 80px;
   align-items: center;
   gap: var(--s3);
   width: 100%;
-  min-height: 48px;
+  min-height: 44px;
   padding: 0 var(--s2);
   border: 0;
   background: transparent;
@@ -87,7 +88,7 @@
 }
 .vp-line-title {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink2);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -97,15 +98,14 @@ li[data-open] .vp-line-title {
   color: var(--ink);
 }
 .vp-line-count {
-  font-size: 13px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
-  color: var(--ink3);
   text-align: right;
   white-space: nowrap;
 }
 li[data-flat] .vp-line-count {
   font-weight: 600;
-  color: var(--ink);
+  color: var(--vp-voice);
 }
 .vp-wave {
   display: block;
@@ -116,7 +116,7 @@ li[data-flat] .vp-line-count {
 .vp-wave path {
   fill: none;
   stroke: var(--vp-voice);
-  stroke-width: 1.75;
+  stroke-width: 2;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
   transition: d var(--move) var(--ease);
@@ -155,6 +155,19 @@ li[data-flat] .vp-line-count {
   padding: var(--s4) 0 0;
 }
 
+.vp-finish {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.vp-finish > p {
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--vp-voice);
+  animation: vp-land var(--settle) var(--ease) both;
+}
+
 /* A marked-up draft */
 .vp-marked {
   padding: var(--s3) var(--s4);
@@ -187,8 +200,8 @@ li[data-flat] .vp-line-count {
   flex-direction: column;
   gap: var(--s2);
 }
-.vp-taught h3 {
-  font-size: 13px;
+.vp-taught .vp-hint {
+  margin-top: calc(-1 * var(--s2));
 }
 .vp-taught > div {
   display: flex;
@@ -202,7 +215,8 @@ li[data-flat] .vp-line-count {
   background: var(--card);
   color: var(--ink);
   font: inherit;
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
 }
@@ -229,8 +243,7 @@ li[data-flat] .vp-line-count {
 }
 
 /* Rules */
-.vp-rules,
-.vp-writers {
+.vp-rules {
   display: flex;
   flex-direction: column;
   gap: var(--s3);
@@ -308,15 +321,12 @@ li[data-flat] .vp-line-count {
   flex: 1;
 }
 
-/* Who writes like you */
-.vp-writers > p {
-  margin-top: calc(-1 * var(--s2));
-  font-size: 13px;
-  color: var(--ink3);
-}
+/* Who follows them */
+.vp-writers,
 .vp-writers > div {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--s2);
 }
 .vp-switch {
@@ -373,8 +383,8 @@ li[data-flat] .vp-line-count {
   gap: var(--s3);
 }
 .vp-sample > p {
-  font-size: 13px;
-  color: var(--ink3);
+  font-size: 14px;
+  color: var(--ink2);
 }
 .vp-sample strong {
   color: var(--ink);
@@ -384,7 +394,11 @@ li[data-flat] .vp-line-count {
   .vp-line {
     grid-template-columns: 1fr auto;
     gap: 0 var(--s3);
-    padding: var(--s2) 0 var(--s1);
+    min-height: 0;
+    padding: 6px 0 2px;
+  }
+  .vp-line > .vp-wave {
+    height: 28px;
   }
   .vp-line > .vp-wave,
   .vp-line > .vp-line-wait {
@@ -392,7 +406,7 @@ li[data-flat] .vp-line-count {
     grid-row: 2;
   }
   .vp-line > .vp-line-wait {
-    margin: 19px 0;
+    margin: 13px 0;
   }
   .vp-detail {
     padding-inline: 0;
@@ -400,22 +414,31 @@ li[data-flat] .vp-line-count {
   .vp-marked {
     padding: var(--s3);
   }
-  .vp-rule-head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
+  /* The rule, its edits, then what can be done with it. */
+  .vp-rule:not(:has(form)) .vp-rule-head {
+    display: contents;
   }
-  .vp-rule-head > span {
+  .vp-rule:not(:has(form)) .vp-rule-head > span {
+    order: 1;
     margin-left: calc(-1 * var(--s3));
   }
-  .vp-rule-head > .vp-field {
-    margin-bottom: var(--s2);
+  form.vp-rule-head {
+    flex-wrap: wrap;
+  }
+  form.vp-rule-head > .vp-field {
+    flex-basis: 100%;
   }
 }
 @media (pointer: coarse) {
   .vp-switch,
   .vp-taught button {
     min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vp-root * {
+    animation-delay: 0s !important;
   }
 }
 

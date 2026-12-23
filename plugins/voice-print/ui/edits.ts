@@ -3,7 +3,7 @@
  *
  * One edit is one changed passage. Two changes with a single unchanged word between them are one
  * edit, and a passage never spans sentences: each sentence reworded, added or taken out is an edit
- * of its own, so rewriting a whole draft isn't "1 edit". Spaces alone never count. Pure, and shared: the screen counts while you type, and the
+ * of its own, so rewriting a whole draft isn't "1 edit". Spaces and line breaks alone never count. Pure, and shared: the screen counts while you type, and the
  * server counts the same way when it stores a draft.
  */
 export interface Edit {
@@ -28,10 +28,22 @@ interface Token {
   /** The spaces before it. */
   readonly gap: string;
 }
-const TOKEN = /(\n[ \t]*(?:\n\s*)?)|([\p{L}\p{N}]+(?:['’\-.,:/@_][\p{L}\p{N}]+)*)|([^\s\p{L}\p{N}])/gu;
+/** Scripts written without spaces between words: each character is a token. */
+const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}";
+const LETTER = `(?:(?![${UNSPACED}])[\\p{L}\\p{N}]\\p{M}*)`;
+const TOKEN = new RegExp(
+  [
+    "(\\n[ \\t]*(?:\\n\\s*)?)",
+    `[${UNSPACED}]\\p{M}*`,
+    `${LETTER}+(?:['’\\-.,:/@_]${LETTER}+)*`,
+    "\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*(?:\\u200D\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]*)*",
+    "[^\\s]",
+  ].join("|"),
+  "gu",
+);
 const isWord = (token: Token) => /[\p{L}\p{N}]/u.test(token.text);
 const isBreak = (token: Token) => token.text.startsWith("\n");
-const ends = (token: Token) => isBreak(token) || /^[.!?…]$/.test(token.text);
+const ends = (token: Token) => isBreak(token) || /^[.!?…。！？।]$/.test(token.text);
 
 function tokens(text: string): Token[] {
   const out: Token[] = [];
@@ -95,6 +107,17 @@ function hunks(a: readonly Token[], b: readonly Token[]): Hunk[] {
     i = x + 1;
     j = y + 1;
   }
+  // A changed mark is shown with its word: "Thursday!" became "Thursday."
+  for (const [at, hunk] of out.entries()) {
+    const [x, y] = [hunk.a[0], hunk.b[0]];
+    const first = (list: readonly Token[], span: [number, number]) => list.slice(...(pieces(list, span)[0] ?? [0, 0]));
+    const bare = [...first(a, hunk.a), ...first(b, hunk.b)];
+    const free = x > (out[at - 1]?.a[1] ?? 0) && y > (out[at - 1]?.b[1] ?? 0);
+    if (free && bare.some((token) => !isBreak(token)) && !bare.some(isWord) && x < hunk.a[1] && y < hunk.b[1] && isWord(a[x - 1]!)) {
+      hunk.a = [x - 1, hunk.a[1]];
+      hunk.b = [y - 1, hunk.b[1]];
+    }
+  }
   // "One. Two." without "Two." can read as ". Two" taken out. Move it along to start with a sentence.
   for (const [at, hunk] of out.entries()) {
     const only = hunk.a[0] === hunk.a[1] ? { list: b, span: hunk.b } : hunk.b[0] === hunk.b[1] ? { list: a, span: hunk.a } : undefined;
@@ -104,7 +127,12 @@ function hunks(a: readonly Token[], b: readonly Token[]): Hunk[] {
     const starts = (by: number) => span[0] + by === 0 || ends(list[span[0] + by - 1]!);
     let by = 0;
     while (!starts(by) && by < room && list[span[0] + by]!.text === list[span[1] + by]?.text) by += 1;
-    if (by > 0 && starts(by)) {
+    if (!starts(by)) {
+      const back = Math.min(hunk.a[0] - (out[at - 1]?.a[1] ?? 0), hunk.b[0] - (out[at - 1]?.b[1] ?? 0));
+      by = 0;
+      while (!starts(by) && -by < back && list[span[0] + by - 1]!.text === list[span[1] + by - 1]?.text) by -= 1;
+    }
+    if (by !== 0 && starts(by)) {
       hunk.a = [hunk.a[0] + by, hunk.a[1] + by];
       hunk.b = [hunk.b[0] + by, hunk.b[1] + by];
     }
@@ -112,10 +140,18 @@ function hunks(a: readonly Token[], b: readonly Token[]): Hunk[] {
   return out;
 }
 
-/** `span` of `list`, cut into sentences. */
+/** `span` of `list`, cut into sentences. A break or a list number goes with the sentence after it. */
 function pieces(list: readonly Token[], [from, to]: [number, number]): [number, number][] {
   const out: number[] = [];
-  for (let at = from; at < to; at += 1) if (ends(list[at]!) && (at + 1 === to || !ends(list[at + 1]!))) out.push(at + 1);
+  let words = 0;
+  for (let at = from; at < to; at += 1) {
+    if (isWord(list[at]!)) words += 1;
+    const number = words === 1 && list[at]!.text === "." && /^\d+$/.test(list[at - 1]?.text ?? "") && (at - 2 < from || isBreak(list[at - 2]!));
+    const closing = list.slice(from, at + 1).some((token) => /^[.!?…。！？।]$/.test(token.text));
+    if (!ends(list[at]!) || number || (words === 0 && !(closing && at === from)) || (at + 1 < to && ends(list[at + 1]!))) continue;
+    out.push(at + 1);
+    words = 0;
+  }
   if (to > from && out.at(-1) !== to) out.push(to);
   return out.map((end, at) => [out[at - 1] ?? from, end]);
 }
@@ -132,7 +168,7 @@ export function compare(original: string, final: string): Marked {
   const add = (from: Hunk) => {
     const before = a.slice(...from.a);
     const after = b.slice(...from.b);
-    if (joined(before) === joined(after)) return plain(from.b[1]);
+    if (joined(before) === joined(after) || [...before, ...after].every(isBreak)) return plain(from.b[1]);
     parts.push({ edit: edits.length });
     spots.push(read + (before.length + after.length) / 2);
     read += before.length + after.length;

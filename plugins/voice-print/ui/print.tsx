@@ -1,4 +1,4 @@
-/** The print: every draft as a line, oldest first. The open one is under its line, or under them all (`below`), so the whole print stays in view. */
+/** The print: every draft as a line, oldest first. A finished draft opens under them all, so the lines stay one picture. One still in work opens under its own. */
 import { type ReactNode, useState } from "react";
 import type { Line } from "./api";
 import { compare, type Edit } from "./edits";
@@ -8,9 +8,12 @@ import { Wave } from "./wave";
 
 const SHOWN = 8;
 
-export function Print({ drafts, open, onOpen, live, below = false, children }: { drafts: readonly Line[]; open: string | undefined; onOpen: (id: string | undefined) => void; /** The edits so far of the draft being edited. */ live?: readonly Mark[]; below?: boolean; children: (draft: Line) => ReactNode }) {
+/** Bring what just opened into view, when the click left it outside. */
+const intoView = (node: HTMLElement | null) => node?.scrollIntoView?.({ block: "nearest" });
+
+export function Print({ drafts, open, onOpen, live, children }: { drafts: readonly Line[]; open: string | undefined; onOpen: (id: string | undefined) => void; /** The edits so far of the draft being edited. */ live?: readonly Mark[]; children: (draft: Line) => ReactNode }) {
   const [all, setAll] = useState(false);
-  const older = all ? 0 : Math.max(0, drafts.length - SHOWN);
+  const older = all || drafts.slice(0, -SHOWN).some((draft) => draft.id === open) ? 0 : Math.max(0, drafts.length - SHOWN);
   return (
     <div className="vp-print">
       {older === 0 ? null : (
@@ -28,14 +31,20 @@ export function Print({ drafts, open, onOpen, live, below = false, children }: {
               <button type="button" className="vp-line" aria-expanded={here} onClick={() => onOpen(here ? undefined : draft.id)}>
                 <span className="vp-line-title">{draft.title}</span>
                 {draft.state === "writing" ? <span className="vp-line-wait" data-stopped={draft.problem !== null || undefined} /> : <Wave marks={marks} />}
-                <span className="vp-line-count">{draft.state === "writing" ? (draft.problem === null ? `${draft.by} is writing` : "Didn’t come") : draft.state === "ready" && count === 0 ? "To edit" : count === 0 ? "No edits" : said(count)}</span>
+                <span className="vp-line-count">{draft.state === "writing" ? (draft.problem === null ? "Writing" : "Didn’t come") : draft.state === "ready" && count === 0 ? (here ? "0 edits" : "To edit") : count === 0 ? "No edits" : said(count)}</span>
               </button>
-              {here && !below ? <div className="vp-detail">{children(draft)}</div> : null}
+              {here && draft.state !== "done" ? <div className="vp-detail">{children(draft)}</div> : null}
             </li>
           );
         })}
       </ol>
-      {below ? drafts.filter((draft) => draft.id === open).map((draft) => <div key={draft.id} className="vp-detail" data-below>{children(draft)}</div>) : null}
+      {drafts
+        .filter((draft) => draft.id === open && draft.state === "done")
+        .map((draft) => (
+          <div key={draft.id} ref={intoView} className="vp-detail" data-below>
+            {children(draft)}
+          </div>
+        ))}
     </div>
   );
 }
@@ -48,34 +57,33 @@ export function Marked({ id, original, final, rules }: { id: string; original: s
   const behind = new Set(taught.filter((rule) => rule.id === lit).flatMap((rule) => rule.proofs.filter((proof) => proof.draft === id).map((proof) => proof.edit)));
   return (
     <>
-      <p className="vp-marked" data-lit={lit !== undefined || undefined}>
-        {parts.map((part, at) => ("text" in part ? <span key={at}>{part.text}</span> : <Change key={at} edit={edits[part.edit]!} lit={behind.has(part.edit)} />))}
-      </p>
       {taught.length === 0 ? null : (
         <div className="vp-taught">
           <h3>What this draft taught</h3>
+          <p className="vp-hint">Press a rule to see the edits behind it.</p>
           <div>
             {taught.map((rule) => (
-              <button key={rule.id} type="button" aria-pressed={lit === rule.id} title="Show the edits behind it" onClick={() => setLit(lit === rule.id ? undefined : rule.id)}>
+              <button key={rule.id} type="button" aria-pressed={lit === rule.id} onClick={() => setLit(lit === rule.id ? undefined : rule.id)}>
                 {rule.text}
               </button>
             ))}
           </div>
         </div>
       )}
+      <p className="vp-marked" data-lit={lit !== undefined || undefined}>
+        {parts.map((part, at) => ("text" in part ? <span key={at}>{part.text}</span> : <Change key={at} edit={edits[part.edit]!} lit={behind.has(part.edit)} />))}
+      </p>
     </>
   );
 }
 
-/** Line breaks alone are drawn, or nobody would see what changed. */
-const breaks = (text: string) => (text.trim() === "" ? `¶${text}` : text);
 const Change = ({ edit, lit }: { edit: Edit; lit: boolean }) => (
   <>
     {edit.gap}
     <span className="vp-change" data-lit={lit || undefined}>
-      {edit.before === "" ? null : <del>{breaks(edit.before)}</del>}
+      {edit.before === "" ? null : <del>{edit.before}</del>}
       {edit.before !== "" && edit.after !== "" && /[\p{L}\p{N}]/u.test(edit.after) ? " " : ""}
-      {edit.after === "" ? null : <ins>{breaks(edit.after)}</ins>}
+      {edit.after === "" ? null : <ins>{edit.after}</ins>}
     </span>
   </>
 );

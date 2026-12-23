@@ -3,7 +3,8 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { type Act, type Line, type Mate, useActs, useArrivals, useAskFor, useDraft, useLearn, useMates, useShown } from "./api";
 import { compare } from "./edits";
 import { Marked, Print } from "./print";
-import { type Draft, LONGEST, type Mark, PATIENCE, said, verdict } from "./rules";
+import { type Draft, LONGEST, type Mark, MOST, PATIENCE, type Rule, said, verdict } from "./rules";
+import { sharePicture } from "./picture";
 import { Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
 import { errorText, useStartAtTop } from "./shared/page";
@@ -40,10 +41,21 @@ export default function MainSheet({ item }: { item?: string }) {
     return true;
   };
 
-  const started = drafts !== undefined && drafts.length + value!.voice.rules.length > 0;
+  const rules = value?.voice.rules ?? [];
+  const started = drafts !== undefined && drafts.length + rules.length > 0;
   const editing = drafts?.some((draft) => draft.id === open && draft.state === "ready") === true;
+  // Until the first draft is here there is nothing to ask for next.
+  const waiting = drafts?.every((draft) => draft.state === "writing" && draft.problem === null) === true;
   const writers = mates?.filter((mate) => value?.voice.writers.includes(mate.id)) ?? [];
-  const ask = <AskFor act={act} writers={writers} loaded={mates !== undefined} rules={value?.voice.rules.length ?? 0} first={!started} onAsked={setOpen} />;
+  const [words, setWords] = useState("");
+  const ask = <AskFor act={act} words={words} setWords={setWords} writers={writers} loaded={mates !== undefined} rules={rules.length} first={!started} onAsked={setOpen} />;
+  const title = drafts === undefined ? "" : headline(drafts, rules, fresh);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const state = drafts?.find((draft) => draft.id === open)?.state;
+  useEffect(() => {
+    // The editor closed and took the keyboard with it.
+    if (state === "done" && lostFocus()) heading.current?.focus({ preventScroll: true });
+  }, [state]);
   return (
     <div className="vp-root" ref={top}>
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
@@ -52,39 +64,60 @@ export default function MainSheet({ item }: { item?: string }) {
         failed === undefined ? <Loading label="Loading your drafts" /> : null
       ) : !started ? (
         <>
-          <h2 className="vp-title">Edit a few drafts. Your teammates learn to write like you.</h2>
-          {ask}
+          <h2 className="vp-title">Edit a few drafts. Writer learns to write like you.</h2>
           <Sample />
+          {ask}
         </>
       ) : (
         <>
-          <h2 className="vp-title" key={verdict(drafts)}>
-            {verdict(drafts) || "Edit the draft until it sounds like you."}
+          <h2 ref={heading} tabIndex={-1} className="vp-title" key={title}>
+            {title}
           </h2>
-          <Announce>{verdict(drafts)}</Announce>
+          <Announce>{title}</Announce>
           <Print drafts={drafts} open={open} onOpen={setOpen} live={live?.id === open ? live?.marks : undefined}>
-            {(draft) => <Opened key={draft.id} draft={draft} act={act} onMarks={onMarks} onFinish={finish} onLearn={learn} rules={value!.voice.rules} onRemoved={() => setOpen(undefined)} />}
+            {(draft) => <Opened key={draft.id} draft={draft} drafts={drafts} act={act} onMarks={onMarks} onFinish={finish} onLearn={learn} rules={rules} onRemoved={() => setOpen(undefined)} />}
           </Print>
-          {editing ? null : ask}
-          {value!.voice.rules.length > 0 || drafts.some((draft) => draft.learning === "read") ? <Rules rules={value!.voice.rules} act={act} fresh={fresh} /> : null}
-          {mates === undefined || (value!.voice.rules.length === 0 && writers.length > 0) ? null : <Writers mates={mates} writers={value!.voice.writers} act={act} />}
-          <Forget act={act} />
+          {editing || waiting ? null : ask}
+          {rules.length > 0 || drafts.some((draft) => draft.learning === "read") || (writers.length === 0 && mates !== undefined) ? (
+            <Rules rules={rules} act={act} fresh={fresh}>
+              {mates === undefined ? null : <Writers mates={mates} writers={value!.voice.writers} act={act} />}
+            </Rules>
+          ) : null}
+          {rules.length === 0 && !drafts.some((draft) => draft.state === "done") ? null : (
+            <div className="vp-forget">
+              <Sure ask="Delete all rules and drafts" yes="Delete all of it" onYes={() => void act("forget")} />
+            </div>
+          )}
         </>
       )}
     </div>
   );
 }
 
+const lostFocus = () => document.activeElement === null || document.activeElement === document.body;
+
+/** What matters most right now, in one line. */
+function headline(drafts: readonly Line[], rules: readonly Rule[], fresh: string | undefined): string {
+  const last = drafts.at(-1);
+  const done = drafts.some((draft) => draft.state === "done");
+  if (!done && last?.state === "writing") return last.problem === null ? `${last.by} is writing your draft.` : "The draft didn’t come.";
+  if (!done && drafts.length > 0) return "Edit the draft until it sounds like you.";
+  const just = drafts.find((draft) => draft.id === fresh && draft.learning === "read");
+  const taught = just === undefined ? 0 : rules.filter((rule) => rule.proofs[0]?.draft === just.id).length;
+  if (just !== undefined && taught > 0) return `${said(just.marks.length)} taught ${taught === 1 ? "1 rule" : `${taught} rules`}.`;
+  return verdict(drafts) || "Your rules";
+}
+
 /** Six invented drafts, to look through before there are any. */
 function Sample() {
-  const [open, setOpen] = useState<string | undefined>("sample-0");
+  const [open, setOpen] = useState<string>();
   const drafts: Line[] = SAMPLE.drafts.map((draft) => ({ ...draft, hasText: true }));
   return (
     <div className="vp-sample">
       <p>
-        <strong>Sample.</strong> Six invented drafts. Each spike is an edit. The first took 12, the sixth none.
+        <strong>Sample.</strong> The first draft took 12 edits. The sixth took none. Press a line to see its edits.
       </p>
-      <Print below drafts={drafts} open={open} onOpen={(id) => setOpen((now) => id ?? now)}>
+      <Print drafts={drafts} open={open} onOpen={setOpen}>
         {(line) => {
           const draft = SAMPLE.drafts.find((one) => one.id === line.id)!;
           return <Marked id={draft.id} original={draft.original} final={draft.final} rules={SAMPLE.rules} />;
@@ -94,11 +127,14 @@ function Sample() {
   );
 }
 
-function AskFor({ act, writers, loaded, rules, first, onAsked }: { act: Act; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
+function AskFor({ act, words: ask, setWords: setAsk, writers, loaded, rules, first, onAsked }: { act: Act; /** Held by the sheet, so a draft that opens meanwhile doesn't lose them. */ words: string; setWords: (words: string) => void; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
   const askFor = useAskFor(act);
-  const [ask, setAsk] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   const [by, setBy] = useState("");
+  useEffect(() => {
+    // The first thing to do. Not on touch, where it would raise the keyboard over the sample.
+    if (first && !window.matchMedia("(pointer: coarse)").matches) field.current?.focus({ preventScroll: true });
+  }, [first]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const mate = writers.find((one) => one.id === by) ?? writers[0];
@@ -121,7 +157,7 @@ function AskFor({ act, writers, loaded, rules, first, onAsked }: { act: Act; wri
   };
   return (
     <form className="vp-ask" onSubmit={(event) => void send(event)}>
-      <label htmlFor="vp-ask">{first ? "What do you need written?" : "What’s next to write?"}</label>
+      <label htmlFor="vp-ask">{first ? "What do you need written?" : rules === 0 ? "What’s next to write?" : `Ask for another. ${mate?.name ?? "Your writer"} now follows ${rules === 1 ? "this rule" : `these ${rules} rules`}.`}</label>
       <textarea
         ref={field}
         id="vp-ask"
@@ -146,7 +182,7 @@ function AskFor({ act, writers, loaded, rules, first, onAsked }: { act: Act; wri
             ))}
           </select>
         )}
-        <span className="vp-hint">{loaded && mate === undefined ? (first ? "No teammate here can write it." : "Switch on a teammate below first.") : "Or press “Edit as mine” under any teammate’s reply."}</span>
+        <span className="vp-hint">{loaded && mate === undefined ? (first ? "No teammate here can write it. Press “Edit as mine” under a teammate’s reply instead." : "Switch on a teammate below first.") : first ? "" : "Or press “Edit as mine” under any teammate’s reply."}</span>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </form>
@@ -155,8 +191,9 @@ function AskFor({ act, writers, loaded, rules, first, onAsked }: { act: Act; wri
 
 interface OpenedProps {
   readonly draft: Line;
+  readonly drafts: readonly Line[];
   readonly act: Act;
-  readonly rules: Parameters<typeof Marked>[0]["rules"];
+  readonly rules: readonly Rule[];
   readonly onMarks: (id: string, marks: readonly Mark[]) => void;
   readonly onFinish: (id: string, final: string) => Promise<boolean>;
   readonly onLearn: (id: string) => Promise<string | undefined>;
@@ -169,7 +206,10 @@ function Opened(props: OpenedProps) {
   const remove = <Sure ask="Remove draft" yes="Remove this draft" onYes={() => void act("remove", { id: draft.id }).then(onRemoved)} />;
   if (draft.state === "writing")
     return draft.problem === null ? (
-      <p className="vp-hint">{draft.by} is writing it. You can close this and come back.</p>
+      <div className="vp-acts">
+        <span className="vp-hint">You can close this and come back.</span>
+        {remove}
+      </div>
     ) : (
       <>
         <Problem>{draft.problem}</Problem>
@@ -194,7 +234,7 @@ function Text(props: OpenedProps & { remove: React.ReactNode }) {
   return props.draft.state === "done" || value.draft.state === "done" ? <Done {...props} text={value.draft} /> : <Editor {...props} text={value.draft} />;
 }
 
-function Editor({ text, act, onMarks, onFinish, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
+function Editor({ text, act, rules, onMarks, onFinish, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
   // What is typed here and not yet read back. A field left alone shows what another window stored.
   const [mine, setMine] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -206,8 +246,12 @@ function Editor({ text, act, onMarks, onFinish, remove }: OpenedProps & { text: 
     if (mine === undefined || mine === saved.current) return;
     const timer = setTimeout(() => {
       if (over.current) return;
+      const before = saved.current;
       saved.current = mine;
-      void act("typed", { id: text.id, final: mine });
+      void act("typed", { id: text.id, final: mine }).then((held) => {
+        // It didn't hold: the next change, or closing, saves it again.
+        if (held === undefined && saved.current === mine) saved.current = before;
+      });
     }, 600);
     return () => clearTimeout(timer);
   }, [mine, act, text.id]);
@@ -221,11 +265,12 @@ function Editor({ text, act, onMarks, onFinish, remove }: OpenedProps & { text: 
     [act, text.id],
   );
   useEffect(() => {
-    if (mine !== undefined && text.final === mine) setMine(undefined);
+    if (mine === undefined) saved.current = text.final;
+    // Read back, and nothing typed since.
+    else if (text.final === mine && saved.current === mine) setMine(undefined);
   }, [text.final, mine]);
 
   const { edits } = compare(text.original, shown);
-  const count = edits.length;
   useEffect(() => onMarks(text.id, compare(text.original, shown).edits), [onMarks, text.id, text.original, shown]);
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -233,6 +278,14 @@ function Editor({ text, act, onMarks, onFinish, remove }: OpenedProps & { text: 
     box.current!.style.height = "auto";
     box.current!.style.height = `${box.current!.scrollHeight + 2}px`;
   }, [shown]);
+  useEffect(() => {
+    // Here at last. Go on from the top of the draft, unless the keyboard is busy elsewhere.
+    if (lostFocus()) {
+      box.current!.focus({ preventScroll: true });
+      box.current!.setSelectionRange(0, 0);
+      box.current!.closest("li")?.scrollIntoView?.({ block: "nearest" });
+    }
+  }, []);
   const done = async () => {
     setBusy(true);
     over.current = true;
@@ -243,36 +296,52 @@ function Editor({ text, act, onMarks, onFinish, remove }: OpenedProps & { text: 
     <>
       <textarea ref={box} className="vp-field vp-editor" aria-label="The draft. Edit it until it sounds like you." spellCheck value={shown} disabled={busy} onChange={(event) => setMine(event.target.value)} />
       <div className="vp-acts">
-        <Button look="primary" disabled={busy || shown.trim() === ""} onClick={() => void done()}>
-          {count === 0 ? "Good as it is" : `Learn from ${said(count)}`}
+        <Button look={edits.length === 0 && rules.length === 0 ? undefined : "primary"} disabled={busy || shown.trim() === ""} onClick={() => void done()}>
+          {edits.length === 0 ? "Good as it is" : `Learn from ${said(edits.length)}`}
         </Button>
         {remove}
-        <span className="vp-hint">{text.rules === null ? `${text.by} wrote this in a conversation.` : text.rules === 0 ? `${text.by} had no rules yet.` : `${text.by} had ${text.rules === 1 ? "1 rule" : `${text.rules} rules`} to follow.`}</span>
+        <span className="vp-hint">{rules.length === 0 ? "Change anything you’d say differently. Each change is an edit." : text.rules === null ? `${text.by} wrote this in a conversation.` : text.rules === 0 ? `${text.by} had no rules yet.` : `${text.by} had ${text.rules === 1 ? "1 rule" : `${text.rules} rules`} to follow.`}</span>
       </div>
     </>
   );
 }
 
-function Done({ draft, text, rules, onLearn, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
+function Done({ draft, drafts, text, rules, onLearn, remove }: OpenedProps & { text: Draft; remove: React.ReactNode }) {
   const [problem, setProblem] = useState<string>();
   const [copied, setCopied] = useState(false);
+  // A lost answer shows once patience runs out, with nothing else changing on screen.
+  const [, look] = useState(0);
+  useEffect(() => {
+    if (draft.learning !== "reading") return;
+    const timer = setTimeout(() => look((now) => now + 1), Math.max(0, draft.readingSince + PATIENCE - Date.now()) + 500);
+    return () => clearTimeout(timer);
+  }, [draft.learning, draft.readingSince]);
   const slow = draft.learning === "reading" && Date.now() - draft.readingSince > PATIENCE;
   const again = () => {
     setProblem(undefined);
     void onLearn(draft.id).then(setProblem);
   };
   const taught = rules.some((rule) => rule.proofs.some((proof) => proof.draft === draft.id));
-  const copy = () =>
-    void navigator.clipboard?.writeText(text.final).then(() => {
+  const [copyFailed, setCopyFailed] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text.final);
       setCopied(true);
       setTimeout(() => setCopied(false), 1_500);
-    });
+    } catch {
+      setCopyFailed(true);
+    }
+  };
+  // The finish: a draft left as it was, after ones that weren't.
+  const upTo = drafts.slice(0, drafts.findIndex((one) => one.id === draft.id) + 1).filter((one) => one.state === "done");
+  const flat = draft.marks.length === 0 && upTo.some((one) => one.marks.length > 0);
   return (
     <>
+      {flat ? <Finish drafts={upTo} /> : null}
       <Marked id={draft.id} original={text.original} final={text.final} rules={rules} />
       <div role="status">
         {draft.learning === "reading" && !slow ? <p className="vp-reading">Reading your edits</p> : null}
-        {draft.learning === "read" && !taught ? <p className="vp-hint">No rule came from these edits. They looked like facts or one-offs.</p> : null}
+        {draft.learning === "read" && !taught ? <p className="vp-hint">{rules.length >= MOST.rules ? `Nothing new was learned: ${MOST.rules} rules is the most it holds. Delete one to make space.` : "No rule came from these edits. They looked like facts or one-offs."}</p> : null}
       </div>
       {draft.learning === "waiting" || slow ? (
         <div className="vp-note" data-tone={draft.problem === null && !slow ? undefined : "problem"}>
@@ -281,36 +350,57 @@ function Done({ draft, text, rules, onLearn, remove }: OpenedProps & { text: Dra
         </div>
       ) : null}
       <div className="vp-acts">
-        <Button onClick={copy}>{copied ? "Copied" : "Copy your version"}</Button>
+        <Button onClick={() => void copy()}>{copied ? "Copied" : draft.marks.length === 0 ? "Copy the draft" : "Copy your version"}</Button>
         {remove}
+        {copyFailed ? <span className="vp-hint">Copying isn’t allowed here. Select the text instead.</span> : null}
       </div>
     </>
+  );
+}
+
+/** Not one edit: said large, with a picture of the way there to share. */
+function Finish({ drafts }: { drafts: readonly Line[] }) {
+  const [shared, setShared] = useState<string>();
+  const share = async () => {
+    try {
+      setShared(await sharePicture(`My first draft took ${said(drafts[0]!.marks.length)}. This one took none.`, drafts));
+    } catch (error) {
+      setShared(errorText(error));
+    }
+  };
+  return (
+    <div className="vp-finish">
+      <p>Not one edit.</p>
+      <Button onClick={() => void share()}>{shared ?? "Copy as a picture"}</Button>
+      <span className="vp-hint">Only the lines and counts, none of your words.</span>
+    </div>
   );
 }
 
 /** A button that asks once more before it acts. */
 function Sure({ ask, yes, onYes }: { ask: string; yes: string; onYes: () => void }) {
   const [sure, setSure] = useState(false);
+  const frame = useRef<HTMLSpanElement>(null);
+  const keep = () => {
+    setSure(false);
+    requestAnimationFrame(() => frame.current?.querySelector("button")?.focus({ preventScroll: true }));
+  };
   if (!sure)
     return (
-      <Button look="quiet" onClick={() => setSure(true)}>
-        {ask}
-      </Button>
+      <span ref={frame}>
+        <Button look="quiet" onClick={() => setSure(true)}>
+          {ask}
+        </Button>
+      </span>
     );
   return (
     <span className="vp-acts" role="group" aria-label={`${ask}?`}>
       <Button look="danger" onClick={onYes}>
         {yes}
       </Button>
-      <Button look="quiet" autoFocus onClick={() => setSure(false)}>
+      <Button look="quiet" autoFocus onClick={keep}>
         Keep it
       </Button>
     </span>
   );
 }
-
-const Forget = ({ act }: { act: Act }) => (
-  <div className="vp-forget">
-    <Sure ask="Start over" yes="Delete every rule and draft" onYes={() => void act("forget")} />
-  </div>
-);
