@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { delegatesViewRef, FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
-import { emptyLine, starterLines } from "../lib/first-run";
+import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
 import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
@@ -144,8 +144,8 @@ export function Conversation({
   const listed = useView(delegatesView, {}, { client, sessionId, pollIntervalMs });
   const delegates = useMemo(() => {
     const ids = new Set(listed.value?.delegates.map((delegate) => delegate.worker));
-    return workers.filter((w) => w.id !== worker.id && ids.has(w.id));
-  }, [listed.value, workers, worker.id]);
+    return ownTeamFirst(workers.filter((w) => w.id !== worker.id && ids.has(w.id)), context);
+  }, [listed.value, workers, worker.id, context]);
   // Code with picks where this teammate's coding tasks start: only one that hands work to a coder starts any.
   const startsCoding = delegates.some(takesTasks);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.

@@ -64,7 +64,7 @@ flowchart LR
   F -.->|"a reader rejects · a link · required unfilled"| X["ready() rejects · app does not start"]
 ```
 
-**At construction (synchronous).** `planKits` orders the kits so each installs after every kit it requires; ties keep the app's listed order. It then walks that order backwards, so dependents contribute first: for each kit it merges the kit's own slots (contributions in install order, then the app's `fill`, last), and only then calls the kit's `contributes({ config, slots })`. A kit's `contributes` and its `install` therefore see their own slots fully filled. Each slot entry is stored as its schema parsed it, so defaults and coercions apply.
+**At construction (synchronous).** `planKits` orders the kits so each installs after every kit it requires; ties keep the app's listed order. It then walks that order backwards, so dependents contribute first: for each kit it merges the kit's own slots (contributions in install order, then the app's `fill`, last), and only then calls the kit's `contributes({ config, slots, hasSlot })`. Filling a slot no installed kit declares is refused; `hasSlot(key)` tells a kit that also runs beside a version without the slot. A kit's `contributes` and its `install` therefore see their own slots fully filled. Each slot entry is stored as its schema parsed it, so defaults and coercions apply.
 
 All of these throw one `FlowStateConfigError` naming every problem, as a duplicate flow id does: a kit listed twice, a requirement that is not installed, kits that require each other, a fill of an undeclared slot, a fill by a kit that does not require the slot's owner (directly or through another kit), a keyed key given twice (naming both contributors), and an entry its slot's schema refuses.
 
