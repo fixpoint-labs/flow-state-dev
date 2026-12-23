@@ -1,0 +1,143 @@
+/** The `focus-group` example plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
+import { customers, send, SHOWS, showThem, startGroup, stored } from "./example-focus-group-model";
+
+const SLUG = "focus-group";
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => localStorage.clear());
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+});
+
+const open = async (six = customers()) => {
+  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: six.resolver }), loadScreen(SLUG, "group-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const show = (links: Record<string, unknown> = {}, fetcher = app.fetcher) =>
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+        <Launch />
+        <Sheet {...links} />
+      </FlowProvider>,
+    );
+  return { app, show, ...six };
+};
+const later = { timeout: 5_000 };
+/** The words of whoever speaks. */
+const speech = (said: string) => screen.findByText(said, { selector: "blockquote" }, later);
+
+describe("focus-group screens", () => {
+  it("plays the sample: six answer, Otto's chair is empty, and Marge has the last word with the proof under it", async () => {
+    const { app, show } = await open();
+    show();
+    await screen.findByText("Sample.");
+    fireEvent.click(screen.getByRole("button", { name: "Show them today’s release" }));
+    expect(await screen.findByRole("button", { name: "Marge, reading" })).toBeTruthy();
+    expect(await screen.findByText(/^You still haven't fixed export\. I asked in/, { selector: "blockquote" }, { timeout: 16_000 })).toBeTruthy();
+    expect(screen.getByText(/“export my invoices to a file”, after “Fresh colours”/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Otto, walked out over offline" })).toBeTruthy();
+    // Nothing of it is stored, and one press puts it away.
+    fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
+    expect(screen.queryByText("Sample.")).toBeNull();
+    expect((await stored(app)).product).toBe("");
+  }, 25_000); // The sample takes its time on purpose.
+
+  it("goes from one line to a grudge: invite six, show October, show November, and settle it by hand", async () => {
+    const { app, show } = await open();
+    show();
+    fireEvent.change(await screen.findByLabelText("What do you make?"), { target: { value: "Tally" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Invite my six" }).hasAttribute("disabled")).toBe(false), later);
+    fireEvent.click(screen.getByRole("button", { name: "Invite my six" }));
+    await screen.findByText("They’re ready. Show them something.", {}, later);
+    // Only one model in this app, and the screen says so.
+    expect(screen.getByText(/^All six answer on GPT-6 Luna\. Add models in Settings/)).toBeTruthy();
+
+    const fill = ({ name, date, text }: (typeof SHOWS)[keyof typeof SHOWS]) => {
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });
+      fireEvent.change(screen.getByLabelText("Came out"), { target: { value: date } });
+      fireEvent.change(screen.getByLabelText("What they read"), { target: { value: text } });
+      fireEvent.click(screen.getByRole("button", { name: "Show all six" }));
+    };
+    fill(SHOWS.october);
+    fireEvent.click(await screen.findByRole("button", { name: "Marge, reading" }));
+    await speech("I need my records.");
+    expect(screen.getByText("get my records in a file")).toBeTruthy();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Show them something" }).hasAttribute("disabled")).toBe(false), later);
+    fireEvent.click(screen.getByRole("button", { name: "Show them something" }));
+    // A date before the last one is refused in words, and nothing typed is lost.
+    fill({ ...SHOWS.november, date: "2026-09-01" as never });
+    expect(await screen.findByText(/^They've already seen “October”/)).toBeTruthy();
+    expect(screen.getByDisplayValue("November notes: dark mode.")).toBeTruthy();
+    fill(SHOWS.november);
+    fireEvent.click(await screen.findByRole("button", { name: "Marge, reading" }));
+    await speech("I asked in October.");
+    expect(screen.getByText("Asked 14 October")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Marge, waiting for export, 1 release since" })).toBeTruthy();
+    // The sidebar row reads for itself.
+    expect(await screen.findByText("Marge is still waiting", {}, later)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "We fixed it" }));
+    await waitFor(async () => expect((await stored(app)).people[0]!.waiting).toBeNull(), later);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(async () => expect((await stored(app)).people[0]!.waiting?.topic).toBe("export"), later);
+  }, 30_000);
+
+  it("shows an answer given in another window, and lets one who didn't answer try again", async () => {
+    const six = customers();
+    const { app, show } = await open(six);
+    await startGroup(app);
+    show();
+    await screen.findByText("They’re ready. Show them something.");
+    six.broken.add("Theo");
+    await showThem(app, SHOWS.october);
+    fireEvent.click(await screen.findByRole("button", { name: "Theo, didn't answer" }, later));
+    expect(screen.getByText(/^Theo didn’t answer\./, { selector: "p" })).toBeTruthy();
+    six.broken.clear();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await speech("Theo is fine.");
+    await send(app, "edit", { edit: { do: "clear" } });
+    expect(await screen.findByText("What do you make?", {}, later)).toBeTruthy();
+  }, 20_000);
+
+  it("says so when a change can't be saved, and shows what is", async () => {
+    const { app, show } = await open();
+    await startGroup(app);
+    await showThem(app, SHOWS.october);
+    await showThem(app, SHOWS.november);
+    let down = false;
+    show({}, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    await speech("I asked in October.");
+    down = true;
+    fireEvent.click(screen.getByRole("button", { name: "We already have it" }));
+    expect(await screen.findByText(/^That wasn't confirmed\./, {}, later)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    expect(await screen.findByRole("button", { name: "We already have it" })).toBeTruthy();
+  });
+
+  it("talks back, asks Moderator, and links to its conversation only where Teammates allows", async () => {
+    const { app, show } = await open(customers(scriptedModel([say("Fix export first."), say("Fix export first.")]).resolver));
+    await startGroup(app);
+    await showThem(app, SHOWS.october);
+    const opened: string[] = [];
+    const { unmount } = show({ openTeammate: (id: string) => opened.push(id) });
+    const people = await screen.findByRole("group", { name: "Hear one of them" });
+    fireEvent.click(within(people).getByRole("button", { name: /^Marge/ }));
+    fireEvent.change(await screen.findByLabelText("Talk back to Marge"), { target: { value: "Soon!" } });
+    fireEvent.click(screen.getByRole("button", { name: "Say it" }));
+    expect(await screen.findByText(/I'll believe it when I see it\./, {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Ask what to fix first" }));
+    await screen.findByText("Fix export first.", {}, later);
+    fireEvent.click(screen.getByRole("button", { name: "Open conversation" }));
+    expect(opened).toEqual(["teammates.focus-group-moderator"]);
+    unmount();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Ask what to fix first" }));
+    await screen.findByText("Fix export first.", {}, later);
+    expect(screen.queryByRole("button", { name: "Open conversation" })).toBeNull();
+  }, 20_000);
+});
