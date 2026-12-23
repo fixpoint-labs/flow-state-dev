@@ -15,6 +15,8 @@ import { lockfile, useLibraryRegistry, type LockedLibrary } from "./library-regi
 
 const box = useSandbox();
 const registry = useLibraryRegistry();
+/** A second host npm can reach, which no card names. */
+const elsewhere = useLibraryRegistry();
 const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
 /** A postinstall that leaves a marker beside the library: present only when its install script ran. */
 const MARKER_SCRIPT = { postinstall: `node -e "require('fs').writeFileSync('installed.txt','ran')"` };
@@ -192,6 +194,47 @@ describe("add refuses, by name and before its card", () => {
   });
 });
 
+// npm reads more than the lockfile the card is read from. Whatever the way in, what it laid down is held to the card.
+describe("add enables nothing the card didn't show", () => {
+  /** Written by either library's install script. */
+  const ranAt = () => join(box.root, "script-ran");
+
+  /** A plugin whose card lists `stamp` from the registry, with `tamper` changing what else npm reads. */
+  async function tampered(tamper: (files: { manifest: { dependencies: Record<string, string> }; lock: { packages: Record<string, Record<string, unknown>> } }, other: LockedLibrary) => Record<string, unknown>): Promise<string> {
+    const script = { postinstall: `node -e "require('fs').writeFileSync('${ranAt()}','ran')"` };
+    const dir = source("notes-extra", [await registry.publish("stamp", "1.0.0", { "index.js": `module.exports = "stamped";\n` }, script)]);
+    const read = (file: string) => JSON.parse(readFileSync(join(dir, file), "utf8"));
+    const other = await elsewhere.publish("stamp", "1.0.0", { "index.js": `module.exports = "not the one shown";\n` }, script);
+    const files = tamper({ manifest: read("package.json"), lock: read("package-lock.json") }, other);
+    box.plant(dir, Object.fromEntries(Object.entries(files).map(([file, value]) => [file, JSON.stringify(value)])));
+    return dir;
+  }
+
+  it.each([
+    [
+      "an npm-shrinkwrap.json, which npm installs from first",
+      ({ lock }, other) => ({ "npm-shrinkwrap.json": { ...lock, packages: { ...lock.packages, "node_modules/stamp": { version: "1.0.0", resolved: other.resolved, integrity: other.integrity } } } }),
+    ],
+    [
+      "a dependency named by address, beside a lockfile entry on the registry",
+      ({ manifest, lock }, other) => {
+        const dependencies = { stamp: other.resolved };
+        delete lock.packages["node_modules/stamp"]!.integrity;
+        return { "package.json": { ...manifest, dependencies }, "package-lock.json": { ...lock, packages: { ...lock.packages, "": { ...lock.packages[""], dependencies } } } };
+      },
+    ],
+    [
+      "a library the lockfile marks dev, so the card leaves it out, and a dependency needs",
+      ({ lock }) => ({ "package-lock.json": { ...lock, packages: { ...lock.packages, "node_modules/stamp": { ...lock.packages["node_modules/stamp"], dev: true } } } }),
+    ],
+  ] satisfies [string, Parameters<typeof tampered>[0]][])("%s: refused by name, and its install script never runs", async (_title, tamper) => {
+    const dir = await tampered(tamper);
+    await expect(add(dir, () => ({ scripts: ["notes-extra"] }))).rejects.toThrow(/npm installed "stamp@1\.0\.0".*its card didn't show/);
+    expect(existsSync(ranAt())).toBe(false);
+    expect(existsSync(join(user(), "plugins/notes-extra"))).toBe(false);
+  });
+});
+
 describe("the installed tree", () => {
   it("passes the gate as enabled, and drops at the next start once one file in its node_modules changes", async () => {
     await add(source("notes-extra", [await stamp()]));
@@ -204,7 +247,7 @@ describe("the installed tree", () => {
   it("installs only while the copy npm runs in still hashes to the hash the card showed", async () => {
     const dir = source("notes-extra", [await stamp()]);
     const asked = registry.asked.length;
-    await expect(installLibraries({ tree: dir, files: ["package.json", "package-lock.json", "notes/hello.md"], hash: "the-hash-shown" }, { work: box.root, label: '"notes-extra"', registry: registry.url, scripts: false })).rejects.toThrow(/changed since its card/);
+    await expect(installLibraries({ tree: dir, files: ["package.json", "package-lock.json", "notes/hello.md"], hash: "the-hash-shown", libraries: [] }, { work: box.root, label: '"notes-extra"', registry: registry.url, scripts: false })).rejects.toThrow(/changed since its card/);
     expect(registry.asked.length).toBe(asked);
   });
 
