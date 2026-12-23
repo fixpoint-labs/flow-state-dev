@@ -210,7 +210,7 @@ export function useAnalyst(question: string) {
   // Only the question's id goes along: its words, and a reply to check, may be a model's own, and a
   // message counts as the user's. Analyst reads them from the board, through its tool.
   return {
-    find: { ...find, start: () => (challenge.dismiss(), void find.send(`Find up to four facts that tell the answers to question ${question} on my evidence board apart, and add them.`)) },
+    find: { ...find, start: () => (challenge.dismiss(), void find.send(`Find up to four facts that tell the answers to question ${question} on my evidence board apart, and add them there.`)) },
     challenge: { ...challenge, start: () => (find.dismiss(), void challenge.send(`Challenge the leading answer to question ${question} on my evidence board.`)) },
     checkReply: (stored: Promise<void>) => void find.send(`Check the reply that is with question ${question} on my evidence board.`, stored),
   };

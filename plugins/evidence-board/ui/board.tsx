@@ -3,6 +3,7 @@ import { type FormEvent, type Ref, useMemo, useState } from "react";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
 import { useFocusKept } from "./focus";
 import { heldReply } from "./held-reply";
+import { TooLong, tooLong } from "./field";
 import { FromReply } from "./from-reply";
 import { QuestionView, Said } from "./question";
 import { freshId, LONGEST, overtaken, type Question, verdict } from "./rules";
@@ -42,9 +43,10 @@ export function Board({ open, onOpen, top, openTeammate }: { open: string | unde
 function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
   const { questions } = held.board;
   const [text, setText] = useState("");
+  const bad = text.trim() === "" || tooLong(text, LONGEST.question);
   const start = (event: FormEvent) => {
     event.preventDefault();
-    if (text.trim() === "") return;
+    if (bad) return;
     const id = freshId("q");
     if (held.edit([{ do: "open", id, text }])) onShow(id);
   };
@@ -53,11 +55,12 @@ function Home({ held, onShow }: { held: Held; onShow: (id: string) => void }) {
       <form className="eb-new" onSubmit={start}>
         <label htmlFor="eb-question">What do you need to decide or work out?</label>
         <div className="eb-line">
-          <input id="eb-question" className="eb-field" placeholder="Which… or why did…" maxLength={LONGEST.question} value={text} onChange={(event) => setText(event.target.value)} />
-          <Button type="submit" look="primary" disabled={text.trim() === ""}>
+          <input id="eb-question" className="eb-field" placeholder="Which… or why did…" value={text} onChange={(event) => setText(event.target.value)} />
+          <Button type="submit" look="primary" disabled={bad}>
             Start
           </Button>
         </div>
+        <TooLong text={text} most={LONGEST.question} />
         <p className="eb-soft">List the possible answers, weigh the evidence for each, and see what the choice depends on.</p>
       </form>
       <Said held={held} />

@@ -15,11 +15,11 @@ Use it for a choice between options, or for a "why did this happen" with several
 
 ## What it does
 
-- **Weighs.** Strong evidence counts 3, weak evidence 1, for or against each answer. The highest sum above zero is favored, and every sum is shown. Press a cell to change what a piece of evidence does to an answer.
+- **Weighs.** Strong evidence counts 3, weak evidence 1, for or against each answer. The highest sum above zero is favored, and every sum is shown. A fact can also rule an answer out, such as a requirement it breaks: that answer can't lead, whatever else speaks for it. Press a cell to change what a piece of evidence does to an answer.
 - **Says what the answer depends on.** It names the evidence that would change the answer if it turned out wrong.
-- **Lists what is missing:** answers without evidence, evidence without a source, doubts to settle, and a favorite nobody has argued against.
-- **Remembers the decision.** Press **Decide** and say why. If the evidence turns against it later, the board says so, and counts it among what waits for you.
-- **Copy write-up** gives you the question, the decision, the reasons and the sources in Markdown.
+- **Lists what is missing:** answers without evidence, evidence without a source, doubts to settle and whether they would change the answer, and a favorite nobody has argued against.
+- **Remembers the decision.** Press **Decide** and say why. If the evidence turns against it later, or speaks against it more than it did, the board says so, and counts it among what waits for you.
+- **Copy write-up** gives you the question, the decision, the reasons, the sources, the doubts and what Analyst added, in Markdown.
 
 **Weigh the evidence**, under a teammate's reply, takes that reply to a question: Analyst checks it, or you add it as weak evidence.
 
@@ -28,11 +28,11 @@ Use it for a choice between options, or for a "why did this happen" with several
 One teammate comes with the plugin.
 
 - **Find evidence** has Analyst look in your project's files and on the web for facts that tell the answers apart, each with its source. Web search needs a search key in Teammates; without one, Analyst can still open pages it knows and read your project.
-- **Challenge the answer** has it try to prove the favored answer wrong, in a conversation that hasn't seen the search, so it doesn't defend its own work.
+- **Challenge the answer** has it try to prove the favored answer wrong, starting with the requirements it has to meet, in a conversation that hasn't seen the search, so it doesn't defend its own work.
 
 Analyst can add answers, evidence and doubts. Setting evidence aside and deciding stay with you. Chief of Staff knows about Analyst, and can hand it a question from the chat.
 
-How strong a piece of evidence is, and what it says about an answer, is a judgment, Analyst's too. Read the sources before you rely on it.
+How strong a piece of evidence is, what it says about an answer and whether it rules one out are judgments, Analyst's too. Nothing checks that a source says what Analyst wrote. Read the sources before you rely on it.
 
 The board holds 20 questions, each with 5 answers and 30 pieces of evidence.
 

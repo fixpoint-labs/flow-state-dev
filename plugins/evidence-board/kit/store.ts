@@ -8,9 +8,9 @@ import { apply, type Board, type Edit, EMPTY, LONGEST, MOST, Refused } from "../
 const id = z.string().min(1).max(60);
 const by = z.string().max(40);
 const weight = z.enum(["strong", "weak"]);
-const side = z.enum(["for", "against"]);
+const side = z.enum(["for", "against", "out"]);
 const marks = z.record(id, side);
-const doubt = z.object({ by, why: z.string().max(LONGEST.why) }).nullable();
+const doubt = z.object({ by, why: z.string().max(LONGEST.why), kept: z.boolean().optional() }).nullable();
 const at = z.number().int().min(0).max(MOST.evidence);
 const day = z.string().regex(/^\d{4}-\d\d-\d\d$/);
 const text = (most: number) => z.string().max(most);
@@ -49,7 +49,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("dropEvidence"), question: id, id }),
   z.object({ do: z.literal("mark"), question: id, evidence: id, answer: id, side: side.nullable() }),
   z.object({ do: z.literal("decide"), question: id, decision: z.object({ answer: id, note: z.string(), on: day, margin: z.number() }).nullable() }),
-  z.object({ do: z.literal("bringReply"), question: id, reply }),
+  z.object({ do: z.literal("bringReply"), question: id, reply: reply.nullable() }),
 ]);
 
 /** What a block that reads or changes the board declares. */

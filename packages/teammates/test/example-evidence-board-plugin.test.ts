@@ -51,8 +51,8 @@ describe("what the evidence says", () => {
     expect(hinges(one).map((piece) => piece.id)).toEqual(["1"]);
     expect(dependsOn(one)).toContain("Without it, it's a tie.");
     const several = asked(fact("1", "weak", { a: "for" }), fact("2", "weak", { a: "for" }), fact("3", "weak", { b: "for" }));
-    expect(dependsOn(several)).toBe("It is fragile: losing any one of 2 pieces of evidence changes it.");
-    expect(dependsOn(asked(fact("1", "strong", { a: "for" }), fact("2", "strong", { a: "for" })))).toBe("No single piece of evidence changes this.");
+    expect(dependsOn(several)).toBe("It is fragile: losing any one of 2 pieces of evidence changes which answer leads.");
+    expect(dependsOn(asked(fact("1", "strong", { a: "for" }), fact("2", "strong", { a: "for" })))).toBe("No single piece of evidence changes which answer leads.");
   });
 
   it("lists what is missing, and stops listing it once it's there", () => {
@@ -71,9 +71,13 @@ describe("what the evidence says", () => {
     expect(after(fact("3", "strong", { b: "for" }))).toBe("The evidence now favors “Answer b”");
     expect(after(fact("3", "weak", { b: "for" }), fact("4", "weak", { b: "for" }))).toBe("The evidence is split now");
     expect(after(aside("1"), aside("2"))).toBe("No answer holds up now");
-    // Whoever decided against the evidence knew it then.
+    expect(after({ do: "mark", question: "q", evidence: "2", answer: "a", side: "out" })).toBe("The evidence rules this out now");
+    // Every rival is ruled out, so what is left can't have been overtaken by them.
+    expect(after({ do: "mark", question: "q", evidence: "2", answer: "b", side: "out" }, aside("1"))).toBe("");
+    // Whoever decided against the evidence knew it then, but not what came after.
     const against = asked(fact("1", "strong", { a: "for" }), decide("b", -3));
     expect(overtaken(against)).toBe("");
+    expect(overtaken(asked(fact("1", "strong", { a: "for" }), decide("b", -3), fact("2", "strong", { b: "against" })))).toBe("The evidence speaks against this more than it did");
     // But what the board says about the evidence is about A, so it names A.
     expect(writeUp(against)).toContain("**What that depends on:** The evidence favors “Answer a”. It depends on one piece");
     // Decided before there was any evidence: silence isn't backing, but evidence against it is news.
@@ -93,10 +97,39 @@ describe("what the evidence says", () => {
       "It fits.",
       "- **A. Answer a**: +3 (1 for, 0 against)",
       "- Fact 1 (strong; supports A; argues against B). Source: notes.md",
-      "- Fact 2 (weak; supports B). No source given. Why: Hearsay.",
+      "- Fact 2 (weak; supports B). No source given.",
+      "  - Set aside: Hearsay. (Analyst)",
     ])
       expect(text.split("\n")).toContain(line);
     expect(writeUp(asked(fact("1", "weak", { a: "for" })))).toContain("**Not decided.** The evidence favors: Answer a");
+  });
+
+  it("never lets an answer lead that a counted fact rules out, however much speaks for it", () => {
+    // The vendor decision a reviewer worked through: the cheapest and fastest one breaks a must.
+    const must = fact("must", "weak", { a: "out" });
+    const facts = [fact("1", "strong", { a: "for" }), fact("2", "strong", { a: "for" }), fact("3", "weak", { b: "for" })];
+    expect(verdict(asked(...facts))).toBe("Favors “Answer a”");
+    const question = asked(...facts, must);
+    expect(standings(question).leader?.id).toBe("b");
+    expect(dependsOn(question)).toBe("It depends on one piece of evidence: “Fact must”. Without it, “Answer a” leads.");
+    expect(writeUp(question)).toContain("“Answer a” is ruled out: Fact must.");
+    expect(writeUp(question)).toContain("- **A. Answer a**: ruled out, otherwise +6 (2 for, 0 against)");
+    expect(verdict(asked(...facts, must, aside("must")))).toBe("Favors “Answer a”");
+    expect(verdict(asked(must, fact("4", "weak", { b: "out" })))).toBe("Every answer is ruled out");
+    // The only one left leads without evidence of its own, but not with evidence against it. Of two left, neither does.
+    const leader = (...edits: Edit[]) => standings(asked(must, ...edits)).leader?.id;
+    expect([leader(), leader(fact("5", "weak", { b: "against" })), leader(answer("c"))]).toEqual(["b", undefined, undefined]);
+  });
+
+  it("says whether unsettled doubts would change the answer, and keeps a doubt the user overruled in the write-up", () => {
+    const doubt = (id: string, kept?: boolean): Edit => ({ do: "changeEvidence", question: "q", id, doubt: { by: "Analyst", why: "Same as fact 2.", ...(kept ? { kept } : {}) } });
+    const facts = [fact("1", "strong", { a: "for" }), fact("2", "weak", { b: "for", a: "against" }), fact("3", "weak", { b: "for" }), fact("4", "weak", { a: "for" })];
+    expect(missing(asked(...facts, doubt("1")))).toContain("1 doubt isn't settled. If it holds, “Answer b” leads.");
+    expect(missing(asked(...facts, doubt("3")))).toContain("1 doubt isn't settled. The answer stays the same either way.");
+    expect(writeUp(asked(...facts, doubt("1")))).toContain("- Fact 1 (strong; supports A). Source: notes.md\n  - Doubted, not settled: Same as fact 2. (Analyst)");
+    const kept = board(...facts, doubt("1", true));
+    expect([missing(kept.questions[0]!), waiting(kept)]).toEqual([[], 0]);
+    expect(writeUp(kept.questions[0]!)).toContain("  - Doubted, and kept: Same as fact 2. (Analyst)");
   });
 
   it("makes all of an edit or none, and refuses in words", () => {
@@ -142,11 +175,12 @@ describe("evidence-board plugin", () => {
   });
 
   it("lets Analyst add evidence with its source and doubt it, and leaves counting and deciding to the user", async () => {
-    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: ["a"] };
+    const found = { question: "q", text: "The queue was full", weight: "strong", supports: ["b"], against: [], rulesOut: ["a"] };
     const { resolver, calls } = scriptedModel([
       callTool("readEvidenceBoard", { question: "q" }),
       callTool("addEvidence", { ...found, source: " " }),
       callTool("addEvidence", { ...found, source: "logs/worker.txt", against: ["b"] }),
+      callTool("addEvidence", { ...found, source: "logs/worker.txt", supports: [], rulesOut: [] }),
       callTool("addEvidence", { ...found, source: "logs/worker.txt" }),
       callTool("doubtEvidence", { question: "q", evidence: "1", why: "That is a guess." }),
       say("It favors B."),
@@ -157,8 +191,9 @@ describe("evidence-board plugin", () => {
 
     expect(calls[1]!.prompt).toContain("Answer a, score +1: Answer a");
     expect(calls[2]!.prompt).toContain("Not done. Evidence needs its source.");
-    expect(calls[3]!.prompt).toContain("Evidence can't both support b and argue against it.");
-    expect(calls[4]!.prompt).toContain("Favors “Answer b”");
+    expect(calls[3]!.prompt).toContain("Evidence does one thing to each answer. Name each answer once.");
+    expect(calls[4]!.prompt).toContain("Evidence has to do something to at least one answer.");
+    expect(calls[5]!.prompt).toContain("Favors “Answer b”");
     expect(calls[0]!.tools).toEqual(expect.arrayContaining(["addEvidence", "doubtEvidence", "openEvidenceQuestion", "addPossibleAnswer"]));
     expect(calls[0]!.tools.filter((name) => /decide|aside/i.test(name))).toEqual([]);
 
@@ -166,22 +201,23 @@ describe("evidence-board plugin", () => {
     const [question] = (await shown(app)).questions;
     expect(question!.evidence).toMatchObject([
       { id: "1", aside: false, doubt: { by: "Analyst", why: "That is a guess." } },
-      { text: "The queue was full", source: "logs/worker.txt", by: "Analyst", marks: { a: "against", b: "for" } },
+      { text: "The queue was full", source: "logs/worker.txt", by: "Analyst", marks: { a: "out", b: "for" } },
     ]);
     // Another user of the same app has a board of their own.
     expect((await shown(app, "bob")).questions).toEqual([]);
   });
 
   it("lets Analyst open a question with its answers, and gives nobody else its tools", async () => {
-    const { resolver, calls } = scriptedModel([callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["The queue filled up.", "A bad deploy"] }), say("Opened."), callTool("openEvidenceQuestion", { text: "Why was it slow", answers: ["One", "Two"] }), callTool("readEvidenceBoard", { question: "" }), say("One."), say("Hello.")]);
+    const { resolver, calls } = scriptedModel([callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["A bad deploy", "Choose based on the workload"] }), callTool("openEvidenceQuestion", { text: "Why was it slow?", answers: ["The queue filled up.", "A bad deploy"] }), say("Opened."), callTool("openEvidenceQuestion", { text: "Why was it slow", answers: ["One", "Two"] }), callTool("readEvidenceBoard", { question: "" }), say("One."), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await turn(app, ANALYST, "Why was it slow?");
     const [question] = (await shown(app)).questions;
     expect(question).toMatchObject({ text: "Why was it slow?", answers: [{ text: "The queue filled up", by: "Analyst" }, { text: "A bad deploy" }], decision: null });
+    expect(calls[1]!.prompt).toContain("“Choose based on the workload” isn't an answer.");
     await turn(app, ANALYST, "What is there?");
     // Asked again in nearly the same words, it is sent to the one that is there.
-    expect(calls[3]!.prompt).toContain(`That question is on the board already, as ${question!.id}.`);
-    expect(calls[4]!.prompt).toContain(`Question ${question!.id}: Why was it slow? Now: No evidence yet.`);
+    expect(calls[4]!.prompt).toContain(`That question is on the board already, as ${question!.id}.`);
+    expect(calls[5]!.prompt).toContain(`Question ${question!.id}: Why was it slow? Now: No evidence yet.`);
     await turn(app, "teammates.writer", "Hi");
     expect(calls.at(-1)!.tools.filter((name) => /Evidence|PossibleAnswer/.test(name))).toEqual([]);
   });
@@ -212,13 +248,13 @@ describe("evidence-board plugin", () => {
       addAnswer: [answer("a"), answer("b")],
       addEvidence: [fact("1", "strong", { a: "for" }), { do: "addEvidence", question: "q", evidence: { id: "2", text: "Two", by: "Analyst", aside: true, doubt }, at: 0 }],
       changeAnswer: [{ do: "changeAnswer", question: "q", id: "a", text: "The first" }],
-      changeEvidence: [{ do: "changeEvidence", question: "q", id: "1", text: "Uno", source: "log.txt", weight: "weak", doubt }, aside("2", false), { do: "changeEvidence", question: "q", id: "1", doubt: null }],
-      mark: [{ do: "mark", question: "q", evidence: "2", answer: "b", side: "against" }, { do: "mark", question: "q", evidence: "1", answer: "a", side: null }],
+      changeEvidence: [{ do: "changeEvidence", question: "q", id: "1", text: "Uno", source: "log.txt", weight: "weak", doubt }, aside("2", false), { do: "changeEvidence", question: "q", id: "1", doubt: { ...doubt, kept: true } }, { do: "changeEvidence", question: "q", id: "1", doubt: null }],
+      mark: [{ do: "mark", question: "q", evidence: "2", answer: "b", side: "against" }, { do: "mark", question: "q", evidence: "1", answer: "a", side: "out" }, { do: "mark", question: "q", evidence: "1", answer: "a", side: null }],
       decide: [decide("a"), { do: "decide", question: "q", decision: null }, decide("a")],
       // Taking an answer away and putting it back keeps what the evidence did to it.
       dropAnswer: [{ do: "dropAnswer", question: "q", id: "b" }, { ...answer("b"), marks: { 2: "against" }, at: 0 } as Edit],
       dropEvidence: [{ do: "dropEvidence", question: "q", id: "1" }],
-      bringReply: [{ do: "bringReply", question: "q", reply: { from: "Writer", text: "Use A." } }],
+      bringReply: [{ do: "bringReply", question: "q", reply: { from: "Writer", text: "Use A." } }, { do: "bringReply", question: "q", reply: null }],
       remove: [{ do: "remove", question: "q" }],
       restore: [],
     };

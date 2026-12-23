@@ -139,7 +139,10 @@ describe("evidence-board screens", () => {
 
     press("“Full from 9 to 11” supports answer A, The queue filled up");
     expect(screen.getByText("It argues against A now. “A bad deploy” leads now.")).toBeTruthy();
-    press("Undo");
+    press("“Full from 9 to 11” argues against answer A, The queue filled up");
+    expect(within(stands).getByText("“The queue filled up” is ruled out: Full from 9 to 11.")).toBeTruthy();
+    press("“Full from 9 to 11” rules out answer A, The queue filled up");
+    press("“Full from 9 to 11” says nothing about answer A, The queue filled up");
     expect(within(stands).getByText("Favors “The queue filled up”")).toBeTruthy();
     press("Weak");
     expect(within(stands).getByText("The evidence is split")).toBeTruthy();
@@ -149,7 +152,7 @@ describe("evidence-board screens", () => {
     press("Save");
     expect(await screen.findByRole("button", { name: "Deployed at 9:05" })).toBeTruthy();
     press("Keep counting it");
-    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence).toMatchObject([{ doubt: null, marks: { a: "for" } }, { text: "Deployed at 9:05", weight: "weak" }]), later);
+    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence).toMatchObject([{ doubt: { kept: true }, marks: { a: "for" } }, { text: "Deployed at 9:05", weight: "weak" }]), later);
   });
 
   it("removes an answer or a whole question, and puts it back as it was", async () => {
@@ -162,6 +165,7 @@ describe("evidence-board screens", () => {
     fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: "Remove" }));
     expect(screen.getByText("Answer removed. “A bad deploy” leads now.")).toBeTruthy();
     press("Undo");
+    press("Change");
     press("Remove");
     expect(await screen.findByText("Question removed.")).toBeTruthy();
     await waitFor(async () => expect((await stored(app)).questions).toEqual([]), later);
@@ -203,6 +207,7 @@ describe("evidence-board screens", () => {
     });
     await enter();
     losing = true;
+    press("Change");
     press("Remove");
     await waitFor(() => expect(lost).toHaveLength(1), later);
     await new Promise((done) => setTimeout(done, 1_000));
@@ -226,11 +231,11 @@ describe("evidence-board screens", () => {
     });
     await enter();
     press("Keep counting it");
-    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[0]!.doubt).toBeNull(), later);
+    await waitFor(async () => expect((await stored(app)).questions[0]!.evidence[0]!.doubt?.kept).toBe(true), later);
     refuse = true;
     press("Weak");
     expect(await screen.findByText("That evidence isn't on the board any more.", {}, later)).toBeTruthy();
-    expect(screen.getByText("Doubt cleared.")).toBeTruthy();
+    expect(screen.getByText("Kept.")).toBeTruthy();
   }, 15_000);
 
   it("keeps the open question in the page's address, and the keyboard near a control that went away", async () => {
@@ -256,6 +261,43 @@ describe("evidence-board screens", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     press("← All questions");
     expect(opened.at(-1)).toEqual(["evidence-board", undefined]);
+  });
+
+  it("keeps what is typed when Escape is pressed, says when a text is too long, and never cuts it", async () => {
+    const { app, show } = await open();
+    await edit(app, AS_STORED);
+    show();
+    await enter();
+    const closesSheet = vi.fn();
+    window.addEventListener("keydown", closesSheet);
+    const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    press("Add evidence");
+    fill("What you found", "x".repeat(250));
+    escape();
+    expect((screen.getByLabelText("What you found") as HTMLTextAreaElement).value).toHaveLength(250);
+    expect(screen.getByText("Too long by 10 characters.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add it" })).toHaveProperty("disabled", true);
+    fill("What you found", "");
+    escape();
+    expect(screen.queryByLabelText("What you found")).toBeNull();
+    expect(closesSheet).not.toHaveBeenCalled();
+    // With no form open, Escape is the sheet's again.
+    fireEvent.keyDown(screen.getByRole("table"), { key: "Escape" });
+    expect(closesSheet).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", closesSheet);
+  });
+
+  it("asks why evidence was set aside, and shows a reply that Analyst was given, with the way to take it out", async () => {
+    const { app, show } = await open();
+    await edit(app, [...AS_STORED, { do: "bringReply", question: "q", reply: { from: "Writer", text: "Blame the queue." } }]);
+    show();
+    await enter();
+    fireEvent.click(screen.getAllByRole("button", { name: "Set aside" }).at(-1)!);
+    press("Say why");
+    fill("Why it shouldn't count", "Nobody checked the clock.");
+    press("Save");
+    press("Take it out");
+    await waitFor(async () => expect((await stored(app)).questions[0]).toMatchObject({ reply: null, evidence: [{}, { aside: true, doubt: { by: "You", why: "Nobody checked the clock." } }] }), later);
   });
 
   it("copies the write-up, or shows it where the browser won't copy", async () => {
@@ -327,6 +369,9 @@ describe("evidence-board screens", () => {
     sessionStorage.setItem("evidence-board.reply", JSON.stringify({ replyId: "r2", workerId: "teammates.writer", text: "Long story. The **disk** was full.", picked: "The disk was full" }));
     show(app.fetcher, { item: "r2" });
     await screen.findByText("Weigh what Writer said", {}, later);
+    // It doesn't guess the question: a guess put a reply under one it had nothing to do with.
+    expect(screen.getByRole("button", { name: "Add as weak evidence" })).toHaveProperty("disabled", true);
+    fireEvent.change(await screen.findByLabelText("Which question is it about?"), { target: { value: "q" } });
     expect(screen.getByDisplayValue("The disk was full")).toBeTruthy();
     press("Add as weak evidence");
     expect(await screen.findByRole("button", { name: "The disk was full" })).toBeTruthy();

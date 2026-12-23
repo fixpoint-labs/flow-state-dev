@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { type Held, useAnalyst } from "./api";
 import type { HeldReply } from "./held-reply";
+import { TooLong, tooLong } from "./field";
 import { freshId, LONGEST } from "./rules";
 import { useLive } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
@@ -24,13 +25,13 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
   const open = questions.filter((question) => question.decision === null);
   const { value: team } = useLive<{ id: string; name: string | null }[]>("workforce-roster", "roster");
   const from = team?.find((one) => one.id === reply.workerId)?.name ?? "A teammate";
-  const [target, setTarget] = useState(open[0]?.id ?? "");
+  const [target, setTarget] = useState("");
   const [fresh] = useState(() => freshId("q"));
   const [title, setTitle] = useState("");
   const [text, setText] = useState(() => opening(marked(reply) || reply.text, LONGEST.evidence));
   const id = target === "" ? fresh : target;
   const analyst = useAnalyst(id);
-  const ready = target !== "" || title.trim() !== "";
+  const ready = target !== "" || (title.trim() !== "" && !tooLong(title, LONGEST.question));
   const opens = target === "" ? [{ do: "open" as const, id, text: title }] : [];
   const add = () => {
     if (held.edit([...opens, { do: "addEvidence", question: id, evidence: { id: freshId("e"), text, source: `${from}'s reply` } }])) onDone(id);
@@ -56,18 +57,19 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
       <label>
         Which question is it about?
         <select className="eb-field" value={target} onChange={(event) => setTarget(event.target.value)}>
+          <option value="">A new question</option>
           {open.map((question) => (
             <option key={question.id} value={question.id}>
               {question.text}
             </option>
           ))}
-          <option value="">A new question</option>
         </select>
       </label>
       {target !== "" ? null : (
         <label>
           The question
-          <input className="eb-field" autoFocus placeholder="Which… or why did…" maxLength={LONGEST.question} value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input className="eb-field" autoFocus placeholder="Which… or why did…" value={title} onChange={(event) => setTitle(event.target.value)} />
+          <TooLong text={title} most={LONGEST.question} />
         </label>
       )}
       <div className="eb-choice">
@@ -80,8 +82,9 @@ export function FromReply({ held, reply, onDone }: { held: Held; reply: HeldRepl
         </div>
         <div>
           <h3>Or add it yourself</h3>
-          <textarea className="eb-field" aria-label="The evidence" rows={3} maxLength={LONGEST.evidence} value={text} onChange={(event) => setText(event.target.value)} />
-          <Button disabled={!ready || text.trim() === ""} onClick={add}>
+          <textarea className="eb-field" aria-label="The evidence" rows={3} value={text} onChange={(event) => setText(event.target.value)} />
+          <TooLong text={text} most={LONGEST.evidence} />
+          <Button disabled={!ready || text.trim() === "" || tooLong(text, LONGEST.evidence)} onClick={add}>
             Add as weak evidence
           </Button>
         </div>

@@ -1,1 +1,1 @@
-For a choice between options, or a "why did this happen" with several possible causes, file a task for Analyst. It weighs sourced evidence for and against each answer on the evidence board.
+When the user wants a choice weighed with evidence, or a "why did this happen" with several possible causes, file a task for Analyst. It puts sourced evidence on the evidence board. Asked for a quick opinion, or to ask nobody, answer yourself.

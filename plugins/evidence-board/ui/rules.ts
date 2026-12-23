@@ -7,7 +7,8 @@
  * import from `kit/`.
  */
 export type Weight = "strong" | "weak";
-export type Side = "for" | "against";
+/** `out`: it can't be that answer, whatever else speaks for it. */
+export type Side = "for" | "against" | "out";
 
 /** One possible answer to a question. */
 export interface Answer {
@@ -28,8 +29,8 @@ export interface Evidence {
   readonly marks: Readonly<Record<string, Side>>;
   /** Kept on the board, but not counted. */
   readonly aside: boolean;
-  /** Why somebody thinks it shouldn't count. */
-  readonly doubt: { readonly by: string; readonly why: string } | null;
+  /** Why somebody thinks it shouldn't count. `kept`: the user read that, and counts it all the same. */
+  readonly doubt: { readonly by: string; readonly why: string; readonly kept?: boolean } | null;
 }
 /** What the user settled on, and how it stood that day, so that a later change of the evidence can be told. */
 export interface Decision {
@@ -59,7 +60,7 @@ export interface Board {
 /** How many of each the board holds. */
 export const MOST = { questions: 20, answers: 5, evidence: 30 } as const;
 /** How long each text may be, in characters. */
-export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 300, why: 160, note: 600, reply: 6_000 } as const;
+export const LONGEST = { question: 160, answer: 100, evidence: 240, source: 2_000, why: 160, note: 600, reply: 6_000 } as const;
 /** What a piece of evidence adds to an answer it supports, or takes from one it argues against. */
 export const COUNTS: Readonly<Record<Weight, number>> = { strong: 3, weak: 1 };
 export const EMPTY: Board = { questions: [], version: 0 };
@@ -80,7 +81,7 @@ export type Edit =
   | { readonly do: "dropEvidence"; readonly question: string; readonly id: string }
   | { readonly do: "mark"; readonly question: string; readonly evidence: string; readonly answer: string; readonly side: Side | null }
   | { readonly do: "decide"; readonly question: string; readonly decision: Decision | null }
-  | { readonly do: "bringReply"; readonly question: string; readonly reply: NonNullable<Question["reply"]> };
+  | { readonly do: "bringReply"; readonly question: string; readonly reply: Question["reply"] };
 
 /** An edit the board refuses, in words for the user or the teammate that made it. */
 export class Refused extends Error {}
@@ -146,7 +147,7 @@ function changed(question: Question, edit: WithinQuestion): Question {
         source: optional(source, LONGEST.source, "The source"),
         weight,
         aside,
-        doubt: doubt === null ? null : { by: doubt.by, why: words(doubt.why, LONGEST.why, "A doubt") },
+        doubt: doubt === null ? null : { ...doubt, why: words(doubt.why, LONGEST.why, "A doubt") },
       };
       return { ...question, evidence: evidence.map((one) => (one === piece ? next : one)) };
     }
@@ -195,20 +196,24 @@ export interface Standing {
   readonly score: number;
   readonly supports: number;
   readonly against: number;
+  /** What rules it out. An answer with any of these can't lead. */
+  readonly ruledOutBy: readonly Evidence[];
 }
 const LETTERS = "ABCDE";
-const pull = (piece: Evidence, answer: string): number => (piece.marks[answer] === undefined ? 0 : COUNTS[piece.weight] * (piece.marks[answer] === "for" ? 1 : -1));
+const PULL: Readonly<Record<Side | "none", number>> = { for: 1, against: -1, out: 0, none: 0 };
 
-/** The answers in the board's order, and the one that leads: the only highest, when it is above zero. */
+/** The answers in the board's order, and the one that leads: of those not ruled out the only highest, when it is above zero, or the only one left, when nothing outweighs it. */
 export function standings({ answers, evidence }: Pick<Question, "answers" | "evidence">): { readonly all: readonly Standing[]; readonly leader: Answer | null; readonly tied: boolean } {
   const counted = evidence.filter((piece) => !piece.aside);
   const all = answers.map((answer, at) => {
-    const marked = counted.filter((piece) => piece.marks[answer.id] !== undefined);
-    const supports = marked.filter((piece) => piece.marks[answer.id] === "for").length;
-    return { answer, letter: LETTERS[at]!, score: marked.reduce((sum, piece) => sum + pull(piece, answer.id), 0), supports, against: marked.length - supports };
+    const that = (side: Side) => counted.filter((piece) => piece.marks[answer.id] === side);
+    const score = counted.reduce((sum, piece) => sum + COUNTS[piece.weight] * PULL[piece.marks[answer.id] ?? "none"], 0);
+    return { answer, letter: LETTERS[at]!, score, supports: that("for").length, against: that("against").length, ruledOutBy: that("out") };
   });
-  const top = Math.max(0, ...all.map((one) => one.score));
-  const first = top === 0 ? [] : all.filter((one) => one.score === top);
+  const left = all.filter((one) => one.ruledOutBy.length === 0);
+  const top = Math.max(0, ...left.map((one) => one.score));
+  const onlyOneLeft = left.length === 1 && all.length > 1;
+  const first = top === 0 && !onlyOneLeft ? [] : left.filter((one) => one.score === top);
   return { all, leader: first.length === 1 ? first[0]!.answer : null, tied: first.length > 1 };
 }
 
@@ -216,6 +221,7 @@ export function standings({ answers, evidence }: Pick<Question, "answers" | "evi
 export function verdict(question: Question): string {
   const { all, leader, tied } = standings(question);
   if (all.length === 0) return "No answers to weigh yet";
+  if (all.every((one) => one.ruledOutBy.length > 0)) return "Every answer is ruled out";
   if (tied) return "The evidence is split";
   if (leader === null) {
     if (question.evidence.length > 0 && question.evidence.every((piece) => piece.aside)) return "All the evidence is set aside";
@@ -230,18 +236,26 @@ export function hinges(question: Question): readonly Evidence[] {
   if (leader === null) return [];
   return question.evidence.filter((piece) => !piece.aside && standings({ ...question, evidence: question.evidence.filter((one) => one !== piece) }).leader?.id !== leader.id);
 }
+const leads = ({ leader, tied }: ReturnType<typeof standings>): string => (leader !== null ? `“${leader.text}” leads` : tied ? "it's a tie" : "no answer holds up");
 /** What the evidence says once `piece` doesn't count, in a few words: "“B” leads". */
-export const withoutIt = (question: Question, piece: Evidence): string => {
-  const { leader, tied } = standings({ ...question, evidence: question.evidence.filter((one) => one !== piece) });
-  return leader !== null ? `“${leader.text}” leads` : tied ? "it's a tie" : "no answer holds up";
-};
+export const withoutIt = (question: Question, piece: Evidence): string => leads(standings({ ...question, evidence: question.evidence.filter((one) => one !== piece) }));
+
+/** The counted evidence with a doubt the user hasn't settled. */
+export const doubted = (question: Question): readonly Evidence[] => question.evidence.filter((piece) => !piece.aside && piece.doubt !== null && !piece.doubt.kept);
+/** Which answers are ruled out and by what, a sentence for each. */
+export const ruledOut = (question: Question): readonly string[] =>
+  standings(question)
+    .all.filter((one) => one.ruledOutBy.length > 0)
+    .map((one) => `“${one.answer.text}” is ruled out: ${one.ruledOutBy.map((piece) => asQuote(piece)).join("; ")}.`);
+/** Its words inside a sentence, without a full stop of their own. */
+const asQuote = (piece: Evidence): string => piece.text.replace(/\.$/, "");
 /** What the lead depends on, in a sentence. Empty while nothing leads. */
 export function dependsOn(question: Question): string {
   if (standings(question).leader === null) return "";
   const keys = hinges(question);
-  if (keys.length === 0) return "No single piece of evidence changes this.";
-  if (keys.length === 1) return `It depends on one piece of evidence: “${keys[0]!.text}”. Without it, ${withoutIt(question, keys[0]!)}.`;
-  return `It is fragile: losing any one of ${keys.length} pieces of evidence changes it.`;
+  if (keys.length === 0) return "No single piece of evidence changes which answer leads.";
+  if (keys.length === 1) return `It depends on one piece of evidence: “${asQuote(keys[0]!)}”. Without it, ${withoutIt(question, keys[0]!)}.`;
+  return `It is fragile: losing any one of ${keys.length} pieces of evidence changes which answer leads.`;
 }
 
 /** Whether `piece` says the same about every answer, so it can't help to choose between them. */
@@ -255,30 +269,39 @@ export function missing(question: Question): readonly string[] {
   const found: string[] = [];
   if (all.length === 1) found.push("There is only one answer, so nothing to compare it with.");
   if (counted.length === 0) return found;
-  const bare = all.filter((one) => one.supports + one.against === 0);
+  const bare = all.filter((one) => one.supports + one.against + one.ruledOutBy.length === 0);
   if (bare.length > 0) found.push(`No evidence yet on ${bare.map((one) => one.letter).join(", ")}.`);
   if (leader !== null && all.find((one) => one.answer === leader)!.against === 0) found.push(`Nothing argues against “${leader.text}”. Has anyone looked?`);
-  const doubts = counted.filter((piece) => piece.doubt !== null).length;
-  if (doubts > 0) found.push(`${plain(doubts, "doubt is", "doubts are")} waiting for you.`);
+  const doubts = doubted(question);
+  if (doubts.length > 0) {
+    const then = standings({ ...question, evidence: question.evidence.filter((piece) => !doubts.includes(piece)) });
+    const same = then.leader?.id === leader?.id && then.tied === standings(question).tied;
+    found.push(`${plain(doubts.length, "doubt isn't", "doubts aren't")} settled. ${same ? "The answer stays the same either way." : `If ${doubts.length === 1 ? "it holds" : "they hold"}, ${leads(then)}.`}`);
+  }
   const bareSource = counted.filter((piece) => piece.source === "").length;
   if (bareSource > 0) found.push(`${plain(bareSource, "piece of evidence has", "pieces of evidence have")} no source.`);
   return found;
 }
 
-/** By how much `answer` is ahead of the best other one, or of zero when they are all below it. It leads when this is above zero. */
+/** Further behind than any score can be. */
+const RULED_OUT = -1_000;
+/** By how much `answer` is ahead of the best other one still in the running, or of zero when they are all below it. */
 export function margin(question: Question, answer: string): number {
   const { all } = standings(question);
-  const own = all.find((one) => one.answer.id === answer)!.score;
-  return own - Math.max(0, ...all.filter((one) => one.answer.id !== answer).map((one) => one.score));
+  const own = all.find((one) => one.answer.id === answer)!;
+  if (own.ruledOutBy.length > 0) return RULED_OUT;
+  return own.score - Math.max(0, ...all.filter((one) => one !== own && one.ruledOutBy.length === 0).map((one) => one.score));
 }
 
-/** What the evidence says now, when it has turned against the decision since. Empty when it hasn't, and for a decision that went against it from the start. */
+/** What the evidence says now, when it no longer backs the decision, or speaks against it more than it did that day. Empty otherwise. */
 export function overtaken(question: Question): string {
   const { decision } = question;
-  if (decision === null || decision.margin < 0) return "";
-  const now = margin(question, decision.answer);
-  if (now > 0 || (now === 0 && decision.margin === 0)) return "";
+  if (decision === null) return "";
   const { leader, tied } = standings(question);
+  const now = margin(question, decision.answer);
+  if (leader?.id === decision.answer || now >= decision.margin) return "";
+  if (now === RULED_OUT) return "The evidence rules this out now";
+  if (decision.margin < 0) return "The evidence speaks against this more than it did";
   return leader !== null ? `The evidence now favors “${leader.text}”` : tied ? "The evidence is split now" : "No answer holds up now";
 }
 /** Which answer the evidence favors, when the user decided on another. Empty otherwise. */
@@ -289,7 +312,7 @@ export function favorsOther(question: Question): string {
 
 /** What waits for the user: doubts to settle in open questions, and decisions the evidence has turned against. */
 export const waiting = ({ questions }: Board): number =>
-  questions.reduce((sum, one) => sum + (one.decision === null ? one.evidence.filter((piece) => !piece.aside && piece.doubt !== null).length : overtaken(one) === "" ? 0 : 1), 0);
+  questions.reduce((sum, one) => sum + (one.decision === null ? doubted(one).length : overtaken(one) === "" ? 0 : 1), 0);
 
 /** What changed about who leads between two boards, in words. Empty when nothing did. */
 export function news(before: Board, after: Board): string {
@@ -312,9 +335,13 @@ export function writeUp(question: Question): string {
   const { all, leader } = standings(question);
   const letters = (piece: Evidence, side: Side) => all.filter((one) => piece.marks[one.answer.id] === side).map((one) => one.letter);
   const line = (piece: Evidence) => {
-    const [helps, hurts] = [letters(piece, "for"), letters(piece, "against")];
-    const does = [helps.length > 0 ? `supports ${helps.join(", ")}` : "", hurts.length > 0 ? `argues against ${hurts.join(", ")}` : ""].filter(Boolean).join("; ") || "bears on none of the answers";
-    return `- ${piece.text} (${piece.weight}; ${does}). ${piece.source === "" ? "No source given." : `Source: ${piece.source}`}`;
+    const [helps, hurts, out] = [letters(piece, "for"), letters(piece, "against"), letters(piece, "out")];
+    const does = [helps.length > 0 ? `supports ${helps.join(", ")}` : "", hurts.length > 0 ? `argues against ${hurts.join(", ")}` : "", out.length > 0 ? `rules out ${out.join(", ")}` : ""].filter(Boolean).join("; ") || "bears on none of the answers";
+    const { doubt, aside } = piece;
+    return [
+      `- ${piece.text} (${piece.weight}; ${does}${piece.by === "You" ? "" : `; added by ${piece.by}`}). ${piece.source === "" ? "No source given." : `Source: ${piece.source}`}`,
+      ...(doubt === null ? (aside ? ["  - Set aside without a reason."] : []) : [`  - ${aside ? "Set aside" : doubt.kept ? "Doubted, and kept" : "Doubted, not settled"}: ${doubt.why}${doubt.by === "You" ? "" : ` (${doubt.by})`}`]),
+    ].join("\n");
   };
   const { decision } = question;
   const chosen = decision === null ? undefined : question.answers.find((one) => one.id === decision.answer);
@@ -323,15 +350,16 @@ export function writeUp(question: Question): string {
     `# ${question.text}`,
     ...(chosen === undefined ? ["", leader === null ? `**Not decided.** ${verdict(question)}.` : `**Not decided.** The evidence favors: ${leader.text}`] : ["", `**Decided ${decision!.on}:** ${chosen.text}`, ...(decision!.note === "" ? [] : ["", decision!.note]), ...(overtaken(question) === "" ? [] : ["", `**Changed since:** ${overtaken(question)}.`])]),
     ...(dependsOn(question) === "" ? [] : ["", `**What that depends on:** ${[favorsOther(question), dependsOn(question)].filter(Boolean).join(" ")}`]),
+    ...(ruledOut(question).length === 0 ? [] : ["", ruledOut(question).join(" ")]),
     ...(missing(question).length === 0 ? [] : ["", `**Still open:** ${missing(question).join(" ")}`]),
     "",
     "## Answers weighed",
     "",
-    ...all.map((one) => `- **${one.letter}. ${one.answer.text}**: ${signed(one.score)} (${one.supports} for, ${one.against} against)`),
+    ...all.map((one) => `- **${one.letter}. ${one.answer.text}**: ${one.ruledOutBy.length > 0 ? "ruled out, otherwise " : ""}${signed(one.score)} (${one.supports} for, ${one.against} against)`),
     ...(counted.length === 0 ? [] : ["", "## Evidence", "", ...counted.map(line)]),
-    ...(aside.length === 0 ? [] : ["", "## Set aside, not counted", "", ...aside.map((piece) => `${line(piece)}${piece.doubt === null ? "" : ` Why: ${piece.doubt.why}`}`)]),
+    ...(aside.length === 0 ? [] : ["", "## Set aside, not counted", "", ...aside.map(line)]),
     "",
-    `Strong evidence counts ${COUNTS.strong}, weak evidence ${COUNTS.weak}.`,
+    `Strong evidence counts ${COUNTS.strong}, weak evidence ${COUNTS.weak}. An answer that is ruled out can't lead.`,
     "",
   ].join("\n");
 }

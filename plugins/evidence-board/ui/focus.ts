@@ -1,5 +1,5 @@
-/** Keeps the keyboard in place when the control it was on goes away. */
-import { useCallback, useRef } from "react";
+/** Keeps the keyboard in place when the control it was on goes away, and a form in place when Escape is pressed. */
+import { useCallback, useEffect, useRef } from "react";
 
 /**
  * A ref for the element to watch. When the focused control is taken off the page (a form that closed,
@@ -31,4 +31,29 @@ export function useFocusKept() {
       watch.disconnect();
     };
   }, []);
+}
+
+/**
+ * A ref for a form. Escape there would close the whole sheet, with what was typed. It closes the form
+ * instead, and one with something typed in it only by its own buttons.
+ */
+export function useEscape(typed: boolean, close: () => void) {
+  const form = useRef<HTMLFormElement>(null);
+  const now = useRef({ typed, close });
+  now.current = { typed, close };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      // The page beside the board keeps its own Escape.
+      const at = event.target as Node;
+      if (at !== document.body && !(form.current!.closest("[role=dialog], dialog") ?? form.current!.closest(".eb-root")!).contains(at)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!now.current.typed) now.current.close();
+    };
+    // Before the sheet hears it.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  return form;
 }
