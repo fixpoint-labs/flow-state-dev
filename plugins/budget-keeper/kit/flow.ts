@@ -73,9 +73,10 @@ function usedBy(ctx: BlockContext, model: string): Tokens | null {
   return found === undefined ? null : { input: found.prompt, output: found.completion };
 }
 
+const whichTry = askedSchema.pick({ id: true, from: true, to: true });
 const settle = handler({
   name: "budget-keeper-settle",
-  inputSchema: z.object({ from: oneAnswer, to: oneAnswer, asked: tryInput }),
+  inputSchema: z.object({ from: oneAnswer, to: oneAnswer, asked: whichTry }),
   outputSchema: answered,
   resources,
   execute: async ({ from, to, asked }, ctx) => {
@@ -102,16 +103,17 @@ const start = handler({
   },
 });
 
-const tryBoth = sequencer({ name: "budget-keeper-try", inputSchema: tryInput })
+const tryBoth = sequencer({ name: "budget-keeper-try", inputSchema: tryInput, outputSchema: answered })
   .step(start)
   .exitIf((begun) => begun.refused !== undefined)
   .map((begun) => begun.asked as TryInput)
   .parallel({
     from: answerOn("from"),
     to: answerOn("to"),
-    asked: handler({ name: "budget-keeper-asked", inputSchema: tryInput, outputSchema: tryInput, execute: (asked) => ({ ...asked }) }),
+    asked: handler({ name: "budget-keeper-which", inputSchema: tryInput, outputSchema: whichTry, execute: ({ id, from, to }) => ({ id, from, to }) }),
   })
   .step(settle);
+tryBoth.validate();
 
 const show = defineView({
   scope: "user",

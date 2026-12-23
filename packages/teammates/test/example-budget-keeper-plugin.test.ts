@@ -10,7 +10,7 @@ import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
   apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
-  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictOf,
+  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -125,6 +125,18 @@ function judged(sides: ("from" | "to" | "same")[]): Kept {
 }
 
 describe("a blind comparison", () => {
+  it("calls an answer cheaper or pricier only by what the two cost on that job", () => {
+    const [mine, theirs, same] = (["from", "to", "same"] as const).map((side) => shown(judged([side])).tries[0]!);
+    expect(verdictLine(mine!, 0.02, 0.01)).toMatch(/^You picked the pricier one, /);
+    expect(verdictLine(theirs!, 0.02, 0.01)).toBe("You picked the one that costs 50% less.");
+    // The model offered as cheaper wrote more and cost more, cost the same, or its cost isn't known.
+    for (const [from, to] of [[0.01, 0.02], [0.01, 0.01], [null, 0.01], [0.01, null]] as const) {
+      expect(verdictLine(mine!, from, to)).toBe(`You picked ${modelName(mine!.from)}.`);
+      expect(verdictLine(theirs!, from, to)).toBe(`You picked ${modelName(theirs!.to)}.`);
+      expect(verdictLine(same!, from, to)).toBe("You couldn't tell them apart.");
+    }
+  });
+
   it("keeps which model wrote which until there is a pick, and the first pick stands", () => {
     const ready = finish(begin(EMPTY, asked("t")), "t", came, T0);
     const [before] = shown(ready).tries;

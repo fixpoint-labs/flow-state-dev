@@ -37,9 +37,9 @@ export function useLive<T>(flow: string, name: string, input: Record<string, unk
 export function useRun(flow: string) {
   const client = usePageClient();
   return useCallback(
-    async <T = unknown>(action: string, input: Record<string, unknown> = {}): Promise<T> => {
+    async <T = unknown>(action: string, input: Record<string, unknown> = {}, pollMs = 100): Promise<T> => {
       const sent = await client.flow(flow).send(action, input, { sessionId: newId(flow) });
-      const done = await sent.result({ pollMs: 100 });
+      const done = await sent.result({ pollMs });
       if (done.status !== "completed") throw new Error(done.error?.message ?? "That didn't work. Try again.");
       return done.output as T;
     },

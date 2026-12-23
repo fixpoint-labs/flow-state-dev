@@ -18,14 +18,14 @@ export const askedSchema = z.object({ id, worker: id, name: z.string().max(200),
 const trySchema = askedSchema.extend({
   first: side,
   at: z.number(),
-  answers: z.object({ from: z.string(), to: z.string() }).nullable(),
-  used: z.object({ from: tokens.nullable(), to: tokens.nullable() }),
-  counted: z.string().nullable(),
-  failed: z.string().nullable(),
-  pick: choice.nullable(),
+  answers: z.object({ from: z.string(), to: z.string() }).nullable().default(null),
+  used: z.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
+  counted: z.string().nullable().default(null),
+  failed: z.string().nullable().default(null),
+  pick: choice.nullable().default(null),
 });
 const keptSchema = z.object({
-  budget: z.number().nullable(),
+  budget: z.number().nullable().default(null),
   own: z.record(price),
   tries: z.array(trySchema),
   spent: z.array(tokens.extend({ day: z.string(), model: z.string() })),
@@ -54,7 +54,7 @@ export const resources = {
 } as const;
 /** What a block that reads or changes the fetched prices declares. */
 export const priceResources = {
-  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z.object({ list: listSchema.nullable() }), default: { list: null } }),
+  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z.object({ list: listSchema.nullable().default(null) }), default: { list: null } }),
 } as const;
 
 // A block's context isn't typed by the resources it declares, so the casts are here once.

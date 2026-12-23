@@ -345,6 +345,17 @@ export const pickedSide = ({ pick, first }: Judged): Side | "same" => (pick === 
 type Judged = { readonly pick: Choice | null; readonly first: Side | null };
 /** Whether the user's picks argue against the move: worse more often than not. */
 export const heldBack = ({ judged, held }: Verdict): boolean => judged > 0 && held * 2 < judged;
+/** A judged try in words, from what each model's answer cost on that job. A cost that isn't known, or isn't lower, is never claimed. */
+export function verdictLine(one: ShownTry, from: number | null, to: number | null): string {
+  const picked = pickedSide(one);
+  const less = from !== null && to !== null && to < from ? percent(1 - to / from) : null;
+  if (picked === "same") return less === null ? "You couldn't tell them apart." : `You couldn't tell, and one costs ${less} less.`;
+  if (picked === "to" && less !== null) return `You picked the one that costs ${less} less.`;
+  if (picked === "from" && less !== null) return `You picked the pricier one, ${modelName(one.from)}.`;
+  return `You picked ${modelName(picked === "from" ? one.from : one.to)}.`;
+}
+/** A verdict in words. */
+export const heldUp = ({ judged, held }: Verdict): string => (judged === 0 ? "Not compared yet" : `As good or better in ${held} of ${judged} blind ${judged === 1 ? "comparison" : "comparisons"}`);
 
 export interface Cheaper {
   readonly model: string;

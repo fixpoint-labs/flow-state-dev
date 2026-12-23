@@ -1,20 +1,10 @@
 /** The blind try: one job, two answers with no names on them, your pick, and then what each cost. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Books, type Period, useKept } from "./api";
-import { heldUp } from "./overview";
-import { cheaperFor, comparable, costAt, heldBack, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictOf } from "./rules";
+import { type Books, type Period, type Trying, useKept } from "./api";
+import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, modelName, percent, pickedSide, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
-
-/** What was opened: a teammate to try a model for, or a try already under way. */
-export interface Trying {
-  readonly worker: string;
-  readonly to?: string;
-  readonly id?: string;
-  /** The period the offer was read from, so the form offers the same. */
-  readonly period: Period;
-}
 
 export function Blind({ books, trying, onClose }: { books: Books; trying: Trying; onClose: () => void }) {
   const [id, setId] = useState(trying.id);
@@ -47,7 +37,7 @@ export function Blind({ books, trying, onClose }: { books: Books; trying: Trying
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
 
-  const titles = { setup: `Compare a cheaper model for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, books), failed: "That comparison didn't work" } as const;
+  const titles = { setup: `Compare a cheaper model for ${name}`, running: "Both models are writing", ready: "Which answer is better?", judged: one === undefined || one.pick === null ? "" : verdictLine(one, ...costsOf(one, books)), failed: "That comparison didn't work" } as const;
   return (
     <div className="bk-blind" data-state={state}>
       <Button look="quiet" className="bk-back" onClick={onClose}>
@@ -168,22 +158,13 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
   );
 }
 
-/** What each model's answer cost on this job, dearer model first. */
+/** What each model's answer cost on this job: the teammate's model now, then the cheaper one offered. */
 const costsOf = (one: ShownTry, books: Books) =>
   (["from", "to"] as const).map((side) => {
     const price = books.prices(one[side])?.price;
     const used = one.used?.[side] ?? null;
     return price === undefined || used === null ? null : costAt(price, used);
   }) as [number | null, number | null];
-
-function verdictLine(one: ShownTry, books: Books): string {
-  const picked = pickedSide(one);
-  const [dear, cheap] = costsOf(one, books);
-  const less = dear !== null && cheap !== null && cheap < dear ? percent(1 - cheap / dear) : null;
-  if (picked === "same") return less === null ? "You couldn't tell them apart." : `You couldn't tell, and one costs ${less} less.`;
-  if (picked === "to") return less === null ? `You picked ${modelName(one.to)}.` : `You picked the one that costs ${less} less.`;
-  return `You picked the pricier one, ${modelName(one.from)}.`;
-}
 
 function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: Books; act: (doing: () => Promise<string | undefined>) => Promise<void>; onAgain: () => void; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -209,7 +190,7 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
           const side = sides?.[at];
           const mine = one.pick === (at === 0 ? "first" : "second");
           return (
-            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined} data-cheap={(side === "to" && picked !== "from") || undefined}>
+            <article key={at} className="bk-answer" aria-label={side === undefined ? `Answer ${letter}` : `Answer ${letter}, by ${modelName(one[side])}`} data-mine={mine || undefined} data-cheap={(side === "to" && picked !== "from" && !(dear !== null && cheap !== null && cheap >= dear)) || undefined}>
               <header>
                 <b className="bk-letter">{letter}</b>
                 {side === undefined ? <span className="bk-dim">Model hidden</span> : <Reveal model={one[side]} cost={side === "from" ? dearSaid : cheapSaid} />}
@@ -235,7 +216,7 @@ function Answers({ one, books, act, onAgain, onClose }: { one: ShownTry; books: 
       ) : (
         <div className="bk-verdict">
           <p>
-            {dear !== null && cheap !== null && cheap >= dear ? `On this job ${modelName(one.to)} wasn't cheaper: it used more tokens. ` : ""}
+            {dear !== null && cheap !== null && cheap >= dear ? `On this job ${modelName(one.to)} wasn't cheaper. ` : ""}
             <strong>
               {modelName(one.to)} was as good or better in {verdict.held} of {verdict.judged} {verdict.judged === 1 ? "comparison" : "comparisons"}.
             </strong>{" "}

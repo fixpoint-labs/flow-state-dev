@@ -1,7 +1,7 @@
 /** Budget Keeper's screen (`teammates.sheets`): what the team costs, and the blind try. A labelled sample while nobody has worked yet. */
 import { useState } from "react";
-import { type Books, useBooks, useKept, useSampleBooks } from "./api";
-import { Blind, type Trying } from "./blind";
+import { type Books, type Trying, useBooks, useKept, useSampleBooks } from "./api";
+import { Blind } from "./blind";
 import { Overview } from "./overview";
 import { PluginIcon } from "./shared/icon";
 import { type Links, useStartAtTop } from "./shared/page";

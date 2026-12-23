@@ -435,14 +435,14 @@ var askedSchema = z2.object({ id, worker: id, name: z2.string().max(200), job: z
 var trySchema = askedSchema.extend({
   first: side,
   at: z2.number(),
-  answers: z2.object({ from: z2.string(), to: z2.string() }).nullable(),
-  used: z2.object({ from: tokens.nullable(), to: tokens.nullable() }),
-  counted: z2.string().nullable(),
-  failed: z2.string().nullable(),
-  pick: choice.nullable()
+  answers: z2.object({ from: z2.string(), to: z2.string() }).nullable().default(null),
+  used: z2.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
+  counted: z2.string().nullable().default(null),
+  failed: z2.string().nullable().default(null),
+  pick: choice.nullable().default(null)
 });
 var keptSchema = z2.object({
-  budget: z2.number().nullable(),
+  budget: z2.number().nullable().default(null),
   own: z2.record(price),
   tries: z2.array(trySchema),
   spent: z2.array(tokens.extend({ day: z2.string(), model: z2.string() })),
@@ -466,7 +466,7 @@ var resources = {
   budgetKeeper: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY })
 };
 var priceResources = {
-  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z2.object({ list: listSchema.nullable() }), default: { list: null } })
+  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z2.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
 };
 var recordOf = (ctx) => ctx.resources.budgetKeeper;
 var pricesRef = (ctx) => ctx.resources.budgetKeeperPrices;
@@ -541,9 +541,10 @@ function usedBy(ctx, model2) {
   const found = Object.entries(ctx.request.tokenUsage.byModel).find(([called]) => plainId(called) === id2)?.[1];
   return found === void 0 ? null : { input: found.prompt, output: found.completion };
 }
+var whichTry = askedSchema.pick({ id: true, from: true, to: true });
 var settle = handler({
   name: "budget-keeper-settle",
-  inputSchema: z3.object({ from: oneAnswer, to: oneAnswer, asked: tryInput }),
+  inputSchema: z3.object({ from: oneAnswer, to: oneAnswer, asked: whichTry }),
   outputSchema: answered,
   resources,
   execute: async ({ from, to, asked }, ctx) => {
@@ -567,11 +568,12 @@ var start = handler({
     return { ...started, asked };
   }
 });
-var tryBoth = sequencer({ name: "budget-keeper-try", inputSchema: tryInput }).step(start).exitIf((begun) => begun.refused !== void 0).map((begun) => begun.asked).parallel({
+var tryBoth = sequencer({ name: "budget-keeper-try", inputSchema: tryInput, outputSchema: answered }).step(start).exitIf((begun) => begun.refused !== void 0).map((begun) => begun.asked).parallel({
   from: answerOn("from"),
   to: answerOn("to"),
-  asked: handler({ name: "budget-keeper-asked", inputSchema: tryInput, outputSchema: tryInput, execute: (asked) => ({ ...asked }) })
+  asked: handler({ name: "budget-keeper-which", inputSchema: tryInput, outputSchema: whichTry, execute: ({ id: id2, from, to }) => ({ id: id2, from, to }) })
 }).step(settle);
+tryBoth.validate();
 var show = defineView({
   scope: "user",
   description: "Budget Keeper's record: the budget, typed prices, blind tries and switches.",

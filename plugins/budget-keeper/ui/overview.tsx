@@ -1,8 +1,7 @@
 /** Who costs what: the headline, the bar, the cheaper model worth a try, every teammate, the costliest tasks, the budget and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { type Books, type Period, startOf, type Task } from "./api";
-import type { Trying } from "./blind";
-import { cheaperFor, comparable, type Cost, headline, heldBack, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
+import { type Books, type Period, startOf, type Task, type Trying } from "./api";
+import { cheaperFor, comparable, type Cost, headline, heldBack, heldUp, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -18,7 +17,6 @@ export const toolName = (id: string) =>
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
 const sourceName = (source: Pick<SourceCost, "id" | "kind">) => (source.kind === "harness" ? toolName(source.id) : modelName(source.id));
-export const heldUp = ({ judged, held }: Verdict): string => (judged === 0 ? "Not compared yet" : `As good or better in ${held} of ${judged} blind ${judged === 1 ? "comparison" : "comparisons"}`);
 
 export function Overview({ books, openTask, onTry, onSample, back }: { books: Books; openTask?: Links["openTask"]; onTry: (trying: Trying) => void; onSample?: () => void; back: boolean }) {
   const { shown, prices, usage } = books;
@@ -28,6 +26,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const spend = useMemo(() => spendOf(usage[period], prices), [usage, period, prices]);
   const nameOf = (worker: string) => (worker === TRIES ? "Blind comparisons" : books.teamOf(worker).name);
   const title = useRef<HTMLHeadingElement>(null);
+  // Coming back from a comparison removes the button that was pressed, so the keyboard goes on from the headline.
   useEffect(() => {
     if (back) title.current?.focus();
   }, []);

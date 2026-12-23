@@ -34,6 +34,15 @@ export interface Asked {
   readonly from: string;
   readonly to: string;
 }
+/** What was opened: a teammate to try a model for, or a try already under way. */
+export interface Trying {
+  readonly worker: string;
+  readonly to?: string;
+  readonly id?: string;
+  /** The period the offer was read from, so the form offers the same. */
+  readonly period: Period;
+}
+
 /** Each change resolves with nothing when it was made, or with why not in words. */
 type Done = Promise<string | undefined>;
 export interface Books {
@@ -131,7 +140,8 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
   const says = useCallback(
     async (action: string, input: Record<string, unknown>): Done => {
       try {
-        const done = await run<{ shown: Shown; refused?: string }>(action, input);
+        // Two models take seconds to write, so a try is asked after less often.
+        const done = await run<{ shown: Shown; refused?: string }>(action, input, action === "try" ? 500 : 100);
         setAnswered(done.shown);
         return done.refused;
       } catch (error) {
@@ -222,6 +232,7 @@ export function useSampleBooks(): Books {
   const [models, setModels] = useState<Readonly<Record<string, string>>>({});
   const latest = useRef(kept);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // The sample answers after a pause; closing the sheet first stops it.
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   return useMemo(() => {
     const change = (make: (now: Kept) => Kept): string | undefined => {
@@ -272,6 +283,7 @@ export function useSampleBooks(): Books {
 /** `value`, kept in this browser under `key`. */
 export function useKept(key: string, first: string): [string, (value: string) => void] {
   const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
+  // Keeps the value in this browser, so it is there when the sheet opens again.
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
 }
