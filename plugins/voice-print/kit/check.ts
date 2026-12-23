@@ -23,6 +23,8 @@ const done = z.object({
   rules: z.number(),
   /** The most it can point at came back, so there may be more. */
   more: z.boolean().optional(),
+  /** How many were left out because their place in the text wasn't certain. */
+  left: z.number().optional(),
   problem: z.string().optional(),
 });
 
@@ -70,8 +72,9 @@ const place = handler({
   parentInputSchema: job,
   execute: (found, ctx) => {
     const { text, rules, own } = ctx.parent!.input;
-    const suggestions = placed(text, rules.map((rule) => ({ text: rule })), found.suggestions, own);
-    return { suggestions, rules: rules.length, ...(found.suggestions.length >= MOST.suggestions ? { more: true } : {}) };
+    let left = 0;
+    const suggestions = placed(text, rules.map((rule) => ({ text: rule })), found.suggestions, own, (count) => (left = count));
+    return { suggestions, rules: rules.length, ...(found.suggestions.length >= MOST.suggestions ? { more: true } : {}), ...(left > 0 ? { left } : {}) };
   },
 });
 const lost = handler({ name: "checkFailed", inputSchema: z.unknown(), outputSchema: done, execute: () => ({ suggestions: [], rules: 0, problem: "The check didn't finish. Your text is still here. Try again in a moment." }) });

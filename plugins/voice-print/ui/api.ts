@@ -71,7 +71,7 @@ export function useStudy(refresh: () => void) {
 /** Check a text against the rules. Throws in words. */
 export function useCheck() {
   const ask = useAskModel();
-  return useCallback((text: string) => ask<{ suggestions: Suggestion[]; rules: number; more?: boolean }>("check", { text }), [ask]);
+  return useCallback((text: string) => ask<{ suggestions: Suggestion[]; rules: number; more?: boolean; left?: number }>("check", { text }), [ask]);
 }
 
 /** Have a finished draft's edits read. Answers with why not, when it didn't. */
@@ -113,7 +113,7 @@ export function useAskFor(act: Act) {
     async (mate: Mate, ask: string, rules: number): Promise<string | undefined> => {
       const flow = client.flow(mate.flow);
       const { id: sessionId } = await flow.createSession({ state: { workerId: mate.id } });
-      const sent = await flow.send("respond", { message: `Write this for me to send: ${ask}\n\nAnswer with the draft alone, as plain text: nothing before or after it, and only one version. Don't ask me anything. Where a fact is missing, leave a gap in [brackets].` }, { sessionId });
+      const sent = await flow.send("respond", { message: `Write this for me to send: ${ask}\n\nAnswer with the draft alone, as plain text: nothing before or after it, and only one version. Keep it under 2,000 words. Don't ask me anything. Where a fact is missing, leave a gap in [brackets].` }, { sessionId });
       const id = newId("draft");
       return (await act("asked", { id, ask, by: mate.name, rules, turn: { flow: mate.flow, request: sent.id } })) === undefined ? undefined : id;
     },

@@ -10,16 +10,16 @@ import { Button, Problem } from "./shared/parts";
 /** The text under check. */
 interface Checking {
   readonly text: string;
-  readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number; readonly more?: boolean };
+  readonly found?: { readonly suggestions: readonly Suggestion[]; readonly rules: number; readonly more?: boolean; readonly left?: number };
   readonly busy?: boolean;
   readonly problem?: string;
   /** What was decided on each suggestion. */
   readonly taken: Readonly<Record<number, boolean>>;
-  /** The check left for another, until something is typed. */
+  /** The check left for another, until the next one. */
   readonly last?: Checking;
 }
 const NOTHING: Checking = { text: "", taken: {} };
-const held = keep<Checking>("check", NOTHING, ({ text, found, taken }) => ({ text, taken, ...(found === undefined ? {} : { found }) }));
+const held = keep<Checking>("check", NOTHING, ({ text, found, taken, last }) => ({ text, taken, ...(found === undefined ? {} : { found }), ...(last === undefined ? {} : { last }) }));
 const { set } = held;
 type Run = (text: string) => Promise<NonNullable<Checking["found"]>>;
 const rulesOf = (count: number) => (count === 1 ? "your rule" : `your ${count} rules`);
@@ -45,12 +45,12 @@ function Paste({ rules, now, run }: { rules: number; now: Checking; run: Run }) 
   return (
     <form className="vp-ask" onSubmit={(event) => void check(event)}>
       <label htmlFor="vp-check">Paste a text to check</label>
-      <textarea id="vp-check" className="vp-field vp-paste" rows={10} disabled={busy} placeholder="Anything about to go out: yours, a colleague’s or a teammate’s." value={text} onChange={(event) => set({ text: event.target.value, taken: {} })} />
+      <textarea id="vp-check" className="vp-field vp-paste" rows={10} disabled={busy} placeholder="Anything about to go out: yours, a colleague’s or a teammate’s." value={text} onChange={(event) => set({ text: event.target.value, taken: {}, ...(now.last === undefined ? {} : { last: now.last }) })} />
       <div className="vp-acts">
         <Button type="submit" look="primary" disabled={busy || text.trim() === "" || text.length > LONGEST.check}>
           {busy ? "Checking" : `Check against ${rulesOf(rules)}`}
         </Button>
-        {now.last === undefined || busy ? null : (
+        {now.last === undefined || text !== "" ? null : (
           <Button look="quiet" onClick={() => set(now.last!)}>
             Back to the last check
           </Button>
@@ -97,8 +97,9 @@ function Found({ now, found }: { now: Checking; found: NonNullable<Checking["fou
   return (
     <section className="vp-found" aria-label="What the check found">
       <h3 ref={heading} tabIndex={-1} role="status">
-        {suggestions.length === 0 ? `Nothing found against ${rulesOf(found.rules)}.` : open === 0 ? "All decided." : `${open === 1 ? "1 place" : `${open} places`} to look at`}
+        {suggestions.length === 0 ? found.left !== undefined ? "Nothing it could place for certain." : `Nothing found against ${rulesOf(found.rules)}.` : open === 0 ? "All decided." : `${open === 1 ? "1 place" : `${open} places`} to look at`}
       </h3>
+      {found.left === undefined ? null : <p className="vp-hint">{found.left === 1 ? "1 suggestion was left out: it wasn’t clear which words it meant." : `${found.left} suggestions were left out: it wasn’t clear which words they meant.`} Read the text once more yourself, or check it again.</p>}
       {found.more === true ? <p className="vp-hint">It points at {MOST.suggestions} places at most. There may be more: decide on these, then press “Edit and check again”.</p> : null}
       <div className="vp-acts">
         {open === 0 ? null : (

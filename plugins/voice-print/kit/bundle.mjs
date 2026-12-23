@@ -170,14 +170,14 @@ var clip = (text2, most) => {
   const line2 = oneLine(text2);
   return line2.length <= most ? line2 : `${line2.slice(0, line2.lastIndexOf(" ", most - 1) > most / 2 ? line2.lastIndexOf(" ", most - 1) : most - 1)}\u2026`;
 };
-var GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^.\n]{0,40}$/i;
+var GREETING = /^(?:hi|hello|hey|dear|hallo|liebe[rs]?|bonjour|hola|good (?:morning|afternoon|evening))(?:\s+[^\s,!:]+){0,3}\s*[,!:.]?$/i;
 var firstLine = (text2) => {
   const lines = text2.split("\n").map((line2) => line2.trim()).filter((line2) => line2 !== "");
   return (lines.find((line2) => !GREETING.test(line2)) ?? lines[0] ?? "").replace(/^subject:\s*(?=\S)/i, "");
 };
 var titleOf = (text2) => clip(firstLine(text2).replace(/^[#>*\-\s]+|[*_`]/g, "") || "Untitled", 46);
 var titleOfAsk = (ask) => titleOf(ask.replace(/^[^:\n]{3,60}:\s+(?=\S)/, "").replace(new RegExp("^\\p{Ll}", "u"), (letter) => letter.toUpperCase()));
-var FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$)/m;
+var FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$|(?![\s\S])))/m;
 var plainText = (markdown) => markdown.replace(/\r\n?/g, "\n").split(FENCED).map((part, at) => at % 2 === 1 ? part : unmarked(part)).join("").trim();
 var unmarked = (text2) => text2.replace(/^#{1,6}[ \t]+/gm, "").replace(/(^|[^\w*])\*\*(?=\S)([^\n]*?\S)\*\*(?![\w*])/gm, "$1$2").replace(/`([^`\n]+)`/g, "$1").replace(/[ \t]+$/gm, "");
 var find = (now, id2) => {
@@ -319,28 +319,51 @@ function passage(text2, quote, from = 0) {
   return match === null ? void 0 : { at: match.index, end: match.index + match[0].length };
 }
 var CODE = /^[^\S\n]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`/gm;
-var HANDS_OFF = [CODE, new RegExp("\\b(?:https?:\\/\\/|www\\.)[^\\s<>]+|[^\\s<>()[\\]]+@[^\\s<>()[\\]]+\\.\\p{L}+", "giu"), /^[^\S\n]*>.*$/gm, /(?<=(?:^|\n)[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g];
+var HANDS_OFF = [
+  CODE,
+  // Links and addresses, with or without https, without the punctuation after them.
+  /\b(?:https?:\/\/|www\.)[^\s<>]*[^\s<>.,;:!?)\]"'”’]/gi,
+  /(?<=\]\()[^\s)]+(?=[^)\n]*\))/g,
+  new RegExp(`\\b[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*(?:\\.\\p{L}{2,}|:\\d+)\\/[^\\s<>]*[^\\s<>.,;:!?)\\]"'\u201D\u2019]`, "gu"),
+  new RegExp("[^\\s<>()[\\]]+@[^\\s<>()[\\]]+\\.\\p{L}+", "gu"),
+  // A path: two slashes or more, and a letter, so not a date.
+  new RegExp("(?<!\\S)(?=\\S*\\p{L})[^\\s/]*(?:\\/[^\\s/]+){2,}", "gu"),
+  // A line quoted from someone else.
+  /^[^\S\n]*>.*$/gm,
+  // Code set in by four spaces, after an empty line or a colon.
+  /(?<=(?:^|\n)(?:[^\n]*:)?[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g
+];
 var ownWords = (rules) => rules.filter((rule) => rule.learned === null).flatMap((rule) => rule.proofs.map((proof2) => proof2.after)).filter((words) => words !== "" && !words.endsWith("\u2026"));
 var places = (text2, quote) => {
   const out = [];
   for (let spot = passage(text2, quote); spot !== void 0; spot = passage(text2, quote, spot.at + 1)) out.push(spot);
   return out;
 };
-function placed(text2, rules, found, own = []) {
+function placed(text2, rules, found, own = [], onLeft) {
   const out = [];
+  let left = 0;
   const kept2 = HANDS_OFF.flatMap((kind) => [...text2.matchAll(kind)].map((block) => ({ at: block.index, end: block.index + block[0].length })));
+  const taken2 = ({ at, end }) => out.some((one) => at < one.at + one.before.length && one.at < end);
+  const allowed2 = ({ at, end }, better) => kept2.every((one) => at >= one.end || one.at >= end || at <= one.at && one.end <= end && passage(better, text2.slice(one.at, one.end)) !== void 0);
   const theirs = (quote) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== void 0);
   const all = found.slice(0, MOST.suggestions);
   for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === void 0 || oneLine(quote) === oneLine(better) || theirs(quote)) continue;
-    const spots = places(text2, quote).filter(({ at, end }) => ![...kept2, ...out.map((one) => ({ at: one.at, end: one.at + one.before.length }))].some((one) => at < one.end && one.at < end));
-    const within = places(text2, sentence).map((one) => spots.filter((spot2) => spot2.at >= one.at && spot2.end <= one.end)).find((some) => some.length > 0) ?? spots;
+    const spots = places(text2, quote);
+    const inSentence = places(text2, sentence).map((one) => spots.filter((spot2) => spot2.at >= one.at && spot2.end <= one.end)).filter((some) => some.length > 0);
+    const free = (inSentence.length > 0 ? inSentence : [spots]).map((some) => some.filter((spot2) => !taken2(spot2) && allowed2(spot2, better)));
+    const within = free.find((some) => some.length > 0) ?? [];
     const meant = all.slice(n).filter((one) => one.quote === quote && one.sentence === sentence).length;
     const spot = within[0];
-    if (spot === void 0 || within.length > meant) continue;
+    if (spot === void 0 || within.length > meant) {
+      const known = spots.length > 0 && (inSentence.length > 0 ? inSentence.flat() : spots).every((one) => taken2(one) || kept2.some((block) => block.at <= one.at && one.end <= block.end));
+      if (!known) left += 1;
+      continue;
+    }
     out.push({ at: spot.at, before: text2.slice(spot.at, spot.end), after: better.trim(), rule: by.text });
   }
+  onLeft?.(left);
   return out.sort((a, b) => a.at - b.at);
 }
 var ruleOf = (now, id2) => {
@@ -489,6 +512,8 @@ var done = z2.object({
   rules: z2.number(),
   /** The most it can point at came back, so there may be more. */
   more: z2.boolean().optional(),
+  /** How many were left out because their place in the text wasn't certain. */
+  left: z2.number().optional(),
   problem: z2.string().optional()
 });
 var begin = handler({
@@ -537,8 +562,9 @@ var place = handler({
   parentInputSchema: job,
   execute: (found, ctx) => {
     const { text: text2, rules, own } = ctx.parent.input;
-    const suggestions = placed(text2, rules.map((rule) => ({ text: rule })), found.suggestions, own);
-    return { suggestions, rules: rules.length, ...found.suggestions.length >= MOST.suggestions ? { more: true } : {} };
+    let left = 0;
+    const suggestions = placed(text2, rules.map((rule) => ({ text: rule })), found.suggestions, own, (count) => left = count);
+    return { suggestions, rules: rules.length, ...found.suggestions.length >= MOST.suggestions ? { more: true } : {}, ...left > 0 ? { left } : {} };
   }
 });
 var lost = handler({ name: "checkFailed", inputSchema: z2.unknown(), outputSchema: done, execute: () => ({ suggestions: [], rules: 0, problem: "The check didn't finish. Your text is still here. Try again in a moment." }) });

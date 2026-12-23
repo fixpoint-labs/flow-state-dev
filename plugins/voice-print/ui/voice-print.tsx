@@ -4,14 +4,18 @@ import { type Line, useActs, useArrivals, useAskFor, useCheck, useLearn, useMate
 import { lostFocus, Sure } from "./buttons";
 import { Check } from "./check";
 import { AskFor, DraftList, Opened } from "./drafts";
-import { unsaved } from "./kept";
+import { keep, unsaved } from "./kept";
 import { Marked } from "./marked";
-import { inUse, type Rule, said, verdict } from "./rules";
+import { inUse, MOST, type Rule, said, verdict } from "./rules";
 import { type Deleted, FromWriting, Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
 import { errorText, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import "./voice-print.css";
+
+/** The rules deleted in this browser tab, to undo. */
+const gone = keep<readonly Deleted[]>("deleted", [], (was) => was);
+const onDeleted = (rule: Rule, at: number) => gone.set([...gone.get().filter((one) => one.rule.id !== rule.id), { rule, at }].slice(-MOST.rules));
 
 export interface VoicePrintProps {
   /** What is open: a tab, or the id of a draft. Nothing: where there is something to go on with. */
@@ -30,10 +34,12 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   const drafts = value?.drafts;
   const rules = value?.voice.rules ?? [];
   const using = inUse(rules).length;
-  const started = drafts !== undefined && drafts.length + rules.length > 0;
+  const deleted = gone.use();
+  // With the last rule deleted, its Undo is still there to press.
+  const started = drafts !== undefined && drafts.length + rules.length + deleted.length > 0;
   // Opened on nothing in particular: the newest draft still to edit, else the rules. It stays there: deleting the last rule doesn't leave the rules, and its Undo.
   const [landing, setLanding] = useState<string>();
-  const first = drafts?.filter((draft) => draft.state === "ready").at(-1)?.id ?? (rules.length === 0 || drafts?.some((draft) => draft.state === "writing") ? "drafts" : "rules");
+  const first = drafts?.filter((draft) => draft.state === "ready").at(-1)?.id ?? (rules.length + deleted.length === 0 || drafts?.some((draft) => draft.state === "writing") ? "drafts" : "rules");
   useEffect(() => {
     if (started) setLanding((now) => now ?? first);
   }, [started, first]);
@@ -66,8 +72,6 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   // Until the first draft is here there is nothing to ask for next.
   const waiting = drafts !== undefined && drafts.length > 0 && drafts.every((draft) => draft.state === "writing" && draft.problem === null);
   const writers = mates?.filter((mate) => value?.voice.writers.includes(mate.id)) ?? [];
-  const [deleted, setDeleted] = useState<readonly Deleted[]>([]);
-  const onDeleted = useCallback((rule: Rule, at: number) => setDeleted((now) => [...now.filter((one) => one.rule.id !== rule.id), { rule, at }]), []);
   /** The draft looked at now. */
   const looking = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -89,7 +93,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
       return `${mate.name} didn’t get that. ${errorText(error)}`;
     }
   };
-  const ask = <AskFor act={act} writers={writers} loaded={mates !== undefined} rules={using} first={!started} quiet={editing} onAsked={go} />;
+  const ask = <AskFor act={act} at={here} writers={writers} loaded={mates !== undefined} rules={using} first={!started} quiet={editing} onAsked={go} />;
   const title = drafts === undefined ? "" : headline(drafts, rules, fresh);
   const heading = useRef<HTMLHeadingElement>(null);
   const state = drafts?.find((draft) => draft.id === open)?.state;
@@ -136,7 +140,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
               </Rules>
               <div className="vp-forget">
                 <Sure ask="Delete all rules and drafts" yes="Delete all of it" onYes={() => {
-                    setDeleted([]);
+                    gone.set([]);
                     for (const draft of drafts) unsaved.clear(draft.id);
                     void act("forget");
                   }} />

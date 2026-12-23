@@ -27,7 +27,7 @@ export interface Deleted {
   readonly at: number;
 }
 /** The style guide: its rules, the ways to add more, and who follows it. */
-export function Rules({ rules, act, fresh, onStudy, deleted, onDeleted, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** What was deleted since the screen opened, to undo. */ deleted: readonly Deleted[]; onDeleted: (rule: Rule, at: number) => void; /** Who follows them. */ children: ReactNode }) {
+export function Rules({ rules, act, fresh, onStudy, deleted, onDeleted, children }: { rules: readonly Rule[]; act: Act; /** What was read last: its rules are new. */ fresh?: string; onStudy: Study; /** What was deleted, to undo. */ deleted: readonly Deleted[]; onDeleted: (rule: Rule, at: number) => void; /** Who follows them. */ children: ReactNode }) {
   // The newest deletion that still holds. Undo it, and the one before it is next.
   const gone = deleted.filter((one) => !rules.some((rule) => rule.id === one.rule.id)).at(-1);
   // Opens on what was left unfinished.

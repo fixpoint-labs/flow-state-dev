@@ -132,6 +132,9 @@ describe("voice-print screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check against your rule" }));
     fireEvent.click(await screen.findByRole("button", { name: "Check another" }, later));
     expect((screen.getByLabelText("Paste a text to check") as HTMLTextAreaElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "x" } });
+    expect(screen.queryByRole("button", { name: "Back to the last check" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Paste a text to check"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Back to the last check" }));
     expect(screen.getByRole("button", { name: "Accept “3”" })).toBeTruthy();
   }, 40_000);
@@ -225,6 +228,18 @@ describe("voice-print screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Learn from/ }));
     expect(await screen.findByRole("button", { name: "Edit again" }, later)).toBeTruthy();
     expect(screen.queryByText(/another window/)).toBeNull();
+  }, 30_000);
+
+  it("still offers to bring back the only rule after its deletion and a visit elsewhere", async () => {
+    const { app, show } = await open();
+    await act(app, "add", { text: "No greeting." });
+    const page = show();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete “No greeting.”" }));
+    await screen.findByRole("button", { name: "Undo" }, later);
+    page.unmount();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }, later));
+    expect(await screen.findByRole("button", { name: "Delete “No greeting.”" }, later)).toBeTruthy();
   }, 30_000);
 
   it("asks for a draft without pulling back someone who went elsewhere", async () => {

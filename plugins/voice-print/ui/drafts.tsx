@@ -49,11 +49,13 @@ export function DraftList({ drafts, open, onOpen, live, children }: { drafts: re
 /** The request being typed. */
 const asking = keep("ask", "", (was) => was);
 /** Ask a teammate for a draft that follows the rules. */
-export function AskFor({ act, writers, loaded, rules, first, quiet, onAsked }: { /** Something else here is the next thing to do. */ quiet: boolean; act: Act; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
+export function AskFor({ act, at, writers, loaded, rules, first, quiet, onAsked }: { /** Something else here is the next thing to do. */ quiet: boolean; act: Act; /** What is open. */ at: string; writers: readonly Mate[]; loaded: boolean; rules: number; first: boolean; onAsked: (id: string) => void }) {
   const askFor = useAskFor(act);
   const ask = asking.use();
   const long = tooLong(ask, LONGEST.ask);
-  /** Still on screen. A draft asked for just before leaving doesn't pull anyone back. */
+  /** Where the user is. A draft asked for just before going elsewhere doesn't pull them back. */
+  const place = useRef(at);
+  place.current = at;
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -70,11 +72,12 @@ export function AskFor({ act, writers, loaded, rules, first, quiet, onAsked }: {
     if (ask.trim() === "") return field.current?.focus();
     setBusy(true);
     setProblem(undefined);
+    const from = at;
     try {
       const id = await askFor(mate, ask.trim(), rules);
       if (id !== undefined) {
         if (asking.get() === ask) asking.set("");
-        if (here.current) onAsked(id);
+        if (here.current && place.current === from) onAsked(id);
       }
     } catch (error) {
       setProblem(`${mate.name} didn’t get that. ${errorText(error)}`);

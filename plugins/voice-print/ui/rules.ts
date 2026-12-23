@@ -93,7 +93,7 @@ export const clip = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, line.lastIndexOf(" ", most - 1) > most / 2 ? line.lastIndexOf(" ", most - 1) : most - 1)}…`;
 };
 /** "Hi Sam," names no draft. */
-const GREETING = /^(?:hi|hello|hey|dear|good (?:morning|afternoon|evening))\b[^.\n]{0,40}$/i;
+const GREETING = /^(?:hi|hello|hey|dear|hallo|liebe[rs]?|bonjour|hola|good (?:morning|afternoon|evening))(?:\s+[^\s,!:]+){0,3}\s*[,!:.]?$/i;
 /** The first line that says something: past a greeting, and without "Subject:". */
 const firstLine = (text: string): string => {
   const lines = text.split("\n").map((line) => line.trim()).filter((line) => line !== "");
@@ -104,7 +104,7 @@ export const titleOf = (text: string): string => clip(firstLine(text).replace(/^
 /** A draft's name from what was asked: "An email to customers: the launch moves" is about the launch. */
 const titleOfAsk = (ask: string): string => titleOf(ask.replace(/^[^:\n]{3,60}:\s+(?=\S)/, "").replace(/^\p{Ll}/u, (letter) => letter.toUpperCase()));
 /** Fenced code, with its fences. */
-const FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$)/m;
+const FENCED = /(^[^\S\n]*(?:`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*(?:`{3,}|~{3,})[^\S\n]*$|(?![\s\S])))/m;
 /** `**bold**`, headings and code marks out: a draft is edited as plain text, and nobody should be charged an edit for them. Fenced code stays as it is. */
 export const plainText = (markdown: string): string =>
   markdown
@@ -301,8 +301,21 @@ export interface Suggestion {
 }
 /** Code in a text, fenced or between backticks. A rule about writing never changes it. */
 const CODE = /^[^\S\n]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[^\S\n]*\1[^\n]*$|(?![\s\S]))|`[^`\n]+`/gm;
-/** What a check leaves alone besides code: links and addresses, lines quoted from someone else, and code set in by four spaces after an empty line. */
-const HANDS_OFF = [CODE, /\b(?:https?:\/\/|www\.)[^\s<>]+|[^\s<>()[\]]+@[^\s<>()[\]]+\.\p{L}+/giu, /^[^\S\n]*>.*$/gm, /(?<=(?:^|\n)[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g];
+/** What a check leaves alone, besides code. */
+const HANDS_OFF = [
+  CODE,
+  // Links and addresses, with or without https, without the punctuation after them.
+  /\b(?:https?:\/\/|www\.)[^\s<>]*[^\s<>.,;:!?)\]"'”’]/gi,
+  /(?<=\]\()[^\s)]+(?=[^)\n]*\))/g,
+  /\b[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*(?:\.\p{L}{2,}|:\d+)\/[^\s<>]*[^\s<>.,;:!?)\]"'”’]/gu,
+  /[^\s<>()[\]]+@[^\s<>()[\]]+\.\p{L}+/gu,
+  // A path: two slashes or more, and a letter, so not a date.
+  /(?<!\S)(?=\S*\p{L})[^\s/]*(?:\/[^\s/]+){2,}/gu,
+  // A line quoted from someone else.
+  /^[^\S\n]*>.*$/gm,
+  // Code set in by four spaces, after an empty line or a colon.
+  /(?<=(?:^|\n)(?:[^\n]*:)?[^\S\n]*\n)(?:(?: {4}|\t)(?!\s*(?:[-*+•]|\d+[.)])\s)[^\n]*(?:\n|$))+/g,
+];
 /** The passages a rule was agreed on: what the user wrote, so a check never finds fault with them. A reworded rule was agreed on as words alone. */
 export const ownWords = (rules: readonly Rule[]): string[] => rules.filter((rule) => rule.learned === null).flatMap((rule) => rule.proofs.map((proof) => proof.after)).filter((words) => words !== "" && !words.endsWith("…"));
 /** A passage a check pointed at. `sentence` is the one it stands in, to tell it from the same words elsewhere. */
@@ -321,25 +334,41 @@ const places = (text: string, quote: string): Spot[] => {
   for (let spot = passage(text, quote); spot !== undefined; spot = passage(text, quote, spot.at + 1)) out.push(spot);
   return out;
 };
-/** The suggestions that hold: for a rule that exists, on words that are really in the text and can't be mistaken for the same words elsewhere, not in code, a link or a quoted line, not the user's `own`, none over another. In the order of the text. */
-export function placed(text: string, rules: readonly Pick<Rule, "text">[], found: readonly Pointed[], own: readonly string[] = []): Suggestion[] {
+/**
+ * The suggestions that hold: for a rule that exists, on words that are really in the text and can't be mistaken for
+ * the same words elsewhere, not the user's `own`, none over another, and none that changes code, a link or a quoted
+ * line. In the order of the text. `onLeft` hears how many were left out that may have been right.
+ */
+export function placed(text: string, rules: readonly Pick<Rule, "text">[], found: readonly Pointed[], own: readonly string[] = [], onLeft?: (left: number) => void): Suggestion[] {
   const out: Suggestion[] = [];
+  let left = 0;
   const kept = HANDS_OFF.flatMap((kind) => [...text.matchAll(kind)].map((block) => ({ at: block.index, end: block.index + block[0].length })));
+  const taken = ({ at, end }: Spot) => out.some((one) => at < one.at + one.before.length && one.at < end);
+  /** Clear of what is left alone, or around it with that part unchanged. */
+  const allowed = ({ at, end }: Spot, better: string) => kept.every((one) => at >= one.end || one.at >= end || (at <= one.at && one.end <= end && passage(better, text.slice(one.at, one.end)) !== undefined));
   // One word alone may stand anywhere: only a longer passage is known as theirs.
   const theirs = (quote: string) => /\s/.test(quote.trim()) && own.some((words) => passage(words, quote) !== undefined);
   const all = found.slice(0, MOST.suggestions);
   for (const [n, { rule, sentence, quote, better }] of all.entries()) {
     const by = rules[rule - 1];
     if (by === undefined || oneLine(quote) === oneLine(better) || theirs(quote)) continue;
-    const spots = places(text, quote).filter(({ at, end }) => ![...kept, ...out.map((one) => ({ at: one.at, end: one.at + one.before.length }))].some((one) => at < one.end && one.at < end));
-    // The first place the sentence stands that still has the words in it. Else anywhere in the text.
-    const within = places(text, sentence).map((one) => spots.filter((spot) => spot.at >= one.at && spot.end <= one.end)).find((some) => some.length > 0) ?? spots;
+    const spots = places(text, quote);
+    // Where the sentence stands with the words in it. Only when it isn't there: anywhere in the text.
+    const inSentence = places(text, sentence).map((one) => spots.filter((spot) => spot.at >= one.at && spot.end <= one.end)).filter((some) => some.length > 0);
+    const free = (inSentence.length > 0 ? inSentence : [spots]).map((some) => some.filter((spot) => !taken(spot) && allowed(spot, better)));
+    const within = free.find((some) => some.length > 0) ?? [];
     // The same words more often than they were pointed at: which are meant can't be known, and a guess could change the wrong ones.
     const meant = all.slice(n).filter((one) => one.quote === quote && one.sentence === sentence).length;
     const spot = within[0];
-    if (spot === undefined || within.length > meant) continue;
+    if (spot === undefined || within.length > meant) {
+      // Pointing only at a link, code or a quoted line is nothing to tell, nor is what another suggestion covers.
+      const known = spots.length > 0 && (inSentence.length > 0 ? inSentence.flat() : spots).every((one) => taken(one) || kept.some((block) => block.at <= one.at && one.end <= block.end));
+      if (!known) left += 1;
+      continue;
+    }
     out.push({ at: spot.at, before: text.slice(spot.at, spot.end), after: better.trim(), rule: by.text });
   }
+  onLeft?.(left);
   return out.sort((a, b) => a.at - b.at);
 }
 /** A few words on each side of a short passage, from its own sentence, so it can be judged without looking it up. */

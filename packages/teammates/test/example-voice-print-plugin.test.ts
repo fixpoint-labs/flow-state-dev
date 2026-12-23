@@ -98,6 +98,8 @@ describe("drafts", () => {
     expect(only(drafts).title).toBe("The launch moves.");
     expect(only(drafts).original).toBe("Hi Sam,\n\nThe launch moves.\n\n```sh\n# not a heading\necho `date`\n```\n\nNext\nMore.");
     expect(only(taken(NO_DRAFTS, { id: "d", text: "Subject: Refunds today\n\nHello all,", by: "Writer" }).drafts).title).toBe("Refunds today");
+    for (const [text, title] of [["Hi Sam, the plan moves\nBest", "Hi Sam, the plan moves"], ["Hallo Jörg,\nWir starten.", "Wir starten."]]) expect(only(taken(NO_DRAFTS, { id: "d", text: text!, by: "Writer" }).drafts).title).toBe(title);
+    expect(plainText("```sh\n# kept")).toBe("```sh\n# kept");
   });
   it("opens a finished draft again, and counts its edits when it is finished once more", () => {
     const done = finished(start("d", "Hello there."), "d", "Hello.");
@@ -312,7 +314,9 @@ describe("what a check leaves alone", () => {
     expect(at("Run:\n```\necho two", "two")).toEqual([]);
   });
   it("never changes a link, an address, a line quoted from someone else, or code set in by spaces", () => {
-    expect(at("See https://x.dev/two/plans for more.", "two")).toEqual([]);
+    for (const link of ["https://x.dev/two/plans", "x.dev/plans/two", "[plans](/docs/two)", "src/two/a.ts", "localhost:3000/two"]) expect(at(`See ${link} for more.`, "two")).toEqual([]);
+    expect(at("Run this:\n    sleep two", "two")).toEqual([]);
+    expect(at("Due 1/2/2024, either/or.", "1/2/2024")).toEqual([4]);
     expect(at("See www.two.com and write to two@x.dev. We have two.", "two")).toEqual([48]);
     expect(at("> We need two.\n\nFine.", "two")).toEqual([]);
     expect(at("Run:\n\n    echo two\n    exit\n\nThen two more.", "two")).toEqual([34]);
@@ -325,6 +329,23 @@ describe("what a check leaves alone", () => {
     expect(at(text, "right")).toEqual([]);
     expect(at(text, "right", [], "Not in the text.")).toEqual([]);
     expect(at(text, "two", [], "Not in the text.")).toEqual([14]);
+  });
+  it("never moves on to the user's own words when it was the quoted ones that were meant", () => {
+    const text = "> Meet at two by the gate.\n\nFine. The invoice is two pages.";
+    expect(at(text, "two", [], "Meet at two by the gate.")).toEqual([]);
+  });
+  it("changes a sentence around a link that stays as it is, and says how many it had to leave out", () => {
+    const text = "The new plan is at https://x.dev/plan now!";
+    const point = (from: string, quote: string, better: string) => {
+      let left = 0;
+      return [placed(from, RULES, [{ rule: 1, sentence: from, quote, better }], [], (count) => (left = count)).length, left];
+    };
+    expect(point(text, text, "The new plan is at https://x.dev/plan now.")).toEqual([1, 0]);
+    expect(point(text, text, "The new plan is at https://x.dev/plans now.")).toEqual([0, 1]);
+    expect(point("We need two vans, and two drivers.", "two", "2")).toEqual([0, 1]);
+    expect(point("We need vans.", "two", "2")).toEqual([0, 1]);
+    // Only a link was pointed at: nothing to tell.
+    expect(point("See https://x.dev/two now.", "two", "2")).toEqual([0, 0]);
   });
   it("shows a short passage with the words beside it, from its own sentence", () => {
     const text = "Hello.\nItem 0 has two parts, and that is all there is to say about it.";
@@ -398,7 +419,7 @@ describe("reading a text", () => {
     expect((await act(app, "check", { text: "We have two.", model: "any" })).status).not.toBe("completed");
     await act(app, "add", { text: "Write numbers as figures." });
     const before = await shown(app);
-    expect((await act(app, "check", { text: "We have two.", model: "any" })).output).toEqual({ suggestions: [{ at: 8, before: "two", after: "2", rule: "Write numbers as figures." }], rules: 1 });
+    expect((await act(app, "check", { text: "We have two.", model: "any" })).output).toEqual({ suggestions: [{ at: 8, before: "two", after: "2", rule: "Write numbers as figures." }], rules: 1, left: 1 });
     expect(prompts[0]).toContain("1. Write numbers as figures.");
     expect(await shown(app)).toEqual(before);
   });
