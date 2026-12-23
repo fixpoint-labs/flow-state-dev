@@ -62,7 +62,7 @@ describe("the sidebar's groups", () => {
     const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
     expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
     // A plugin with nobody on the roster has no group.
-    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Newsroom", ["t.lead"]], ["Field Crew", ["t.scout"]]]);
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Field Crew", ["t.scout"]], ["Newsroom", ["t.lead"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {
