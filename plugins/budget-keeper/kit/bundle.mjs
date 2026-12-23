@@ -30,6 +30,7 @@ function stateOf(one, at) {
   return at - one.at > LOST_AFTER ? "failed" : "running";
 }
 var oneLine = (text) => text.trim().replace(/\s+/g, " ");
+var sameSwitch = (a, b) => a.worker === b.worker && a.from === b.from && a.to.join(" ") === b.to.join(" ");
 function apply(now, edit2, at = Date.now()) {
   const next = change(now, edit2, at);
   return { ...next, version: now.version + 1 };
@@ -57,13 +58,13 @@ function change(now, edit2, at) {
       if (now.tries.some((one) => one.id === edit2.id && stateOf(one, at) === "running")) throw new Refused("That comparison is still running.");
       return { ...now, tries: now.tries.filter((one) => one.id !== edit2.id) };
     case "switched": {
-      const was = now.switches.find((one) => one.worker === edit2.change.worker);
-      const from = was !== void 0 && sameModel(was.to, edit2.change.from) ? was.from : edit2.change.from;
-      const others = now.switches.filter((one) => one !== was);
-      return { ...now, switches: sameModel(from, edit2.change.to) ? others : [...others, { ...edit2.change, from }].slice(-100) };
+      const { worker, from, to } = edit2.change;
+      const was = now.switches.find((one) => one.worker === worker);
+      const next = was !== void 0 && was.to.some((one) => sameModel(one, from)) ? { ...was, to: [...was.to.filter((one) => !sameModel(one, to)), to].slice(-20) } : { worker, from, to: [to] };
+      return { ...now, switches: [...now.switches.filter((one) => one !== was), next].slice(-100) };
     }
     case "unswitched":
-      return { ...now, switches: now.switches.filter((one) => one.worker !== edit2.worker) };
+      return { ...now, switches: now.switches.filter((one) => !sameSwitch(one, edit2.undone)) };
   }
 }
 function begin(now, asked) {
@@ -73,9 +74,9 @@ function begin(now, asked) {
   if (sameModel(asked.from, asked.to)) throw new Refused("Pick two different models.");
   if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another comparison is still running. Wait for it to finish.");
   const started = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, counted: null, failed: null, pick: null };
-  const tries = [...now.tries, started];
-  while (tries.length > MOST_TRIES) tries.splice(Math.max(0, tries.findIndex((one) => stateOf(one, asked.at) !== "ready")), 1);
-  return { ...now, tries, version: now.version + 1 };
+  const oldest = now.tries.length < MOST_TRIES ? void 0 : now.tries.find((one) => stateOf(one, asked.at) !== "ready");
+  if (oldest === void 0 && now.tries.length >= MOST_TRIES) throw new Refused(`${MOST_TRIES} comparisons still wait for your pick. Judge one first.`);
+  return { ...now, tries: [...now.tries.filter((one) => one !== oldest), started], version: now.version + 1 };
 }
 function finish(now, id2, came, at) {
   const found = now.tries.find((one) => one.id === id2);
@@ -152,6 +153,7 @@ var tokens = z2.object({ input: z2.number(), output: z2.number() });
 var side = z2.enum(["from", "to"]);
 var choice = z2.enum(["first", "second", "same"]);
 var move = z2.object({ worker: id, from: id, to: id });
+var switched = z2.object({ worker: id, from: id, to: z2.array(id).max(20) });
 var askedSchema = z2.object({ id, worker: id, name: z2.string().max(200), job: z2.string(), from: id, to: id });
 var trySchema = askedSchema.extend({
   first: side,
@@ -167,7 +169,7 @@ var keptSchema = z2.object({
   own: z2.record(price),
   tries: z2.array(trySchema),
   spent: z2.array(tokens.extend({ day: z2.string(), model: z2.string() })),
-  switches: z2.array(move),
+  switches: z2.array(switched),
   version: z2.number()
 });
 var shownSchema = keptSchema.extend({
@@ -180,7 +182,7 @@ var editSchema = z2.discriminatedUnion("do", [
   z2.object({ do: z2.literal("pick"), id, pick: choice }),
   z2.object({ do: z2.literal("drop"), id }),
   z2.object({ do: z2.literal("switched"), change: move }),
-  z2.object({ do: z2.literal("unswitched"), worker: id })
+  z2.object({ do: z2.literal("unswitched"), undone: switched })
 ]);
 var scope = { scope: "user", flowIsolation: false };
 var resources = {

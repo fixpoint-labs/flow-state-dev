@@ -60,11 +60,17 @@ export interface ShownTry extends Omit<Try, "first" | "answers" | "used" | "coun
   readonly answers: readonly [string, string] | null;
   readonly used: Try["used"] | null;
 }
-/** A teammate moved to another model from here. */
-export interface Switch {
+/** A move of a teammate to another model, as a screen asks for it. */
+export interface Move {
   readonly worker: string;
   readonly from: string;
   readonly to: string;
+}
+/** A teammate moved from here: the model it started on, and each one it was moved to since. The last may not have been made. */
+export interface Switch {
+  readonly worker: string;
+  readonly from: string;
+  readonly to: readonly string[];
 }
 /** Everything the plugin stores for one user. */
 export interface Kept {
@@ -299,10 +305,12 @@ export function taskCost(spend: TaskSpend, models: readonly string[], prices: Pr
   if (spend.harness !== null) return spend.costUsd == null ? null : { usd: spend.costUsd, how: "reported" };
   if (spend.model === null || spend.inputTokens === null) return null;
   const tokens = { input: spend.inputTokens, output: spend.outputTokens ?? 0 };
-  const costs = [...new Set([spend.model, ...models].map(plainId))].map((model) => prices(model)?.price).map((price) => (price === undefined ? null : costAt(price, tokens)));
-  if (costs.some((cost) => cost === null)) return null;
-  const most = Math.max(...(costs as number[]));
-  return { usd: most, how: costs.every((cost) => cost === most) ? "about" : "up to" };
+  const ran = [...new Set([spend.model, ...models].map(plainId))];
+  const all = ran.map((model) => prices(model)?.price).filter((price) => price !== undefined);
+  if (all.length < ran.length) return null;
+  // One model may be dearer to read with and another to write with, so each is taken at its own dearest.
+  const most = costAt([Math.max(...all.map(([read]) => read)), Math.max(...all.map(([, written]) => written))], tokens);
+  return { usd: most, how: all.every((price) => costAt(price, tokens) === most) ? "about" : "up to" };
 }
 
 // ---- A cheaper model
@@ -370,10 +378,14 @@ export type Edit =
   | { readonly do: "price"; readonly model: string; readonly price: Price | null }
   | { readonly do: "pick"; readonly id: string; readonly pick: Choice }
   | { readonly do: "drop"; readonly id: string }
-  | { readonly do: "switched"; readonly change: Switch }
-  | { readonly do: "unswitched"; readonly worker: string };
+  | { readonly do: "switched"; readonly change: Move }
+  | { readonly do: "unswitched"; readonly undone: Switch };
 
 const oneLine = (text: string) => text.trim().replace(/\s+/g, " ");
+
+const sameSwitch = (a: Switch, b: Switch) => a.worker === b.worker && a.from === b.from && a.to.join(" ") === b.to.join(" ");
+/** Whether `one` is in force: its teammate runs on a model it was moved to. */
+export const inForce = (one: Switch, model: string): boolean => !sameModel(model, one.from) && one.to.some((to) => sameModel(to, model));
 
 export function apply(now: Kept, edit: Edit, at: number = Date.now()): Kept {
   const next = change(now, edit, at);
@@ -403,14 +415,15 @@ function change(now: Kept, edit: Edit, at: number): Kept {
       if (now.tries.some((one) => one.id === edit.id && stateOf(one, at) === "running")) throw new Refused("That comparison is still running.");
       return { ...now, tries: now.tries.filter((one) => one.id !== edit.id) };
     case "switched": {
-      const was = now.switches.find((one) => one.worker === edit.change.worker);
-      // Moved twice: "back" is still where it started.
-      const from = was !== undefined && sameModel(was.to, edit.change.from) ? was.from : edit.change.from;
-      const others = now.switches.filter((one) => one !== was);
-      return { ...now, switches: sameModel(from, edit.change.to) ? others : [...others, { ...edit.change, from }].slice(-100) };
+      const { worker, from, to } = edit.change;
+      const was = now.switches.find((one) => one.worker === worker);
+      // Moved again: "back" is still where it started, and works from the last model too, should this move fail.
+      const next: Switch = was !== undefined && was.to.some((one) => sameModel(one, from)) ? { ...was, to: [...was.to.filter((one) => !sameModel(one, to)), to].slice(-20) } : { worker, from, to: [to] };
+      return { ...now, switches: [...now.switches.filter((one) => one !== was), next].slice(-100) };
     }
     case "unswitched":
-      return { ...now, switches: now.switches.filter((one) => one.worker !== edit.worker) };
+      // Only the one that was undone: another window may have made a new one since.
+      return { ...now, switches: now.switches.filter((one) => !sameSwitch(one, edit.undone)) };
   }
 }
 
@@ -422,10 +435,10 @@ export function begin(now: Kept, asked: Pick<Try, "id" | "worker" | "name" | "jo
   if (sameModel(asked.from, asked.to)) throw new Refused("Pick two different models.");
   if (now.tries.some((one) => stateOf(one, asked.at) === "running")) throw new Refused("Another comparison is still running. Wait for it to finish.");
   const started: Try = { ...asked, name: oneLine(asked.name), job, answers: null, used: { from: null, to: null }, counted: null, failed: null, pick: null };
-  // The oldest go first, but never one whose answers still wait for a pick.
-  const tries = [...now.tries, started];
-  while (tries.length > MOST_TRIES) tries.splice(Math.max(0, tries.findIndex((one) => stateOf(one, asked.at) !== "ready")), 1);
-  return { ...now, tries, version: now.version + 1 };
+  // The oldest goes first, but never one whose answers still wait for a pick.
+  const oldest = now.tries.length < MOST_TRIES ? undefined : now.tries.find((one) => stateOf(one, asked.at) !== "ready");
+  if (oldest === undefined && now.tries.length >= MOST_TRIES) throw new Refused(`${MOST_TRIES} comparisons still wait for your pick. Judge one first.`);
+  return { ...now, tries: [...now.tries.filter((one) => one !== oldest), started], version: now.version + 1 };
 }
 
 /** What came of a try: both answers, or why not. What it used counts either way. */

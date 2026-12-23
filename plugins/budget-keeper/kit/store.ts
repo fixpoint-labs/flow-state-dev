@@ -11,6 +11,7 @@ const tokens = z.object({ input: z.number(), output: z.number() });
 const side = z.enum(["from", "to"]);
 export const choice = z.enum(["first", "second", "same"]);
 const move = z.object({ worker: id, from: id, to: id });
+const switched = z.object({ worker: id, from: id, to: z.array(id).max(20) });
 /** What a new try is asked with. Its words' lengths are the rules' to refuse. */
 export const askedSchema = z.object({ id, worker: id, name: z.string().max(200), job: z.string(), from: id, to: id });
 
@@ -28,7 +29,7 @@ const keptSchema = z.object({
   own: z.record(price),
   tries: z.array(trySchema),
   spent: z.array(tokens.extend({ day: z.string(), model: z.string() })),
-  switches: z.array(move),
+  switches: z.array(switched),
   version: z.number(),
 });
 export const shownSchema = keptSchema.extend({
@@ -43,7 +44,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("pick"), id, pick: choice }),
   z.object({ do: z.literal("drop"), id }),
   z.object({ do: z.literal("switched"), change: move }),
-  z.object({ do: z.literal("unswitched"), worker: id }),
+  z.object({ do: z.literal("unswitched"), undone: switched }),
 ]);
 
 const scope = { scope: "user", flowIsolation: false } as const;

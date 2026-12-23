@@ -2,7 +2,7 @@
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Books, type Period, startOf, type Task } from "./api";
 import type { Trying } from "./blind";
-import { cheaperFor, type Cost, headline, heldBack, modelName, money, percent, sameModel, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
+import { cheaperFor, type Cost, headline, heldBack, inForce, modelName, money, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, type Verdict } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -53,7 +53,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const last = shown.tries.at(-1);
   const open = shown.tries.findLast((one) => ["ready", "running"].includes(stateOf(one, now))) ?? (last !== undefined && stateOf(last, now) === "failed" ? last : undefined);
   const openState = open === undefined ? undefined : stateOf(open, now);
-  const moved = shown.switches.filter((one) => books.here(one.worker) && sameModel(books.modelOf(one.worker), one.to));
+  const moved = shown.switches.filter((one) => books.here(one.worker) && inForce(one, books.modelOf(one.worker)));
   const none = period === "month" ? "Nothing yet this month" : "Nothing in the last 7 days";
 
   return (
@@ -130,7 +130,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
           </ul>
         </section>
       )}
-      <Tasks books={books} period={period} spend={spend} openTask={books.sample ? undefined : openTask} />
+      <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
       <PriceList books={books} act={act} busy={busy} />
     </div>
   );
@@ -188,11 +188,11 @@ function Moved({ books, moved, nameOf, undo, busy }: { books: Books; moved: read
   return (
     <section className="bk-offer bk-moved" aria-label="Teammates you switched">
       <ul>
-        {moved.map(({ worker, from, to }) => (
+        {moved.map(({ worker, from }) => (
           <li key={worker}>
             <span>
               <strong>
-                {nameOf(worker)} now runs on {modelName(to)}.
+                {nameOf(worker)} now runs on {modelName(books.modelOf(worker))}.
               </strong>{" "}
               <span className="bk-dim">It ran on {modelName(from)} before.</span>
             </span>
@@ -301,19 +301,13 @@ const Chevron = () => (
   </svg>
 );
 
-function Tasks({ books, period, spend, openTask }: { books: Books; period: Period; spend: Spend; openTask?: Links["openTask"] }) {
+function Tasks({ books, period, openTask }: { books: Books; period: Period; openTask?: Links["openTask"] }) {
   const since = startOf(period, Date.now());
   // Every model this teammate is known to have run on, so a move to a cheaper one doesn't rewrite what an earlier task cost.
   const ranOn = (worker: string) => [...books.usage.month, ...books.usage.week].filter((one) => one.worker === worker).flatMap((one) => one.bySource.filter((source) => source.kind === "model").map((source) => source.source));
-  // A task that ran inside the period can't have cost more than its teammate did.
-  const capped = (task: Task, cost: ReturnType<typeof taskCost>) => {
-    const whole = spend.costs.find((one) => one.worker === task.assignee);
-    if (cost === null || cost.how !== "up to" || whole === undefined || whole.usd === null || whole.sources.some((source) => source.usd === null) || (task.startedAt ?? 0) < since) return cost;
-    return { ...cost, usd: Math.min(cost.usd, whole.usd) };
-  };
   const rows = books.tasks
     .filter((task) => task.spend !== null && (task.spend.inputTokens ?? 0) + (task.spend.outputTokens ?? 0) > 0 && (task.completedAt ?? task.updatedAt ?? 0) >= since)
-    .map((task) => ({ task, tokens: (task.spend!.inputTokens ?? 0) + (task.spend!.outputTokens ?? 0), cost: capped(task, taskCost(task.spend!, [books.teamModel, ...(task.assignee === null ? [] : [books.modelOf(task.assignee), ...ranOn(task.assignee)])], books.prices)) }))
+    .map((task) => ({ task, tokens: (task.spend!.inputTokens ?? 0) + (task.spend!.outputTokens ?? 0), cost: taskCost(task.spend!, [books.teamModel, ...(task.assignee === null ? [] : [books.modelOf(task.assignee), ...ranOn(task.assignee)])], books.prices) }))
     .sort((a, b) => (b.cost?.usd ?? -1) - (a.cost?.usd ?? -1) || b.tokens - a.tokens)
     .slice(0, SHOWN_TASKS);
   if (rows.length === 0) return null;
@@ -344,7 +338,7 @@ function Tasks({ books, period, spend, openTask }: { books: Books; period: Perio
           </li>
         ))}
       </ol>
-      <p className="bk-dim bk-small">Already counted above.</p>
+      <p className="bk-dim bk-small">Already counted above.{rows.some(({ cost }) => cost?.how === "up to") ? " A task that several models may have worked on shows the most it can have cost." : ""}</p>
     </section>
   );
 }

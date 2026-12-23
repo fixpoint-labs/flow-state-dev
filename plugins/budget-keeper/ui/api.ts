@@ -23,7 +23,6 @@ export interface Task {
   readonly status: string;
   readonly assignee: string | null;
   readonly spend: TaskSpend | null;
-  readonly startedAt: number | null;
   readonly updatedAt: number | null;
   readonly completedAt: number | null;
 }
@@ -201,7 +200,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
       move: async (worker, to) => (await says("edit", { edit: { do: "switched", change: { worker, from: modelOf(worker), to } } })) ?? setModel(worker, to),
       moveBack: async (worker) => {
         const made = shown.switches.find((one) => one.worker === worker);
-        return made === undefined ? undefined : ((await setModel(worker, made.from)) ?? says("edit", { edit: { do: "unswitched", worker } }));
+        return made === undefined ? undefined : ((await setModel(worker, made.from)) ?? says("edit", { edit: { do: "unswitched", undone: made } }));
       },
       refreshPrices: async () => {
         try {
@@ -263,7 +262,7 @@ export function useSampleBooks(): Books {
       move: (worker: string, to: string) => setModel(worker, to, { do: "switched", change: { worker, from: modelOf(worker), to } }),
       moveBack: async (worker: string) => {
         const made = kept.switches.find((one) => one.worker === worker);
-        return made === undefined ? undefined : setModel(worker, made.from, { do: "unswitched", worker });
+        return made === undefined ? undefined : setModel(worker, made.from, { do: "unswitched", undone: made });
       },
       refreshPrices: async () => "The sample uses the prices that came with Budget Keeper.",
     };

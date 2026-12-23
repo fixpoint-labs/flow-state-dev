@@ -29,7 +29,6 @@ const task = (id: string, title: string, assignee: string, ran: string, inputTok
   goal: null,
   status: "done",
   ownerSessionId: "",
-  startedAt: Date.now(),
   updatedAt: Date.now(),
   completedAt: Date.now(),
   spend: { harness: null, model: ran, inputTokens, outputTokens, costUsd: null },

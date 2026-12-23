@@ -9,7 +9,7 @@ import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
-  apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
+  apply, begin, cheaperFor, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, LOST_AFTER, modelName, money, MOST_TRIES, percent, pickedSide, pricesOf,
   Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictOf,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { closePlugins, openPlugin, type OpenedPlugin, packExample } from "./example-plugin-host";
@@ -72,6 +72,9 @@ describe("what the numbers mean", () => {
     expect(taskCost(spend, [CHEAP], prices)).toEqual({ usd: 0.1, how: "about" });
     // The teammate runs on the dear one and its memory on the cheap one: the record has one sum for both.
     expect(taskCost(spend, [DEAR, CHEAP], prices)).toEqual({ usd: 2, how: "up to" });
+    // Dearer to read on one, dearer to write on the other: neither alone is the most it can have cost.
+    const crossed = pricesOf({}, { on: "2026-12-23", prices: { "x/reads": [2.5, 7.5], "x/writes": [1.25, 10] } });
+    expect(taskCost({ ...spend, model: "x/reads", outputTokens: 1_000_000 }, ["x/writes"], crossed)).toEqual({ usd: 12.5, how: "up to" });
     expect(taskCost(spend, [UNKNOWN], prices)).toBeNull();
     expect(taskCost({ ...spend, harness: "codex", costUsd: null }, [CHEAP], prices)).toBeNull();
     expect(taskCost({ ...spend, harness: "claude-code", costUsd: 0.4 }, [], prices)).toEqual({ usd: 0.4, how: "reported" });
@@ -174,13 +177,27 @@ describe("a blind comparison", () => {
     for (let i = 0; i < MOST_TRIES + 3; i += 1) now = apply(finish(begin(now, asked(`t${i}`)), `t${i}`, came, T0), { do: "pick", id: `t${i}`, pick: "same" });
     expect(now.tries).toHaveLength(MOST_TRIES);
     expect(now.tries[0]!.id).toBe("waiting");
+    // All of them waiting: refused before any model is called, since the answers would have no place.
+    const full = Array.from({ length: MOST_TRIES }, (_, i) => `w${i}`).reduce<Kept>((kept, id) => finish(begin(kept, asked(id)), id, came, T0), EMPTY);
+    expect(() => begin(full, asked("more"))).toThrow("Judge one first");
   });
 
-  it("remembers where a teammate started over two moves, and forgets a move that came back", () => {
+  it("remembers where a teammate started over two moves, and keeps the way back when the second fails", () => {
     const once = apply(EMPTY, { do: "switched", change: { worker: "Ann", from: DEAR, to: "x/mid" } });
-    const twice = apply(once, { do: "switched", change: { worker: "Ann", from: "x/mid", to: CHEAP } });
-    expect(twice.switches).toEqual([{ worker: "Ann", from: DEAR, to: CHEAP }]);
-    expect(apply(twice, { do: "switched", change: { worker: "Ann", from: CHEAP, to: DEAR } }).switches).toEqual([]);
+    const [entry] = apply(once, { do: "switched", change: { worker: "Ann", from: "x/mid", to: CHEAP } }).switches;
+    expect(entry!.from).toBe(DEAR);
+    // Made or not, she runs on one of the two and can go back.
+    expect([CHEAP, "x/mid", DEAR, "x/almost"].map((model) => inForce(entry!, model))).toEqual([true, true, false, false]);
+    // Moved by hand to another model since: that is where she starts now.
+    expect(apply(once, { do: "switched", change: { worker: "Ann", from: "x/almost", to: CHEAP } }).switches).toEqual([{ worker: "Ann", from: "x/almost", to: [CHEAP] }]);
+  });
+
+  it("forgets only the switch that was undone, not one another window made since", () => {
+    const first = apply(EMPTY, { do: "switched", change: { worker: "Ann", from: DEAR, to: "x/mid" } });
+    const [undone] = first.switches;
+    expect(apply(first, { do: "unswitched", undone: undone! }).switches).toEqual([]);
+    const second = apply(first, { do: "switched", change: { worker: "Ann", from: DEAR, to: CHEAP } });
+    expect(apply(second, { do: "unswitched", undone: undone! }).switches).toEqual(second.switches);
   });
 });
 
