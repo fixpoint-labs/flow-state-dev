@@ -71,9 +71,9 @@ sandbox. The show-and-ask when you add one is the gate for that.
   and Teammates gives its coding runs no way to answer.
 - **The body stays under the 4,000 characters an event carries**, so what is digested is what the
   task reads. Findings that don't fit are left out whole, and it ends "N more findings not shown".
-- **The digest allows for GitHub's own changes.** Line endings and trailing spaces are normalized
-  first, on both sides. The round trip is being measured on real GitHub. If GitHub changes more,
-  the review isn't recognised and the person is asked: loud, not silent.
+- **The digest is of the exact text, with nothing normalized.** GitHub returns a review body as it
+  was sent ([measured](#settled)). If that ever changes, the review isn't recognised and the
+  person is asked: loud, not silent.
 - **The record is keyed by pull request, off the follow**, whose row each refollow replaces. It is
   org-scoped and server-only, like the index routing reads: routing runs as the service, which
   can't read a user's rows. Each entry names its user, and admits only that user's follow; its
@@ -114,6 +114,10 @@ sandbox. The show-and-ask when you add one is the gate for that.
   fill is a whole act, the old shape, so it says nothing about the judge-only contract.
 - **One account drops the review** — **CONFIRMED**, same POC: `the subscriber's own action`.
 - **Two accounts alone fix it** — **REFUTED**, same POC: `"operator" isn't a trusted reviewer`.
+- **GitHub returns a review's body unchanged** — **CONFIRMED** on a real repository, 2026-12-23:
+  blank lines, trailing spaces and newlines, CRLF, a tab, an emoji, a combining accent, a code
+  fence, a mention and an HTML comment all came back identical. Bodies of 4,000, 60,000 and 70,000
+  characters were stored whole.
 - **A pull request's author can post a `COMMENT` review on it** — **CONFIRMED** from existing
   pull requests in this repository.
 
