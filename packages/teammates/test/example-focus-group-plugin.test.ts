@@ -3,16 +3,20 @@
  * what a customer may hold against you, and six model calls that share one record. Its screens:
  * `example-focus-group-ui.test.tsx`.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths, unsettling } from "../../../plugins/focus-group/ui/rules";
 import { PEOPLE } from "../../../plugins/focus-group/ui/people";
 import { sampleGroup, sampleReplies, sampleShow } from "../../../plugins/focus-group/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-import { customers, SHOWS, startGroup, showThem, stored } from "./example-focus-group-model";
+import { customers, onlyKeys, send, SHOWS, startGroup, showThem, stored } from "./example-focus-group-model";
 
 const SLUG = "focus-group";
-afterEach(closePlugins);
+beforeEach(() => onlyKeys({ AI_GATEWAY_API_KEY: "test-only" }));
+afterEach(async () => {
+  await closePlugins();
+  vi.unstubAllEnvs();
+});
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const IDS = PEOPLE.map((one) => one.id);
@@ -216,7 +220,7 @@ describe("focus-group plugin", () => {
   it("has Marge hold October against December, on her own model, over a restart, and lets it go when it ships", async () => {
     const { resolver, calls } = customers();
     let app = await openPlugin(SLUG, { model: resolver });
-    await startGroup(app, ["maker-a/one", "maker-b/two"]);
+    await startGroup(app);
     await showThem(app, SHOWS.october);
     expect(who(await stored(app), "marge").waiting).toMatchObject({ topic: "export", date: "2026-10-14" });
     app = await app.restart();
@@ -229,14 +233,26 @@ describe("focus-group plugin", () => {
     expect(marge!.prompt).toContain("In October you asked for: “get my records in a file”");
     const [theo] = calls.filter((call) => call.who === "Theo" && call.prompt.includes("November notes"));
     expect(theo!.prompt).not.toContain("get my records in a file");
-    // Six customers, two models.
-    expect(new Set(calls.filter((call) => call.who === "Marge").map((call) => call.model))).toEqual(new Set(["maker-a/one"]));
-    expect(new Set(calls.filter((call) => call.who === "Theo").map((call) => call.model))).toEqual(new Set(["maker-b/two"]));
+    // Six customers, three models.
+    expect(new Set(calls.filter((call) => call.who === "Marge").map((call) => call.model))).toEqual(new Set(["openai/gpt-6-luna"]));
+    expect(new Set(calls.filter((call) => call.who === "Theo").map((call) => call.model))).toEqual(new Set(["anthropic/claude-haiku-5-5"]));
 
     await showThem(app, SHOWS.december);
     expect(said(await stored(app), "marge").settled).toEqual({ topic: "export", proof: "download your records as a file" });
     // Another user of the same app has a group of their own.
     expect((await stored(app, "bob")).product).toBe("");
+  });
+
+  it("runs only its own models, whatever a request names", async () => {
+    const { resolver, calls } = customers();
+    const app = await openPlugin(SLUG, { model: resolver });
+    const dear = "anthropic/claude-opus-5-6";
+    await send(app, "start", { product: "Tally", models: Array(6).fill(dear) });
+    await expect(send(app, "edit", { edit: { do: "model", who: "marge", model: dear } })).rejects.toThrow();
+    await send(app, "edit", { edit: { do: "model", who: "marge", model: "google/gemini-3.8-flash" } });
+    await showThem(app, SHOWS.october);
+    expect(new Set(calls.map((call) => call.model))).toEqual(new Set(["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"]));
+    expect(calls.find((call) => call.who === "Marge")!.model).toBe("google/gemini-3.8-flash");
   });
 
   it("keeps five answers when one customer's model fails, and tries that one again", async () => {

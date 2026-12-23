@@ -10,7 +10,7 @@ Six invented customers who remember what they asked for. Show them each release 
 - **Show them ideas too**, like a price or a plan. Nobody holds an idea against you.
 - **Moderator**, a teammate, reads it all and says what to fix first and who it wins back.
 
-Each customer answers on a different model when you have several in **Settings**. With one, the screen says so. Showing them something makes six short model calls.
+The six answer on three small models, one each from OpenAI, Anthropic and Google, where the server has a key. With a key for only one, the screen says so. Showing them something makes six short model calls.
 
 ## Try it in two minutes
 

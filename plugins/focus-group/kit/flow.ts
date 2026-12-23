@@ -2,7 +2,8 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { nameOf, PEOPLE } from "../ui/people";
-import { fit, type Group, LONGEST, monthOf, MOST, type Person, type Show, withoutWrongMonths } from "../ui/rules";
+import { deal, fit, type Group, LONGEST, monthOf, MOST, type Person, type Show, withoutWrongMonths } from "../ui/rules";
+import { readyModels } from "./models";
 import { change, editSchema, groupSchema, readGroup, replySchema, resources, showSchema } from "./store";
 import { CASTING, memory, task, whoYouAre } from "./voices";
 
@@ -11,22 +12,30 @@ const changed = z.object({ group: groupSchema, refused: z.string().optional() })
 
 // --- Starting a group ------------------------------------------------------------------------
 
-const startInput = z.object({
-  product: z.string().min(1).max(LONGEST.product),
-  /** A model for each of the six, in their order. */
-  models: z.array(z.string().min(1).max(200)).length(PEOPLE.length),
+const startInput = z.object({ product: z.string().min(1).max(LONGEST.product) });
+/** With a model for each of the six, in their order. */
+const dealt = startInput.extend({ models: z.array(z.string()).length(PEOPLE.length) });
+const dealModels = handler({
+  name: "dealModels",
+  inputSchema: startInput,
+  outputSchema: dealt,
+  execute: ({ product }) => {
+    const models = deal(readyModels(), PEOPLE.length);
+    if (models.length === 0) throw new Error("No model is ready to answer.");
+    return { product, models };
+  },
 });
 const cast = generator({
   name: "cast",
-  model: (input: z.infer<typeof startInput>) => input.models[0]!,
-  inputSchema: startInput,
+  model: (input: z.infer<typeof dealt>) => input.models[0]!,
+  inputSchema: dealt,
   outputSchema: z.object({ people: z.array(z.object({ id: z.string(), job: z.string(), uses: z.string() })) }),
   prompt: CASTING,
   user: (input) => `The product, as its maker puts it:\n<product>\n${input.product.replace(/[<>]/g, " ")}\n</product>`,
 });
 const seatThem = handler({
   name: "seatThem",
-  inputSchema: z.object({ given: startInput, found: z.object({ people: z.array(z.object({ id: z.string(), job: z.string(), uses: z.string() })) }) }),
+  inputSchema: z.object({ given: dealt, found: z.object({ people: z.array(z.object({ id: z.string(), job: z.string(), uses: z.string() })) }) }),
   outputSchema: changed,
   resources,
   execute: async ({ given, found }, ctx) =>
@@ -41,7 +50,8 @@ const seatThem = handler({
     })) as never,
 });
 const start = sequencer({ name: "start", inputSchema: startInput })
-  .parallel({ given: handler({ name: "given", inputSchema: startInput, outputSchema: startInput, execute: (input) => ({ ...input }) }), found: cast })
+  .step(dealModels)
+  .parallel({ given: handler({ name: "given", inputSchema: dealt, outputSchema: dealt, execute: (input) => ({ ...input }) }), found: cast })
   .step(seatThem);
 
 // --- One customer's answer -------------------------------------------------------------------
@@ -185,12 +195,18 @@ const show = defineView({
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: groupSchema, resources, execute: (_input, ctx) => readGroup(ctx) as never }),
 });
 
+const models = defineView({
+  scope: "user",
+  description: "The models a customer can answer on: the plugin's own, where this server has a key.",
+  block: handler({ name: "models", inputSchema: z.object({}), outputSchema: z.array(z.string()), execute: readyModels }),
+});
+
 const actions = { start, showThem, tryAgain, talk, edit };
 export const createFlow = () =>
   defineFlow({
     kind: "focus-group",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { show },
+    views: { show, models },
   })({ id: "focus-group" });
 
 /** The group in words, for Moderator. */

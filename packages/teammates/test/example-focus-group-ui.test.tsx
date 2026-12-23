@@ -5,19 +5,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin, say, scriptedModel } from "./example-plugin-host";
-import { customers, send, SHOWS, showThem, startGroup, stored } from "./example-focus-group-model";
+import { customers, onlyKeys, send, SHOWS, showThem, startGroup, stored } from "./example-focus-group-model";
 
 const SLUG = "focus-group";
 beforeAll(() => provideHostLibraries({}));
-/** Which models are ready depends on the keys in the environment, so a machine's own mustn't decide it. */
-const onlyKey = (key: string) => {
-  vi.stubEnv("OPENROUTER_API_KEY", "");
-  vi.stubEnv("OPENAI_API_KEY", "");
-  vi.stubEnv("AI_GATEWAY_API_KEY", key);
-};
 beforeEach(() => {
   localStorage.clear();
-  onlyKey("test-only");
+  onlyKeys({ OPENAI_API_KEY: "test-only" });
 });
 afterEach(async () => {
   cleanup();
@@ -57,12 +51,26 @@ describe("focus-group screens", () => {
   }, 25_000); // The sample takes its time on purpose.
 
   it("invites nobody while no model has a key, and says what to do", async () => {
-    onlyKey("");
+    onlyKeys({});
     const { show } = await open();
     show();
     fireEvent.change(await screen.findByLabelText("What do you make?"), { target: { value: "Tally" } });
-    expect(await screen.findByText("No model is ready to answer. Add a key in Settings first.", {}, later)).toBeTruthy();
+    expect(await screen.findByText("No model is ready to answer. Add a key for OpenAI, Anthropic or Google first.", {}, later)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Invite my six" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("gives them different makers' models where it can, and lets you change one", async () => {
+    onlyKeys({ AI_GATEWAY_API_KEY: "test-only" });
+    const { app, show } = await open();
+    await startGroup(app);
+    await showThem(app, SHOWS.october);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /^Theo, / }, later));
+    const pick = (await screen.findByRole("combobox", { name: /Answers on/ }, later)) as HTMLSelectElement;
+    expect(pick.selectedOptions[0]!.text).toBe("Haiku 5.5");
+    expect([...pick.options].map((one) => one.text)).toEqual(["GPT-6 Luna", "Haiku 5.5", "Gemini 3.8 Flash"]);
+    fireEvent.change(pick, { target: { value: "google/gemini-3.8-flash" } });
+    await waitFor(async () => expect((await stored(app)).people.find((one) => one.id === "theo")!.model).toBe("google/gemini-3.8-flash"), later);
   });
 
   it("goes from one line to a grudge: invite six, show October, show November, and settle it by hand", async () => {
@@ -73,7 +81,7 @@ describe("focus-group screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Invite my six" }));
     await screen.findByText("They’re ready. Show them something.", {}, later);
     // Only one model in this app, and the screen says so.
-    expect(screen.getByText(/^All six answer on GPT-6 Luna\. Add models in Settings/)).toBeTruthy();
+    expect(screen.getByText(/^All six answer on GPT-6 Luna\. With a key for another maker/)).toBeTruthy();
 
     const fill = ({ name, date, text }: (typeof SHOWS)[keyof typeof SHOWS]) => {
       fireEvent.change(screen.getByLabelText("Name"), { target: { value: name } });

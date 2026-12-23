@@ -303,7 +303,7 @@ function react(group: Group, show: Show, answer: Answer, reply: Reply): Group {
   const settled = held !== null && show.kind === "release" && reply.about === "fixed" && isIn(reply.proof, show.text);
   const passed = held !== null && !settled && show.kind === "release" && !held.passed.includes(show.id) ? { ...held, passed: [...held.passed, show.id] } : held;
   const topic = oneLine(reply.ask?.topic ?? "").toLowerCase();
-  const asked = (held === null || settled) && reply.ask !== null && topic !== "" && oneLine(reply.ask.want) !== "" ? { topic: fit(topic, LONGEST.topic), want: fit(reply.ask.want, LONGEST.want) } : null;
+  const asked = (held === null || settled) && reply.ask !== null && topic !== "" && oneLine(reply.ask.want) !== "" ? { topic: fit(topic, LONGEST.topic), want: fit(reply.ask.want, LONGEST.want).replace(/\.$/, "") } : null;
   const waiting: Ask | null = settled || held === null ? (asked === null ? null : { ...asked, showId: show.id, showName: show.name, date: show.date, passed: [] }) : passed;
   const done: Answer = {
     ...answer,

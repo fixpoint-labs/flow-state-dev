@@ -1,4 +1,5 @@
 /** What the two `focus-group` tests share: a model that plays the six customers, three releases, and the calls that show them. */
+import { vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { PEOPLE } from "../../../plugins/focus-group/ui/people";
@@ -11,7 +12,8 @@ export const SHOWS = {
   december: { id: "december", name: "December", date: "2026-12-22", kind: "release", text: "December notes: download your records as a file." },
 } as const;
 
-const EXPORT = { topic: "export", want: "get my records in a file" };
+/** With the full stop some models put, which the screen would show doubled. */
+const EXPORT = { topic: "export", want: "get my records in a file." };
 
 /** Marge asks for her records in October and wants nothing else; the others are content. Calls with tools go to `teammates`. */
 export function customers(teammates?: ModelResolver) {
@@ -44,6 +46,11 @@ export function customers(teammates?: ModelResolver) {
   return { resolver, calls, broken };
 }
 
+/** Which models are ready depends on the keys in the environment, so a machine's own mustn't decide it. */
+export function onlyKeys(keys: Record<string, string>) {
+  for (const name of ["AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]) vi.stubEnv(name, keys[name] ?? "");
+}
+
 let sessions = 0;
 export async function send(app: OpenedPlugin, action: string, input: object): Promise<{ group: Group; refused?: string }> {
   const sent = await app.client().flow("focus-group").send(action, input as never, { sessionId: `focus-group-${(sessions += 1)}` });
@@ -51,6 +58,6 @@ export async function send(app: OpenedPlugin, action: string, input: object): Pr
   if (done.status !== "completed") throw new Error(`${action}: ${JSON.stringify(done.error)}`);
   return done.output as { group: Group; refused?: string };
 }
-export const startGroup = (app: OpenedPlugin, models: readonly string[] = ["maker/one"]) => send(app, "start", { product: "Tally", models: PEOPLE.map((_, i) => models[i % models.length]!) });
+export const startGroup = (app: OpenedPlugin) => send(app, "start", { product: "Tally" });
 export const showThem = (app: OpenedPlugin, show: (typeof SHOWS)[keyof typeof SHOWS]) => send(app, "showThem", { show });
 export const stored = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef("focus-group", "show"), {} as never)).value as Group;

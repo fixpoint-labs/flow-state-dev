@@ -2,10 +2,10 @@
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { errorText, messageTeammate, type Links, usePageClient, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
-import { type Held, type Model, useKept, useModels, useSampleGroup, useStoredGroup } from "./api";
+import { type Held, useKept, useModels, useSampleGroup, useStoredGroup } from "./api";
 import { type Look, Portrait } from "./faces";
 import { nameOf, PEOPLE } from "./people";
-import { type Answer, type Ask, dayOf, deal, type Group, type Kind, LONGEST, modelName, type Person, settledSince, type Show, since, stillAnswering, thinking, unsettling } from "./rules";
+import { type Answer, type Ask, dayOf, type Group, type Kind, LONGEST, modelName, type Person, settledSince, type Show, since, stillAnswering, thinking, unsettling } from "./rules";
 import { day, sampleShow } from "./sample";
 import { lastWord, Proof, Stage, useHeard, useOpening } from "./stage";
 import "./focus-group.css";
@@ -26,7 +26,7 @@ export default function GroupSheet({ openTeammate }: Links) {
 
 // --- Before there is a group -------------------------------------------------------------------
 
-function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; models: readonly Model[] | undefined }) {
+function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; models: readonly string[] | undefined }) {
   const { group, play } = useSampleGroup();
   const [hidden, setHidden] = useKept("focus-group.sample", "shown");
   const [product, setProduct] = useKept("focus-group.product", "");
@@ -34,12 +34,11 @@ function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; mode
   const played = group.shows.length === 4;
   const heard = useHeard(group);
   const over = played && heard.done;
-  const usable = models?.filter((one) => one.available).map((one) => one.id) ?? [];
   const shown = hidden === "shown";
   const start = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
-    if (await held.start(product.trim(), deal(usable, PEOPLE.length))) setProduct("");
+    if (await held.start(product.trim())) setProduct("");
     setBusy(false);
   };
   return (
@@ -76,13 +75,13 @@ function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; mode
         <label htmlFor="fg-product">{over ? "Now yours. What do you make?" : "What do you make?"}</label>
         <div className="fg-line">
           <input id="fg-product" className="fg-field" placeholder="An app that…" maxLength={LONGEST.product} value={product} disabled={busy} onChange={(event) => setProduct(event.target.value)} />
-          <Button type="submit" look={!shown || over ? "primary" : undefined} disabled={busy || product.trim() === "" || usable.length === 0}>
+          <Button type="submit" look={!shown || over ? "primary" : undefined} disabled={busy || product.trim() === "" || models === undefined || models.length === 0}>
             {busy ? "Inviting them" : "Invite my six"}
           </Button>
         </div>
         <p className="fg-hint" role={busy ? "status" : undefined}>
-          {models !== undefined && usable.length === 0
-            ? "No model is ready to answer. Add a key in Settings first."
+          {models?.length === 0
+            ? "No model is ready to answer. Add a key for OpenAI, Anthropic or Google first."
             : busy
               ? "Finding six people who would use it. This takes a few seconds."
               : "One line is enough. Each of the six gets a job and a reason to use it."}
@@ -100,7 +99,7 @@ function Start({ held, models }: { held: ReturnType<typeof useStoredGroup>; mode
 
 // --- The user's own group ----------------------------------------------------------------------
 
-function Own({ held, models, openTeammate }: { held: ReturnType<typeof useStoredGroup>; models: readonly Model[] | undefined } & Links) {
+function Own({ held, models, openTeammate }: { held: ReturnType<typeof useStoredGroup>; models: readonly string[] | undefined } & Links) {
   const { group } = held;
   const heard = useHeard(group);
   const latest = group.shows[group.shows.length - 1];
@@ -148,7 +147,7 @@ function Own({ held, models, openTeammate }: { held: ReturnType<typeof useStored
       <footer className="fg-foot">
         {using.length === 1 ? (
           <p>
-            All six answer on {modelName(using[0]!)}. {(models?.filter((one) => one.available).length ?? 0) > 1 ? "Give them different ones below their words." : "Add models in Settings and they’ll differ more."}
+            All six answer on {modelName(using[0]!)}. {(models?.length ?? 0) > 1 ? "Give them different ones below their words." : "With a key for another maker too, they’d differ more."}
           </p>
         ) : (
           <p>The six are invented. Let them argue with your plans, not decide them.</p>
@@ -273,7 +272,7 @@ function Sure({ label, sure, keep, disabled, onSure }: { label: string; sure: st
 // --- The six and their words -------------------------------------------------------------------
 
 /** The table, whoever has the word, and what everyone said. */
-function Room({ group, heard, held, models, sample = false, children }: { group: Group; heard: ReturnType<typeof useHeard>; held?: Held; models?: readonly Model[]; sample?: boolean; children?: ReactNode }) {
+function Room({ group, heard, held, models, sample = false, children }: { group: Group; heard: ReturnType<typeof useHeard>; held?: Held; models?: readonly string[]; sample?: boolean; children?: ReactNode }) {
   const [picked, setPicked] = useState<{ who: string; show: string | undefined }>();
   const opening = useOpening(group);
   const latest = group.shows[group.shows.length - 1];
@@ -444,7 +443,7 @@ function Settle({ held, person, ask, onHold }: { held: Held; person: Person; ask
 }
 
 /** One customer up close: talk back, what they remember, and who answers for them. */
-function About({ group, person, held, models, talkable, onHold }: { group: Group; person: Person; held: Held; models: readonly Model[] | undefined; talkable: boolean; onHold: () => void }) {
+function About({ group, person, held, models, talkable, onHold }: { group: Group; person: Person; held: Held; models: readonly string[] | undefined; talkable: boolean; onHold: () => void }) {
   const name = nameOf(person.id);
   const latest = group.shows[group.shows.length - 1];
   const answer = lastWord(group, person.id);
@@ -452,7 +451,7 @@ function About({ group, person, held, models, talkable, onHold }: { group: Group
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const past = group.shows.slice(0, -1).flatMap((show) => show.answers.filter((one) => one.who === person.id && one.state === "done").map((one) => ({ show, answer: one })));
-  const choices = models?.filter((one) => one.available) ?? [];
+  const choices = models ?? [];
   const send = async (event: FormEvent) => {
     event.preventDefault();
     if (latest === undefined || message.trim() === "" || busy) return;
@@ -524,10 +523,10 @@ function About({ group, person, held, models, talkable, onHold }: { group: Group
           Answers on
           {choices.length > 1 ? (
             <select className="fg-field" value={person.model} onChange={(event) => held.edit({ do: "model", who: person.id, model: event.target.value })}>
-              {choices.some((one) => one.id === person.model) ? null : <option value={person.model}>{modelName(person.model)} (not available)</option>}
+              {choices.includes(person.model) ? null : <option value={person.model}>{modelName(person.model)} (not available)</option>}
               {choices.map((one) => (
-                <option key={one.id} value={one.id}>
-                  {modelName(one.id)}
+                <option key={one} value={one}>
+                  {modelName(one)}
                 </option>
               ))}
             </select>

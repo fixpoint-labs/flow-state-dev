@@ -193,7 +193,7 @@ function react(group, show2, answer3, reply) {
   const settled = held !== null && show2.kind === "release" && reply.about === "fixed" && isIn(reply.proof, show2.text);
   const passed = held !== null && !settled && show2.kind === "release" && !held.passed.includes(show2.id) ? { ...held, passed: [...held.passed, show2.id] } : held;
   const topic = oneLine(reply.ask?.topic ?? "").toLowerCase();
-  const asked2 = (held === null || settled) && reply.ask !== null && topic !== "" && oneLine(reply.ask.want) !== "" ? { topic: fit(topic, LONGEST.topic), want: fit(reply.ask.want, LONGEST.want) } : null;
+  const asked2 = (held === null || settled) && reply.ask !== null && topic !== "" && oneLine(reply.ask.want) !== "" ? { topic: fit(topic, LONGEST.topic), want: fit(reply.ask.want, LONGEST.want).replace(/\.$/, "") } : null;
   const waiting2 = settled || held === null ? asked2 === null ? null : { ...asked2, showId: show2.id, showName: show2.name, date: show2.date, passed: [] } : passed;
   const done2 = {
     ...answer3,
@@ -209,6 +209,19 @@ function react(group, show2, answer3, reply) {
 }
 var COUNT = ["no", "one", "two", "three", "four", "five", "six"];
 var count = (n) => COUNT[n] ?? String(n);
+function deal(models2, n) {
+  const makerOf = (id2) => id2.slice(id2.indexOf(":") + 1).split("/")[0];
+  const byMaker = /* @__PURE__ */ new Map();
+  for (const id2 of new Set(models2)) byMaker.set(makerOf(id2), [...byMaker.get(makerOf(id2)) ?? [], id2]);
+  const order = [];
+  for (let i = 0; [...byMaker.values()].some((list) => i < list.length); i += 1) for (const list of byMaker.values()) if (i < list.length) order.push(list[i]);
+  return order.length === 0 ? [] : Array.from({ length: n }, (_, i) => order[i % order.length]);
+}
+
+// ../../plugins/focus-group/kit/models.ts
+import { describeModelRoute } from "@flow-state-dev/core/models";
+var MODELS = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
+var readyModels = () => MODELS.filter((model) => describeModelRoute(model).available);
 
 // ../../plugins/focus-group/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
@@ -246,7 +259,7 @@ var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("takeBack"), show: id }),
   z.object({ do: z.literal("settle"), who: id, how: z.enum(["fixed", "have"]) }),
   z.object({ do: z.literal("unsettle"), who: id, ask, left, fact: z.string().max(400).nullable() }),
-  z.object({ do: z.literal("model"), who: id, model: z.string().min(1).max(200) })
+  z.object({ do: z.literal("model"), who: id, model: z.enum(MODELS) })
 ]);
 var showSchema = z.object({ id, name: z.string(), date: z.string(), kind, text: z.string() });
 var replySchema = z.object({
@@ -427,15 +440,22 @@ ${Object.entries(VOICES).map(([id2, voice]) => `- ${id2}: ${voice.nature} Cares 
 
 // ../../plugins/focus-group/kit/flow.ts
 var changed = z2.object({ group: groupSchema, refused: z2.string().optional() });
-var startInput = z2.object({
-  product: z2.string().min(1).max(LONGEST.product),
-  /** A model for each of the six, in their order. */
-  models: z2.array(z2.string().min(1).max(200)).length(PEOPLE.length)
+var startInput = z2.object({ product: z2.string().min(1).max(LONGEST.product) });
+var dealt = startInput.extend({ models: z2.array(z2.string()).length(PEOPLE.length) });
+var dealModels = handler({
+  name: "dealModels",
+  inputSchema: startInput,
+  outputSchema: dealt,
+  execute: ({ product }) => {
+    const models2 = deal(readyModels(), PEOPLE.length);
+    if (models2.length === 0) throw new Error("No model is ready to answer.");
+    return { product, models: models2 };
+  }
 });
 var cast = generator({
   name: "cast",
   model: (input) => input.models[0],
-  inputSchema: startInput,
+  inputSchema: dealt,
   outputSchema: z2.object({ people: z2.array(z2.object({ id: z2.string(), job: z2.string(), uses: z2.string() })) }),
   prompt: CASTING,
   user: (input) => `The product, as its maker puts it:
@@ -445,7 +465,7 @@ ${input.product.replace(/[<>]/g, " ")}
 });
 var seatThem = handler({
   name: "seatThem",
-  inputSchema: z2.object({ given: startInput, found: z2.object({ people: z2.array(z2.object({ id: z2.string(), job: z2.string(), uses: z2.string() })) }) }),
+  inputSchema: z2.object({ given: dealt, found: z2.object({ people: z2.array(z2.object({ id: z2.string(), job: z2.string(), uses: z2.string() })) }) }),
   outputSchema: changed,
   resources,
   execute: async ({ given, found }, ctx) => await change(ctx, {
@@ -458,7 +478,7 @@ var seatThem = handler({
     })
   })
 });
-var start = sequencer({ name: "start", inputSchema: startInput }).parallel({ given: handler({ name: "given", inputSchema: startInput, outputSchema: startInput, execute: (input) => ({ ...input }) }), found: cast }).step(seatThem);
+var start = sequencer({ name: "start", inputSchema: startInput }).step(dealModels).parallel({ given: handler({ name: "given", inputSchema: dealt, outputSchema: dealt, execute: (input) => ({ ...input }) }), found: cast }).step(seatThem);
 var turn = z2.object({ show: z2.string(), who: z2.string(), run: z2.string() });
 function at(group, { show: show2, who }) {
   const person = group.people.find((one) => one.id === who);
@@ -581,11 +601,16 @@ var show = defineView({
   description: "The focus group: its six customers, what each is waiting for, and what they said about each release.",
   block: handler({ name: "show", inputSchema: z2.object({}), outputSchema: groupSchema, resources, execute: (_input, ctx) => readGroup(ctx) })
 });
+var models = defineView({
+  scope: "user",
+  description: "The models a customer can answer on: the plugin's own, where this server has a key.",
+  block: handler({ name: "models", inputSchema: z2.object({}), outputSchema: z2.array(z2.string()), execute: readyModels })
+});
 var actions = { start, showThem, tryAgain, talk, edit };
 var createFlow = () => defineFlow({
   kind: "focus-group",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { show }
+  views: { show, models }
 })({ id: "focus-group" });
 function groupInWords(group) {
   if (group.product === "") return "There is no focus group yet. The user starts one from Focus Group in the sidebar.";

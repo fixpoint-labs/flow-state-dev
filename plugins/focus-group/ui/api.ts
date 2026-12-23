@@ -101,9 +101,9 @@ export function useStoredGroup() {
   }, []);
 
   const start = useCallback(
-    (product: string, models: readonly string[]) => {
+    (product: string) => {
       setProblem(undefined);
-      return send("start", { product, models });
+      return send("start", { product });
     },
     [send],
   );
@@ -160,12 +160,8 @@ export function useSampleGroup() {
   return { group, play };
 }
 
-export interface Model {
-  readonly id: string;
-  readonly available: boolean;
-}
-/** The models in Teammates' settings. `undefined` until read. */
-export const useModels = () => useLive<{ models: readonly Model[] }>("lab-context", "context").value?.models;
+/** The models a customer can answer on. `undefined` until read. */
+export const useModels = () => useLive<readonly string[]>("focus-group", "models").value;
 
 /** `value`, kept in this browser under `key`. */
 export function useKept(key: string, first: string): [string, (value: string) => void] {
