@@ -227,7 +227,7 @@ function addressOf(typed) {
   return url.href;
 }
 var HANDING_ENDS = 6e4;
-var canHandOver = (change2, now) => change2.handoff === null || change2.handoff.state === "failed" || change2.handoff.state === "sending" && now - change2.handoff.at > HANDING_ENDS;
+var canHandOver = (change2, now) => change2.handover === null || change2.handover.state === "failed" || change2.handover.state === "sending" && now - change2.handover.at > HANDING_ENDS;
 function apply(watch, act2, now) {
   const next = (part) => ({ ...watch, ...part, version: watch.version + 1 });
   const changed = (id2, how) => {
@@ -271,7 +271,7 @@ function apply(watch, act2, now) {
       return put(
         { trouble: null, tries: 0, readAt: now, words: outcome.words, facts: outcome.facts },
         {
-          changes: known ? watch.changes : [{ ...change2, rival: page.rival, url: page.url, reading: null, tries: 0, seen: false, handoff: null }, ...watch.changes].slice(0, MOST.changes),
+          changes: known ? watch.changes : [{ ...change2, rival: page.rival, url: page.url, reading: null, tries: 0, seen: false, handover: null }, ...watch.changes].slice(0, MOST.changes),
           small: [...outcome.small.map((one2) => ({ ...one2, rival: page.rival })), ...watch.small].slice(0, MOST.small)
         }
       );
@@ -288,24 +288,24 @@ function apply(watch, act2, now) {
       return changed(act2.id, (one2) => ({ ...one2, seen: true }));
     case "handing":
       return changed(act2.id, (one2) => {
-        if (!canHandOver(one2, now)) throw new Refused(`${one2.handoff.name} already has this.`);
+        if (!canHandOver(one2, now)) throw new Refused(`${one2.handover.name} already has this.`);
         const request = act2.request.trim();
         if (request === "") throw new Refused("Say what you want first.");
         if (request.length > LONGEST.request) throw new Refused(`Keep that to ${LONGEST.request} characters.`);
-        return { ...one2, seen: true, handoff: { state: "sending", to: act2.to, name: act2.name, request, at: now, flow: "", sessionId: "", requestId: "", answer: "" } };
+        return { ...one2, seen: true, handover: { state: "sending", to: act2.to, name: act2.name, request, at: now, flow: "", sessionId: "", requestId: "", answer: "" } };
       });
     case "handed":
       return changed(act2.id, (one2) => {
-        if (one2.handoff?.at !== act2.at || one2.handoff.requestId !== "") return one2;
-        return { ...one2, handoff: { ...one2.handoff, state: "sent", flow: act2.flow, sessionId: act2.sessionId, requestId: act2.requestId } };
+        if (one2.handover?.at !== act2.at || one2.handover.requestId !== "") return one2;
+        return { ...one2, handover: { ...one2.handover, state: "sent", flow: act2.flow, sessionId: act2.sessionId, requestId: act2.requestId } };
       });
     case "answered":
       return changed(act2.id, (one2) => {
-        if (one2.handoff?.state !== "sent" || one2.handoff.requestId !== act2.requestId) return one2;
-        return { ...one2, handoff: { ...one2.handoff, state: act2.answer === null ? "failed" : "answered", answer: (act2.answer ?? "").slice(0, LONGEST.answer) } };
+        if (one2.handover?.state !== "sent" || one2.handover.requestId !== act2.requestId) return one2;
+        return { ...one2, handover: { ...one2.handover, state: act2.answer === null ? "failed" : "answered", answer: (act2.answer ?? "").slice(0, LONGEST.answer) } };
       });
     case "notHanded":
-      return changed(act2.id, (one2) => one2.handoff?.state === "sending" && one2.handoff.at === act2.at ? { ...one2, handoff: { ...one2.handoff, state: "failed" } } : one2);
+      return changed(act2.id, (one2) => one2.handover?.state === "sending" && one2.handover.at === act2.at ? { ...one2, handover: { ...one2.handover, state: "failed" } } : one2);
   }
 }
 
@@ -600,7 +600,7 @@ var watchSchema = z.object({
       reading: readingSchema.nullable(),
       tries: z.number(),
       seen: z.boolean(),
-      handoff: z.object({ state: z.enum(["sending", "sent", "answered", "failed"]), to: z.string(), name: z.string(), request: z.string(), at: z.number(), flow: z.string(), sessionId: z.string(), requestId: z.string(), answer: z.string() }).nullable()
+      handover: z.object({ state: z.enum(["sending", "sent", "answered", "failed"]), to: z.string(), name: z.string(), request: z.string(), at: z.number(), flow: z.string(), sessionId: z.string(), requestId: z.string(), answer: z.string() }).nullable()
     })
   ),
   small: z.array(z.object({ ...smallBase, rival: z.string() })),

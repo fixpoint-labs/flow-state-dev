@@ -105,7 +105,7 @@ export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch 
     async (change: Change, to: Teammate, request: string) => {
       // Claimed first, so two windows never hand the same thing over twice.
       const claimed = await send("act", { act: { do: "handing", id: change.id, to: to.id, name: to.name, request } });
-      const at = claimed?.changes.find((one) => one.id === change.id)?.handoff?.at;
+      const at = claimed?.changes.find((one) => one.id === change.id)?.handover?.at;
       if (at === undefined) return false;
       try {
         const sent = await messageTeammate(client, to.id, messageFor(change, request, latest.current?.about));
@@ -168,15 +168,15 @@ function useOutcomes(client: Client, watch: Watch | undefined, record: (act: Act
           timers.current.add(timer);
         });
     };
-    for (const { id, handoff } of watch?.changes ?? []) {
-      if (handoff === null) continue;
-      const { flow, requestId, at } = handoff;
+    for (const { id, handover } of watch?.changes ?? []) {
+      if (handover === null) continue;
+      const { flow, requestId, at } = handover;
       const kept = localStorage.getItem(sentKey(id));
       if (kept !== null && requestId === "") {
         const sent = JSON.parse(kept) as { at: number; flow: string; sessionId: string; requestId: string };
         if (sent.at === at) see(`sent ${sent.requestId}`, () => record({ do: "handed", id, ...sent }).then(() => true));
       } else if (kept !== null) localStorage.removeItem(sentKey(id));
-      if (handoff.state === "sent")
+      if (handover.state === "sent")
         see(`answer ${requestId}`, async () => {
           const done = await client.flow(flow).request(requestId).result();
           // Waiting for the user's yes in the teammate's own conversation: the answer is still to come.

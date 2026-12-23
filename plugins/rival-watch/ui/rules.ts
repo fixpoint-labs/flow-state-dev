@@ -25,7 +25,7 @@ export interface Reading {
   readonly response: string;
 }
 /** A change handed to a teammate, and what came back. */
-export interface Handoff {
+export interface Handover {
   readonly state: "sending" | "sent" | "answered" | "failed";
   readonly to: string;
   readonly name: string;
@@ -52,7 +52,7 @@ export interface Change {
   /** Times a model was tried on it. */
   readonly tries: number;
   readonly seen: boolean;
-  readonly handoff: Handoff | null;
+  readonly handover: Handover | null;
 }
 /** A change too small to tell, and the rule that said so. */
 export interface Small {
@@ -455,7 +455,7 @@ export function addressOf(typed: string): string {
 
 /** What one reading of a page came to. */
 export type Outcome =
-  | { readonly kind: "read"; readonly words: number; readonly facts: readonly string[]; readonly change: Omit<Change, "rival" | "url" | "seen" | "tries" | "reading" | "handoff"> | null; readonly small: readonly Omit<Small, "rival">[] }
+  | { readonly kind: "read"; readonly words: number; readonly facts: readonly string[]; readonly change: Omit<Change, "rival" | "url" | "seen" | "tries" | "reading" | "handover"> | null; readonly small: readonly Omit<Small, "rival">[] }
   | { readonly kind: "trouble"; readonly trouble: Omit<Trouble, "since"> };
 
 /** Everything that can happen to the record. */
@@ -477,7 +477,7 @@ export type Act =
 
 /** A handover nobody confirmed within this long can be tried again. */
 export const HANDING_ENDS = 60_000;
-export const canHandOver = (change: Change, now: number): boolean => change.handoff === null || change.handoff.state === "failed" || (change.handoff.state === "sending" && now - change.handoff.at > HANDING_ENDS);
+export const canHandOver = (change: Change, now: number): boolean => change.handover === null || change.handover.state === "failed" || (change.handover.state === "sending" && now - change.handover.at > HANDING_ENDS);
 
 export function apply(watch: Watch, act: Act, now: number): Watch {
   const next = (part: Partial<Watch>): Watch => ({ ...watch, ...part, version: watch.version + 1 });
@@ -523,7 +523,7 @@ export function apply(watch: Watch, act: Act, now: number): Watch {
       return put(
         { trouble: null, tries: 0, readAt: now, words: outcome.words, facts: outcome.facts },
         {
-          changes: known ? watch.changes : [{ ...change, rival: page.rival, url: page.url, reading: null, tries: 0, seen: false, handoff: null }, ...watch.changes].slice(0, MOST.changes),
+          changes: known ? watch.changes : [{ ...change, rival: page.rival, url: page.url, reading: null, tries: 0, seen: false, handover: null }, ...watch.changes].slice(0, MOST.changes),
           small: [...outcome.small.map((one) => ({ ...one, rival: page.rival })), ...watch.small].slice(0, MOST.small),
         },
       );
@@ -541,24 +541,24 @@ export function apply(watch: Watch, act: Act, now: number): Watch {
       return changed(act.id, (one) => ({ ...one, seen: true }));
     case "handing":
       return changed(act.id, (one) => {
-        if (!canHandOver(one, now)) throw new Refused(`${one.handoff!.name} already has this.`);
+        if (!canHandOver(one, now)) throw new Refused(`${one.handover!.name} already has this.`);
         const request = act.request.trim();
         if (request === "") throw new Refused("Say what you want first.");
         if (request.length > LONGEST.request) throw new Refused(`Keep that to ${LONGEST.request} characters.`);
-        return { ...one, seen: true, handoff: { state: "sending", to: act.to, name: act.name, request, at: now, flow: "", sessionId: "", requestId: "", answer: "" } };
+        return { ...one, seen: true, handover: { state: "sending", to: act.to, name: act.name, request, at: now, flow: "", sessionId: "", requestId: "", answer: "" } };
       });
     case "handed":
       return changed(act.id, (one) => {
-        if (one.handoff?.at !== act.at || one.handoff.requestId !== "") return one;
-        return { ...one, handoff: { ...one.handoff, state: "sent", flow: act.flow, sessionId: act.sessionId, requestId: act.requestId } };
+        if (one.handover?.at !== act.at || one.handover.requestId !== "") return one;
+        return { ...one, handover: { ...one.handover, state: "sent", flow: act.flow, sessionId: act.sessionId, requestId: act.requestId } };
       });
     case "answered":
       return changed(act.id, (one) => {
         // Every open window reports the same answer; the first one is kept.
-        if (one.handoff?.state !== "sent" || one.handoff.requestId !== act.requestId) return one;
-        return { ...one, handoff: { ...one.handoff, state: act.answer === null ? "failed" : "answered", answer: (act.answer ?? "").slice(0, LONGEST.answer) } };
+        if (one.handover?.state !== "sent" || one.handover.requestId !== act.requestId) return one;
+        return { ...one, handover: { ...one.handover, state: act.answer === null ? "failed" : "answered", answer: (act.answer ?? "").slice(0, LONGEST.answer) } };
       });
     case "notHanded":
-      return changed(act.id, (one) => (one.handoff?.state === "sending" && one.handoff.at === act.at ? { ...one, handoff: { ...one.handoff, state: "failed" } } : one));
+      return changed(act.id, (one) => (one.handover?.state === "sending" && one.handover.at === act.at ? { ...one, handover: { ...one.handover, state: "failed" } } : one));
   }
 }

@@ -28,7 +28,7 @@ export function sampleWatch(now = Date.now()): Watch {
   const changes: Change[] = TOLD.map(([days, who, kind, matters, headline, why, edits, response = ""], i) => {
     const at = today - days * DAY;
     const [rival, url] = RIVALS[who]!;
-    return { id: `sample-${i}`, page: `sample-page-${who}`, rival, url, at, since: at - DAY, edits, more: 0, reading: { headline, matters, why, kind, response }, tries: 1, seen: i > 0, handoff: null };
+    return { id: `sample-${i}`, page: `sample-page-${who}`, rival, url, at, since: at - DAY, edits, more: 0, reading: { headline, matters, why, kind, response }, tries: 1, seen: i > 0, handover: null };
   });
   const small: Small[] = [
     { rival: "Ostrelle", at: today, before: "Loved by 8,412 shops", after: "Loved by 8,440 shops", why: "A counter went up a little" },

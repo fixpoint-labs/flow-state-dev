@@ -115,7 +115,7 @@ export function History({ watch, open, onOpen }: { watch: Watch; open: string | 
             <button type="button" aria-current={change.id === open || undefined} onClick={() => onOpen(change.id)}>
               <time dateTime={new Date(change.at).toISOString()}>{dateOf(change.at)}</time>
               <span>{headlineOf(change)}</span>
-              {change.handoff?.state === "answered" ? <small>{change.handoff.name} answered</small> : null}
+              {change.handover?.state === "answered" ? <small>{change.handover.name} answered</small> : null}
             </button>
           </li>
         ))}

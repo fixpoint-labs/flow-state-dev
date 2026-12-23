@@ -33,7 +33,7 @@ export const watchSchema = z.object({
       reading: readingSchema.nullable(),
       tries: z.number(),
       seen: z.boolean(),
-      handoff: z
+      handover: z
         .object({ state: z.enum(["sending", "sent", "answered", "failed"]), to: z.string(), name: z.string(), request: z.string(), at: z.number(), flow: z.string(), sessionId: z.string(), requestId: z.string(), answer: z.string() })
         .nullable(),
     }),

@@ -44,7 +44,7 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
 }
 
 function Answer({ change, held, team, sample, openTeammate }: { change: Change; held: Held; team: readonly Teammate[]; sample: boolean; openTeammate: Links["openTeammate"] }) {
-  const { handoff } = change;
+  const { handover } = change;
   const field = useId();
   const suggested = change.reading?.response || plainRequest(change);
   // What was typed is kept until it is handed over; an untouched field follows the suggestion.
@@ -54,39 +54,39 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
   const [now, setNow] = useState(Date.now);
   // An unconfirmed handover can be tried again once its time is up.
   useEffect(() => {
-    if (handoff?.state !== "sending") return;
+    if (handover?.state !== "sending") return;
     const timer = setInterval(() => setNow(Date.now()), 5_000);
     return () => clearInterval(timer);
-  }, [handoff?.state]);
+  }, [handover?.state]);
 
   // The button that was pressed goes with the form, so the keyboard moves to what takes its place.
   const said = useRef<HTMLElement>(null);
   const pressed = useRef(false);
-  const handedOver = handoff !== null && !canHandOver(change, now);
+  const handedOver = handover !== null && !canHandOver(change, now);
   useEffect(() => {
     if (!handedOver || !pressed.current) return;
     pressed.current = false;
     said.current?.focus();
   }, [handedOver]);
 
-  const request = typed ?? handoff?.request ?? suggested;
+  const request = typed ?? handover?.request ?? suggested;
   const chosen = team.find((one) => one.id === to) ?? team[0];
   if (handedOver) {
-    const name = openTeammate === undefined || sample ? handoff.name : (
-      <button type="button" className="rw-link" onClick={() => openTeammate(handoff.to)}>
-        {handoff.name}
+    const name = openTeammate === undefined || sample ? handover.name : (
+      <button type="button" className="rw-link" onClick={() => openTeammate(handover.to)}>
+        {handover.name}
       </button>
     );
     return (
       <section className="rw-do" aria-label="What to do" ref={said} tabIndex={-1}>
         <p className="rw-asked">
-          <strong>You asked {name}:</strong> {handoff.request}
+          <strong>You asked {name}:</strong> {handover.request}
         </p>
-        {handoff.state === "answered" ? (
-          <Draft text={handoff.answer} name={handoff.name} />
+        {handover.state === "answered" ? (
+          <Draft text={handover.answer} name={handover.name} />
         ) : (
           <p className="rw-working" role="status">
-            {handoff.name} is on it. You can close this.
+            {handover.name} is on it. You can close this.
           </p>
         )}
       </section>
@@ -120,9 +120,9 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
           Hand it to {chosen?.name ?? "a teammate"}
         </Button>
       </div>
-      {handoff === null ? null : (
+      {handover === null ? null : (
         <p className="rw-quiet">
-          {handoff.requestId === "" ? `It isn't certain that ${handoff.name} got this. Look in ${handoff.name}'s conversation before you hand it over again.` : `${handoff.name} didn't finish this the last time. You can hand it over again.`}
+          {handover.requestId === "" ? `It isn't certain that ${handover.name} got this. Look in ${handover.name}'s conversation before you hand it over again.` : `${handover.name} didn't finish this the last time. You can hand it over again.`}
         </p>
       )}
       <details className="rw-whole">

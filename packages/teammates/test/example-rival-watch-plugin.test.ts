@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { apply, canHandOver, compare, freshRival, HANDING_ENDS, isDue, isNews, keepEdits, keyOf, lastDue, messageFor, pattern, tooSmall, type Change, type Page, type Watch } from "../../../plugins/rival-watch/ui/rules";
 import { isPublic, linesOf } from "../../../plugins/rival-watch/kit/page";
-import { readingModel } from "../../../plugins/rival-watch/kit/reader";
-import { keepReading, leftBehind } from "../../../plugins/rival-watch/kit/store";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 import { pricing, readerModel, serveRival, type Rival } from "./example-rival-watch-rival";
 
 const SLUG = "rival-watch";
+/** A server file of the plugin. Its own packages are out of this project's sight, so its types are too. */
+const kit = (file: string) => import(`../../../plugins/rival-watch/kit/${file}.ts`);
 const DAY = 86_400_000;
 let rival: Rival;
 beforeEach(async () => {
@@ -183,6 +183,7 @@ describe("rival-watch when things go wrong", () => {
   }, 60_000);
 
   it("finds a change again when the check that found it was cut off before it was noted", async () => {
+    const { keepReading, leftBehind } = await kit("store");
     // The two places a check writes to, one of them lost.
     const holder = <T,>(state: T) => ({ state, async updateState(how: (state: T) => T | Promise<T>) { return (this.state = await how(this.state)); } });
     const text = holder({ lines: ["Free", "$0", "Pro"], readAt: 1, version: 1, comings: {}, last: null, doubted: null });
@@ -196,7 +197,7 @@ describe("rival-watch when things go wrong", () => {
   });
 
   it("settles only the handover it was made for, and never changes the words of news on screen", () => {
-    const change = { id: "c", rival: "Tallyfern", edits: [], reading: null, tries: 0, seen: false, handoff: null } as unknown as Change;
+    const change = { id: "c", rival: "Tallyfern", edits: [], reading: null, tries: 0, seen: false, handover: null } as unknown as Change;
     const watch = { changes: [change], version: 0 } as unknown as Watch;
     const hand = { do: "handing", id: "c", to: "w", name: "Writer", request: "Draft it." } as const;
     const sent = { flow: "f", sessionId: "s", requestId: "r" };
@@ -206,9 +207,9 @@ describe("rival-watch when things go wrong", () => {
     now = apply(now, hand, second);
     now = apply(now, { do: "notHanded", id: "c", at: first }, second);
     now = apply(now, { do: "handed", id: "c", at: first, ...sent, requestId: "late" }, second);
-    expect(now.changes[0]!.handoff).toMatchObject({ state: "sending", requestId: "" });
+    expect(now.changes[0]!.handover).toMatchObject({ state: "sending", requestId: "" });
     now = apply(now, { do: "handed", id: "c", at: second, ...sent }, second);
-    expect(now.changes[0]!.handoff).toMatchObject({ state: "sent", requestId: "r" });
+    expect(now.changes[0]!.handover).toMatchObject({ state: "sent", requestId: "r" });
 
     const reading = { headline: "One", matters: true, why: "", kind: "price", response: "" } as const;
     now = apply(now, { do: "reading", id: "c", reading }, second);
@@ -250,7 +251,8 @@ describe("rival-watch rules", () => {
     expect(compare(["Exports ✓"], ["Exports ✗"]).edits).toHaveLength(1);
   });
 
-  it("reads with a model this server can reach", () => {
+  it("reads with a model this server can reach", async () => {
+    const { readingModel } = await kit("reader");
     // A name nothing stands behind fails only with a real model, never with a scripted one.
     expect(readingModel({ ANTHROPIC_API_KEY: "k" })).toBe("anthropic/claude-haiku-5-5");
     expect(readingModel({ AI_GATEWAY_API_KEY: "k" })).toBe("openai/gpt-6-luna");
