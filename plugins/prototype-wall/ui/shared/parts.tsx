@@ -59,6 +59,7 @@ export function Announce({ children }: { children: string }) {
 export function FullWindow({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const frame = useRef<HTMLElement>(null);
   const close = useRef(onClose);
+  // The listeners below live as long as the window, and must call what the last drawing gave.
   useEffect(() => {
     close.current = onClose;
   });
@@ -75,7 +76,7 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
         event.preventDefault();
         close.current();
       } else if (event.key === "Tab") {
-        const stops = [...node.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled"));
+        const stops = [...node.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled") && el.checkVisibility?.() !== false); // A hidden last stop would let Tab out.
         const edge = event.shiftKey ? stops[0] : stops.at(-1);
         if (lost || document.activeElement === edge || document.activeElement === node) {
           event.preventDefault();

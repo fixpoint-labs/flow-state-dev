@@ -22,7 +22,7 @@ export const turnEnded = handler({
   },
 });
 
-/** A rival's task that ended before it read its version never had a turn on the wall, so the task's own end says it. */
+/** A builder's task that ended before it read its version never had a turn on the wall, so the task's own end says it. */
 export const taskEnded = handler({
   name: "prototypeWallTaskEnded",
   inputSchema: z

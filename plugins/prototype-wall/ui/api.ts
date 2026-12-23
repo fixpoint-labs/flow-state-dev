@@ -69,6 +69,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
   const line = useRef<Promise<unknown>>(Promise.resolve());
 
   const skew = useRef(0);
+  // Taken when a read lands: later, the time since would count as a difference between the clocks.
   useEffect(() => {
     if (value !== undefined) skew.current = value.now - Date.now();
   }, [value]);
@@ -136,7 +137,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
       const stored = edit([{ do: "start", idea, versions }]);
       if (shown.current === before) return undefined;
       void stored.then((held) => {
-        if (held) for (const one of versions) void send(one.by, one.conversation, `Prototype: ${one.ask || idea.text}`, wordsFor(one.id, one.ask || idea.text));
+        if (held) for (const one of versions) void send(one.by, one.conversation, `Prototype: ${one.ask || idea.text}`, wordsFor(one.id));
       });
       return { ids: versions.map((one) => one.id), held: stored };
     },
@@ -146,7 +147,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
     (version: Version) => {
       const conversation = newId("prototype");
       const about = version.ask || (shown.current.ideas.find((one) => one.id === version.idea)?.text ?? called(version));
-      void edit([{ do: "retry", id: version.id, conversation }]).then((held) => (held ? send(version.by, conversation, `Prototype: ${about}`, wordsFor(version.id, about)) : undefined));
+      void edit([{ do: "retry", id: version.id, conversation }]).then((held) => (held ? send(version.by, conversation, `Prototype: ${about}`, wordsFor(version.id)) : undefined));
     },
     [edit, send],
   );
@@ -154,7 +155,8 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
   return { wall, clock, edit, build, retry, undo, takeBack, problem, sample: false, loaded: base !== undefined, failed, refresh };
 }
 
-const wordsFor = (version: string, about: string) => `Build version ${version} for the prototype wall: “${about}”. Read it with readPrototype first, then pin it with pinPrototype.`;
+// Names the version only. What it is for may be a model's words, and the builder reads that with a tool, never as the user's message.
+const wordsFor = (version: string) => `Build version ${version} for the prototype wall. Read it with readPrototype first, then pin it with pinPrototype.`;
 
 /** Give a builder one version to build, in a conversation of its own, so the code stays out of the one the user has with it. */
 async function putToWork(client: Client, worker: string, sessionId: string, title: string, message: string): Promise<void> {
@@ -220,7 +222,7 @@ export function useKept(key: string, first = ""): [string, (value: string) => vo
 
 /** Take `version` down, and how to undo that. */
 export const takeDown = (held: Held, version: Version): void =>
-  void held.edit([{ do: "down", id: version.id, on: true }], { said: `Took down ${called(version)}.`, edits: [{ do: "down", id: version.id, on: false }, ...(version.picked ? [{ do: "pick" as const, id: version.id, on: true }] : [])] });
+  void held.edit([{ do: "down", id: version.id, on: true }], { said: `Took down ${called(version)}.`, edits: [{ do: "down", id: version.id, on: false }, ...(version.picked ? [{ do: "pick" as const, id: version.id, on: true, reason: version.reason }] : [])] });
 
 /** The time on `clock`, once a second while `on`. */
 export function useTick(clock: () => number, on: boolean): number {
@@ -232,6 +234,20 @@ export function useTick(clock: () => number, on: boolean): number {
     return () => clearInterval(timer);
   }, [clock, on]);
   return now;
+}
+
+/** Copy text. `said` is what the last try came to: "no" over plain HTTP from another machine, or when the browser refused. */
+export function useCopy(): { readonly said: "yes" | "no" | undefined; readonly copy: (text: string) => Promise<void> } {
+  const [said, setSaid] = useState<"yes" | "no">();
+  const copy = useCallback(async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setSaid("yes");
+    } catch {
+      setSaid("no");
+    }
+  }, []);
+  return { said, copy };
 }
 
 /** What is wrong with a running prototype: an error it hit, or words and controls that don't fit. */

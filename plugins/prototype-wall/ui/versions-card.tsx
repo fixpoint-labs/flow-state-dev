@@ -1,6 +1,7 @@
 /** The card a builder puts in the conversation when it opens a round: the versions, live as they land. */
 import { useState } from "react";
-import { useStoredWall } from "./api";
+import { useStoredWall, useTick } from "./api";
+import { builderOf, isLate } from "./rules";
 import { Loading, Problem } from "./shared/parts";
 import { useDrafts, Viewer } from "./viewer";
 import { Notice, Ticked, WallGrid } from "./wall";
@@ -16,6 +17,18 @@ export default function VersionsCard({ item }: { item: { value: { versions: stri
   const versions = held.wall.versions.filter((one) => item.value.versions.includes(one.id) && !one.down);
   const idea = held.wall.ideas.find((one) => one.id === versions[0]?.idea);
   const later = held.wall.versions.find((one) => one.id === built);
+  const clock = useTick(held.clock, later?.state === "building");
+  const where = "the Prototype Wall, in the sidebar.";
+  const news =
+    later === undefined
+      ? `Also on ${where}`
+      : later.state === "ready"
+        ? `Version ${later.number} is ready on ${where}`
+        : later.state === "failed"
+          ? `${later.why} Try again on ${where}`
+          : isLate(later, clock)
+            ? `${builderOf(later.by).name} hasn’t come back with version ${later.number}. Try again on ${where}`
+            : `Version ${later.number} is being built, on ${where}`;
   const now = ticked.filter((id) => versions.some((one) => one.id === id && one.state === "ready"));
   return (
     <section className="pw-root pw-chat" aria-label="Prototypes">
@@ -28,6 +41,7 @@ export default function VersionsCard({ item }: { item: { value: { versions: stri
           <h3 className="pw-chat-title">{idea?.text}</h3>
           <WallGrid
             held={held}
+            idea={idea!}
             versions={versions}
             ticked={now}
             onTick={(id) => setTicked(now.includes(id) ? now.filter((one) => one !== id) : [...now, id])}
@@ -37,7 +51,9 @@ export default function VersionsCard({ item }: { item: { value: { versions: stri
             }}
           />
           <Ticked ids={now} onCompare={() => setOpen(now)} onClear={() => setTicked([])} />
-          <p className="pw-quiet">{later === undefined ? "Also on the Prototype Wall, in the sidebar." : `Version ${later.number} is being built. It hangs on the Prototype Wall, in the sidebar.`}</p>
+          <p className="pw-quiet" role="status">
+            {news}
+          </p>
           {open.length === 0 ? null : (
             <Viewer
               held={held}

@@ -11,13 +11,9 @@
   --s4: 16px;
   --s5: 24px;
   --s6: 40px;
-  --accent: var(--team-rose-tile);
-  --accent-soft: var(--team-rose-surface);
   --quick: 120ms;
   --move: 240ms;
-  --settle: 420ms;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
-  --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
   color: var(--ink);
   font-family: var(--font-sans);
 }
@@ -239,7 +235,6 @@
   .pw-launch {
     --quick: 0.01ms;
     --move: 0.01ms;
-    --settle: 0.01ms;
   }
   .pw-root *,
   .pw-launch * {

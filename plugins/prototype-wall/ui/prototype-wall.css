@@ -2,28 +2,67 @@
 .pw-root {
   container-type: inline-size;
 }
-.pw-title {
-  max-width: 24ch;
-  font-size: 22px;
+.pw-intro {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.pw-intro h2 {
+  font-size: 20px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.3;
   letter-spacing: -0.01em;
-  text-wrap: balance;
+}
+.pw-intro p {
+  max-width: 68ch;
+  color: var(--ink2);
 }
 
-/* A new idea */
+/* A new brief */
 .pw-new {
   display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--s2);
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3) var(--s4);
 }
-.pw-new label {
-  grid-column: 1 / -1;
+.pw-new > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
   font-weight: 500;
 }
-.pw-new .pw-field,
+.pw-new .pw-wide {
+  grid-column: 1 / -1;
+}
+.pw-new .pw-field {
+  font-weight: 400;
+}
+.pw-new textarea {
+  resize: vertical;
+}
+.pw-new fieldset {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pw-new fieldset label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.pw-new input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
 .pw-new .pw-btn {
-  min-height: 40px;
+  justify-self: end;
+  min-height: 36px;
 }
 .pw-sample {
   display: flex;
@@ -37,7 +76,198 @@
   align-self: flex-start;
 }
 
-/* Ideas */
+/* What every version answers */
+.pw-brief {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.pw-brief:empty {
+  display: none;
+}
+.pw-brief ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px var(--s4);
+  margin: 0;
+  padding: 0 0 0 16px;
+  list-style: disc;
+}
+.pw-brief p {
+  max-width: 68ch;
+  white-space: pre-line;
+}
+
+/* In the main area: the brief and the decision stand beside the versions. */
+.pw-page {
+  padding: 20px 24px 40px;
+}
+.pw-page:focus {
+  outline: none;
+}
+.pw-page .pw-new,
+.pw-page .pw-table {
+  max-width: 900px;
+}
+.pw-page [data-size="phone"].pw-wall {
+  max-width: 900px;
+}
+.pw-about,
+.pw-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.pw-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  margin: -8px 0 -8px calc(var(--s3) * -1);
+}
+.pw-crumbs .pw-btn + .pw-btn::before {
+  color: var(--ink4);
+  content: "/";
+}
+.pw-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.pw-table th {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.pw-table th,
+.pw-table td {
+  padding: 10px var(--s3) 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pw-table .pw-link {
+  font-weight: 500;
+}
+.pw-next-one {
+  margin-top: var(--s4) !important;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* The decision */
+.pw-decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.pw-decision > * {
+  flex: none;
+}
+.pw-decision h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.pw-decision small {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.pw-decision label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.pw-decision textarea {
+  resize: vertical;
+}
+.pw-decision-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.pw-decision-acts select {
+  width: auto;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+.pw-hand {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.pw-decision-acts > .pw-quiet,
+.pw-decision-acts > .pw-note {
+  flex: 1 1 100%;
+}
+
+/* A version against the brief */
+.pw-score {
+  flex: 1 1 100%;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pw-checks h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.pw-checks ul {
+  margin: var(--s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-checks li {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.pw-checks li:first-child {
+  border-top: 0;
+}
+.pw-checks li span {
+  flex: 1;
+  padding-right: var(--s2);
+}
+.pw-checks button {
+  min-width: 40px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pw-checks button:hover {
+  border-color: var(--line3);
+}
+.pw-checks button[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+.pw-checks button[data-as="no"][aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--redbg);
+  color: var(--red);
+  font-weight: 600;
+}
+
+/* Screens */
 .pw-ideas {
   display: flex;
   flex-wrap: wrap;
@@ -67,9 +297,9 @@
 .pw-head h2 {
   flex: 1 1 240px;
   overflow-wrap: anywhere;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 1.25;
+  line-height: 1.3;
   letter-spacing: -0.01em;
 }
 
@@ -88,10 +318,8 @@
 }
 .pw-lines path {
   fill: none;
-  stroke: color-mix(in srgb, var(--accent) 70%, var(--ink3));
-  stroke-width: 2;
-  stroke-dasharray: 1;
-  animation: pw-draw var(--settle) var(--ease) both;
+  stroke: var(--line3);
+  stroke-width: 1.5;
 }
 .pw-grid {
   position: relative;
@@ -117,19 +345,23 @@
   margin-top: auto;
 }
 .pw-asked {
-  position: relative;
-  display: -webkit-box;
-  overflow: hidden;
-  margin-bottom: var(--s2) !important;
+  margin-bottom: var(--s2);
   padding: 6px 10px;
+  border: 1px solid var(--line2);
   border-radius: var(--radius-md);
-  background: var(--accent-soft);
+  background: var(--card);
+  color: var(--ink2);
   font-size: 13px;
   line-height: 1.35;
+}
+.pw-asked p {
+  display: -webkit-box;
+  overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
 .pw-asked strong {
+  color: var(--ink);
   font-weight: 600;
 }
 
@@ -142,19 +374,22 @@
 }
 .pw-paper {
   position: relative;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--card);
-  box-shadow: 0 0 0 1px var(--line2), var(--shadow-card);
+  box-shadow: 0 0 0 1px var(--line2);
 }
 .pw-card[data-picked] .pw-paper,
 .pw-large[data-picked] .pw-paper {
-  box-shadow: 0 0 0 3px var(--ink), var(--shadow-card);
+  box-shadow: 0 0 0 2px var(--blue);
 }
 .pw-stage {
   position: relative;
   overflow: hidden;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 8 / 5; /* The shapes of STAGES in rules.ts. */
   border-radius: inherit;
+}
+[data-size="phone"] .pw-stage {
+  aspect-ratio: 3 / 5;
 }
 .pw-stage iframe {
   position: absolute;
@@ -179,47 +414,10 @@
 .pw-blank .pw-loading {
   align-self: stretch;
 }
-.pw-building svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-.pw-building svg * {
-  fill: none;
-  stroke: var(--line3);
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 640;
-  animation: pw-sketch 3.6s var(--ease) infinite alternate;
-}
-.pw-building svg :nth-child(2) {
-  animation-delay: 0.5s;
-}
-.pw-building svg :nth-child(3) {
-  animation-delay: 1s;
-}
-.pw-building svg :nth-child(4) {
-  animation-delay: 1.3s;
-}
-.pw-building p {
-  position: absolute;
-  right: 0;
-  bottom: 12px;
-  left: 0;
-  font-size: 13px;
-  font-weight: 500;
-  text-align: center;
-}
-.pw-building p span {
-  display: block;
+.pw-clock {
   color: var(--ink3);
   font-family: var(--font-mono);
-  font-weight: 400;
   font-variant-numeric: tabular-nums;
-}
-.pw-card[data-landed] .pw-paper {
-  animation: pw-land var(--settle) var(--spring) both;
 }
 
 .pw-words {
@@ -250,31 +448,14 @@
   text-wrap: pretty;
 }
 .pw-by {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink2);
+  color: var(--ink3);
   font-size: 13px;
-}
-.pw-by::before {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: var(--team-slate-tile);
-  box-shadow: 0 0 0 1px var(--line3);
-  content: "";
-}
-.pw-by[data-by="showoff"]::before {
-  background: var(--team-orchid-tile);
-}
-.pw-by[data-by="tinkerer"]::before {
-  background: var(--team-teal-tile);
 }
 .pw-picked {
   margin-left: auto;
   padding: 0 8px;
   border-radius: 99px;
-  background: var(--ink);
+  background: var(--blue);
   color: var(--bg);
   font-size: 12px;
   font-weight: 500;
@@ -371,14 +552,25 @@
 }
 
 /* Large, and side by side */
+/* The window draws its own padding inside the space it measures. */
+.pw-window {
+  --pad: 32px;
+}
 .pw-viewer {
-  --tall: calc(100dvh - 250px);
+  --tall: calc(100dvh - 200px);
+  --shape: 1.6;
+  --most: 1100px;
+  --wide: calc(100cqw - var(--pad, 0px));
   display: grid;
-  grid-template-columns: auto minmax(260px, 340px);
+  grid-template-columns: auto minmax(280px, 340px);
   justify-content: center;
   align-items: start;
   gap: var(--s5) var(--s6);
-  margin: auto;
+  margin: 0 auto;
+}
+.pw-viewer[data-size="phone"] {
+  --shape: 0.6;
+  --most: 440px;
 }
 .pw-row {
   display: flex;
@@ -389,21 +581,47 @@
 .pw-large {
   flex: none;
   gap: var(--s3);
-  width: min(480px, var(--tall) * 0.75);
+  width: min(var(--most), var(--tall) * var(--shape), var(--wide) - 380px);
 }
-.pw-viewer[data-count="2"] .pw-large {
-  width: min(400px, var(--tall) * 0.75, (100vw - 440px) / 2);
-}
+/* Desktop screens need the width, so what goes with two of them stands below. */
+.pw-viewer[data-count="2"][data-size="desktop"],
 .pw-viewer[data-count="3"] {
   grid-template-columns: 1fr;
 }
-.pw-viewer[data-count="3"] .pw-large {
-  width: min(400px, var(--tall) * 0.75, (100vw - 80px) / 3);
+.pw-viewer[data-count="2"][data-size="desktop"] .pw-side,
+.pw-viewer[data-count="3"] /* As tall as two lines, so the checks of versions side by side line up. */
+.pw-large + .pw-large .pw-words > p,
+.pw-large:has(+ .pw-large) .pw-words > p {
+  min-height: 2.8em;
 }
-.pw-viewer[data-count="3"] .pw-side {
+.pw-side {
   justify-self: center;
+  width: min(100%, 520px);
 }
-.pw-large h3 {
+.pw-viewer[data-count="2"]:not([data-alone]) .pw-large {
+  width: min(var(--most), var(--tall) * var(--shape), (var(--wide) - 404px) / 2);
+}
+.pw-viewer[data-count="2"][data-size="desktop"]:not([data-alone]) .pw-large {
+  width: min(var(--most), (var(--wide) - 24px) / 2);
+}
+.pw-viewer[data-count="3"]:not([data-alone]) .pw-large {
+  width: min(var(--most), (var(--wide) - 48px) / 3);
+}
+.pw-viewer[data-count="3"][data-size="phone"]:not([data-alone]) .pw-large {
+  width: min(400px, (var(--wide) - 48px) / 3);
+}
+.pw-flip {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  justify-content: center;
+  gap: var(--s1);
+}
+/* One at a time in the same spot, so a difference shows as a change. */
+.pw-viewer[data-alone] .pw-large:not([data-front]) {
+  display: none;
+}
+.pw-large .pw-words h3 {
   font-size: 18px;
 }
 .pw-large .pw-words > p {
@@ -414,9 +632,6 @@
   flex-direction: column;
   gap: var(--s5);
   min-width: 0;
-}
-.pw-flip {
-  display: none;
 }
 .pw-story h3,
 .pw-change > label,
@@ -445,7 +660,7 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--line3);
   content: "";
 }
 .pw-story li[aria-current]::before {
@@ -511,9 +726,34 @@
   font-size: 13px;
 }
 
+/* Space for the brief and the decision beside the versions. */
+@container (min-width: 960px) {
+  .pw-one {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: var(--s4) var(--s6);
+  }
+  .pw-one > .pw-head {
+    grid-column: 1 / -1;
+  }
+  .pw-one > .pw-about {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .pw-one > .pw-main {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .pw-about .pw-brief ul {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* A narrow sheet: two to a line and no lines between them; each says what it came from. */
 @container (max-width: 560px) {
-  .pw-new {
+  .pw-new,
+  .pw-brief ul {
     grid-template-columns: 1fr;
   }
   .pw-grid {
@@ -542,6 +782,9 @@
   .pw-off summary,
   .pw-link,
   .pw-broken button,
+  .pw-new fieldset label,
+  .pw-checks button,
+  .pw-decision-acts select,
   .pw-change fieldset label {
     min-height: 44px;
   }
@@ -558,48 +801,26 @@
     font-size: 16px;
   }
 }
-@media (max-width: 900px) {
-  .pw-viewer,
-  .pw-viewer[data-count="3"] {
+/* Too narrow for two side by side. */
+@container (max-width: 900px) {
+  .pw-viewer.pw-viewer {
     grid-template-columns: minmax(0, 1fr);
     width: 100%;
   }
-  .pw-viewer .pw-large,
-  .pw-viewer[data-count="2"] .pw-large,
-  .pw-viewer[data-count="3"] .pw-large {
-    width: min(100%, 400px);
+  .pw-viewer.pw-viewer[data-count] .pw-large.pw-large {
+    width: min(100%, var(--most));
   }
-  /* One at a time in the same spot, so a difference shows as a change. */
-  .pw-flip {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: var(--s1);
+  .pw-row {
+    min-width: 0;
   }
-  .pw-large:not([data-front]):not(:only-child) {
+  /* No space for two, so there is always one. */
+  .pw-all.pw-all {
     display: none;
   }
-}
-
-@keyframes pw-draw {
-  from {
-    stroke-dashoffset: 1;
+  .pw-flip .pw-btn[data-front] {
+    border-color: var(--ink);
   }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes pw-sketch {
-  from {
-    stroke-dashoffset: 640;
-  }
-  60%,
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes pw-land {
-  from {
-    transform: translateY(-14px) scale(1.04) rotate(-1.5deg);
+  .pw-large:not([data-front]) {
+    display: none;
   }
 }

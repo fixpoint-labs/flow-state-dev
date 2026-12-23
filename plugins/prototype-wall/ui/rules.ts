@@ -1,22 +1,35 @@
 /** The wall's rules: what may be started, changed or picked, and where each version hangs. Pure, and shared by the screen and the server. */
 
-export type BuilderId = "purist" | "showoff" | "tinkerer";
+export type BuilderId = "essential" | "guided" | "detailed";
 export interface Builder {
   readonly id: BuilderId;
   readonly name: string;
   readonly worker: string;
-  /** What it goes for, in a few words. */
+  /** Its approach, in a few words. */
   readonly taste: string;
 }
 const builder = (id: BuilderId, name: string, taste: string): Builder => ({ id, name, worker: `teammates.prototype-wall-${id}`, taste });
-/** The three rivals, in the order their first versions hang. */
-export const BUILDERS: readonly Builder[] = [builder("purist", "Purist", "The fewest parts"), builder("showoff", "Showoff", "The one you remember"), builder("tinkerer", "Tinkerer", "Everything adjustable")];
+/** The three approaches, in the order their first versions hang. */
+export const BUILDERS: readonly Builder[] = [builder("essential", "Essential", "The shortest way to done"), builder("guided", "Guided", "One step at a time"), builder("detailed", "Detailed", "Everything on one screen")];
 export const builderOf = (id: BuilderId): Builder => BUILDERS.find((one) => one.id === id)!;
 
+/** What a prototype is drawn for. The canvas in pixels; the screen scales it. */
+export const STAGES = { desktop: { width: 960, height: 600 }, phone: { width: 360, height: 600 } } as const;
+export type Size = keyof typeof STAGES;
+
+/** What a screen is for. It doesn't change, so every version answers the same brief. */
 export interface Idea {
   readonly id: string;
+  /** The screen, in one line. */
   readonly text: string;
+  /** What it must do, one line each. The user checks every version against these. */
+  readonly needs: readonly string[];
+  /** Anything else a builder should know: who uses it, the look to match. */
+  readonly details: string;
+  readonly size: Size;
 }
+/** Whether a version does what one of the brief's lines asks. Empty until the user says so; nobody else does. */
+export type Mark = "yes" | "no" | "";
 export interface Version {
   readonly id: string;
   readonly idea: string;
@@ -40,7 +53,13 @@ export interface Version {
   readonly why: string;
   /** When its build started, in milliseconds on the server's clock. */
   readonly since: number;
+  /** The user's marks, in the order of the idea's `needs`. */
+  readonly marks: readonly Mark[];
   readonly picked: boolean;
+  /** Why the user picked it. */
+  readonly reason: string;
+  /** The teammate it was handed over to, by name. */
+  readonly handed: string;
   readonly down: boolean;
 }
 export interface Wall {
@@ -51,10 +70,10 @@ export interface Wall {
 }
 export const NO_WALL: Wall = { ideas: [], versions: [], rev: 0 };
 
-export const LONGEST = { idea: 140, ask: 280, title: 28, note: 90, why: 160, code: 14_000 } as const;
-export const MOST = { ideas: 12, versions: 12, compared: 3 } as const;
-/** The canvas every prototype is built for, in pixels. The screen scales it. */
-export const STAGE = { width: 300, height: 400 } as const;
+/** The most characters each text may have. Longer is refused, never cut. The code's limit is what a builder writes in one answer. */
+export const LONGEST = { idea: 140, need: 100, details: 600, reason: 280, ask: 500, title: 28, note: 90, why: 160, code: 14_000 } as const;
+/** The most ideas on the wall, needs in a brief, versions of one idea, and versions side by side. */
+export const MOST = { ideas: 12, needs: 6, versions: 12, compared: 3 } as const;
 /** How long a build may take before the wall offers to try again. */
 export const PATIENCE = 5 * 60_000;
 
@@ -77,7 +96,10 @@ export type Edit =
   | { readonly do: "claim"; readonly id: string; readonly turn: Turn }
   | { readonly do: "land"; readonly id: string; readonly by: BuilderId; readonly turn: Turn; readonly title: string; readonly note: string }
   | { readonly do: "fail"; readonly conversation: string; readonly why: string }
-  | { readonly do: "pick"; readonly id: string; readonly on: boolean }
+  | { readonly do: "mark"; readonly id: string; readonly need: number; readonly as: Mark }
+  /** Picking the picked one again changes the reason. */
+  | { readonly do: "pick"; readonly id: string; readonly on: boolean; readonly reason: string }
+  | { readonly do: "hand"; readonly id: string; readonly to: string }
   | { readonly do: "down"; readonly id: string; readonly on: boolean }
   | { readonly do: "remove"; readonly idea: string };
 
@@ -114,12 +136,24 @@ export const isLate = (version: Version, now: number): boolean => version.state 
 /** How a version is named in a sentence. */
 export const called = (version: Version): string => (version.title === "" ? `Version ${version.number}` : `${version.number}, ${version.title}`);
 
+/** What the user typed as a list, one line each, as a brief keeps it. */
+export const needsFrom = (text: string): readonly string[] => text.split("\n").map((one) => one.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "").trim()).filter((one) => one !== "");
+export const met = (version: Version): number => version.marks.filter((one) => one === "yes").length;
+/** The brief's lines the user marked as missing from this version. */
+export const missing = (idea: Idea, version: Version): readonly string[] => idea.needs.filter((_need, at) => version.marks[at] === "no");
+
 const find = (wall: Wall, id: string): Version => {
   const version = wall.versions.find((one) => one.id === id);
   if (version === undefined) throw new Refused("That version isn't on the wall any more.");
   return version;
 };
 const swap = (wall: Wall, next: Version): Wall => ({ ...wall, versions: wall.versions.map((one) => (one.id === next.id ? next : one)) });
+
+function brief({ id, text, needs, details, size }: Idea): Idea {
+  if (needs.length > MOST.needs) throw new Refused(`A brief takes ${MOST.needs} things it must do. This one has ${needs.length}.`);
+  if (details.trim().length > LONGEST.details) throw new Refused(`The details can be ${LONGEST.details} characters at most. These have ${details.trim().length}.`);
+  return { id, text: capital(line(text, "The screen", LONGEST.idea)), needs: needs.map((one) => capital(line(one, "One thing it must do", LONGEST.need))), details: details.trim(), size };
+}
 
 function start(wall: Wall, edit: Extract<Edit, { do: "start" }>, now: number): Wall {
   const known = wall.ideas.find((one) => one.id === edit.idea.id);
@@ -138,9 +172,9 @@ function start(wall: Wall, edit: Extract<Edit, { do: "start" }>, now: number): W
     }
     if (known !== undefined && one.from.length === 0) throw new Refused("This idea has its first versions. Start from one of them.");
     const ask = one.from.length === 0 ? "" : line(one.ask, "What to change", LONGEST.ask);
-    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, from: one.from, conversation: one.conversation, state: "building", title: "", note: "", why: "", since: now, picked: false, down: false };
+    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, from: one.from, conversation: one.conversation, state: "building", title: "", note: "", why: "", since: now, marks: (known ?? edit.idea).needs.map(() => ""), picked: false, reason: "", handed: "", down: false };
   });
-  const ideas = known === undefined ? [...wall.ideas, { id: edit.idea.id, text: capital(line(edit.idea.text, "The idea", LONGEST.idea)) }] : wall.ideas;
+  const ideas = known === undefined ? [...wall.ideas, brief(edit.idea)] : wall.ideas;
   return { ...wall, ideas, versions: [...wall.versions, ...added] };
 }
 
@@ -172,12 +206,29 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
     case "pick": {
       const version = find(wall, edit.id);
       if (edit.on && (version.state !== "ready" || version.down)) throw new Refused("Only a finished version on the wall can be picked.");
-      return { ...wall, versions: wall.versions.map((other) => (other.idea !== version.idea ? other : { ...other, picked: other.id === version.id ? edit.on : edit.on ? false : other.picked })) };
+      const reason = edit.on && edit.reason.trim() !== "" ? line(edit.reason, "The reason", LONGEST.reason) : "";
+      return {
+        ...wall,
+        versions: wall.versions.map((other) => {
+          if (other.id === version.id) return { ...other, picked: edit.on, reason, handed: edit.on ? other.handed : "" };
+          return edit.on && other.idea === version.idea && other.picked ? { ...other, picked: false, reason: "", handed: "" } : other;
+        }),
+      };
+    }
+    case "mark": {
+      const version = find(wall, edit.id);
+      if (version.state !== "ready" || edit.need >= version.marks.length) throw new Refused("There is nothing to check there.");
+      return swap(wall, { ...version, marks: version.marks.map((mark, at) => (at === edit.need ? edit.as : mark)) });
+    }
+    case "hand": {
+      const version = find(wall, edit.id);
+      if (!version.picked) throw new Refused("Choose a version before you hand it over.");
+      return swap(wall, { ...version, handed: edit.to });
     }
     case "down": {
       const version = find(wall, edit.id);
       if (!edit.on && standing(versionsOf(wall, version.idea)).length >= MOST.versions) throw new Refused(`A wall holds ${MOST.versions} versions. Take one down first.`);
-      return swap(wall, { ...version, down: edit.on, picked: version.picked && !edit.on });
+      return swap(wall, { ...version, down: edit.on, ...(edit.on ? { picked: false, reason: "", handed: "" } : {}) });
     }
     case "remove":
       return { ...wall, ideas: wall.ideas.filter((idea) => idea.id !== edit.idea), versions: wall.versions.filter((version) => version.idea !== edit.idea) };
@@ -243,13 +294,48 @@ export function headline(wall: Wall): string {
   const building = up.filter((one) => one.state === "building").length;
   if (building > 0) return `${building} being built`;
   const picked = [...up].reverse().find((one) => one.picked);
-  if (picked !== undefined) return `Picked: ${picked.title}`;
+  if (picked !== undefined) return `Chosen: ${picked.title}`;
   if (up.length > 0) return up.length === 1 ? "1 version" : `${up.length} versions`;
-  return "Three takes on one idea";
+  return "Try a screen before it’s built";
+}
+
+const stateOf = (mark: Mark | undefined) => (mark === "yes" ? "[x]" : mark === "no" ? "[ ]" : "[?]");
+/** The decision as text to keep or send: the brief, the choice and why, and what else was looked at. Markdown. */
+export function decision(wall: Wall, idea: Idea): string {
+  const ready = standing(versionsOf(wall, idea.id)).filter((one) => one.state === "ready");
+  const chosen = ready.find((one) => one.picked);
+  const named = (version: Version) => `${called(version)} (${builderOf(version.by).name})`;
+  const count = (version: Version) => (idea.needs.length === 0 ? "" : ` Does ${met(version)} of ${idea.needs.length}${version.marks.includes("") ? ", not all checked" : ""}.`);
+  return [
+    `# ${idea.text}`,
+    chosen === undefined ? "No version is chosen yet." : `**Chosen:** ${named(chosen)}. ${chosen.note}`,
+    ...(chosen === undefined || chosen.reason === "" ? [] : [`**Why:** ${chosen.reason}`]),
+    ...(idea.needs.length === 0 ? [] : [`## What it must do\n${idea.needs.map((need, at) => (chosen === undefined ? `- ${need}` : `- ${stateOf(chosen.marks[at])} ${need}`)).join("\n")}${chosen?.marks.includes("") ? "\n\n[?] is not checked yet." : ""}`]),
+    ...(idea.details === "" ? [] : [`## Details\n${idea.details}`]),
+    `## Versions looked at\n${ready.map((one) => `- ${named(one)}: ${one.note}${/[.!?]$/.test(one.note) ? "" : "."}${count(one)}${one.ask === "" ? "" : ` Asked for: ${one.ask}`}`).join("\n")}`,
+  ].join("\n\n");
+}
+
+/**
+ * A first draft of the message that hands `version` over, for the user to read and change before it
+ * goes. A teammate takes it as the user's own words, so nothing a builder wrote is in it: no title,
+ * no note and no code.
+ */
+export function handOver(wall: Wall, idea: Idea, version: Version): string {
+  const said = { yes: "", no: " (the prototype doesn't do this yet)", "": " (I haven't checked the prototype for this)" } as const;
+  const asks = lineage(versionsOf(wall, idea.id), version.id).filter((one) => one.ask !== "");
+  return [
+    `Please build this ${idea.size} screen for real: ${idea.text}`,
+    ...(idea.needs.length === 0 ? [] : [`It must do this:\n${idea.needs.map((need, at) => `- ${need}${said[version.marks[at] ?? ""]}`).join("\n")}`]),
+    ...(idea.details === "" ? [] : [idea.details]),
+    `I compared working prototypes on the Prototype Wall and chose version ${version.number}${version.reason === "" ? "." : `: ${version.reason}`}`,
+    ...(asks.length === 0 ? [] : [`What I asked to change on the way there:\n${asks.map((one) => `- ${one.ask}`).join("\n")}`]),
+    "The prototype is a sketch with made-up data. Tell me your plan first, and ask me for its code if you need it.",
+  ].join("\n\n");
 }
 
 /** Why the wall can't take this code, or nothing. What it does when it runs shows only in its frame. */
-export function wrongWithCode(html: string): string | undefined {
+export function wrongWithCode(html: string, size: Size): string | undefined {
   if (html.trim() === "") return "The code is empty.";
   if (html.length > LONGEST.code) return `The code can be ${LONGEST.code} characters at most. This has ${html.length}. Make it simpler.`;
   if (/<(iframe|frame|object|embed|portal|fencedframe)[\s>/]|srcdoc|shadowroot|attachShadow|createElement\(\s*["'`]i?frame/i.test(html)) return "A prototype can't hold another page. Remove the frame.";
@@ -258,6 +344,7 @@ export function wrongWithCode(html: string): string | undefined {
   if (/<(script|link|a|img|video|audio|source)\b[^>]*\b(src|href)\s*=\s*["']?\s*(https?:)?\/\//i.test(html) || /@import|url\(\s*["']?\s*(https?:)?\/\//i.test(html)) return "Nothing loads from the web in a prototype, and no link leaves it. Put it in the code: inline scripts and styles, SVG, emoji, system fonts.";
   if (/\blocation\.(href\s*=|assign|replace)/.test(html)) return "A prototype can't go to another page. Show and hide parts of this one.";
   if (/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/.test(html)) return "A prototype can't store anything. Keep its state in variables.";
-  if (new RegExp(`(?<![-\\w])(width|height)\\s*:\\s*(${STAGE.width}|${STAGE.height})px`).test(html)) return `The stage can be larger than ${STAGE.width} by ${STAGE.height}. Use 100% for its width and height, never ${STAGE.width}px or ${STAGE.height}px.`;
+  const { width, height } = STAGES[size];
+  if (new RegExp(`(?<![-\\w])(width:\\s*${width}|height:\\s*${height})px`).test(html)) return `The stage can be larger than ${width} by ${height}. Use 100% for its width and height, never ${width}px or ${height}px.`;
   return undefined;
 }

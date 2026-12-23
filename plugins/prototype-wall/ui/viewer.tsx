@@ -1,11 +1,13 @@
-/** One version large, or two or three side by side, over the whole window: use them, pick one, change one, mix two. */
+/** One version large, or two or three side by side, over the whole window: use them, check them against the brief, choose one, change one, mix two. */
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { fixFor, type Held, takeDown, type Trouble, troubleIn, useCode } from "./api";
-import { type BuilderId, BUILDERS, builderOf, called, type Idea, lineage, LONGEST, type Version, versionsOf } from "./rules";
+import { fixFor, type Held, takeDown, type Trouble, troubleIn, useCode, useCopy } from "./api";
+import { ByHand, Checks, Decision } from "./decision";
+import { type BuilderId, BUILDERS, builderOf, called, type Idea, lineage, LONGEST, missing, type Version, versionsOf } from "./rules";
 import { Button, FullWindow, Problem } from "./shared/parts";
 import { Stage } from "./stage";
 import { By, Notice } from "./wall";
 
+/** One to three versions, over the whole window. */
 export interface ViewerProps {
   readonly held: Held;
   /** One to three versions of one idea. */
@@ -24,62 +26,87 @@ export interface Drafts {
   readonly set: (ids: readonly string[], words: string) => void;
 }
 
+/** Kept in the browser, so a reload or another screen loses nothing. */
 export function useDrafts(): Drafts {
   const [words, setWords] = useState<Readonly<Record<string, string>>>({});
-  return { of: (ids) => words[ids.join()] ?? "", set: (ids, text) => setWords((now) => ({ ...now, [ids.join()]: text })) };
+  const key = (ids: readonly string[]) => `prototype-wall.change.${ids.join()}`;
+  return {
+    of: (ids) => words[ids.join()] ?? localStorage.getItem(key(ids)) ?? "",
+    set: (ids, text) => {
+      if (text === "") localStorage.removeItem(key(ids));
+      else localStorage.setItem(key(ids), text);
+      setWords((now) => ({ ...now, [ids.join()]: text }));
+    },
+  };
 }
 
-export function Viewer({ held, open, onOpen, drafts, onBuilt }: ViewerProps) {
-  const shown = open.map((id) => held.wall.versions.find((one) => one.id === id && !one.down && one.state === "ready")).filter((one) => one !== undefined);
-  const [front, setFront] = useState(0);
-  const idea = held.wall.ideas.find((one) => one.id === shown[0]?.idea);
-  const nothing = shown.length === 0 || idea === undefined;
-  // Another window took it down.
+const finished = (held: Held, open: readonly string[]) => open.map((id) => held.wall.versions.find((one) => one.id === id && !one.down && one.state === "ready")).filter((one) => one !== undefined);
+
+export function Viewer(props: ViewerProps) {
+  const { held, open, onOpen } = props;
+  const idea = held.wall.ideas.find((one) => one.id === finished(held, open)[0]?.idea);
+  // Another window took it down, so there is nothing left to show.
   useEffect(() => {
-    if (nothing) onOpen([]);
-  }, [nothing, onOpen]);
-  if (nothing) return null;
-  const at = Math.min(front, shown.length - 1);
+    if (idea === undefined) onOpen([]);
+  }, [idea, onOpen]);
+  if (idea === undefined) return null;
   return (
     <FullWindow title={idea.text} onClose={() => onOpen([])}>
-      <div className="pw-viewer" data-count={shown.length}>
-        {shown.length === 1 ? null : (
-          <div className="pw-flip" role="group" aria-label="Show one">
-            {shown.map((one, index) => (
-              <Button key={one.id} aria-pressed={index === at} onClick={() => setFront(index)}>
-                {called(one)}
-              </Button>
-            ))}
-          </div>
-        )}
-        <div className="pw-row">
-          {shown.map((one, index) => (
-            <Large key={one.id} held={held} version={one} front={index === at} onRemove={shown.length > 1 ? () => onOpen(open.filter((id) => id !== one.id)) : undefined} onEscape={() => onOpen([])} onFix={(trouble) => drafts.set([one.id], fixFor(trouble))} />
-          ))}
-        </div>
-        <aside className="pw-side">
-          {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-          {shown.length === 1 ? <Line held={held} version={shown[0]!} onOpen={onOpen} /> : null}
-          {held.sample ? (
-            <Notice>This is the sample. On your own idea, you ask for a change or a mix here.</Notice>
-          ) : shown.length > 2 ? (
-            <Notice>To mix, keep two: press Leave out on the third.</Notice>
-          ) : (
-            <Change key={open.join()} held={held} idea={idea} from={shown} drafts={drafts} onBuilt={onBuilt} />
-          )}
-          {shown.length === 1 ? <More held={held} version={shown[0]!} /> : null}
-        </aside>
-      </div>
+      <Large {...props} idea={idea} />
     </FullWindow>
   );
 }
 
-function Large({ held, version, front, onRemove, onEscape, onFix }: { held: Held; version: Version; front: boolean; onRemove?: () => void; onEscape: () => void; onFix: (trouble: Trouble) => void }) {
+/** The versions and what to do with them, in whatever space there is. */
+export function Large({ held, idea, open, onOpen, drafts, onBuilt }: ViewerProps & { idea: Idea }) {
+  const shown = finished(held, open);
+  // The one shown alone. None: side by side, where there is space for it.
+  const [front, setFront] = useState<string>();
+  if (shown.length === 0) return <Notice act={<Button onClick={() => onOpen([])}>See the others</Button>}>This version isn’t ready, or was taken down.</Notice>;
+  const alone = shown.find((one) => one.id === front);
+  return (
+    <div className="pw-viewer" data-count={shown.length} data-size={idea.size} data-alone={alone !== undefined || undefined}>
+      {shown.length === 1 ? null : (
+        <div className="pw-flip" role="group" aria-label="Show one">
+          <Button className="pw-all" aria-pressed={alone === undefined} onClick={() => setFront(undefined)}>
+            Side by side
+          </Button>
+          {shown.map((one) => (
+            <Button key={one.id} data-front={one === (alone ?? shown[0]) || undefined} aria-pressed={one === alone} onClick={() => setFront(one.id)}>
+              {called(one)}
+            </Button>
+          ))}
+        </div>
+      )}
+      <div className="pw-row">
+        {shown.map((one) => (
+          <One key={one.id} held={held} idea={idea} version={one} front={one === (alone ?? shown[0])} onRemove={shown.length > 1 ? () => onOpen(open.filter((id) => id !== one.id)) : undefined} onEscape={() => onOpen([])} onFix={(trouble) => drafts.set([one.id], fixFor(trouble))} />
+        ))}
+      </div>
+      <aside className="pw-side">
+        {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
+        {shown.length === 1 && shown[0]!.picked ? <Decision key={`decision ${shown[0]!.id}`} held={held} idea={idea} version={shown[0]!} /> : null}
+        {shown.length === 1 ? <Checks held={held} idea={idea} version={shown[0]!} /> : null}
+        {shown.length === 1 ? <Line held={held} version={shown[0]!} onOpen={onOpen} /> : null}
+        {held.sample ? (
+          <Notice>This is the sample. On your own screen, you ask for a change or a mix here.</Notice>
+        ) : shown.length > 2 ? (
+          <Notice>To mix, keep two: press Leave out on the third.</Notice>
+        ) : (
+          <Change key={open.join()} held={held} idea={idea} from={shown} drafts={drafts} onBuilt={onBuilt} />
+        )}
+        {shown.length === 1 ? <More held={held} version={shown[0]!} onGone={() => onOpen([])} /> : null}
+      </aside>
+    </div>
+  );
+}
+
+function One({ held, idea, version, front, onRemove, onEscape, onFix }: { held: Held; idea: Idea; version: Version; front: boolean; onRemove?: () => void; onEscape: () => void; onFix: (trouble: Trouble) => void }) {
   const [trouble, setTrouble] = useState<Trouble>();
   return (
     <section className="pw-large" data-front={front || undefined} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
-        <Stage id={version.id} label={`${called(version)}, by ${builderOf(version.by).name}`} tabbable onTrouble={setTrouble} onEscape={onEscape} />
+        <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${builderOf(version.by).name}`} tabbable onTrouble={setTrouble} onEscape={onEscape} />
       </div>
       <div className="pw-words">
         <h3>
@@ -98,8 +125,8 @@ function Large({ held, version, front, onRemove, onEscape, onFix }: { held: Held
           </p>
         )}
         <div className="pw-card-acts">
-          <Button aria-pressed={version.picked} onClick={() => void held.edit([{ do: "pick", id: version.id, on: !version.picked }])}>
-            {version.picked ? "Your pick" : "Pick this one"}
+          <Button aria-pressed={version.picked} onClick={() => void held.edit([{ do: "pick", id: version.id, on: !version.picked, reason: "" }])}>
+            {version.picked ? "Chosen" : "Choose this one"}
           </Button>
           {onRemove === undefined ? null : (
             <Button look="quiet" onClick={onRemove} aria-label={`Leave out ${called(version)}`}>
@@ -108,6 +135,7 @@ function Large({ held, version, front, onRemove, onEscape, onFix }: { held: Held
           )}
         </div>
       </div>
+      {onRemove === undefined ? null : <Checks held={held} idea={idea} version={version} />}
     </section>
   );
 }
@@ -153,6 +181,11 @@ function Change({ held, idea, from, drafts, onBuilt }: { held: Held; idea: Idea;
   const draft = drafts.of(ids);
   const mix = from.length === 2;
   const words = useRef<HTMLTextAreaElement>(null);
+  const lacks = mix ? [] : missing(idea, from[0]!);
+  const add = () => {
+    drafts.set(ids, `${draft.trim() === "" ? "" : `${draft.trim()} `}Add what is missing: ${lacks.join("; ")}.`.slice(0, LONGEST.ask));
+    words.current?.focus();
+  };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (draft.trim() === "") return words.current?.focus();
@@ -165,7 +198,12 @@ function Change({ held, idea, from, drafts, onBuilt }: { held: Held; idea: Idea;
   return (
     <form className="pw-change" onSubmit={submit}>
       <label htmlFor={field}>{mix ? "What should the mix take from each?" : "What should change?"}</label>
-      <textarea ref={words} id={field} className="pw-field" rows={3} maxLength={LONGEST.ask} value={draft} onChange={(event) => drafts.set(ids, event.target.value)} placeholder={mix ? `The look of ${from[0]!.number} with the controls of ${from[1]!.number}` : "Make the main number bigger"} />
+      <textarea ref={words} id={field} className="pw-field" rows={3} maxLength={LONGEST.ask} value={draft} onChange={(event) => drafts.set(ids, event.target.value)} placeholder={mix ? `The layout of ${from[0]!.number} with the filters of ${from[1]!.number}` : "Show the total for the whole team at the top"} />
+      {lacks.length === 0 || draft.includes("Add what is missing") ? null : (
+        <button type="button" className="pw-link" onClick={add}>
+          Ask for what is missing ({lacks.length})
+        </button>
+      )}
       <fieldset>
         <legend>Who builds it?</legend>
         {BUILDERS.map((one) => (
@@ -186,31 +224,24 @@ function Change({ held, idea, from, drafts, onBuilt }: { held: Held; idea: Idea;
   );
 }
 
-function More({ held, version }: { held: Held; version: Version }) {
+function More({ held, version, onGone }: { held: Held; version: Version; onGone: () => void }) {
   const { html } = useCode(version.id);
-  const [copied, setCopied] = useState<"yes" | "no">();
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(html!);
-      setCopied("yes");
-    } catch {
-      setCopied("no"); // No clipboard over plain HTTP, or the browser refused.
-    }
-  };
+  const { said, copy } = useCopy();
   return (
     <div className="pw-more">
-      <Button look="quiet" disabled={html === undefined} onClick={() => void copy()}>
-        {copied === "yes" ? "Code copied" : "Copy code"}
+      <Button look="quiet" disabled={html === undefined} onClick={() => void copy(html!)}>
+        {said === "yes" ? "Code copied" : "Copy code"}
       </Button>
-      <Button look="quiet" onClick={() => takeDown(held, version)}>
+      <Button
+        look="quiet"
+        onClick={() => {
+          takeDown(held, version);
+          onGone();
+        }}
+      >
         Take down
       </Button>
-      {copied !== "no" ? null : (
-        <label className="pw-code">
-          This browser didn’t allow copying. Select the code here:
-          <textarea className="pw-field" readOnly rows={4} value={html} onFocus={(event) => event.target.select()} />
-        </label>
-      )}
+      {said === "no" ? <ByHand text={html!} what="code" /> : null}
     </div>
   );
 }

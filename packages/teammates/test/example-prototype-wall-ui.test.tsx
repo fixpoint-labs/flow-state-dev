@@ -1,11 +1,13 @@
 /** The Prototype Wall plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host";
 
 const SLUG = "prototype-wall";
@@ -59,18 +61,105 @@ async function openWall(model?: ModelResolver, through: (fetcher: Fetch) => Fetc
   return { app, page };
 }
 const start = async (idea = "a tip splitter") => {
-  fireEvent.change(await screen.findByLabelText("What do you want to see?"), { target: { value: idea } });
-  fireEvent.click(screen.getByRole("button", { name: "Show me three versions" }));
+  fireEvent.change(await screen.findByLabelText("What screen do you need?"), { target: { value: idea } });
+  fireEvent.click(screen.getByRole("button", { name: "Build three versions" }));
 };
 const card = (name: RegExp) => screen.findByRole("article", { name }, SLOW);
 
 describe("prototype-wall screens", () => {
+  it("checks a version against the brief, asks for what is missing, and hands the choice to a teammate", async () => {
+    const { app } = await openWall(builders());
+    fireEvent.change(await screen.findByLabelText("What must it do?"), { target: { value: "- Split by person\n- Round up" } });
+    await start();
+    await card(/1, By Essential/);
+    fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
+    const large = within(await screen.findByRole("dialog", { name: "A tip splitter" }));
+    fireEvent.click(large.getByRole("button", { name: "Yes: Split by person" }));
+    fireEvent.click(large.getByRole("button", { name: "No: Round up" }));
+    fireEvent.click(large.getByRole("button", { name: "Ask for what is missing (1)" }));
+    expect(large.getByLabelText<HTMLTextAreaElement>("What should change?").value).toBe("Add what is missing: Round up.");
+    fireEvent.click(large.getByRole("button", { name: "Choose this one" }));
+    const why = await large.findByLabelText("Why this one?");
+    fireEvent.change(why, { target: { value: "One number" } });
+    fireEvent.blur(why);
+    fireEvent.change(await large.findByLabelText("Hand over to", {}, SLOW), { target: { value: "teammates.writer" } });
+    // The message is there to read and change before it goes.
+    const message = await large.findByLabelText<HTMLTextAreaElement>(/^Your message to/);
+    fireEvent.change(message, { target: { value: `${message.value}\nStart on Monday.` } });
+    fireEvent.click(large.getByRole("button", { name: "Send" }));
+    expect(await large.findByText(/^Handed over to/, {}, SLOW)).toBeTruthy();
+    // The writer hears it as the user's words, so nothing a builder wrote is in it.
+    const conversation = await createWorkforceClient(app.client()).ensureWorkerSession({ worker: "teammates.writer" });
+    const said = JSON.stringify(await app.client().sessions.state(conversation.id, { includeItems: true }));
+    for (const part of ["chose version 1: One number", "- Split by person", "Round up (the prototype doesn't do this yet)", "Start on Monday."]) expect(said).toContain(part);
+    for (const part of ["By Essential", "One difference.", "<p>Essential</p>"]) expect(said).not.toContain(part);
+    fireEvent.click(large.getByRole("button", { name: "Close" }));
+    expect(within(await card(/1, By Essential/)).getByText("Does 1 of 2")).toBeTruthy();
+  }, 20_000);
+
+  it("works as a page whose address names what is open, with no window over it", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: builders() }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "wall-page.tsx")]);
+    const went: (string | undefined)[] = [];
+    const Main = () => {
+      const [item, setItem] = useState<string>();
+      return (
+        <Page
+          item={item}
+          openPage={(key, to) => {
+            expect(key).toBe(SLUG);
+            went.push(to);
+            setItem(to);
+          }}
+        />
+      );
+    };
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Main />
+      </FlowProvider>,
+    );
+    // The sample opens as an address too, and leads back.
+    fireEvent.click(await screen.findByRole("button", { name: "Compare 1, 2, 3" }));
+    expect(went).toEqual(["sample-1.sample-2.sample-3"]);
+    fireEvent.click(screen.getByRole("button", { name: "All screens" }));
+    await start();
+    fireEvent.click(within(await card(/2, By Guided/)).getByRole("button", { name: "Open 2, By Guided" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const change = await screen.findByLabelText<HTMLTextAreaElement>("What should change?");
+    fireEvent.change(change, { target: { value: "Louder" } });
+    // What is half written survives leaving and coming back.
+    fireEvent.click(screen.getByRole("button", { name: "A tip splitter" }));
+    fireEvent.click(within(await card(/2, By Guided/)).getByRole("button", { name: "Open 2, By Guided" }));
+    expect((await screen.findByLabelText<HTMLTextAreaElement>("What should change?")).value).toBe("Louder");
+    fireEvent.click(screen.getByRole("button", { name: "Make a new version" }));
+    await card(/4, By Guided/);
+    fireEvent.click(screen.getByRole("button", { name: "All screens" }));
+    const row = within(await screen.findByRole("row", { name: /A tip splitter/ }));
+    expect(row.getByText("4")).toBeTruthy();
+    expect(row.getByText("Nothing chosen yet")).toBeTruthy();
+  }, 20_000);
+
+  it("keeps Tab in the full window when its last buttons are hidden", async () => {
+    await openWall();
+    fireEvent.click(await screen.findByRole("button", { name: "Compare 1, 2, 3" }));
+    const large = await screen.findByRole("dialog");
+    const buttons = [...large.querySelectorAll("button")];
+    // As in a narrow window, where only one version shows: the rest have no box.
+    const shown = buttons.slice(0, -6);
+    for (const one of buttons) one.checkVisibility = () => shown.includes(one);
+    for (const one of large.querySelectorAll("iframe")) one.remove();
+    shown.at(-1)!.focus();
+    fireEvent.keyDown(shown.at(-1)!, { key: "Tab" });
+    expect(document.activeElement).toBe(shown[0]);
+  });
+
   it("opens on a working, labelled sample that one press removes", async () => {
     await openWall();
-    expect(await screen.findByText(/^Sample:/)).toBeTruthy();
+    expect(await screen.findByText("Sample.")).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(4);
-    expect((await screen.findByTitle("1, One tap, by Purist")).getAttribute("sandbox")).toBe("allow-scripts allow-forms");
-    expect(screen.getByText("From 2 and 3:")).toBeTruthy();
+    expect((await screen.findByTitle("1, Exceptions first, by Essential")).getAttribute("sandbox")).toBe("allow-scripts allow-forms");
+    expect(screen.getByText("From 1 and 3:")).toBeTruthy();
+    expect(screen.getByText(/^Chosen: 4, Table/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove sample" }));
     expect(screen.queryAllByRole("article")).toHaveLength(0);
   });
@@ -79,55 +168,55 @@ describe("prototype-wall screens", () => {
     await openWall(builders());
     await start();
     // The three frames are there at once, each with its builder's name.
-    for (const name of ["Purist", "Showoff", "Tinkerer"]) expect(screen.getByText(new RegExp(`${name} is building`))).toBeTruthy();
-    for (const name of [/1, By Purist/, /2, By Showoff/, /3, By Tinkerer/]) expect((await within(await card(name)).findByTitle(name)).tagName).toBe("IFRAME");
+    for (const name of ["Essential", "Guided", "Detailed"]) expect(screen.getByText(new RegExp(`${name} is building`))).toBeTruthy();
+    for (const name of [/1, By Essential/, /2, By Guided/, /3, By Detailed/]) expect((await within(await card(name)).findByTitle(name)).tagName).toBe("IFRAME");
     await waitFor(() => expect(screen.getByText("3 versions")).toBeTruthy(), SLOW);
 
-    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Showoff" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Guided" }));
     const large = await screen.findByRole("dialog", { name: "A tip splitter" });
     fireEvent.change(within(large).getByLabelText("What should change?"), { target: { value: "Make it louder" } });
-    fireEvent.click(within(large).getByLabelText(/Purist/));
+    fireEvent.click(within(large).getByLabelText(/Essential/));
     fireEvent.click(within(large).getByRole("button", { name: "Make a new version" }));
     // Back on the wall, where the new version hangs with what was asked.
     expect(screen.queryByRole("dialog")).toBeNull();
-    await card(/4, By Purist/);
+    await card(/4, By Essential/);
     expect(screen.getByText("Make it louder").closest("p")!.textContent).toBe("From 2: Make it louder");
 
-    fireEvent.click(screen.getByLabelText("Compare 1, By Purist"));
-    fireEvent.click(screen.getByLabelText("Compare 3, By Tinkerer"));
+    fireEvent.click(screen.getByLabelText("Compare 1, By Essential"));
+    fireEvent.click(screen.getByLabelText("Compare 3, By Detailed"));
     fireEvent.click(screen.getByRole("button", { name: "Compare or mix 2" }));
     const both = await screen.findByRole("dialog");
     fireEvent.change(within(both).getByLabelText("What should the mix take from each?"), { target: { value: "Calm and full" } });
     fireEvent.click(within(both).getByRole("button", { name: "Mix them" }));
-    await card(/5, By Purist/);
+    await card(/5, By Essential/);
     expect(screen.getByText("From 1 and 3:")).toBeTruthy();
   }, 20_000);
 
   it("picks one, says so in the sidebar, and brings back what was taken down", async () => {
     const { app, page } = await openWall(builders());
     await start();
-    await card(/1, By Purist/);
-    await card(/2, By Showoff/);
-    fireEvent.click(screen.getByRole("button", { name: "Open 1, By Purist" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Pick this one" }));
+    await card(/1, By Essential/);
+    await card(/2, By Guided/);
+    fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose this one" }));
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.getByText("Picked: By Purist")).toBeTruthy(), SLOW);
-    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Showoff" }));
+    await waitFor(() => expect(screen.getByText("Chosen: By Essential")).toBeTruthy(), SLOW);
+    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Guided" }));
     fireEvent.click(await screen.findByRole("button", { name: "Take down" }));
-    await waitFor(() => expect(screen.queryByRole("article", { name: /By Showoff/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("article", { name: /By Guided/ })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(await card(/2, By Showoff/)).toBeTruthy();
+    expect(await card(/2, By Guided/)).toBeTruthy();
     // Down for good, it can still be put back once the page has forgotten.
-    fireEvent.click(screen.getByRole("button", { name: "Open 1, By Purist" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 1, By Essential" }));
     fireEvent.click(await screen.findByRole("button", { name: "Take down" }));
-    await waitFor(() => expect(screen.getByText("Took down 1, By Purist.", { selector: ".pw-note span" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Took down 1, By Essential.", { selector: ".pw-note span" })).toBeTruthy());
     await waitFor(async () => expect(JSON.stringify(await wall(app))).toContain('"down":true'), SLOW);
     cleanup();
     render(page);
     expect(await screen.findByText("Taken down (1)", {}, SLOW)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     fireEvent.click(screen.getByText("Put it back"));
-    expect(await card(/1, By Purist/)).toBeTruthy();
+    expect(await card(/1, By Essential/)).toBeTruthy();
   }, 20_000);
 
   it("keeps what was typed when it can't be saved, and clears it when it was", async () => {
@@ -137,41 +226,41 @@ describe("prototype-wall screens", () => {
       return fetcher(input, init);
     });
     await start();
-    await card(/2, By Showoff/);
-    fireEvent.click(screen.getByRole("button", { name: "New idea" }));
-    expect((await screen.findByLabelText<HTMLInputElement>("What do you want to see?")).value).toBe("");
+    await card(/2, By Guided/);
+    fireEvent.click(screen.getByRole("button", { name: "New screen" }));
+    expect((await screen.findByLabelText<HTMLInputElement>("What screen do you need?")).value).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "A tip splitter" }));
 
     offline = true;
-    fireEvent.click(await screen.findByRole("button", { name: "Open 2, By Showoff" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open 2, By Guided" }));
     fireEvent.change(await screen.findByLabelText("What should change?"), { target: { value: "Louder" } });
     fireEvent.click(screen.getByRole("button", { name: "Make a new version" }));
     expect(await screen.findByText(/didn’t confirm that change/, {}, SLOW)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Showoff" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open 2, By Guided" }));
     expect((await screen.findByLabelText<HTMLTextAreaElement>("What should change?")).value).toBe("Louder");
   }, 20_000);
 
   it("says which builder failed and offers another try", async () => {
-    await openWall(builders("Tinkerer"));
+    await openWall(builders("Detailed"));
     await start();
-    expect(await screen.findByText("Tinkerer stopped without a prototype.", {}, SLOW)).toBeTruthy();
+    expect(await screen.findByText("Detailed stopped without a prototype.", {}, SLOW)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
-    expect(await card(/1, By Purist/)).toBeTruthy();
+    expect(await card(/1, By Essential/)).toBeTruthy();
   });
 
   it("holds back a prototype that was running when the page stopped answering", async () => {
     localStorage.setItem("prototype-wall.running.sample-2", String(Date.now() - 60_000));
     await openWall();
-    const stopped = await screen.findByRole("article", { name: /2, Watch it steep/ });
-    expect(within(stopped).queryByTitle(/Watch it steep/)).toBeNull();
+    const stopped = await screen.findByRole("article", { name: /2, One at a time/ });
+    expect(within(stopped).queryByTitle(/One at a time/)).toBeNull();
     fireEvent.click(within(stopped).getByRole("button", { name: "Run it" }));
-    expect(within(stopped).getByTitle(/Watch it steep/)).toBeTruthy();
+    expect(within(stopped).getByTitle(/One at a time/)).toBeTruthy();
   });
 
   it("draws a round in a conversation, live, from the ids alone", async () => {
     const { page } = await openWall(builders());
     await start();
-    await card(/3, By Tinkerer/);
+    await card(/3, By Detailed/);
     const Card = await loadScreen<{ item: unknown }>(SLUG, "versions-card.tsx");
     const app = page.props as { fetcher: typeof fetch };
     const ids = [...new Set([...screen.getAllByRole("listitem")].map((one) => one.getAttribute("data-version")).filter((id) => id !== null))];
@@ -183,5 +272,12 @@ describe("prototype-wall screens", () => {
     );
     expect(await screen.findByText("A tip splitter")).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(2);
+
+    // A change asked for here says where it stands to its end, not only that it began.
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Open 1/ }))[0]!);
+    fireEvent.change(await screen.findByLabelText("What should change?"), { target: { value: "Louder" } });
+    fireEvent.click(screen.getByRole("button", { name: "Make a new version" }));
+    expect(await screen.findByText(/^Version 4 is being built/)).toBeTruthy();
+    expect(await screen.findByText(/^Version 4 is ready on the Prototype Wall/, {}, SLOW)).toBeTruthy();
   });
 });

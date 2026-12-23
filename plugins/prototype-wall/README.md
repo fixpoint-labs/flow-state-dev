@@ -1,25 +1,27 @@
 # Prototype Wall
 
-Say an idea once. Three teammates with different taste each build a small working version and pin it to one wall. Use them right there, compare them side by side, and grow the one you like. The wall keeps which version came from which, and what you asked for in between.
+Settle how a screen should work before anyone builds it. Write a short brief: the screen, and what it must do. Three teammates each build a working version with a different approach. Use them, check each one against the brief, change or mix them, then choose one and hand it over with the reason.
 
-![Three tea timers, and a fourth made from two of them](screenshot.png)
+![A sample brief for approving expenses, with the chosen version and three others](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/prototype-wall --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/prototype-wall-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Prototype Wall** in the sidebar. The sample works: tap the cup, drag a slider, press **Compare 1, 2, 3**.
-4. Type "A tip calculator for a big table" and press **Show me three versions**. The first ones land in about half a minute.
-5. Tick two, press **Compare or mix 2**, and say what a mix should take from each.
+3. Press **Prototype Wall**: a tab on the left rail, or a row in the sidebar on a Teammates without pages. The sample works: press **Compare 1, 2, 3**, then a name to see one at full size.
+4. Write your own brief and press **Build three versions**. In our runs all three landed in about a minute.
+5. Mark what each version does, press **Choose this one**, say why, and hand it over.
 
-Or ask in a conversation. Tell **Purist**, **Showoff** or **Tinkerer** "Show me three versions of a packing list", and the versions appear in a card there.
+Or ask in a conversation. Tell **Essential**, **Guided** or **Detailed** "Show me three versions of a page for approving expenses. It must show what is over the limit." The versions appear in a card there.
 
 ## How it works
 
-- **Purist** goes for the fewest parts, **Showoff** for the one you remember, **Tinkerer** for everything adjustable.
-- A change or a mix is a new version, by any of the three. It hangs under what it was made from. Nothing is overwritten.
-- Pick one, copy its code, or take it down. A version you took down can be put back.
-- A wall holds 12 versions, and there is space for 12 ideas.
+- **Essential** looks for the shortest way to done, **Guided** goes one step at a time, and **Detailed** puts everything on one screen.
+- A brief takes up to 6 things the screen must do, and anything else a builder should know, such as the look to match. It is for a desktop or a phone screen.
+- Only you mark whether a version does what the brief asks. One press asks for what is missing in the next version.
+- A change or a mix is a new version, by any of the three. It stands under what it was made from. Nothing is overwritten.
+- **Copy decision** gives you the choice, the reason, the checked brief and the versions you looked at, as text. **Hand over to** drafts a message to a teammate from your brief, your marks and your reason. You read it, change it and send it.
+- A wall holds 12 versions, and there is space for 12 screens. The brief can’t be changed once its versions are started: ask for a change, or start a new one.
 - If a prototype hits an error or something in it is cut off, its card says so and offers to ask for a fix.
 
 ## What a prototype can do
@@ -27,6 +29,8 @@ Or ask in a conversation. Tell **Purist**, **Showoff** or **Tinkerer** "Show me 
 A prototype is code a model wrote, so it runs in a closed box: two sandboxed frames. It can’t read or change Teammates, load or send anything, store anything, open a window or go to another page. It uses made-up data and forgets everything when you close it.
 
 One thing the box can’t stop: a browser may look up a web address before it refuses to go there, so hostile code could pass a few letters to a server that listens. Don’t type anything secret into a prototype.
+
+The message that hands a screen over holds nothing a builder wrote: no title, no note and no code. If a teammate needs the code, press **Copy code** and give it yourself.
 
 A prototype that loops forever as it opens can freeze the tab in some browsers. Open Teammates again, and that version waits until you press **Run it**.
 

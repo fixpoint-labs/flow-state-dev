@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { type CodeRead, type Trouble, useCode } from "./api";
 import { boxed, forgive, heard, mark, SANDBOX, stoppedThePage, unmark } from "./frame";
-import { STAGE } from "./rules";
+import { type Size, STAGES } from "./rules";
 import { Button, Loading } from "./shared/parts";
 
 /** How much larger than the stage the canvas may get. */
@@ -10,6 +10,8 @@ const ROOM = [1, 1.12, 1.25, 1.4];
 
 export interface StageProps {
   readonly id: string;
+  /** What it was drawn for. */
+  readonly size: Size;
   /** What a screen reader calls it. */
   readonly label: string;
   /** Whether Tab goes into it. Off on the wall, where a dozen of them would bury the buttons. */
@@ -59,21 +61,22 @@ function Loaded({ code, ...props }: StageProps & { code: CodeRead }) {
 /** The space of a prototype, with something else in it. */
 export const Blank = ({ children }: { children: ReactNode }) => <div className="pw-stage pw-blank">{children}</div>;
 
-function Running({ id, label, tabbable = false, onTrouble, onEscape, html }: StageProps & { html: string }) {
+function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html }: StageProps & { html: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [width, setWidth] = useState(210);
   // The canvas grows a step at a time while the prototype says something is cut off.
-  const [size, setSize] = useState(0);
+  const [step, setStep] = useState(0);
   const tried = useRef(0);
   // Shown once its size is found, so nobody watches it being tried on.
   const [fitted, setFitted] = useState(false);
-  const canvas = STAGE.width * ROOM[size]!;
-  const tall = (canvas * STAGE.height) / STAGE.width;
+  const canvas = STAGES[size].width * ROOM[step]!;
+  const tall = (canvas * STAGES[size].height) / STAGES[size].width;
   const drawn = useRef(tall);
   drawn.current = tall;
   const [near, setNear] = useState(false);
   const srcDoc = useMemo(() => boxed(html), [html]);
   const tell = useRef({ onTrouble, onEscape });
+  // The listener below is set up once per run of the prototype, and must call what the last drawing gave.
   useEffect(() => {
     tell.current = { onTrouble, onEscape };
   });
@@ -91,6 +94,7 @@ function Running({ id, label, tabbable = false, onTrouble, onEscape, html }: Sta
     };
   }, []);
 
+  // Hears the prototype, and marks it as running until it has shown that it doesn't stop the page.
   useEffect(() => {
     if (!near) return;
     const me = {};
@@ -108,9 +112,9 @@ function Running({ id, label, tabbable = false, onTrouble, onEscape, html }: Sta
         if (Math.abs(said.tall - drawn.current) > 2) return;
         if (said.tight === "" || tried.current >= ROOM.length) return setFitted(true);
         tried.current += 1;
-        if (tried.current < ROOM.length) return setSize(tried.current);
+        if (tried.current < ROOM.length) return setStep(tried.current);
         // More space didn't help, so it goes back to its own size.
-        setSize(0);
+        setStep(0);
         setFitted(true);
         if (said.tight === "cut") tell.current.onTrouble?.({ cut: true });
       }

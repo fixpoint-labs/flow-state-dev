@@ -6,12 +6,14 @@ import { z } from "zod";
 import { apply, type Edit, NO_WALL, Refused, type Wall } from "../ui/rules";
 
 const id = z.string().regex(/^[\w-]{1,60}$/);
-const by = z.enum(["purist", "showoff", "tinkerer"]);
+const by = z.enum(["essential", "guided", "detailed"]);
+const brief = z.object({ id, text: z.string(), needs: z.array(z.string()), details: z.string(), size: z.enum(["desktop", "phone"]) });
+const mark = z.enum(["yes", "no", ""]);
 const conversation = z.string().min(1).max(200);
 
 /** The wall as it is stored. Its type is the rules' `Wall`. */
 export const wallSchema = z.object({
-  ideas: z.array(z.object({ id, text: z.string() })),
+  ideas: z.array(brief),
   versions: z.array(
     z.object({
       id,
@@ -26,7 +28,10 @@ export const wallSchema = z.object({
       note: z.string(),
       why: z.string(),
       since: z.number(),
+      marks: z.array(mark),
       picked: z.boolean(),
+      reason: z.string(),
+      handed: z.string(),
       down: z.boolean(),
     }),
   ),
@@ -35,10 +40,12 @@ export const wallSchema = z.object({
 
 /** The edits a screen may send. Finishing a version is a builder's alone. */
 export const editSchema = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("start"), idea: z.object({ id, text: z.string() }), versions: z.array(z.object({ id, by, ask: z.string(), from: z.array(id).max(2), conversation })).min(1).max(3) }),
+  z.object({ do: z.literal("start"), idea: brief, versions: z.array(z.object({ id, by, ask: z.string(), from: z.array(id).max(2), conversation })).min(1).max(3) }),
   z.object({ do: z.literal("retry"), id, conversation }),
   z.object({ do: z.literal("fail"), conversation, why: z.string() }),
-  z.object({ do: z.literal("pick"), id, on: z.boolean() }),
+  z.object({ do: z.literal("mark"), id, need: z.number().int().min(0), as: mark }),
+  z.object({ do: z.literal("pick"), id, on: z.boolean(), reason: z.string() }),
+  z.object({ do: z.literal("hand"), id, to: z.string().min(1).max(80) }),
   z.object({ do: z.literal("down"), id, on: z.boolean() }),
   z.object({ do: z.literal("remove"), idea: id }),
 ]);

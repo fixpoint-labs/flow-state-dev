@@ -1,12 +1,14 @@
-/** One idea's wall: its versions, each running in place, with lines from the ones they were made from. */
+/** One screen's wall: its versions, each running in place, with lines from the ones they were made from. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { fixFor, type Held, takeDown, type Trouble, troubleIn, useTick } from "./api";
-import { builderOf, called, isLate, MOST, place, type Spot, type Version } from "./rules";
+import { Score } from "./decision";
+import { builderOf, called, type Idea, isLate, MOST, place, type Spot, type Version } from "./rules";
 import { Announce, Button } from "./shared/parts";
 import { Blank, Stage } from "./stage";
 
 export interface WallProps {
   readonly held: Held;
+  readonly idea: Idea;
   readonly versions: readonly Version[];
   /** The versions ticked for comparing. */
   readonly ticked: readonly string[];
@@ -15,7 +17,7 @@ export interface WallProps {
   readonly onOpen: (id: string, ask?: string) => void;
 }
 
-export function WallGrid({ held, versions, ticked, onTick, onOpen }: WallProps) {
+export function WallGrid({ held, idea, versions, ticked, onTick, onOpen }: WallProps) {
   const spots = place(versions);
   const grid = useRef<HTMLOListElement>(null);
   const clock = useTick(
@@ -26,7 +28,7 @@ export function WallGrid({ held, versions, ticked, onTick, onOpen }: WallProps) 
   const ordered = [...spots].sort((a, b) => a.row - b.row || a.column - b.column);
   const parentsOf = (version: Version) => version.from.map((id) => versions.find((one) => one.id === id)).filter((one) => one !== undefined);
   return (
-    <div className="pw-wall">
+    <div className="pw-wall" data-size={idea.size}>
       <ol ref={grid} className="pw-grid">
         {ordered.map(({ version, row, column }) => (
           <li key={version.id} data-version={version.id} style={{ gridRow: row + 1, gridColumn: column + 1 }}>
@@ -39,7 +41,7 @@ export function WallGrid({ held, versions, ticked, onTick, onOpen }: WallProps) 
                 </Button>
               </div>
             ) : (
-              <Card held={held} version={version} now={clock} ticked={ticked.includes(version.id)} full={ticked.length >= MOST.compared} onTick={onTick} onOpen={onOpen} />
+              <Card held={held} idea={idea} version={version} now={clock} ticked={ticked.includes(version.id)} full={ticked.length >= MOST.compared} onTick={onTick} onOpen={onOpen} />
             )}
           </li>
         ))}
@@ -95,30 +97,29 @@ export function Ticked({ ids, onCompare, onClear }: { ids: readonly string[]; on
 export function Asked({ version, parents }: { version: Version; parents: readonly Version[] }) {
   if (parents.length === 0) return null;
   return (
-    <p className="pw-asked" title={version.ask}>
-      <strong>From {parents.map((one) => one.number).join(" and ")}:</strong> <span>{version.ask}</span>
-    </p>
+    <div className="pw-asked" title={version.ask}>
+      <p>
+        <strong>From {parents.map((one) => one.number).join(" and ")}:</strong> <span>{version.ask}</span>
+      </p>
+    </div>
   );
 }
 
-/** Who built it, with the color its bot has. */
 export const By = ({ version }: { version: Version }) => (
   <span className="pw-by" data-by={version.by}>
     {builderOf(version.by).name}
   </span>
 );
 
-function Card({ held, version, now, ticked, full, onTick, onOpen }: { held: Held; version: Version; now: number; ticked: boolean; full: boolean } & Pick<WallProps, "onTick" | "onOpen">) {
+function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held: Held; idea: Idea; version: Version; now: number; ticked: boolean; full: boolean } & Pick<WallProps, "onTick" | "onOpen">) {
   const [trouble, setTrouble] = useState<Trouble>();
-  // Lands with a drop only when it was seen being built.
-  const [waited] = useState(version.state !== "ready");
   const name = builderOf(version.by).name;
   const late = isLate(version, now);
   return (
-    <article className="pw-card" data-state={version.state} data-landed={(waited && version.state === "ready") || undefined} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
+    <article className="pw-card" data-state={version.state} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
         {version.state === "ready" ? (
-          <Stage id={version.id} label={`${called(version)}, by ${name}`} onTrouble={setTrouble} />
+          <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={setTrouble} />
         ) : version.state === "building" && !late ? (
           <Building name={name} seconds={Math.max(0, Math.floor((now - version.since) / 1000))} />
         ) : (
@@ -145,8 +146,9 @@ function Card({ held, version, now, ticked, full, onTick, onOpen }: { held: Held
               <span className="pw-number">{version.number}</span> {version.title}
             </h3>
             <By version={version} />
-            {version.picked ? <span className="pw-picked">Your pick</span> : null}
+            {version.picked ? <span className="pw-picked">Chosen</span> : null}
             <p>{version.note}</p>
+            <Score version={version} />
             {trouble === undefined ? null : (
               <p className="pw-broken">
                 {troubleIn(trouble)}{" "}
@@ -173,25 +175,15 @@ function Card({ held, version, now, ticked, full, onTick, onOpen }: { held: Held
   );
 }
 
-/** A version on its way: who is at it and for how long. The drawing says no more than that. */
-function Building({ name, seconds }: { name: string; seconds: number }) {
-  return (
-    <div className="pw-stage pw-building">
-      <svg viewBox="0 0 300 400" aria-hidden="true">
-        <rect x="36" y="44" width="228" height="96" rx="12" />
-        <path d="M36 176h150M36 204h206M36 232h120" />
-        <circle cx="66" cy="296" r="26" />
-        <rect x="112" y="270" width="152" height="52" rx="26" />
-      </svg>
-      <p>
-        {name} is building
-        <span>
-          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-        </span>
-      </p>
-    </div>
-  );
-}
+/** A version on its way: who is at it and for how long. It says no more than that. */
+const Building = ({ name, seconds }: { name: string; seconds: number }) => (
+  <Blank>
+    <p>{name} is building</p>
+    <span className="pw-clock">
+      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+    </span>
+  </Blank>
+);
 
 /** Says out loud which version just landed or failed. */
 function Landings({ versions }: { versions: readonly Version[] }) {
@@ -239,7 +231,7 @@ function Lines({ grid, spots }: { grid: { readonly current: HTMLOListElement | n
   return (
     <svg className="pw-lines" aria-hidden="true">
       {paths.map(({ id, d }) => (
-        <path key={id} d={d} pathLength={1} />
+        <path key={id} d={d} />
       ))}
     </svg>
   );
