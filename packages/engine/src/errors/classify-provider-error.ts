@@ -11,13 +11,16 @@
  * call; this reports the same class for a raw provider error that reached
  * the request.
  *
+ * A model call that stalled past a limit on it is a `TimeoutError` too, read
+ * off its cause chain by core's `modelStallOf`.
+ *
  * Detection is structural (marker symbol + `name` tag + `statusCode`) rather
  * than `instanceof`, so it stays correct when the AI SDK arrives from a
  * different module realm (a common bundler/monorepo hazard).
  */
 import { FlowError } from "@flow-state-dev/core";
 import { stripAnsi } from "@flow-state-dev/core/helpers";
-import { contextLengthErrorFrom } from "@flow-state-dev/core/internal";
+import { contextLengthErrorFrom, modelStallOf } from "@flow-state-dev/core/internal";
 import {
   ProviderUnavailableError,
   RateLimitError,
@@ -50,8 +53,9 @@ function getStatusCode(error: Error): number | undefined {
 
 /**
  * Maps an AI SDK error to a typed framework error, preserving the original on
- * the `cause` chain. Returns `undefined` when the error is not an AI SDK error
- * or doesn't match a known classification (callers fall back to the generic
+ * the `cause` chain. A model call that stalled past a limit is a
+ * `TimeoutError` whatever wraps it. Returns `undefined` when the error is not
+ * an AI SDK error or doesn't match a known classification (callers fall back to the generic
  * `FlowError` path). The classified error's message has terminal colour codes
  * removed, as `normalizeError` does for every other path.
  */
@@ -59,8 +63,6 @@ export function classifyProviderError(
   error: Error,
   context: ProviderErrorContext = {}
 ): FlowError | undefined {
-  if (!isAiSdkError(error)) return undefined;
-
   const carried = {
     blockName: context.blockName,
     blockInstanceId: context.blockInstanceId,
@@ -68,6 +70,16 @@ export function classifyProviderError(
     details: context.details
   };
   const options = { ...carried, cause: error };
+
+  // A model call that passed a limit on it (`timeout` on the generator). The
+  // AI SDK aborts it with a plain `TimeoutError`, which the adapter wraps with
+  // a message naming the limit, so it is read off the cause chain rather than
+  // by the AI SDK's marker.
+  if (modelStallOf(error) !== undefined) {
+    return new TimeoutError(stripAnsi(error.message), options);
+  }
+
+  if (!isAiSdkError(error)) return undefined;
 
   const statusCode = getStatusCode(error);
   const message = stripAnsi(error.message);

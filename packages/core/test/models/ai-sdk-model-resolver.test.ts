@@ -249,7 +249,11 @@ describe("createAiSdkModelResolver", () => {
     const request = model.doGenerateCalls[0];
     expect(request).toBeDefined();
     expect(request?.maxOutputTokens).toBe(42);
-    expect(request?.abortSignal).toBe(abortController.signal);
+    // The SDK merges the caller's signal with its call-limit clocks (FIX-861),
+    // so the provider gets a signal the caller's stop still aborts.
+    expect(request?.abortSignal?.aborted).toBe(false);
+    abortController.abort();
+    expect(request?.abortSignal?.aborted).toBe(true);
     expect(request?.tools).toBeDefined();
     expect(request?.prompt[0]?.role).toBe("user");
   });

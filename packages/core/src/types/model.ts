@@ -233,6 +233,20 @@ export type PrepareStepFn = (stepInfo: {
 }) => Promise<PrepareStepResult | undefined | void>;
 
 /**
+ * Limits on one model call, by the AI SDK's own keys, each in milliseconds:
+ * how long the model may send nothing before its first output
+ * (`firstChunkMs`), between outputs (`chunkMs`), and before an unstreamed call
+ * returns (`stepMs`). A streamed call is bounded by the first two only, so a
+ * long answer that keeps streaming never fails; an unstreamed call by
+ * `stepMs` only. A key left out keeps its default (4 minutes).
+ */
+export type GeneratorModelTimeout = {
+  firstChunkMs?: number;
+  chunkMs?: number;
+  stepMs?: number;
+};
+
+/**
  * Options common to every `GeneratorModel` call — single-step and
  * multi-step alike. One call's worth of request configuration: the
  * conversation, the tool dictionary, output/token/abort/provider knobs.
@@ -252,6 +266,11 @@ export type GeneratorModelCallOptions = {
    * defaults (auto breakpoints, 5m TTL, enabled).
    */
   caching?: CachingConfig;
+  /**
+   * Limits on the call ({@link GeneratorModelTimeout}); `false` sets none.
+   * Omitted, the AI SDK adapter applies its defaults, 4 minutes each.
+   */
+  timeout?: GeneratorModelTimeout | false;
 };
 
 /**

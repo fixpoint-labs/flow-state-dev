@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
+import { modelStallOf } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "./attachment-accepts";
 import { CANDIDATE_PREPARE, PREPARE_EACH_CANDIDATE, type PrepareMessages } from "./prepared-model";
 
@@ -265,7 +266,11 @@ async function* executeStreamWithFallback(
       // next one, mirroring the generate loop. Guarded on "no chunk
       // yielded" so an error after content has been emitted still
       // surfaces instead of silently restarting on another model.
-      if (!yieldedFirstChunk && (isProviderLoadError(error) || isPrepareFailure(error))) {
+      //
+      // A model that passed a limit before sending anything (`timeout` on the
+      // generator) has cost only time, so the next one is tried the same way.
+      // A stall is not made retryable: that would retry the same model.
+      if (!yieldedFirstChunk && (isProviderLoadError(error) || isPrepareFailure(error) || modelStallOf(error) !== undefined)) {
         continue;
       }
 
