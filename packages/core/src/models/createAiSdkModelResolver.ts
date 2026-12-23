@@ -17,7 +17,7 @@ import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
 import { asRecord } from "./as-record";
 import { isRetryableError } from "./fallbackModel";
-import { attemptUsageOf, markNoRestart, setAttemptUsage } from "./step-attempt";
+import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
@@ -973,6 +973,9 @@ function createGeneratorModelFromAiSdk(
       // and the SDK's own `maxRetries` covers the call.
       let sawOutput = false;
       let errorAfterOutput = false;
+      // A tool that failed inside the call still ran there, and the SDK
+      // reports it only as a `tool-error` part, which yields no chunk.
+      let toolFailedInside = false;
 
       // Track tool names announced by `tool-input-start` so subsequent
       // `tool-input-delta` parts (which carry only `id`/`delta` on the wire)
@@ -1067,6 +1070,7 @@ function createGeneratorModelFromAiSdk(
           }
         } else if (partRecord.type === "tool-error") {
           console.error("[ai-sdk-stream] tool-error event:", partRecord.toolName, partRecord.error);
+          toolFailedInside = true;
         } else if (partRecord.type === "abort") {
           console.warn("[ai-sdk-stream] abort event:", partRecord.reason);
         }
@@ -1133,6 +1137,7 @@ function createGeneratorModelFromAiSdk(
         );
         wrapped.name = "ModelStreamError";
         if (providerError !== undefined && errorAfterOutput) midAnswerErrors.add(wrapped);
+        if (toolFailedInside) markNoRestart(wrapped);
         throw wrapped;
       }
       // Refine identity with the provider-reported model id, when present.
@@ -1152,6 +1157,7 @@ function createGeneratorModelFromAiSdk(
         wrapped.name = "ModelStreamError";
         setAttemptUsage(wrapped, finishChunk.usage);
         if (errorAfterOutput) midAnswerErrors.add(wrapped);
+        if (toolFailedInside) markNoRestart(wrapped);
         throw wrapped;
       }
       if (finishChunk.fullResult !== undefined) {
@@ -1232,7 +1238,12 @@ async function* streamStepWithRetry(
     } catch (err) {
       if (ranInside && err instanceof Error) markNoRestart(err);
       const retryable =
-        !retried && !ranInside && err instanceof Error && midAnswerErrors.has(err) && isRetryableError(err);
+        !retried &&
+        !ranInside &&
+        err instanceof Error &&
+        !isNoRestart(err) &&
+        midAnswerErrors.has(err) &&
+        isRetryableError(err);
       if (!retryable) throw err;
       retried = true;
       console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);

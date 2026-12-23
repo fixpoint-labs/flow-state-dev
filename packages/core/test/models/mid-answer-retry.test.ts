@@ -170,6 +170,24 @@ describe("AI SDK adapter — mid-answer provider error", () => {
     expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
   });
 
+  it("does not restart a step after a provider-run tool failed inside it", async () => {
+    const mock = scriptedModel([
+      [
+        { type: "tool-call", toolCallId: "ws_1", toolName: "web_search", input: "{}", providerExecuted: true },
+        { type: "tool-result", toolCallId: "ws_1", toolName: "web_search", result: { error: "blocked" }, isError: true, providerExecuted: true },
+        { type: "text-start", id: "t1" }, { type: "text-delta", id: "t1", delta: "partial" },
+        overloaded,
+        finishError
+      ],
+      [{ type: "text-start", id: "t1" }, { type: "text-delta", id: "t1", delta: "never" }, finishStop]
+    ]);
+    const { chunks, error } = await collectStep(wrapAiSdkModel(mock));
+
+    expect(mock.doStreamCalls).toHaveLength(1);
+    expect(isNoRestart(error)).toBe(true);
+    expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
+  });
+
   it("stops waiting and does not retry when the request is cancelled during the wait", async () => {
     const mock = scriptedModel([
       [{ type: "text-start", id: "t1" }, { type: "text-delta", id: "t1", delta: "partial" }, overloaded, finishError],
