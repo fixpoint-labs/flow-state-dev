@@ -119,7 +119,7 @@ function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held
     <article className="pw-card" data-state={version.state} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
         {version.state === "ready" ? (
-          <Stage id={version.id} take={version.take} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={(next) => setTrouble((now) => worse(now, next))} />
+          <Stage id={version.id} take={version.take} stuck={version.broke !== ""} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={(next) => setTrouble((now) => worse(now, next))} />
         ) : version.state === "trying" ? (
           <Blank>
             <p>Checking that it loads</p>

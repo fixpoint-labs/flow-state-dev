@@ -58,6 +58,7 @@ export function Decision({ held, idea, version }: { held: Held; idea: Idea; vers
   const { said, copy } = useCopy(text);
   const save = () => {
     if (why === undefined || why.trim() === version.reason) return setWhy(undefined);
+    if (why.trim().length > LONGEST.reason) return; // Said under the field.
     void held.edit([{ do: "pick", id: version.id, on: true, reason: why }]).then((stored) => stored && setWhy(undefined));
   };
   // What a reload interrupted is stored now: nobody will leave the field again to do it.

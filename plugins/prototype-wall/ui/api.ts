@@ -174,8 +174,8 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
       if (broke !== "") remember(job);
       // Not through `edit`: the user didn't do this, so what they can undo stays.
       const { wall: now } = await run<{ wall: Wall }>("edit", { edits: [{ do: "tried", id, take, broke, conversation }] });
-      // The one that froze the page is replaced by its repair. After the last take the mark stays, and the wall holds it paused.
-      if (now.versions.some((one) => one.id === id && one.state === "building")) forgive(id);
+      // The wall remembers now what the mark did.
+      forgive(id);
       newer(now);
       // Another window may have said it first, and then its builder has it.
       if (now.versions.some((one) => one.state === "building" && one.conversation === conversation)) void send(job);

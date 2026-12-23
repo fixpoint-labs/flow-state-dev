@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { type CodeRead, type Held, type Trouble, useCode } from "./api";
 import { boxed, forgive, heard, mark, SANDBOX, stoppedThePage, unmark } from "./frame";
-import { type Size, STAGES, type Version } from "./rules";
+import { type Size, STAGES, STUCK, type Version } from "./rules";
 import { Button, Loading } from "./shared/parts";
 
 /** How much larger than the stage the canvas may get. */
@@ -18,6 +18,8 @@ export interface StageProps {
   readonly label: string;
   /** Whether Tab goes into it. Off on the wall, where a dozen of them would bury the buttons. */
   readonly tabbable?: boolean;
+  /** It never finished loading, so it isn’t run. */
+  readonly stuck?: boolean;
   readonly onTrouble?: (trouble: Trouble) => void;
   /** Escape was pressed inside it. */
   readonly onEscape?: () => void;
@@ -27,26 +29,47 @@ export interface StageProps {
   readonly eager?: boolean;
 }
 
-/** How long a prototype has to load, and after that to break, in milliseconds. */
-const TRIAL = { load: 10_000, break: 1_200 } as const;
+/** How long a prototype has to load, and after that to break, in milliseconds, and how long the last one has to settle on the wall before the next is tried. */
+const TRIAL = { load: 5_000, break: 1_200, between: 1_000 } as const;
+let lastTrial = 0;
 
-/** Loads every version here that was built and not tried yet. Each screen has one, for all it answers for. */
-export const Trials = ({ held, versions }: { held: Held; versions: readonly Version[] }) =>
-  versions.filter((one) => one.state === "trying").map((one) => <Trial key={`${one.id}/${one.take}`} held={held} version={one} size={held.wall.ideas.find((idea) => idea.id === one.idea)?.size ?? "desktop"} />);
+/**
+ * Tells every running prototype to stop and start again. A browser may run them all in one process,
+ * which one that never stops holds up. It goes when none of them needs it any more.
+ */
+const REST = "prototype-wall.rest";
+
+/** Loads the versions here that were built and not tried yet, one at a time, so what holds up the page is known. Each screen has one, for all it answers for. */
+export function Trials({ held, versions }: { held: Held; versions: readonly Version[] }) {
+  const next = versions.find((one) => one.state === "trying");
+  if (next === undefined) return null;
+  return <Trial key={`${next.id}/${next.take}`} held={held} version={next} size={held.wall.ideas.find((idea) => idea.id === next.idea)?.size ?? "desktop"} />;
+}
 
 /** Loads a version once, out of sight, and tells the wall how that went. */
 function Trial({ held, version, size }: { held: Held; version: Version; size: Size }) {
   const { id, take } = version;
   const code = useCode(id, take);
   // An empty one: it loaded, and nothing broke.
-  const [broke, setBroke] = useState<string | undefined>(() => (stoppedThePage(id) ? "It never stops, so it froze the page." : undefined));
+  const [broke, setBroke] = useState<string | undefined>(() => (stoppedThePage(id) ? STUCK : undefined));
   const [loaded, setLoaded] = useState(false);
-  const running = code.html !== undefined && broke === undefined;
+  const [begun, setBegun] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setBegun(true), Math.max(0, lastTrial + TRIAL.between - Date.now()));
+    return () => clearTimeout(timer);
+  }, []);
+  const running = begun && code.html !== undefined && broke === undefined;
   useEffect(() => {
     if (!running) return;
-    const timer = setTimeout(() => setBroke(loaded ? "" : "It never finished loading."), loaded ? TRIAL.break : TRIAL.load);
+    const timer = setTimeout(() => setBroke(loaded ? "" : STUCK), loaded ? TRIAL.break : TRIAL.load);
     return () => clearTimeout(timer);
   }, [running, loaded]);
+  // Its own frame is gone by now, so when the others let go too, so does the process.
+  useEffect(() => {
+    if (broke === undefined) return;
+    lastTrial = Date.now();
+    if (broke === STUCK) window.dispatchEvent(new Event(REST));
+  }, [broke]);
   const { failed, retry } = code;
   const { tried } = held;
   useEffect(() => {
@@ -72,6 +95,17 @@ function Trial({ held, version, size }: { held: Held; version: Version; size: Si
 export function Stage(props: StageProps) {
   const code = useCode(props.id, props.take);
   const [held, setHeld] = useState(() => stoppedThePage(props.id));
+  const { stuck = false, onTrouble } = props;
+  const tell = useRef(onTrouble);
+  useEffect(() => {
+    if (stuck) tell.current?.({ error: STUCK });
+  }, [stuck]);
+  if (stuck)
+    return (
+      <Blank>
+        <p>This one isn’t running. It never finished loading, and could hold up the others.</p>
+      </Blank>
+    );
   if (held)
     return (
       <Blank>
@@ -141,6 +175,16 @@ function Running({ id, size, label, tabbable = false, onTrouble, onEscape, onRea
       seen.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    if (!near) return;
+    const rest = () => {
+      setNear(false);
+      setTimeout(() => setNear(true), 700);
+    };
+    window.addEventListener(REST, rest);
+    return () => window.removeEventListener(REST, rest);
+  }, [near]);
 
   // Hears the prototype, and marks it as running until it has shown that it doesn't stop the page.
   useEffect(() => {

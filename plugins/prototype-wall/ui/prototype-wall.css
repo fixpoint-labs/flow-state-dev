@@ -408,7 +408,9 @@
   transform-origin: 0 0;
   transition: opacity var(--quick) linear;
 }
+/* Grows with its words: a reason for a failure can be long. */
 .pw-blank {
+  overflow: visible;
   display: flex;
   flex-direction: column;
   align-items: center;

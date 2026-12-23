@@ -4,7 +4,7 @@ import { type Client, viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { boxed, heard } from "../../../plugins/prototype-wall/ui/frame";
-import { apply, decision, type Edit, handOver, type Idea, NO_WALL, needsFrom, PATIENCE, place, Refused, type Wall, writersOf, wrongWithCode } from "../../../plugins/prototype-wall/ui/rules";
+import { apply, decision, type Edit, handOver, headline, type Idea, NO_WALL, needsFrom, PATIENCE, place, Refused, STUCK, type Wall, writersOf, wrongWithCode } from "../../../plugins/prototype-wall/ui/rules";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "prototype-wall";
@@ -251,6 +251,21 @@ describe("prototype-wall plugin", () => {
     expect((await edit(client, [tried("v-a", 2, "y is null")])).wall.versions[0]).toMatchObject({ state: "ready", broke: "" });
   });
 
+  it("keeps the code it had when the wall refuses the repair", async () => {
+    const pin = (title: string, html: string) => callTool("pinPrototype", { version: "v-a", title, note: "One thing.", html });
+    const model = played((now) => (now.steps === 0 ? callTool("readPrototype", { version: "v-a" }) : now.steps > 1 ? say("Done.") : /Repair it/.test(now.all) ? pin("x".repeat(40), "<p>second</p>") : pin("Mine", "<p>first</p>")));
+    const app = await openPlugin(SLUG, { model: model.resolver });
+    const client = app.client();
+    const home = await homeOf(client, "essential");
+    await edit(client, [{ do: "start", idea: briefOf("Idea"), versions: [{ id: "v-a", by: "essential", ask: "", writer: "", error: "", from: [], conversation: home }] }]);
+    await turn(client, "essential", "Build version v-a");
+    await edit(client, [tried("v-a", 1, "x is null", home)]);
+    await turn(client, "essential", "Build version v-a");
+    const wall = await until(() => storedWall(client), (now) => now.versions[0]!.state === "ready");
+    expect(wall.versions[0]).toMatchObject({ take: 1, title: "Mine" });
+    expect(await codeOf(client, "v-a")).toBe("<p>first</p>");
+  });
+
   it("deletes the code with its idea, and refuses a screen that claims a version is finished", async () => {
     const app = await openPlugin(SLUG, { model: played(obedient).resolver });
     await edit(app.client(), [{ do: "start", idea: briefOf("Idea"), versions: [{ id: "v-a", by: "essential", ask: "", writer: "", error: "", from: [], conversation: await homeOf(app.client(), "essential") }] }]);
@@ -339,6 +354,11 @@ describe("prototype-wall rules", () => {
     const repairing = apply(landed, [tried("v1", 1, "x is null")], 0);
     expect(repairing.versions[0]).toMatchObject({ state: "building", broke: "x is null" });
     expect(apply(repairing, [{ do: "fail", conversation: "repair", why: "Gone" }], 0).versions[0]).toMatchObject({ state: "ready", why: "", take: 1 });
+    // The sidebar says that these wait for an open wall, not that somebody is still at work.
+    expect(headline(landed)).toBe("1 ready to check");
+    // One that never stops is known for good, so nothing runs it again.
+    const stuck = apply(landed, [tried("v1", 1, STUCK)], 0);
+    expect(apply(stuck, [{ do: "fail", conversation: "repair", why: "Gone" }], 0).versions[0]).toMatchObject({ state: "ready", broke: STUCK });
   });
 
   it("offers another try only after the builder had its time", () => {

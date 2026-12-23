@@ -2,7 +2,7 @@
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Builder, BUILDERS, builderOf, called, type Edit, ELSEWHERE, type Idea, LONGEST, mayBuild, MOST, Refused, STAGES, standing, type Turn, turnOf, type Version, versionsOf, type Wall, wrongWithCode } from "../ui/rules";
+import { apply, type Builder, BUILDERS, builderOf, called, type Edit, ELSEWHERE, type Idea, LONGEST, mayBuild, MOST, Refused, STAGES, standing, type Turn, turnOf, type Version, versionsOf, type Wall, wrongWithCode } from "../ui/rules";
 import { codeResources, editWall, readCode, readWall, resources, writeCode } from "./store";
 
 const answer = z.object({ said: z.string() });
@@ -139,9 +139,17 @@ const pinPrototype = handler({
     const size = readWall(ctx).ideas.find((one) => one.id === waiting?.idea)?.size ?? "desktop";
     const wrong = me === undefined ? "Only Essential, Guided and Detailed build for the wall." : waiting === undefined ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" || waiting.state === "trying" ? "That version is already on the wall. A change is a new version." : !mayBuild(waiting, turnIn(ctx)) ? ELSEWHERE : wrongWithCode(input.html, size);
     if (wrong !== undefined) return { said: `Not pinned. ${wrong}` };
-    // The code first, so a version that shows as finished always has it.
+    const land: Edit = { do: "land", id: input.version, by: me!.id, turn: turnIn(ctx), title: input.title, note: input.note };
+    try {
+      // Asked first: a repair the wall refuses must leave the code it was to replace.
+      apply(readWall(ctx), [land], 0);
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { said: `Not pinned. ${error.message}` };
+    }
+    // The code before the version, so one that shows as finished always has it.
     await writeCode(ctx, input.version, input.html);
-    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me!.id, turn: turnIn(ctx), title: input.title, note: input.note }]);
+    const { refused } = await editWall(ctx, () => [land]);
     return { said: refused === undefined ? `Pinned as version ${waiting!.number}. The wall loads it once before it shows it.` : `Not pinned. ${refused}` };
   },
 });

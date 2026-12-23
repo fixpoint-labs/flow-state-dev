@@ -55,7 +55,7 @@ export interface Version {
   readonly state: "building" | "trying" | "ready" | "failed";
   /** How often it was pinned. Its code changes only with this. */
   readonly take: number;
-  /** The error it showed when it was tried, in its own words, while its builder repairs it. For the builder only. */
+  /** The error it showed when it was tried, in its own words, while its builder repairs it. For the builder only. `STUCK` stays: such a version is never run again. */
   readonly broke: string;
   readonly title: string;
   /** What this one does differently, in the builder's words. */
@@ -87,6 +87,9 @@ export const LONGEST = { idea: 140, need: 100, details: 3000, reason: 280, ask: 
 export const MOST = { ideas: 12, needs: 6, versions: 12, compared: 3 } as const;
 /** How often a version is pinned at most: as built, and repaired once when that broke as it loaded. */
 export const TAKES = 2;
+/** What broke in a version that never said it had loaded: it may never stop. Its frame can hold up every other prototype, and in some browsers the page. */
+export const STUCK = "It never finished loading.";
+const lasting = (broke: string) => (broke === STUCK ? STUCK : "");
 /** How long a build may take before the wall offers to try again. */
 export const PATIENCE = 5 * 60_000;
 
@@ -214,19 +217,19 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
       if (version.by !== edit.by) throw new Refused(`Version ${version.number} is ${builderOf(version.by).name}'s to build.`);
       if (version.state === "ready" || version.state === "trying") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
       if (!mayBuild(version, edit.turn)) throw new Refused(ELSEWHERE);
-      return swap(wall, { ...version, state: "trying", take: version.take + 1, why: "", title: line(edit.title, "The title", LONGEST.title), note: line(edit.note, "The note", LONGEST.note) });
+      return swap(wall, { ...version, state: "trying", take: version.take + 1, broke: "", why: "", title: line(edit.title, "The title", LONGEST.title), note: line(edit.note, "The note", LONGEST.note) });
     }
     case "tried": {
       // Two windows may try the same take. The first to say so decides.
       const version = wall.versions.find((other) => other.id === edit.id);
       if (version?.state !== "trying" || version.take !== edit.take) return wall;
-      if (edit.broke === "" || version.take >= TAKES) return swap(wall, { ...version, state: "ready", broke: "" });
+      if (edit.broke === "" || version.take >= TAKES) return swap(wall, { ...version, state: "ready", broke: lasting(edit.broke) });
       return swap(wall, { ...version, state: "building", broke: edit.broke.slice(0, LONGEST.error), since: now, conversation: edit.conversation });
     }
     case "fail": {
       if (!wall.versions.some((other) => other.state === "building" && other.conversation === edit.conversation)) return wall;
       // A repair that failed leaves what was built before it, which shows its error itself.
-      const failed = (version: Version): Version => (version.take > 0 ? { ...version, state: "ready", broke: "" } : { ...version, state: "failed", why: edit.why.slice(0, LONGEST.why) });
+      const failed = (version: Version): Version => (version.take > 0 ? { ...version, state: "ready", broke: lasting(version.broke) } : { ...version, state: "failed", why: edit.why.slice(0, LONGEST.why) });
       return { ...wall, versions: wall.versions.map((other) => (other.state === "building" && other.conversation === edit.conversation ? failed(other) : other)) };
     }
     case "pick": {
@@ -318,8 +321,11 @@ export function lineage(versions: readonly Version[], id: string): readonly Vers
 /** What the sidebar row says, in a few words. */
 export function headline(wall: Wall): string {
   const up = standing(wall.versions);
-  const building = up.filter((one) => one.state === "building" || one.state === "trying").length;
+  const building = up.filter((one) => one.state === "building").length;
   if (building > 0) return `${building} being built`;
+  // A version is tried on an open wall, so this one waits for the user.
+  const trying = up.filter((one) => one.state === "trying").length;
+  if (trying > 0) return `${trying} ready to check`;
   const picked = [...up].reverse().find((one) => one.picked);
   if (picked !== undefined) return `Chosen: ${picked.title}`;
   if (up.length > 0) return up.length === 1 ? "1 version" : `${up.length} versions`;
@@ -339,6 +345,7 @@ export function decision(wall: Wall, idea: Idea): string {
     ...(chosen === undefined || chosen.reason === "" ? [] : [`**Why:** ${chosen.reason}`]),
     ...(idea.needs.length === 0 ? [] : [`## What it must do\n${idea.needs.map((need, at) => (chosen === undefined ? `- ${need}` : `- ${stateOf(chosen.marks[at])} ${need}`)).join("\n")}${chosen?.marks.includes("") ? "\n\n[?] is not checked yet." : ""}`]),
     ...(idea.details === "" ? [] : [`## Details\n${idea.details}`]),
+    ...(idea.writer === "" ? [] : [`${builderOf(idea.writer).name} worded this brief from a conversation.`]),
     `## Versions looked at\n${ready.map((one) => `- ${named(one)}: ${one.note}${/[.!?]$/.test(one.note) ? "" : "."}${count(one)}${one.ask === "" ? "" : ` Asked for: ${one.ask}`}`).join("\n")}`,
   ].join("\n\n");
 }
@@ -362,7 +369,7 @@ export function handOver(wall: Wall, idea: Idea, version: Version): string {
     ...(idea.details === "" ? [] : [idea.details]),
     `I compared working prototypes on the Prototype Wall and chose version ${version.number}${version.reason === "" ? "." : `: ${version.reason}`}\nIts approach: ${by.taste.toLowerCase()}.`,
     ...(asks.length === 0 ? [] : [`What I asked to change on the way there:\n${asks.map((one) => `- ${one.ask}`).join("\n")}`]),
-    `The prototype is a sketch with made-up data. To see how it works, ask ${by.name} about version ${version.id}, or ask me for its code. Tell me your plan first.`,
+    `The prototype is a sketch with made-up data. To see how it works, ask me for its code, or ask ${by.name} about version ${version.id} if you work together. Tell me your plan first.`,
   ].join("\n\n");
 }
 

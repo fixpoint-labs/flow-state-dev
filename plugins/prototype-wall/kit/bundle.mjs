@@ -21,6 +21,8 @@ var NO_WALL = { ideas: [], versions: [], rev: 0 };
 var LONGEST = { idea: 140, need: 100, details: 3e3, reason: 280, ask: 1e3, error: 120, title: 28, note: 90, why: 160, code: 14e3 };
 var MOST = { ideas: 12, needs: 6, versions: 12, compared: 3 };
 var TAKES = 2;
+var STUCK = "It never finished loading.";
+var lasting = (broke) => broke === STUCK ? STUCK : "";
 var PATIENCE = 5 * 6e4;
 var ELSEWHERE = "That version is being built in another conversation. Leave it to that one.";
 var Refused = class extends Error {
@@ -90,17 +92,17 @@ function one(wall, edit2, now) {
       if (version.by !== edit2.by) throw new Refused(`Version ${version.number} is ${builderOf(version.by).name}'s to build.`);
       if (version.state === "ready" || version.state === "trying") throw new Refused(`Version ${version.number} is already on the wall. A change is a new version.`);
       if (!mayBuild(version, edit2.turn)) throw new Refused(ELSEWHERE);
-      return swap(wall, { ...version, state: "trying", take: version.take + 1, why: "", title: line(edit2.title, "The title", LONGEST.title), note: line(edit2.note, "The note", LONGEST.note) });
+      return swap(wall, { ...version, state: "trying", take: version.take + 1, broke: "", why: "", title: line(edit2.title, "The title", LONGEST.title), note: line(edit2.note, "The note", LONGEST.note) });
     }
     case "tried": {
       const version = wall.versions.find((other) => other.id === edit2.id);
       if (version?.state !== "trying" || version.take !== edit2.take) return wall;
-      if (edit2.broke === "" || version.take >= TAKES) return swap(wall, { ...version, state: "ready", broke: "" });
+      if (edit2.broke === "" || version.take >= TAKES) return swap(wall, { ...version, state: "ready", broke: lasting(edit2.broke) });
       return swap(wall, { ...version, state: "building", broke: edit2.broke.slice(0, LONGEST.error), since: now, conversation: edit2.conversation });
     }
     case "fail": {
       if (!wall.versions.some((other) => other.state === "building" && other.conversation === edit2.conversation)) return wall;
-      const failed = (version) => version.take > 0 ? { ...version, state: "ready", broke: "" } : { ...version, state: "failed", why: edit2.why.slice(0, LONGEST.why) };
+      const failed = (version) => version.take > 0 ? { ...version, state: "ready", broke: lasting(version.broke) } : { ...version, state: "failed", why: edit2.why.slice(0, LONGEST.why) };
       return { ...wall, versions: wall.versions.map((other) => other.state === "building" && other.conversation === edit2.conversation ? failed(other) : other) };
     }
     case "pick": {
@@ -398,8 +400,15 @@ var pinPrototype = handler2({
     const size = readWall(ctx).ideas.find((one2) => one2.id === waiting?.idea)?.size ?? "desktop";
     const wrong = me === void 0 ? "Only Essential, Guided and Detailed build for the wall." : waiting === void 0 ? "That version isn't on the wall." : waiting.by !== me.id ? `That version is ${builderOf(waiting.by).name}'s to build.` : waiting.state === "ready" || waiting.state === "trying" ? "That version is already on the wall. A change is a new version." : !mayBuild(waiting, turnIn(ctx)) ? ELSEWHERE : wrongWithCode(input.html, size);
     if (wrong !== void 0) return { said: `Not pinned. ${wrong}` };
+    const land = { do: "land", id: input.version, by: me.id, turn: turnIn(ctx), title: input.title, note: input.note };
+    try {
+      apply(readWall(ctx), [land], 0);
+    } catch (error) {
+      if (!(error instanceof Refused)) throw error;
+      return { said: `Not pinned. ${error.message}` };
+    }
     await writeCode(ctx, input.version, input.html);
-    const { refused } = await editWall(ctx, () => [{ do: "land", id: input.version, by: me.id, turn: turnIn(ctx), title: input.title, note: input.note }]);
+    const { refused } = await editWall(ctx, () => [land]);
     return { said: refused === void 0 ? `Pinned as version ${waiting.number}. The wall loads it once before it shows it.` : `Not pinned. ${refused}` };
   }
 });
