@@ -1,5 +1,5 @@
 /** The *Threads* tab: the threads of the teammate on screen, newest first, with the closed ones folded under them. */
-import type { ComponentType, ReactNode } from "react";
+import { useState, type ComponentType, type ReactNode } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { useView } from "@flow-state-dev/react";
 import "./threads.css";
@@ -29,6 +29,7 @@ function startedOn(at: number): string {
 export default function ThreadsTab({ workerId, SheetItem }: Props) {
   const { threads: all, stale, refresh } = useThreads();
   const offered = useOffered(workerId);
+  const [unfolded, setUnfolded] = useState(false);
   if (all === undefined) return <NotYet failed={stale} retry={refresh} />;
   const threads = all.filter((thread) => thread.workerId === workerId).reverse();
   const closed = threads.filter((thread) => thread.closedAt !== null);
@@ -58,9 +59,10 @@ export default function ThreadsTab({ workerId, SheetItem }: Props) {
       ) : null}
       {list(threads.filter((thread) => thread.closedAt === null))}
       {closed.length > 0 ? (
-        <details>
+        <details open={unfolded} onToggle={(event) => setUnfolded(event.currentTarget.open)}>
           <summary>Closed · {closed.length}</summary>
-          {list(closed)}
+          {/* Each row reads its thread's state, and closed ones only add up. */}
+          {unfolded ? list(closed) : null}
         </details>
       ) : null}
     </div>

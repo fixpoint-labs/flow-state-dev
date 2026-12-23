@@ -82,7 +82,10 @@ async function boot() {
   const down = { now: false };
   /** While set, the list's `open` is run and its answer is lost on the way back. */
   const lost = { now: false };
+  /** How often a conversation's turns were read. */
+  const reads = { turns: 0 };
   const fetcher: typeof fetch = async (input, init) => {
+    if (String(input).includes("sessionTurns")) reads.turns += 1;
     const posts = (action: string) => init?.method === "POST" && String(input).includes(`/${action}`);
     if (down.now && posts("respond")) return new Response("{}", { status: 503 });
     const answer = await inProcess(input, init);
@@ -119,11 +122,11 @@ async function boot() {
     );
   }
   render(<Page />);
-  return { sent, down, lost };
+  return { sent, down, lost, reads };
 }
 
 it("takes one reply into a thread, sends it along, and finds the thread again from the reply and the tab", async () => {
-  const { sent } = await boot();
+  const { sent, reads } = await boot();
   const reply = (name: string) => within(screen.getByRole("region", { name }));
   const tab = within(screen.getByRole("complementary", { name: "Threads" }));
 
@@ -154,6 +157,14 @@ it("takes one reply into a thread, sends it along, and finds the thread again fr
   fireEvent.click(sheet.getByRole("button", { name: "Close thread" }));
   await tab.findByText("Closed · 1", {}, { timeout: 4_000 });
   expect(reply("older").getByRole("button").textContent).toBe("Open thread");
+
+  // Folded, a closed thread costs nothing: they only add up. A row reads its state every three seconds.
+  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await new Promise((done) => setTimeout(done, 500));
+  const before = reads.turns;
+  expect(before).toBeGreaterThan(0);
+  await new Promise((done) => setTimeout(done, 3_500));
+  expect(reads.turns).toBe(before);
 }, 20_000);
 
 it("keeps the reply when the first message is refused, however the thread is opened again", async () => {
