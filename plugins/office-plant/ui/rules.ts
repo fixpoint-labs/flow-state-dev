@@ -1,4 +1,4 @@
-/** What the plant looks like, and why: pure rules over Teammates' own inbox. */
+/** What the plant looks like and why, and what the day holds: pure rules over Teammates' own inbox. */
 
 /** How a question can be answered from here. `elsewhere`: it needs more than words. */
 export type How = "words" | "yesno" | "elsewhere";
@@ -18,6 +18,8 @@ export interface Question {
   /** The id of the teammate whose conversation shows it, which for a task is the one that filed it. */
   readonly holder: string | null;
   readonly since: number;
+  /** How many unfinished tasks can't start until the one it holds is done. */
+  readonly behind: number;
   readonly how: How;
   /** What a No does to the task: ends it, may end it (Teammates doesn't say), or nothing. */
   readonly no: "ends" | "may end" | "goes on";
@@ -27,7 +29,7 @@ export interface Question {
 // The parts read of `workforce-roster`'s `inbox` view.
 type Source = { kind: "task" | "suspension"; flowId: string | null; sessionId: string | null; action?: string | null; taskId?: string; requestId?: string; suspensionId?: string };
 type Hold = { id: string; source: Source; ask: { kind: string; prompt: string }; openedAt: number; answerable: boolean; detail?: { shape?: string; workerId?: string | null } };
-type Task = { id: string; boardRef: string; owner: string; status: string; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
+type Task = { id: string; boardRef: string; ownerSessionId: string; title: string; assignee: string | null; owner: string; status: string; error: string | null; deps: readonly string[]; updatedAt: number | null; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
 /** What the plant reads of Teammates' `inbox` view. */
 export interface Inbox {
   readonly items: readonly { task: { board: string; taskId: string; title: string; assignee: string | null } | null; holds: readonly Hold[] }[];
@@ -49,6 +51,19 @@ function howOf(hold: Hold): How {
   return hold.ask.kind === "input" && hold.detail?.shape === "question" ? "words" : "elsewhere";
 }
 
+const ENDED = new Set(["done", "failed", "cancelled"]);
+
+/** How many unfinished tasks of a board wait for `taskId`, straight or through another. */
+function behindOf(tasks: readonly Task[], board: string, taskId: string): number {
+  const open = tasks.filter((task) => task.boardRef === board && !ENDED.has(task.status));
+  const held = new Set([taskId]);
+  for (let before = 0; before !== held.size; ) {
+    before = held.size;
+    for (const task of open) if (task.deps.some((id) => held.has(id))) held.add(task.id);
+  }
+  return held.size - 1;
+}
+
 /** Everything that waits on the user, oldest first. Three questions on one task are three. */
 export function questionsOf(inbox: Inbox): Question[] {
   const rules = new Map(inbox.tasks.flatMap((task) => task.holds.map((hold) => [`${task.boardRef} ${task.id} ${hold.id}`, hold.ask.onReject] as const)));
@@ -65,6 +80,7 @@ export function questionsOf(inbox: Inbox): Question[] {
           from: task?.assignee ?? hold.detail?.workerId ?? null,
           holder: task === null ? (hold.detail?.workerId ?? null) : (holders.get(task.board) ?? null),
           since: hold.openedAt,
+          behind: task === null ? 0 : behindOf(inbox.tasks, task.board, task.taskId),
           how: howOf(hold),
           no: rule === undefined ? "may end" : rule === "continue" ? "goes on" : "ends",
           route: routeOf(hold),
@@ -121,11 +137,11 @@ const count = (many: number, one: string, more = `${one}s`) => `${many} ${many =
 export function lineOf(look: Look): string {
   if (look.questions > 0) return look.questions === 1 ? "1 question waits" : `${look.questions} questions wait`;
   if (look.today > 0) return `${look.today} finished today`;
-  return look.finished === 0 ? "A sprout, for now" : "All well";
+  return look.finished === 0 ? "Nothing finished yet" : "All caught up";
 }
 
 /** How long since `then`, in words, or null when it only just happened. */
-function ageOf(then: number, now: number): string | null {
+export function ageOf(then: number, now: number): string | null {
   const minutes = Math.floor((now - then) / 60_000);
   if (minutes < 1) return null;
   if (minutes < 60) return count(minutes, "minute");
@@ -138,15 +154,61 @@ export function whyOf(look: Look, now: number): { title: string; reason: string 
   if (look.questions > 0) {
     const age = look.oldest === null ? null : ageOf(look.oldest, now);
     const one = look.questions === 1;
-    const waited = age === null ? "" : one ? ` It has waited ${age}.` : ` The oldest has waited ${age}.`;
-    return {
-      title: one ? "A question waits on you" : `${look.questions} questions wait on you`,
-      reason: `That’s why it droops.${waited} ${one ? "Answer it" : "Answer them"} and it stands up again.`,
-    };
+    const waited = age === null ? "" : one ? `It has waited ${age}. ` : `The oldest has waited ${age}. `;
+    return { title: one ? "1 question waits on you" : `${look.questions} questions wait on you`, reason: `${waited}The plant droops until ${one ? "it’s" : "they’re"} answered.` };
   }
-  if (look.finished === 0) return { title: "A sprout, for now", reason: "It grows when your team finishes work, and droops when questions wait on you." };
-  return {
-    title: "Standing tall",
-    reason: `Nothing waits on you. It has grown on ${count(look.finished, "finished task")}${look.today === 0 ? "" : `, ${look.today === look.finished ? (look.today === 1 ? "today" : "all today") : `${look.today} of them today`}`}.`,
-  };
+  if (look.finished === 0) return { title: "Nothing finished yet", reason: "Questions from your team, failed tasks and finished work are listed here. The plant droops while questions wait on you." };
+  return { title: "You’re all caught up", reason: `Nothing waits on you. ${count(look.finished, "task")} finished${look.today === 0 ? "" : `, ${look.today === look.finished ? (look.today === 1 ? "today" : "all today") : `${look.today} of them today`}`}.` };
+}
+
+/** Which finished work to list. */
+export type Period = "today" | "yesterday" | "week";
+export const PERIODS: Readonly<Record<Period, string>> = { today: "Today", yesterday: "Yesterday", week: "Last 7 days" };
+
+/** One task that ended. */
+export interface Ended {
+  readonly key: string;
+  readonly title: string;
+  /** The id of the teammate it was given to. */
+  readonly by: string | null;
+  readonly at: number;
+  /** Why it failed, in one line, when it says. */
+  readonly error: string | null;
+  readonly place: { readonly sessionId: string; readonly taskId: string };
+}
+
+/** Midnight here, `days` days before the day of `now`. */
+const midnight = (now: number, days: number) => {
+  const day = new Date(now);
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() - days).getTime();
+};
+
+function endedOf(inbox: Inbox, status: string, from: number, to: number): Ended[] {
+  return inbox.tasks
+    .flatMap((task): Ended[] => {
+      const at = task.completedAt ?? (status === "failed" ? task.updatedAt : null);
+      if (task.status !== status || at === null || at < from || at >= to) return [];
+      const error = task.error?.split("\n").find((line) => line.trim() !== "")?.trim() ?? null;
+      return [{ key: `${task.boardRef} ${task.id}`, title: task.title, by: task.assignee, at, error, place: { sessionId: task.ownerSessionId, taskId: task.id } }];
+    })
+    .sort((a, b) => b.at - a.at);
+}
+
+/** The tasks finished in `period`, newest first. */
+export const doneIn = (inbox: Inbox, period: Period, now: number): Ended[] =>
+  endedOf(inbox, "done", midnight(now, { today: 0, yesterday: 1, week: 6 }[period]), period === "yesterday" ? midnight(now, 0) : Infinity);
+
+/** The tasks that failed in the last 7 days and still stand so, newest first. */
+export const failedOf = (inbox: Inbox, now: number): Ended[] => endedOf(inbox, "failed", midnight(now, 6), Infinity);
+
+/** The day as Markdown, to paste into an update. Only Teammates' own words and counts. */
+export function summaryOf(day: { period: Period; done: readonly Ended[]; failed: readonly Ended[]; questions: readonly Question[] }, nameOf: (id: string | null) => string | null): string {
+  const flat = (text: string) => text.replace(/\s+/g, " ").trim();
+  const by = (id: string | null) => (nameOf(id) === null ? "" : ` (${nameOf(id)})`);
+  const part = (title: string, lines: readonly string[]) => (lines.length === 0 ? [] : [`**${title}**\n${lines.map((line) => `- ${line}`).join("\n")}`]);
+  return [
+    `**Finished, ${PERIODS[day.period].toLowerCase()}**\n${day.done.length === 0 ? "Nothing." : day.done.map((one) => `- ${flat(one.title)}${by(one.by)}`).join("\n")}`,
+    ...part("Failed, last 7 days", day.failed.map((one) => `${flat(one.title)}${by(one.by)}${one.error === null ? "" : `: ${flat(one.error)}`}`)),
+    ...part("Waiting on me", day.questions.map((one) => `${flat(one.prompt)}${by(one.from)}`)),
+  ].join("\n\n");
 }

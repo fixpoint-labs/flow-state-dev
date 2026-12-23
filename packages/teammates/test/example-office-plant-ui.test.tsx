@@ -1,6 +1,6 @@
 /** The `office-plant` plugin's screens, built as the page builds them, over the real host: real tasks, real questions, real answers. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -88,10 +88,11 @@ describe("office-plant screens", () => {
   it("droops under three real questions, opens a leaf for each answer, and the task goes on", { timeout: 40_000 }, async () => {
     const { app, prompts, show } = await open([HEADLINE, NUMBERS, DRAFT].map((prompt) => ({ kind: "question", prompt })));
     show();
-    await title("A sprout, for now");
+    await title("Nothing finished yet");
     await tell(app, "PLEASE START");
     await title("3 questions wait on you");
-    await waitFor(() => expect(plants("curled")).toEqual(["3", "3"]), later);
+    // Whichever of the two read it first, the row and the sheet never disagree.
+    expect(plants("curled")).toEqual(["3", "3"]);
     await stands(3, 0);
 
     answer(HEADLINE, "The short one");
@@ -100,12 +101,12 @@ describe("office-plant screens", () => {
     expect(plants("curled")).toEqual(["2", "2"]);
     await stands(2, 0);
     answer(NUMBERS, "Yes");
-    await title("A question waits on you");
+    await title("1 question waits on you");
     answer(DRAFT, "Me");
     await waitFor(() => expect(plants("curled")).toEqual(["0", "0"]), later);
 
     await done(app, 1);
-    await title("Standing tall");
+    await title("You’re all caught up");
     await waitFor(() => expect([plants("leaves"), plants("flowers")]).toEqual([["4", "4"], ["1", "1"]]), later);
     await stands(0, 1);
     expect(prompts.some((one) => one.includes("The short one") && one.includes("Me"))).toBe(true);
@@ -118,8 +119,8 @@ describe("office-plant screens", () => {
     await done(app, 1);
     const again = await app.restart();
     show(again.fetcher);
-    await title("Standing tall");
-    expect(screen.getByText("Nothing waits on you. It has grown on 1 finished task, today.")).toBeTruthy();
+    await title("You’re all caught up");
+    expect(screen.getByText("Nothing waits on you. 1 task finished, today.")).toBeTruthy();
     await waitFor(() => expect(plants("leaves")).toEqual(["4", "4"]), later);
   });
 
@@ -128,7 +129,7 @@ describe("office-plant screens", () => {
     await tell(app, "PLEASE START");
     const refuse = vi.fn(() => new Response(JSON.stringify({ error: "already_answered: Someone answered this first." }), { status: 409, headers: { "content-type": "application/json" } }));
     show((input, init) => (String(input).includes("updateTask") ? Promise.resolve(refuse()) : app.fetcher(input, init)));
-    await title("A question waits on you");
+    await title("1 question waits on you");
     answer(HEADLINE, "The short one");
     expect((await screen.findByRole("alert", {}, later)).textContent).toBe("That answer didn’t go through. Someone answered this first.");
     expect(refuse).toHaveBeenCalled();
@@ -140,31 +141,31 @@ describe("office-plant screens", () => {
     const { app, show } = await open([{ kind: "approval", prompt: "Publish it?" }]);
     await tell(app, "PLEASE START");
     show();
-    await title("A question waits on you");
+    await title("1 question waits on you");
     // This approval stopped a run, and Teammates doesn't say what a No does there.
     expect(screen.getByText("A No may cancel the task.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
     await done(app, 1);
-    await title("Standing tall");
+    await title("You’re all caught up");
   });
 
   it("cancels the task on a No, when Teammates says that is what it does", { timeout: 40_000 }, async () => {
     const { app, show } = await open([{ kind: "approval", prompt: "Publish it?" }]);
     await tell(app, "PLEASE START");
     show();
-    await title("A question waits on you");
+    await title("1 question waits on you");
     fireEvent.click(screen.getByRole("button", { name: "No" }));
     await waitFor(async () => expect((await inboxOf(app)).tasks.map((task) => task.status)).toEqual(["cancelled"]), later);
-    await title("A sprout, for now");
+    await title("Nothing finished yet");
   });
 
   it("answers a question a teammate stopped on in conversation", { timeout: 40_000 }, async () => {
     const { app, prompts, show } = await open([{ kind: "question", prompt: HEADLINE }]);
     await tell(app, "PLEASE WONDER");
     show();
-    await title("A question waits on you");
+    await title("1 question waits on you");
     answer(HEADLINE, "The short one");
-    await title("A sprout, for now");
+    await title("Nothing finished yet");
     await waitFor(() => expect(prompts.at(-1)).toContain("The short one"), later);
   });
 
@@ -187,7 +188,7 @@ describe("office-plant screens", () => {
     const hold = (await inboxOf(app)).items[0]!.holds.find((one) => one.ask.prompt === HEADLINE)!;
     const { flowId, sessionId, action, taskId } = hold.source;
     await app.client().flow(flowId!).send(action!, { id: taskId, answers: hold.id, message: "The long one" }, { sessionId: sessionId! });
-    await title("A question waits on you");
+    await title("1 question waits on you");
     expect(document.activeElement?.tagName).toBe("LI");
     expect((screen.getByLabelText(`Your answer to: ${NUMBERS}`) as HTMLTextAreaElement).value).toBe("");
   });
@@ -205,7 +206,7 @@ describe("office-plant screens", () => {
     await title("2 questions wait on you");
     answer(HEADLINE, "The short one");
     // It was stored, so the next read takes the question away; nothing says it failed.
-    await title("A question waits on you");
+    await title("1 question waits on you");
     expect(screen.queryByText(/didn’t go through/)).toBeNull();
   });
 
@@ -223,7 +224,7 @@ describe("office-plant screens", () => {
       cut += 1;
       throw new TypeError("Failed to fetch");
     });
-    await title("A question waits on you");
+    await title("1 question waits on you");
     const said: string[] = [];
     const watching = new MutationObserver(() => said.push(document.querySelector(".op-card")?.textContent ?? ""));
     watching.observe(document.body, { childList: true, subtree: true, characterData: true });
@@ -245,7 +246,7 @@ describe("office-plant screens", () => {
       held += 1;
       return new Promise(() => {});
     });
-    await title("A question waits on you");
+    await title("1 question waits on you");
     const wait = vi.spyOn(globalThis, "setTimeout");
     answer(HEADLINE, "The short one");
     await waitFor(() => expect(held).toBe(1), later);
@@ -268,7 +269,7 @@ describe("office-plant screens", () => {
       return new Response((await response.text()).replaceAll('"answerable":true', '"answerable":false'), { status: response.status, headers: response.headers });
     };
     const plain = show(elsewhere);
-    await title("A question waits on you");
+    await title("1 question waits on you");
     expect(await screen.findByText(/^This one needs more than words. Answer it in your conversation with \w/, {}, later)).toBeTruthy();
     expect([screen.queryByRole("textbox"), screen.queryByRole("button", { name: "Open conversation" })]).toEqual([null, null]);
     plain.unmount();
@@ -319,9 +320,9 @@ describe("office-plant screens", () => {
       await waitFor(() => expect(plants("curled")).toEqual(["0", left]));
       fireEvent.click(screen.getByRole("button", { name: say }));
     }
-    await title("Three answers, and it’s up again");
+    await title("You’re all caught up");
     fireEvent.click(screen.getByRole("button", { name: "End the sample" }));
-    expect(document.activeElement).toBe(await title("A sprout, for now"));
+    expect(document.activeElement).toBe(await title("Nothing finished yet"));
     expect(await inboxOf(app)).toEqual({ items: [], tasks: [] });
   });
 
@@ -332,6 +333,49 @@ describe("office-plant screens", () => {
     await tell(app, "PLEASE START");
     await screen.findByText(HEADLINE, {}, later);
     expect(screen.queryByText("Sample.")).toBeNull();
+  });
+
+  it("lists what was finished and what failed, opens a task, and copies the day as it stands", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([{ kind: "question", prompt: HEADLINE }]);
+    await tell(app, "PLEASE START");
+    await waitFor(async () => expect((await inboxOf(app)).items).toHaveLength(1), later);
+    await tell(app, "PLEASE TIDY");
+    await done(app, 1);
+    // As Teammates reads once a task of the same board has failed.
+    const withFailure: typeof app.fetcher = async (input, init) => {
+      const response = await app.fetcher(input, init);
+      if (!/\/inbox/.test(String(input))) return response;
+      const body = await response.json();
+      const tasks: Inbox["tasks"][number][] = body.output.tasks;
+      tasks.push({ ...tasks.find((task) => task.status === "done")!, id: "broken", title: "Check the links", status: "failed", error: "No network\n  at fetch" });
+      return new Response(JSON.stringify(body), { status: response.status, headers: response.headers });
+    };
+    const openTask = vi.fn();
+    const copied = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    try {
+      show(withFailure, { openTask });
+      await title("1 question waits on you");
+      const failed = within(await screen.findByRole("region", { name: "Failed" }, later));
+      expect(failed.getByText("No network")).toBeTruthy();
+      const finished = within(screen.getByRole("region", { name: "Finished" }));
+      await finished.findByText("Writer", {}, later);
+      fireEvent.click(finished.getByRole("button", { name: "Tidy the notes" }));
+      const task = (await inboxOf(app)).tasks.find((one) => one.title === "Tidy the notes")!;
+      expect(openTask).toHaveBeenCalledWith({ sessionId: task.ownerSessionId, taskId: task.id });
+
+      fireEvent.click(finished.getByRole("button", { name: "Copy update" }));
+      await finished.findByText("Copied");
+      expect(copied).toHaveBeenCalledWith(`**Finished, today**\n- Tidy the notes (Writer)\n\n**Failed, last 7 days**\n- Check the links (Writer): No network\n\n**Waiting on me**\n- ${HEADLINE} (Writer)`);
+
+      fireEvent.click(finished.getByRole("button", { name: "Yesterday" }));
+      expect(finished.getByText("Nothing finished yesterday.")).toBeTruthy();
+
+      copied.mockRejectedValueOnce(new Error("denied"));
+      fireEvent.click(finished.getByRole("button", { name: /Cop/ }));
+      expect((await finished.findByRole("alert")).textContent).toContain("didn’t allow copying");
+    } finally {
+      copied.mockRestore();
+    }
   });
 
   it("draws only the pot until it has read, and says when it can't", { timeout: 20_000 }, async () => {
@@ -346,11 +390,11 @@ describe("office-plant screens", () => {
   it("ties the reason to the row's button", { timeout: 20_000 }, async () => {
     const { show } = await open();
     show();
-    await title("A sprout, for now");
+    await title("Nothing finished yet");
     const button = document.querySelector(".op-launch")!.closest("button")!;
-    await waitFor(() => expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("A sprout, for now. It grows when your team finishes work, and droops when questions wait on you."));
+    await waitFor(() => expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Nothing finished yet. Questions from your team, failed tasks and finished work are listed here. The plant droops while questions wait on you."));
     fireEvent.pointerEnter(button);
-    expect((await screen.findByRole("tooltip")).textContent).toContain("It grows when");
+    expect((await screen.findByRole("tooltip")).textContent).toContain("The plant droops");
     fireEvent.pointerLeave(button);
     expect(screen.queryByRole("tooltip")).toBeNull();
   });

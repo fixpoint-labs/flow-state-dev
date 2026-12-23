@@ -118,36 +118,29 @@
   /* The sheet's own padding counts as its edge. */
   top: calc(-1 * var(--s4));
   display: grid;
-  grid-template-columns: 200px 1fr;
+  grid-template-columns: auto 1fr;
   align-items: center;
-  gap: var(--s5);
+  gap: var(--s4);
   margin-top: calc(-1 * var(--s4));
   margin-bottom: calc(-1 * var(--s3));
-  padding: var(--s4) 0 var(--s3);
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--line);
   background: var(--card);
 }
-.op-sill {
-  display: flex;
-  justify-content: center;
-  padding: var(--s5) 0 0;
-  border-radius: var(--radius-xl);
-  /* The sill it stands on. */
-  background: linear-gradient(to top, var(--accent) 14px, var(--accent-soft) 14px);
-}
 .op-sill .op-plant {
-  /* The pot stands left of the drawing's middle. */
-  margin: 0 0 9px 34px;
+  /* Room for the leaves that lean out. */
+  margin: 0 var(--s2) 0 var(--s2);
 }
 .op-words {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 .op-words h2 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   letter-spacing: -0.01em;
   text-wrap: balance;
 }
@@ -182,7 +175,7 @@
 /* Clear of the plant above when the keyboard brings one into sight. */
 .op-card,
 .op-card * {
-  scroll-margin: 280px 0 var(--s4);
+  scroll-margin: 150px 0 var(--s4);
 }
 .op-card {
   display: flex;
@@ -207,6 +200,16 @@
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.op-from .op-age {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+}
+.op-behind {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
 }
 .op-prompt {
   overflow-wrap: anywhere;
@@ -234,77 +237,130 @@
   color: var(--ink3);
   font-size: 13px;
 }
-.op-key {
-  display: grid;
+
+/* Failed and finished */
+.op-section {
+  display: flex;
+  flex-direction: column;
   gap: var(--s2);
-  margin: 0;
-  padding-top: var(--s4);
-  border-top: 1px solid var(--line);
+}
+.op-section header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.op-section h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.op-section h3 span,
+.op-rows time {
   color: var(--ink3);
-  font-size: 13px;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
 }
-.op-key div {
-  display: grid;
-  grid-template-columns: 88px 1fr;
+.op-tools {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--s2);
 }
-.op-key dt {
+.op-periods {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.op-periods button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.op-periods button[aria-pressed="true"] {
+  background: var(--card);
   color: var(--ink);
   font-weight: 500;
 }
-.op-key dd {
+.op-rows {
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
-/* Narrow: a small plant beside its heading, and the reason under both. */
+.op-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 84px;
+  align-items: baseline;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.op-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.op-row-title,
+.op-row-error {
+  overflow-wrap: anywhere;
+}
+.op-row-error {
+  color: var(--red);
+  font-size: 13px;
+}
+.op-row-by {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.op-rows time {
+  text-align: right;
+}
+.op-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.op-link:hover {
+  text-decoration: underline;
+}
+.op-more {
+  align-self: flex-start;
+}
+@media (pointer: coarse) {
+  .op-periods button {
+    min-height: 40px;
+  }
+}
+/* Narrow: a smaller plant, and who did it goes under the title. */
 @container (max-width: 520px) {
   .op-scene {
-    grid-template-columns: 92px 1fr;
-    gap: var(--s2) var(--s4);
-  }
-  .op-sill {
-    grid-row: 1 / 3;
-    padding-top: var(--s3);
+    gap: var(--s2);
   }
   .op-sill .op-plant {
-    width: 72px;
+    width: 54px;
     height: auto;
-    margin-left: 14px;
-  }
-  .op-words {
-    display: contents;
+    margin-left: 0;
   }
   .op-words h2 {
-    grid-column: 2;
-    grid-row: 1 / 3;
     font-size: 18px;
   }
-  .op-words .op-sample {
-    align-self: end;
-    grid-column: 2;
-    font-size: 11px;
+  .op-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s3);
   }
-  .op-words .op-sample + h2 {
-    align-self: start;
+  .op-row-by {
     grid-row: 2;
-  }
-  .op-words > p:not(.op-sample),
-  .op-words .op-btn {
-    grid-column: 1 / -1;
-  }
-  .op-key div {
-    grid-template-columns: 72px 1fr;
-  }
-}
-/* A low window: a smaller plant, so the question under it can be seen too. */
-@media (max-height: 640px) and (min-width: 700px) {
-  .op-scene {
-    grid-template-columns: 160px 1fr;
-  }
-  .op-sill {
-    padding-top: var(--s3);
-  }
-  .op-sill .op-plant {
-    width: 96px;
-    height: auto;
   }
 }

@@ -21,12 +21,16 @@ export interface Plant {
   /** Undefined until the first read. After a failed one it is the last that was read. */
   readonly look: Look | undefined;
   readonly questions: readonly Question[];
+  readonly inbox: Inbox;
   readonly now: number;
   readonly failed: boolean;
   readonly refresh: () => void;
 }
 
 const TAKEN = "office-plant:taken";
+const READ = "office-plant:read";
+/** One answer of the inbox view, and when it was asked for. */
+type Reading = { readonly inbox: Inbox; readonly asked: number };
 
 /** The questions this page has had an answer taken for. The row and the sheet are loaded apart, so the page's window tells both. */
 function useTaken(): ReadonlySet<string> {
@@ -47,28 +51,38 @@ const INBOX = viewRef("workforce-roster", "inbox");
  * The inbox with its finished tasks, kept current at the plant's own pace. Any change to any task
  * asks for all of them again, and with hundreds finished that is work for Teammates. So the first
  * change after a quiet moment is read at once, and those that follow wait for `PACE` and share a read.
+ * The row and the sheet each read, and tell each other what they got, so they never show two states.
  */
 function useInbox() {
   const client = usePageClient();
-  const [value, setValue] = useState<Inbox>();
+  const [reading, setReading] = useState<Reading>();
   const [failed, setFailed] = useState(false);
   const live = useRef<LiveRead>(undefined);
   useEffect(() => {
-    const reading = client.live<Inbox>([], {
+    const take = (event: Event) => {
+      const { detail } = event as CustomEvent<Reading>;
+      setReading((now) => (now === undefined || detail.asked >= now.asked ? detail : now));
+    };
+    window.addEventListener(READ, take);
+    const own = client.live<Reading>([], {
       topicsFromResult: true,
       read: async () => {
+        const asked = Date.now();
         const { value, topics, hears } = await client.view(INBOX, { done: true } as never);
-        return { value: value as Inbox, topics, hears };
+        return { value: { inbox: value as Inbox, asked }, topics, hears };
       },
       pace: { quietMs: 0, minIntervalMs: PACE },
-      onValue: setValue,
+      onValue: (detail) => window.dispatchEvent(new CustomEvent(READ, { detail })),
       onStale: setFailed,
     });
-    live.current = reading;
-    return () => reading.close();
+    live.current = own;
+    return () => {
+      own.close();
+      window.removeEventListener(READ, take);
+    };
   }, [client]);
   const refresh = useCallback(() => live.current?.refresh(), []);
-  return { value, failed, refresh };
+  return { value: reading?.inbox, failed, refresh };
 }
 
 /** The plant as it is now. A question goes as soon as its answer is taken, not on the next read. */
@@ -82,7 +96,7 @@ export function usePlant(): Plant {
     const { finished, today } = finishedOf(value, now);
     return lookOf(questions, finished, today);
   }, [value, questions, now]);
-  return { look, questions, now, failed, refresh };
+  return { look, questions, inbox: value ?? NOTHING, now, failed, refresh };
 }
 
 /** Teammates' names by their ids. */

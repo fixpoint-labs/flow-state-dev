@@ -1,13 +1,14 @@
 /** The `office-plant` plugin in the real Teammates host: what is packed, and what its rules make of Teammates' own inbox. Its screens: `example-office-plant-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { finishedOf, type Inbox, lineOf, lookOf, MOST_FLOWERS, MOST_LEAVES, questionsOf, SPROUT, whyOf } from "../../../plugins/office-plant/ui/rules";
+import { doneIn, failedOf, finishedOf, type Inbox, lineOf, lookOf, MOST_FLOWERS, MOST_LEAVES, questionsOf, SPROUT, summaryOf, whyOf } from "../../../plugins/office-plant/ui/rules";
 import { type Pose, poseOf, shapesOf, step } from "../../../plugins/office-plant/ui/pose";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "office-plant";
 const NOON = new Date(2026, 5, 10, 12).getTime();
 const HOUR = 3_600_000;
+const taskOf = (over: Partial<Inbox["tasks"][number]>): Inbox["tasks"][number] => ({ id: "t", boardRef: "b", ownerSessionId: "s", title: "Write it", assignee: "teammates.writer", owner: "@teammates.chief-of-staff", status: "waiting", error: null, deps: [], updatedAt: null, completedAt: null, holds: [], ...over });
 const waiting = (count: number, since = NOON) => Array.from({ length: count }, () => ({ since }));
 
 afterEach(closePlugins);
@@ -55,7 +56,7 @@ describe("what the plant looks like", () => {
   });
 
   it("counts done tasks only, and today from midnight here", () => {
-    const task = (status: string, completedAt: number | null) => ({ id: "t", boardRef: "b", owner: "@teammates.writer", status, completedAt, holds: [] });
+    const task = (status: string, completedAt: number | null) => taskOf({ status, completedAt });
     const midnight = new Date(NOON).setHours(0, 0, 0, 0);
     const inbox: Inbox = { items: [], tasks: [task("done", midnight), task("done", midnight - 1), task("done", null), task("cancelled", NOON), task("failed", NOON), task("running", null)] };
     expect(finishedOf(inbox, NOON)).toEqual({ finished: 3, today: 1 });
@@ -64,11 +65,11 @@ describe("what the plant looks like", () => {
   });
 
   it("says why, in the words that fit the count", () => {
-    expect(whyOf(lookOf(waiting(1, NOON - 3 * HOUR), 5, 0), NOON)).toEqual({ title: "A question waits on you", reason: "That’s why it droops. It has waited 3 hours. Answer it and it stands up again." });
+    expect(whyOf(lookOf(waiting(1, NOON - 3 * HOUR), 5, 0), NOON)).toEqual({ title: "1 question waits on you", reason: "It has waited 3 hours. The plant droops until it’s answered." });
     expect(whyOf(lookOf([{ since: NOON }, { since: NOON - 72 * HOUR }], 5, 0), NOON).reason).toContain("The oldest has waited 3 days.");
-    expect(whyOf(lookOf([], 0, 0), NOON).title).toBe("A sprout, for now");
-    expect(whyOf(lookOf([], 14, 2), NOON).reason).toBe("Nothing waits on you. It has grown on 14 finished tasks, 2 of them today.");
-    expect(whyOf(lookOf([], 1, 1), NOON).reason).toBe("Nothing waits on you. It has grown on 1 finished task, today.");
+    expect(whyOf(lookOf([], 0, 0), NOON).title).toBe("Nothing finished yet");
+    expect(whyOf(lookOf([], 14, 2), NOON).reason).toBe("Nothing waits on you. 14 tasks finished, 2 of them today.");
+    expect(whyOf(lookOf([], 1, 1), NOON).reason).toBe("Nothing waits on you. 1 task finished, today.");
   });
 
   it("bends lower with each of the first three questions, and settles where it should", () => {
@@ -86,18 +87,49 @@ describe("what the plant looks like", () => {
   });
 });
 
+describe("the day", () => {
+  const start = new Date(NOON).setHours(0, 0, 0, 0);
+  const at = (id: string, completedAt: number | null, over = {}) => taskOf({ id, title: id, status: "done", completedAt, ...over });
+  const ids = (tasks: readonly { title: string }[]) => tasks.map((one) => one.title);
+
+  it("puts each finished task in its own day, newest first", () => {
+    const inbox: Inbox = { items: [], tasks: [at("first", start), at("late", start - 1), at("new", NOON), at("old", start - 6 * 24 * HOUR), at("older", start - 6 * 24 * HOUR - 1), at("undated", null), at("off", NOON, { status: "cancelled" })] };
+    expect(ids(doneIn(inbox, "today", NOON))).toEqual(["new", "first"]);
+    expect(ids(doneIn(inbox, "yesterday", NOON))).toEqual(["late"]);
+    expect(ids(doneIn(inbox, "week", NOON))).toEqual(["new", "first", "late", "old"]);
+  });
+
+  it("lists what failed this week and leaves out what was tried again", () => {
+    const inbox: Inbox = { items: [], tasks: [at("broke", null, { status: "failed", updatedAt: NOON, error: "\n Timed out \n at x" }), at("again", null, { status: "running", updatedAt: NOON, error: "Timed out" }), at("long ago", NOON - 30 * 24 * HOUR, { status: "failed" })] };
+    expect(failedOf(inbox, NOON)).toMatchObject([{ title: "broke", error: "Timed out" }]);
+  });
+
+  it("keeps one task on one line of the copied update, and says when nothing was finished", () => {
+    const [done] = doneIn({ items: [], tasks: [at("Tidy\nthe  notes", NOON)] }, "today", NOON);
+    expect(summaryOf({ period: "today", done: [done!], failed: [], questions: [] }, () => null)).toBe("**Finished, today**\n- Tidy the notes");
+    expect(summaryOf({ period: "week", done: [], failed: [], questions: [] }, () => null)).toBe("**Finished, last 7 days**\nNothing.");
+  });
+});
+
 describe("the questions", () => {
   const source = { kind: "task" as const, flowId: "agent", sessionId: "s", action: "updateTask_tasks", taskId: "t" };
   const stop = { kind: "suspension" as const, flowId: "agent", sessionId: "s", requestId: "r", suspensionId: "p" };
   const hold = (id: string, kind: string, over: object = {}) => ({ id, source, ask: { kind, prompt: `${id}?` }, openedAt: NOON, answerable: true, ...over });
   const about = { board: "b", taskId: "t", title: "Write it", assignee: "teammates.writer" };
   const read = (holds: ReturnType<typeof hold>[], rules: Inbox["tasks"][number]["holds"] = [], task: typeof about | null = about) =>
-    questionsOf({ items: [{ task, holds }], tasks: [{ id: "t", boardRef: "b", owner: "@teammates.chief-of-staff", status: "waiting", completedAt: null, holds: rules }] });
+    questionsOf({ items: [{ task, holds }], tasks: [taskOf({ holds: rules })] });
 
   it("counts three questions on one task as three, oldest first", () => {
     const three = read([hold("b", "question"), hold("a", "question", { openedAt: NOON - 1 }), hold("c", "question")]);
     expect(three.map((one) => one.id)).toEqual(["a", "b", "c"]);
     expect(three.every((one) => one.how === "words" && one.from === "teammates.writer" && one.holder === "teammates.chief-of-staff")).toBe(true);
+  });
+
+  it("counts the unfinished tasks behind a question, straight or through another, on its own board", () => {
+    const holds = [hold("a", "question")];
+    const tasks = [taskOf({}), taskOf({ id: "next", deps: ["t"] }), taskOf({ id: "then", deps: ["next"] }), taskOf({ id: "off", deps: ["t"], status: "cancelled" }), taskOf({ id: "else", boardRef: "c", deps: ["t"] }), taskOf({ id: "free" })];
+    expect(questionsOf({ items: [{ task: about, holds }], tasks })[0]!.behind).toBe(2);
+    expect(read(holds)[0]!.behind).toBe(0);
   });
 
   it("knows when a No ends the task, and says so when it can't know", () => {

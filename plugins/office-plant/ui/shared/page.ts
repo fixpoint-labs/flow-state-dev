@@ -48,4 +48,5 @@ export function useStartAtTop() {
 /** What Teammates may hand a sheet to open other things with. When it is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
+  readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
 };

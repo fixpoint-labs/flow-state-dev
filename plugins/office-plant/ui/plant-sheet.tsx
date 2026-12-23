@@ -1,8 +1,9 @@
-/** The plant up close (`teammates.sheets`): why it looks as it does, and the questions that weigh on it. */
+/** The day on one sheet (`teammates.sheets`): what waits on you, what failed, and what your team finished. */
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { type Given, Unconfirmed, useAnswer, useDraft, useNames, usePlant } from "./api";
 import { Plant } from "./plant";
-import { type Look, lookOf, type Question, whyOf } from "./rules";
+import { Finished, Failed } from "./day";
+import { ageOf, failedOf, type Look, lookOf, type Question, whyOf } from "./rules";
 import { errorText, type Links, useStartAtTop } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import "./office-plant.css";
@@ -10,8 +11,8 @@ import "./office-plant.css";
 /** The keyboard was on something that is gone. */
 const nowhere = () => document.activeElement === null || document.activeElement === document.body;
 
-export default function PlantSheet({ openTeammate }: Links) {
-  const { look, questions, now, failed, refresh } = usePlant();
+export default function PlantSheet({ openTeammate, openTask }: Links) {
+  const { look, questions, inbox, now, failed, refresh } = usePlant();
   const answer = useAnswer();
   const nameOf = useNames();
   const [trying, setTrying] = useState(false);
@@ -35,6 +36,7 @@ export default function PlantSheet({ openTeammate }: Links) {
     tried.current = trying;
   }, [trying]);
 
+  const lost = failedOf(inbox, now);
   return (
     <div className="op-root op-sheet" ref={sheet}>
       {failed ? <Problem onRetry={refresh}>{look === undefined ? "The plant didn’t load. Teammates isn’t answering." : "This may be out of date. Teammates isn’t answering."}</Problem> : null}
@@ -45,18 +47,19 @@ export default function PlantSheet({ openTeammate }: Links) {
       ) : (
         <>
           <Scene look={look} now={now}>
-            {waits ? null : (
-              <Button look={look.finished === 0 ? "primary" : undefined} onClick={() => setTrying(true)}>
+            {waits || look.finished > 0 ? null : (
+              <Button look="primary" onClick={() => setTrying(true)}>
                 Try it with three questions
               </Button>
             )}
           </Scene>
           <Waiting ids={questions.map((one) => one.id)} mine={mine.current}>
             {questions.map((one) => (
-              <Card key={one.id} question={one} from={nameOf(one.from)} holder={nameOf(one.holder)} onSend={(given) => (mine.current.add(one.id), answer(one, given))} onUnsure={refresh} openTeammate={openTeammate} />
+              <Card key={one.id} question={one} now={now} from={nameOf(one.from)} holder={nameOf(one.holder)} onSend={(given) => (mine.current.add(one.id), answer(one, given))} onUnsure={refresh} openTeammate={openTeammate} />
             ))}
           </Waiting>
-          {waits ? null : <Legend look={look} />}
+          <Failed tasks={lost} nameOf={nameOf} now={now} openTask={openTask} />
+          {look.finished === 0 ? null : <Finished inbox={inbox} failed={lost} questions={questions} nameOf={nameOf} now={now} openTask={openTask} />}
         </>
       )}
     </div>
@@ -70,7 +73,7 @@ function Scene({ look, now, title: own, note, children }: { look: Look; now: num
   return (
     <section className="op-scene" aria-label="The plant">
       <div className="op-sill">
-        <Plant look={look} width={144} />
+        <Plant look={look} width={72} />
       </div>
       <div className="op-words">
         {note}
@@ -112,9 +115,9 @@ function Waiting({ ids, mine, children }: { ids: readonly string[]; mine?: Reado
   );
 }
 
-type CardProps = { question: Question; from: string | null; holder: string | null; onSend: (given: Given) => Promise<void>; onUnsure: () => void } & Links;
+type CardProps = { question: Question; now: number; from: string | null; holder: string | null; onSend: (given: Given) => Promise<void>; onUnsure: () => void } & Links;
 
-function Card({ question, from, holder, onSend, onUnsure, openTeammate }: CardProps) {
+function Card({ question, now, from, holder, onSend, onUnsure, openTeammate }: CardProps) {
   const [text, setText] = useDraft(question.id);
   const [sending, setSending] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -146,8 +149,10 @@ function Card({ question, from, holder, onSend, onUnsure, openTeammate }: CardPr
       <p className="op-from">
         {from ?? "A teammate"}
         {question.task === null ? null : <span>{question.task}</span>}
+        <span className="op-age">{ageOf(question.since, now) ?? "Just now"}</span>
       </p>
       <p className="op-prompt">{question.prompt}</p>
+      {question.behind === 0 ? null : <p className="op-behind">{question.behind === 1 ? "1 more task waits behind this." : `${question.behind} more tasks wait behind this.`}</p>}
       {how === "words" ? (
         <div className="op-reply">
           {/* Not disabled while it is sent: a disabled field drops the keyboard. */}
@@ -174,26 +179,6 @@ function Card({ question, from, holder, onSend, onUnsure, openTeammate }: CardPr
       )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </li>
-  );
-}
-
-/** What each part stands for, with today's numbers. */
-function Legend({ look }: { look: Look }) {
-  return (
-    <dl className="op-key">
-      <div>
-        <dt>Leaves</dt>
-        <dd>{look.leaves} now. More grow as tasks finish.</dd>
-      </div>
-      <div>
-        <dt>Flowers</dt>
-        <dd>One for each task finished today, up to five. They close while questions wait.</dd>
-      </div>
-      <div>
-        <dt>Drooping</dt>
-        <dd>One leaf curls for each question that waits. Answer it and the leaf opens.</dd>
-      </div>
-    </dl>
   );
 }
 
@@ -224,7 +209,7 @@ function Sample({ onEnd }: { onEnd: () => void }) {
       <Scene
         look={lookOf(waiting.map(() => ({ since: began })), 12, 1)}
         now={began}
-        title={over ? "Three answers, and it’s up again" : undefined}
+        title={over ? "You’re all caught up" : undefined}
         note={
           <p className="op-sample">
             <strong>Sample.</strong> None of this is real.
