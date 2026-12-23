@@ -78,6 +78,8 @@ function useOpenDesk() {
 
 /** A request made here, from the press until its answer is on Chief of Staff's desk. */
 interface Sent {
+  /** Which request it is. Two can say the same words. */
+  readonly id: string;
   readonly title: string;
   /** Your own paper, while it is in the air. */
   readonly flight?: Flight;
@@ -92,6 +94,9 @@ function useRequest(conversation: string | undefined) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
   const [sent, setSent] = useState<Sent>();
+  // The request the office follows. A newer one takes its place, and an older one's news is then ignored.
+  const followed = useRef<string>(undefined);
+  useEffect(() => () => void (followed.current = undefined), []);
   const send = async () => {
     const message = text.trim();
     if (message === "" || busy) return;
@@ -99,30 +104,38 @@ function useRequest(conversation: string | undefined) {
     setProblem(undefined);
     try {
       const { flow, requestId } = await messageTeammate(client, LEAD, message, conversation);
-      const mine: Sent = { title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
+      const mine: Sent = { id: requestId, title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
       // Whatever was typed meanwhile stays.
       setText((now) => (now.trim() === message ? "" : now));
       setSent(mine);
-      void client
-        .flow(flow)
-        .request(requestId)
-        .result({ pollMs: 500, timeoutMs: 60 * 60_000 })
-        .then(
-          (done) => {
-            if (done.status === "completed") return setSent((now) => (now?.title === message ? { ...now, replied: true } : now));
-            setSent(undefined);
-            setProblem(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
-          },
-          // Teammates went away. The office says so itself, and shows the rest once it is back.
-          () => setSent(undefined),
-        );
+      followed.current = requestId;
+      const reply = client.flow(flow).request(requestId);
+      const ended = async () => {
+        let done = await reply.result({ pollMs: 500, timeoutMs: 60 * 60_000 });
+        // It stopped to ask you something. Your answer sets it going again.
+        while (done.status === "suspended" && followed.current === requestId) {
+          await new Promise((again) => setTimeout(again, 1_000));
+          done = await reply.result({ pollMs: 500, timeoutMs: 60 * 60_000 });
+        }
+        return done;
+      };
+      void ended().then(
+        (done) => {
+          if (followed.current !== requestId) return;
+          if (done.status === "completed") return setSent((now) => now && { ...now, replied: true });
+          setSent(undefined);
+          setProblem(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
+        },
+        // Teammates went away. The office says so itself, and shows the rest once it is back.
+        () => followed.current === requestId && setSent(undefined),
+      );
     } catch (error) {
       setProblem(`Chief of Staff didn’t get that. ${errorText(error)}`);
     } finally {
       setBusy(false);
     }
   };
-  const land = useCallback(() => setSent((now) => now && { title: now.title, replied: now.replied }), []);
+  const land = useCallback(() => setSent((now) => now && { id: now.id, title: now.title, replied: now.replied }), []);
   const clear = useCallback(() => setSent(undefined), []);
   return { text, setText, busy, problem, send, sent, land, clear };
 }
@@ -150,33 +163,35 @@ function RealOffice({ office, facts, opened, request, full, sampleButton, onFull
   }, [facts, sent]);
   const { desks: working, air, land, now } = useDesks(known, still);
   const { open, setOpen, choose, close, opener } = opened;
-  const [answered, setAnswered] = useState(false);
+  // The request whose answer is on show.
+  const [answered, setAnswered] = useState<string>();
   const doorway = useRef<HTMLFormElement>(null);
   const lead = working.find((desk) => desk.who.id === LEAD);
+  const followedId = sent?.id;
   const through = sent?.replied === true && sent.flight === undefined && lead !== undefined && lead.state !== "working" && lead.state !== "waiting";
   // When the request you made here is through, its answer opens on Chief of Staff's desk. It waits a moment: a finished task may start one more reply.
   useEffect(() => {
-    if (!through) return;
+    if (!through || followedId === undefined) return;
     const timer = setTimeout(() => {
       clear();
-      setAnswered(true);
+      setAnswered(followedId);
       setOpen(LEAD);
     }, 1_500);
     return () => clearTimeout(timer);
-  }, [through, clear, setOpen]);
+  }, [through, followedId, clear, setOpen]);
   useEffect(() => {
-    if (sent !== undefined || (open !== LEAD && open !== undefined)) setAnswered(false);
+    if (sent !== undefined || (open !== LEAD && open !== undefined)) setAnswered(undefined);
   }, [sent, open]);
   const flying = useMemo(() => (sent?.flight === undefined ? air : [sent.flight, ...air]), [sent?.flight, air]);
   const onLand = useCallback((key: string) => (key.startsWith("ask/") ? landRequest() : land(key)), [landRequest, land]);
   // Not while it has a question for you, or went on working.
-  const fresh = answered && (lead?.state === "free" || lead?.state === "stuck");
+  const fresh = answered !== undefined && (lead?.state === "free" || lead?.state === "stuck");
   const desks = useMemo(() => (fresh ? working.map((desk) => (desk.who.id === LEAD ? { ...desk, state: "free" as const, line: "Has your answer" } : desk)) : working), [fresh, working]);
   const chosen = desks.find((desk) => desk.who.id === open);
-  const isNew = facts.tasks.length === 0 && sent === undefined && !answered;
+  const isNew = facts.tasks.length === 0 && sent === undefined && answered === undefined;
   const panel =
     chosen === undefined ? null : (
-      <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD} takeFocus={!answered} onOpen={setOpen} onClose={close} {...links} />
+      <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD ? answered : undefined} takeFocus={answered === undefined} onOpen={setOpen} onClose={close} {...links} />
     );
   return (
     <div className="of-office" data-full={full || undefined}>
@@ -295,7 +310,7 @@ function SampleOffice({ full, onEnd }: { full: boolean; onEnd: () => void }) {
   const onLand = useCallback((key: string) => (key === "ask/sample" ? setSent(true) : land(key)), [land]);
   useEffect(() => void (over && setOpen((was) => was ?? "sample.juno")), [over, setOpen]);
   const chosen = desks.find((desk) => desk.who.id === open);
-  const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} now={now} sample={over && chosen.who.id === "sample.juno" ? { said: SAMPLE_ANSWER } : {}} answers={over && chosen.who.id === "sample.juno"} takeFocus={!over} onOpen={setOpen} onClose={close} />;
+  const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} now={now} sample={over && chosen.who.id === "sample.juno" ? { said: SAMPLE_ANSWER } : {}} answers={over && chosen.who.id === "sample.juno" ? "sample" : undefined} takeFocus={!over} onOpen={setOpen} onClose={close} />;
   return (
     <div className="of-office" data-full={full || undefined} ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">

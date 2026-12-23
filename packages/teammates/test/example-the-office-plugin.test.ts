@@ -88,6 +88,14 @@ describe("a desk", () => {
     expect(desk(ANN, [filed], { waiting: on("1") }).state).not.toBe("needs");
   });
 
+  it("waits on a pull request only until that wait is over", () => {
+    const pull = { id: "h2", actor: "system", source: { kind: "task" }, ask: { kind: "external", prompt: "Merge it" } };
+    const parked = task({ id: "1", status: "waiting", holds: [pull] });
+    expect(desk(ANN, [parked]).line).toBe("Waiting on a pull request");
+    // The hold stays listed once it is answered.
+    expect(desk(ANN, [{ ...parked, steers: [{ answers: "h2" }] }]).line).toBe("Task on hold");
+  });
+
   it("puts a question from nobody on the team on the first desk, so none goes unseen", () => {
     const stray = [{ task: null, holds: [question({ detail: { workerId: "teammates.gone" } })] }];
     expect(desk(CHIEF, [], { waiting: stray }).state).toBe("needs");

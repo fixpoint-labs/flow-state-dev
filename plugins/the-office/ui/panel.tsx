@@ -14,15 +14,15 @@ interface Props extends Links {
   readonly now: number;
   /** What the sample's teammate said last. Set for the sample, whose desks can't be acted on. */
   readonly sample?: { readonly said?: string };
-  /** It opened by itself with the answer to a request made here, so the answer comes first. */
-  readonly answers?: boolean;
+  /** The request made here that it opened by itself to answer. The answer comes first. */
+  readonly answers?: string;
   /** The user opened it, so the keyboard goes there. */
   readonly takeFocus?: boolean;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
 }
 
-export function DeskPanel({ desk, team, presence, now, sample, answers = false, takeFocus = false, onOpen, onClose, openTeammate, openTask }: Props) {
+export function DeskPanel({ desk, team, presence, now, sample, answers, takeFocus = false, onOpen, onClose, openTeammate, openTask }: Props) {
   const { who, task, asks, waitsFor, upNext, state } = desk;
   const node = useRef<HTMLElement>(null);
   // `void`: newer browsers answer with a promise, which an effect must not return.
@@ -35,14 +35,14 @@ export function DeskPanel({ desk, team, presence, now, sample, answers = false, 
   // A failure that has its own box above isn't listed twice.
   const ended = desk.ended.filter((one) => state !== "stuck" || one !== task).slice(0, 4);
   const working = state === "working" || state === "silent" || (state === "waiting" && task !== undefined);
-  const heading = answers ? "Here’s your answer" : "Last said";
+  const heading = answers !== undefined ? "Here’s your answer" : "Last said";
   const said =
     sample?.said !== undefined ? (
       <Part title={heading}>
         <p className="of-said">{sample.said}</p>
       </Part>
     ) : presence?.conversation !== undefined ? (
-      <LastSaid key={presence.conversation} title={heading} conversation={presence.conversation} onRead={show} />
+      <LastSaid key={presence.conversation} title={heading} conversation={presence.conversation} answers={answers} onRead={show} />
     ) : null;
   return (
     <section ref={node} id="of-panel" tabIndex={-1} className="of-panel" aria-label={`${who.name}'s desk`} data-state={state}>
@@ -50,7 +50,7 @@ export function DeskPanel({ desk, team, presence, now, sample, answers = false, 
         <Face who={who} />
         <div>
           <h3>{who.name}</h3>
-          {answers ? null : <p>{who.about}</p>}
+          {answers !== undefined ? null : <p>{who.about}</p>}
         </div>
         <span className="of-pill" data-state={state}>
           {stateWord(desk)}
@@ -60,7 +60,7 @@ export function DeskPanel({ desk, team, presence, now, sample, answers = false, 
         </Button>
       </header>
 
-      {answers ? said : null}
+      {answers !== undefined ? said : null}
       {asks.map(({ ask, task: about }) => (
         <Question key={ask.id} ask={ask} about={about} name={who.name} sample={sample !== undefined} openTask={openTask} openTeammate={openTeammate} />
       ))}
@@ -254,14 +254,20 @@ function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Tea
 
 const plain = (text: string) => text.replace(/\*\*|^#+ /gm, "").trim();
 
-/** The last thing said in a conversation: live, and `undefined` until it was read. Tasks can share a conversation, so `turn` picks out one task's words. */
-function useLastSaid(conversation: string | undefined, turn?: string): string | null | undefined {
+type Said = { readonly requestId?: string; readonly role?: string; readonly content?: readonly { type: string; text?: string }[] };
+/** What was said for request `id`: its own reply, and what followed on its own once tasks finished. Not the replies to anything else you wrote. */
+function answerTo(items: readonly Said[], id: string): readonly Said[] {
+  const yours = new Set(items.filter((item) => item.role === "user").map((item) => item.requestId));
+  const start = items.findIndex((item) => item.requestId === id);
+  return start === -1 ? [] : items.slice(start).filter((item) => item.requestId === id || !yours.has(item.requestId));
+}
+/** The last thing said in a conversation: live, and `undefined` until it was read. Requests and tasks share a conversation, so `pick` narrows it to the words of one. */
+function useLastSaid(conversation: string | undefined, pick?: (items: readonly Said[]) => readonly Said[]): string | null | undefined {
   const client = usePageClient();
   const feed = useSessionFeed(conversation, { client: client as never, itemTypes: ["message"] });
   if (feed?.items === undefined) return undefined;
-  const items = feed.items as readonly { requestId?: string; role?: string; content?: readonly { type: string; text?: string }[] }[];
-  const own = items.filter((item) => item.requestId === turn);
-  for (const item of [...(own.length > 0 ? own : items)].reverse()) {
+  const items = feed.items as readonly Said[];
+  for (const item of [...(pick?.(items) ?? items)].reverse()) {
     const text = item.role === "assistant" ? plain((item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("")) : "";
     if (text !== "") return text;
   }
@@ -283,8 +289,8 @@ function Long({ text }: { text: string }) {
   );
 }
 
-function LastSaid({ title, conversation, onRead }: { title: string; conversation: string; onRead: () => void }) {
-  const said = useLastSaid(conversation);
+function LastSaid({ title, conversation, answers, onRead }: { title: string; conversation: string; answers: string | undefined; onRead: () => void }) {
+  const said = useLastSaid(conversation, answers === undefined ? undefined : (items) => answerTo(items, answers));
   // It arrives after the desk opened, and makes it taller.
   const read = said != null;
   useEffect(() => {
@@ -319,7 +325,10 @@ function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links
   );
 }
 function Result({ conversation, turn }: { conversation: string; turn: string | undefined }) {
-  const said = useLastSaid(conversation, turn);
+  const said = useLastSaid(conversation, (items) => {
+    const own = items.filter((item) => item.requestId === turn);
+    return own.length > 0 ? own : items;
+  });
   return said === undefined ? <Quiet>Loading</Quiet> : said === null ? <Quiet>It finished without writing anything.</Quiet> : <Long text={said} />;
 }
 

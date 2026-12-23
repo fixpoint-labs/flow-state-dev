@@ -201,6 +201,45 @@ describe("the-office screens", () => {
     expect(screen.queryByRole("heading", { name: /answer is ready/ })).toBeNull();
   }, 20_000);
 
+  it("follows the newest of two requests with the same words, and shows its answer and not the other's", async () => {
+    const [first, second] = [gate(), gate()];
+    let told = 0;
+    const { show } = await open(
+      teamModel(async ({ last }) => {
+        if (!last.includes("Same words")) return say("Noted.");
+        told += 1;
+        if (told === 1) return await first.passed, say("The first answer.");
+        return await second.passed, say("The second answer.");
+      }),
+    );
+    show();
+    await request("Same words");
+    await waitFor(() => expect(told).toBe(1), later);
+    await request("Same words");
+    await waitFor(() => expect(told).toBe(2), later);
+    second.open();
+    // It is through, and the first one writes later than it.
+    await new Promise((soon) => setTimeout(soon, 1_000));
+    expect(screen.queryByRole("heading", { name: /answer is ready/ })).toBeNull();
+    first.open();
+    expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
+    expect(await screen.findByText("The second answer.", {}, later)).toBeTruthy();
+    expect(screen.queryByText("The first answer.")).toBeNull();
+  }, 30_000);
+
+  it("keeps following a request that stops to ask you something, and opens its answer", async () => {
+    const { show } = await open(
+      teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? callTool("askUser", { questions: [{ kind: "approval", prompt: "Launch on Friday?" }] }) : say("Friday it is."))),
+    );
+    show();
+    await request("Launch week");
+    fireEvent.click(await desk(new RegExp(`^${CHIEF}\\. Needs your OK`)));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, go ahead" }));
+    expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
+    expect(await screen.findByText("Friday it is.", {}, later)).toBeTruthy();
+    expect(screen.queryByText(/couldn’t answer/)).toBeNull();
+  }, 30_000);
+
   it("hands a request over once when the full window opens while it is on its way", async () => {
     const { resolver, calls } = scriptedModel([say("Noted.")]);
     const { app, show } = await open(resolver);

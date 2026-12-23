@@ -32,6 +32,8 @@ export interface Task {
   readonly run: { readonly sessionId: string; readonly requestId?: string } | null;
   readonly error: string | null;
   readonly holds: readonly Hold[];
+  /** What was said to it since. One that `answers` a hold closes it, and the hold stays listed. */
+  readonly steers?: readonly { readonly answers?: string }[];
   readonly createdAt: number | null;
   readonly updatedAt: number | null;
   readonly startedAt: number | null;
@@ -134,7 +136,7 @@ export function deskOf(who: Teammate, facts: Facts, now: number): Desk {
   if (facts.handing?.has(who.id)) return be("working", "Handing out work");
   if (facts.replying.has(who.id)) return be("working", "Thinking");
   if (running[0] !== undefined) return be("silent", "Not responding", running[0], running[0].updatedAt);
-  if (parked?.holds.some((hold) => hold.ask.kind === "external")) return be("waiting", "Waiting on a pull request", parked);
+  if (parked?.holds.some((hold) => hold.ask.kind === "external" && !parked.steers?.some((steer) => steer.answers === hold.id))) return be("waiting", "Waiting on a pull request", parked);
   if (waitsFor.length > 0) return be("waiting", waitsFor.length === 1 ? `Waiting for ${name(waitsFor[0]!)}` : `Waiting for ${waitsFor.length} others`, parked);
   if (parked !== undefined) return be("waiting", "Task on hold", parked);
   // A failure takes the tasks that needed it down too: those are cancelled, and must not hide it.
