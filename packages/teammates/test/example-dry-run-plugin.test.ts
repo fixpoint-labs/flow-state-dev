@@ -58,11 +58,11 @@ describe("what a role knows", () => {
   it("says how much too long a plan is, and leaves nothing out quietly", () => {
     const many = plan(...Array.from({ length: MOST.steps + 2 }, (_, i): Line => ["Ana", `Ana does thing ${i}`]));
     expect(many).toMatchObject({ phase: "unread", problem: expect.stringContaining(`has ${MOST.steps + 2} steps`) });
-    const crowd = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => [`Person${i}`, `Thing ${i}`]));
-    expect(crowd.problem).toContain(`${MOST.roles + 1} people do something in that plan: Person0`);
+    const crowd = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => [`Doer${i}`, `Thing ${i}`]));
+    expect(crowd.problem).toContain(`${MOST.roles + 1} people do something in that plan: Doer0`);
     expect(plan(["Ana", "Ana does it"]).problem).toContain("aren't enough steps");
     // Somebody who only hears of things isn't one of them.
-    const told = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => ["Ana", `Ana tells Person${i}`, `Person${i}`]));
+    const told = plan(...Array.from({ length: MOST.roles + 1 }, (_, i): Line => ["Ana", `Ana tells Doer${i}`, `Doer${i}`]));
     expect(told.phase).toBe("acting");
     expect(onStage(told).map((role) => role.name)).toEqual(["Ana"]);
   });
