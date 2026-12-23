@@ -70,6 +70,7 @@ export interface Newsroom {
   /** Goes up by one with every change, so a late read is told from a newer one. */
   readonly version: number;
 }
+/** A newsroom nobody has sent a tip to. */
 export const EMPTY: Newsroom = { stories: [], version: 0 };
 
 /** How much of each a newsroom holds. `returns` is how often teammates may send one story back. */
@@ -85,7 +86,7 @@ export type HandOn =
   | { readonly desk: "pitch"; readonly headline: string; readonly angle: string; readonly questions: readonly string[] }
   | { readonly desk: "report"; readonly facts: readonly NewFact[] }
   | { readonly desk: "write" | "copy"; readonly headline: string; readonly body: string }
-  | { readonly desk: "check"; readonly checks: readonly { readonly fact: string; readonly holds: boolean; readonly note?: string }[] };
+  | { readonly desk: "check"; readonly checks: readonly { readonly fact: string; readonly holds: boolean; /** The draft says nothing about it. */ readonly unused?: boolean; readonly note?: string }[] };
 
 export type Edit =
   | { readonly do: "send"; readonly id: string; readonly tip: string }
@@ -186,9 +187,13 @@ function handOn(story: Story, edit: Extract<Edit, { do: "handOn" }>): Story {
       return { ...moved, facts: work.facts.map((one, i) => ({ id: `f${i + 1}`, text: words(one.text, "fact", `Fact ${i + 1}`), source: words(one.source, "source", `The source of fact ${i + 1}`), check: null })) };
     }
     case "check": {
-      const facts = story.facts.map((fact): Fact => {
+      const facts = story.facts.flatMap((fact): Fact[] => {
         const found = work.checks.find((one) => one.fact === fact.id) ?? refuse(`You haven't said whether ${fact.id} holds: “${fact.text}”`);
-        return { ...fact, check: { holds: found.holds, note: found.holds && oneLine(found.note ?? "") === "" ? "" : words(found.note, "note", `The note on ${fact.id}`) } };
+        // A wrong fact the story doesn't use is dropped with it. One it does use goes back while it still can.
+        if (!found.holds && found.unused === true) return [];
+        if (!found.holds && sentBack(story) < MOST.returns)
+          refuse(`${fact.id} doesn't hold, and this story can still be sent back. Send it back with the words of the draft that rest on it, or say it is \`unused\` when the draft says nothing about it.`);
+        return [{ ...fact, check: { holds: found.holds, note: found.holds && oneLine(found.note ?? "") === "" ? "" : words(found.note, "note", `The note on ${fact.id}`) } }];
       });
       return { ...moved, facts };
     }

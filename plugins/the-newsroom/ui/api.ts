@@ -18,6 +18,7 @@ export interface Stories {
 
 const CHANGED = "the-newsroom:changed";
 
+/** The user's stories, kept current, and the one way a screen changes them. */
 export function useStories(): Stories {
   const { value, failed, refresh } = useLive<Newsroom>("the-newsroom", "show");
   const run = useRun("the-newsroom");

@@ -59,6 +59,10 @@ async function send(client: Client, flow: string, story: Story, desk: Desk, trie
   return (await client.flow(flow).send("respond", { message: assignment(story, tries > 1) }, { sessionId, requestId })).id;
 }
 
+/**
+ * Keep every story moving: start the desk it lands on, watch that turn end, remind the teammate once,
+ * and stop the turn of a story the user stopped or removed.
+ */
 export function useDriver({ newsroom, edit }: Stories): void {
   const client = usePageClient();
   /** What this window is doing, one entry for each start and each turn it watches. */

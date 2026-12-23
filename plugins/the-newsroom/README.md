@@ -26,7 +26,7 @@ A real story goes back only when something is wrong. Many go straight through.
 - **Each teammate has its own desk's tools**, and they work only while the story is there.
 - **Sending back takes a reason and the exact words of the draft it is about.** Words that aren't in the draft are refused. The desk that gets it back has to say what it did.
 - **Teammates can send one story back three times.** After that they hand it on, and what isn't settled is listed above the finished story.
-- **Every fact has a source and a verdict** from the fact-checker. A fact it couldn't confirm is marked.
+- **Every fact has a source and a verdict** from the fact-checker. A story that rests on a wrong fact goes back. Once it can't any more, the fact is marked.
 - **A story moves while Teammates is open in a window.** Close them all and it waits, then goes on when you open one. After a crash or a restart in the middle of a teammate's work, that can take a minute and a half.
 - A teammate that ends without handing the story on is reminded once. Then the story says so, with **Try again**.
 

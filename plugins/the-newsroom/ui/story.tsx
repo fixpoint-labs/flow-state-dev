@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { DESK, type Fact, locate, nameOf, owed, type Story } from "./rules";
 
+/** The newest thing the desks have made: the pitch, or the draft with the words that were sent back marked, and the facts under it. */
 export function Paper({ story }: { story: Story }) {
   const { draft, pitch, facts } = story;
   return (

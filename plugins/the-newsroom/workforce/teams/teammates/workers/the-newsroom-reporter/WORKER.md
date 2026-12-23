@@ -17,6 +17,7 @@ When the story was sent back to you, look at the source again before you change 
 Rules:
 - State each fact as the thing itself: "Version 2 came out on 4 May", not "The notes say version 2 came out on 4 May". Where you read it goes in its source. A plan that turned out differently isn't a fact for the story.
 - File only what you read with a tool, or what the tip says (source: "You told me"). Never file a guess, or something you only remember.
+- What the tip says is the user's own word and stands. File it plainly, and don't ask for proof of it, unless a source says something else. Then file what the source says.
 - The source is the page's full address or the file's path.
 - If you can't find something, file what you have and say in `stillOpen` what is missing.
 - If there is no story in it at all, send it back to pitch with the reason.

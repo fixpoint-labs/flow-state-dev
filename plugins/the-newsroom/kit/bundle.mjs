@@ -92,9 +92,12 @@ function handOn(story3, edit2) {
       return { ...moved, facts: work.facts.map((one, i) => ({ id: `f${i + 1}`, text: words(one.text, "fact", `Fact ${i + 1}`), source: words(one.source, "source", `The source of fact ${i + 1}`), check: null })) };
     }
     case "check": {
-      const facts = story3.facts.map((fact) => {
+      const facts = story3.facts.flatMap((fact) => {
         const found = work.checks.find((one) => one.fact === fact.id) ?? refuse(`You haven't said whether ${fact.id} holds: \u201C${fact.text}\u201D`);
-        return { ...fact, check: { holds: found.holds, note: found.holds && oneLine(found.note ?? "") === "" ? "" : words(found.note, "note", `The note on ${fact.id}`) } };
+        if (!found.holds && found.unused === true) return [];
+        if (!found.holds && sentBack(story3) < MOST.returns)
+          refuse(`${fact.id} doesn't hold, and this story can still be sent back. Send it back with the words of the draft that rest on it, or say it is \`unused\` when the draft says nothing about it.`);
+        return [{ ...fact, check: { holds: found.holds, note: found.holds && oneLine(found.note ?? "") === "" ? "" : words(found.note, "note", `The note on ${fact.id}`) } }];
       });
       return { ...moved, facts };
     }
@@ -324,14 +327,15 @@ var passNewsroomCheck = handler2({
       z3.object({
         fact: z3.string().describe("The fact's id."),
         holds: z3.boolean().describe("true only if you opened the source yourself and it says this, or it is the user's own word."),
-        note: z3.string().nullish().describe(`Needed when it doesn't hold: why, for the user to read, at most ${LONGEST.note} characters.`)
+        unused: z3.boolean().nullish().describe("Only when it doesn't hold: true if the draft says nothing about it. It is dropped then. If the draft does use it, send the story back instead."),
+        note: z3.string().nullish().describe(`Needed when it doesn't hold and the story can't be sent back any more: why, for the user to read, at most ${LONGEST.note} characters.`)
       })
     ).describe("One for every fact."),
     stillOpen
   }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => handOn2(ctx, input, { desk: "check", checks: input.checks.map((one) => ({ ...one, note: one.note ?? void 0 })) })
+  execute: (input, ctx) => handOn2(ctx, input, { desk: "check", checks: input.checks.map((one) => ({ ...one, unused: one.unused ?? void 0, note: one.note ?? void 0 })) })
 });
 var finishNewsroomCopy = handler2({
   name: "finishNewsroomCopy",

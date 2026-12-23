@@ -41,11 +41,20 @@ describe("how a story goes round", () => {
     expect(nowOn(only(fixed))).toBe("Finished");
   });
 
+  it("doesn't pass on a wrong fact the story uses while it can still go back", () => {
+    const verdict = (more: object) => hand({ desk: "check", checks: [{ fact: "f1", holds: false, note: "The notice says Thursday.", ...more }] });
+    const checking = play(TO_CHECK);
+    expect(() => play([verdict({})], checking)).toThrow("f1 doesn't hold");
+    // One the draft never mentions is no reason to go round again, and nobody has to hear of it.
+    expect(only(play([verdict({ unused: true })], checking))).toMatchObject({ place: "copy", facts: [] });
+  });
+
   it("can't loop: past the limit a send-back is refused, and what isn't settled is on the finished story", () => {
     let now = play(TO_CHECK);
     for (let i = 0; i < MOST.returns; i += 1) now = play([back("check", "write"), hand(WRITE, { fix: "Changed it." })], now);
     expect(only(now).place).toBe("check");
     expect(() => play([back("check", "write")], now)).toThrow(`${MOST.returns} times, which is the limit`);
+    expect(() => play([hand({ desk: "check", checks: [{ fact: "f1", holds: false }] })], now)).toThrow("needs a few words");
     // The limit is the story's, not one desk's.
     const copy = play([hand({ desk: "check", checks: [{ fact: "f1", holds: false, note: "The notice says Thursday." }] }, { open: "The day is in doubt." })], now);
     expect(() => play([back("copy", "write")], copy)).toThrow("limit");
@@ -67,7 +76,6 @@ describe("how a story goes round", () => {
     expect(() => play([back("check", "report", { reason: " " })], checking)).toThrow("needs a few words");
     expect(() => play([back("check", "copy")], checking)).toThrow("before yours: pitch, report, write");
     expect(() => play([hand({ desk: "check", checks: [] })], checking)).toThrow("whether f1 holds");
-    expect(() => play([hand({ desk: "check", checks: [{ fact: "f1", holds: false }] })], checking)).toThrow("needs a few words");
     expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [{ text: "It opens.", source: "" }] })])).toThrow("source of fact 1");
     expect(() => play([SEND, hand(PITCH), hand({ desk: "report", facts: [] })])).toThrow("at least one fact");
     expect(() => play([{ ...SEND, tip: "x".repeat(LONGEST.tip + 1) } as Edit])).toThrow("too long");

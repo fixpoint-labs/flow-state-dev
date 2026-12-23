@@ -1,6 +1,6 @@
 /**
- * What the plugin's screens share with the page: its connection, a live read, a way to run the
- * plugin's actions, and a way to put a message to a teammate. Only the page's own libraries.
+ * What the plugin's screens share with the page: its connection, a live read, and a way to run
+ * the plugin's actions. Only the page's own libraries.
  */
 import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
@@ -45,38 +45,6 @@ export function useRun(flow: string) {
     },
     [client, flow],
   );
-}
-
-const ROSTER = "workforce-roster";
-type Listed = { id: string; flow: string; name: string | null; standard: boolean };
-
-/** Everyone on the team, live. */
-export const useTeam = () => useLive<Listed[]>(ROSTER, "roster").value;
-
-/** The id of `worker`'s one conversation with this user, as Teammates computes it, so both open the same one. */
-async function conversationId(userId: string, orgId: string, flow: string, worker: string): Promise<string> {
-  const text = JSON.stringify(["worker-session/1", userId, orgId, flow, [["worker", worker]]]);
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  return `wks_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-
-/**
- * Put `message` to teammate `worker` in its own conversation, as if they typed it there.
- * Resolves once it was taken, not once it is answered: `client.flow(flow).request(requestId).result()` waits for that.
- */
-export async function messageTeammate(client: Client, worker: string, message: string): Promise<{ flow: string; sessionId: string; requestId: string }> {
-  const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
-  const found = roster.find((entry) => entry.id === worker && !entry.standard) ?? roster.find((entry) => entry.id === worker);
-  if (found === undefined) throw new Error("That teammate isn't on your team any more.");
-  const sessionId = await conversationId(client.userId, orgId, found.flow, worker);
-  await client
-    .flow(found.flow)
-    .createSession({ sessionId, state: { workerId: worker } })
-    .catch((error: { status?: number }) => {
-      if (error.status !== 409) throw error; // 409: the conversation is already there.
-    });
-  const sent = await client.flow(found.flow).send("respond", { message }, { sessionId });
-  return { flow: found.flow, sessionId, requestId: sent.id };
 }
 
 const REDUCED = "(prefers-reduced-motion: reduce)";

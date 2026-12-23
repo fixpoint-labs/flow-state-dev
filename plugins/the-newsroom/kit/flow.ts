@@ -20,4 +20,5 @@ const show = defineView({
   block: handler({ name: "show", inputSchema: z.object({}), outputSchema: newsroomSchema, resources, execute: (_input, ctx) => readNewsroom(ctx) as never }),
 });
 
+/** The one flow the kit installs. */
 export const createFlow = () => defineFlow({ kind: "the-newsroom", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show } })({ id: "the-newsroom" });

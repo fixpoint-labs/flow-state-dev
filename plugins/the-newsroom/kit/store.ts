@@ -22,7 +22,7 @@ const story = z.object({
   open: z.array(z.object({ desk, text: z.string() })),
 });
 /** The stories as they are stored. Their type is the rules' `Newsroom`. */
-export const newsroomSchema = z.object({ stories: z.array(story), version: z.number() });
+export const newsroomSchema = z.object({ stories: z.array(story), version: z.number() }) satisfies z.ZodType<Newsroom>;
 
 const landing = z.number().int();
 const after = z.string().nullable();
@@ -36,7 +36,7 @@ export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("resume"), id }),
   z.object({ do: z.literal("change"), id, to: z.enum(["report", "write"]), reason: z.string() }),
   z.object({ do: z.literal("remove"), id }),
-]);
+]) satisfies z.ZodType<Edit>;
 
 /** What a block that reads or changes the stories declares. */
 export const resources = {

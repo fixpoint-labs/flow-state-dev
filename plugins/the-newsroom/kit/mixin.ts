@@ -107,7 +107,8 @@ const passNewsroomCheck = handler({
         z.object({
           fact: z.string().describe("The fact's id."),
           holds: z.boolean().describe("true only if you opened the source yourself and it says this, or it is the user's own word."),
-          note: z.string().nullish().describe(`Needed when it doesn't hold: why, for the user to read, at most ${LONGEST.note} characters.`),
+          unused: z.boolean().nullish().describe("Only when it doesn't hold: true if the draft says nothing about it. It is dropped then. If the draft does use it, send the story back instead."),
+          note: z.string().nullish().describe(`Needed when it doesn't hold and the story can't be sent back any more: why, for the user to read, at most ${LONGEST.note} characters.`),
         }),
       )
       .describe("One for every fact."),
@@ -115,7 +116,7 @@ const passNewsroomCheck = handler({
   }),
   outputSchema: answer,
   resources,
-  execute: (input, ctx) => handOn(ctx, input, { desk: "check", checks: input.checks.map((one) => ({ ...one, note: one.note ?? undefined })) }),
+  execute: (input, ctx) => handOn(ctx, input, { desk: "check", checks: input.checks.map((one) => ({ ...one, unused: one.unused ?? undefined, note: one.note ?? undefined })) }),
 });
 
 const finishNewsroomCopy = handler({
@@ -145,6 +146,7 @@ const sendNewsroomStoryBack = handler({
   },
 });
 
+/** Gives a desk's teammate its newsroom tools, in one preset, `tools`. Each teammate's own `tools` list says which of them it may use. */
 export const mixin = defineMixin({
   name: "theNewsroom",
   resources,
