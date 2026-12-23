@@ -8,7 +8,7 @@
  * messages), and the specialists' sessions the way the rail lists them
  * (dispatch runs included), after the answers settle.
  *
- * Checks, by the spec's ids (`specs/issues/FIX-1594/PLAN.md`, V2 and V3),
+ * Checks, by the ids of a since-removed spec (FIX-1594, V2 and V3; in git history),
  * re-pointed onto the routed roster by FIX-1611 (BR-6) and onto the
  * coordinator by FIX-1792 (BR-8):
  *   BR-2   a post carrying `[scenario:reply-in-conversation]`, picked for

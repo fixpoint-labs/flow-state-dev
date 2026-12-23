@@ -171,7 +171,7 @@ No reader-facing change. [DOCS.md](DOCS.md) says what the run follows.
 - **The crash promise** (a kill between Approve and the change landing leaves it whole, the fire
   still asked) is not in `run.mts`: a kill racing the resume can't fail on demand. Run it once by
   hand as a probe and report it under observations. FIX-1621's fire contract allows one residue:
-  the roster row gone and the inventory row left ([BR-10, BR-22](../FIX-1621/BUSINESS-RULES.md)).
+  the roster row gone and the inventory row left ([BR-10, BR-22](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/issues/FIX-1621/BUSINESS-RULES.md)).
   The probe accepts it when TEAMS doesn't list the seat and a second fire removes the row; it
   fails only on a roster row with the fire applied, or the ask lost with the seat still hired.
   Its deterministic test, with a fault injected at the resume, belongs at FIX-1719's resume path

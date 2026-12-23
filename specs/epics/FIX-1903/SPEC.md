@@ -105,7 +105,7 @@ are a chain: FIX-1905 is one PR, built after FIX-1904 merges.
 
 - **The DevTeam profile**: its projects, workstreams, ask and scripted coder. It is the goal Lab.
 - **A project's `repository`**: a remote, never a folder ([FIX-1762](../../issues/FIX-1762/BUSINESS-RULES.md) BR-5).
-- **`dispatchTask`, `handOff` and every hand-over tool** ([FIX-1870](../FIX-1870/SPEC.md)).
+- **`dispatchTask`, `handOff` and every hand-over tool** ([FIX-1870](https://github.com/fixpoint-labs/flow-state-dev/blob/aa9123f8018f10e39df5ddae4e8fc6408b563533/specs/epics/FIX-1870/SPEC.md)).
 - **Where a run's worktree goes and what its branch is called**, apart from the repository it
   is cut from.
 - **Related, not children:** FIX-1763, FIX-1762, FIX-1888, FIX-1870, FIX-1875, FIX-1768.
