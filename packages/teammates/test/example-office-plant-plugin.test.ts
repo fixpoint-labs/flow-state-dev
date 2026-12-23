@@ -9,6 +9,9 @@ const SLUG = "office-plant";
 const NOON = new Date(2026, 5, 10, 12).getTime();
 const HOUR = 3_600_000;
 const taskOf = (over: Partial<Inbox["tasks"][number]>): Inbox["tasks"][number] => ({ id: "t", boardRef: "b", ownerSessionId: "s", title: "Write it", assignee: "teammates.writer", owner: "@teammates.chief-of-staff", status: "waiting", error: null, deps: [], startedAt: null, updatedAt: null, completedAt: null, holds: [], ...over });
+const source = { kind: "task" as const, flowId: "agent", sessionId: "s", action: "updateTask_tasks", taskId: "t" };
+const stop = { kind: "suspension" as const, flowId: "agent", sessionId: "s", requestId: "r", suspensionId: "p" };
+const hold = (id: string, kind: string, over: object = {}) => ({ id, source, ask: { kind, prompt: `${id}?` }, openedAt: NOON, answerable: true, ...over });
 const waiting = (count: number, since = NOON) => Array.from({ length: count }, () => ({ since }));
 
 afterEach(closePlugins);
@@ -106,7 +109,7 @@ describe("the day", () => {
 
   it("lists what is under way, the longest first, without what waits on you", () => {
     const open = (id: string, status: string, startedAt: number | null, over = {}) => taskOf({ id, title: id, status, startedAt, ...over });
-    const inbox: Inbox = { items: [], tasks: [open("next", "queued", null), open("new", "running", NOON), open("old", "running", NOON - HOUR), open("mine", "waiting", NOON - HOUR, { holds: [{ id: "h", ask: {} }] }), open("over", "done", NOON)] };
+    const inbox: Inbox = { items: [], tasks: [open("next", "queued", null), open("new", "running", NOON), open("old", "running", NOON - HOUR), open("mine", "waiting", NOON - HOUR, { holds: [hold("h", "question")] }), open("over", "done", NOON)] };
     expect(ids(underWayOf(inbox))).toEqual(["old", "new", "next"]);
   });
 
@@ -118,9 +121,6 @@ describe("the day", () => {
 });
 
 describe("the questions", () => {
-  const source = { kind: "task" as const, flowId: "agent", sessionId: "s", action: "updateTask_tasks", taskId: "t" };
-  const stop = { kind: "suspension" as const, flowId: "agent", sessionId: "s", requestId: "r", suspensionId: "p" };
-  const hold = (id: string, kind: string, over: object = {}) => ({ id, source, ask: { kind, prompt: `${id}?` }, openedAt: NOON, answerable: true, ...over });
   const about = { board: "b", taskId: "t", title: "Write it", assignee: "teammates.writer" };
   const read = (holds: ReturnType<typeof hold>[], rules: Inbox["tasks"][number]["holds"] = [], task: typeof about | null = about) =>
     questionsOf({ items: [{ task, holds }], tasks: [taskOf({ holds: rules })] });
