@@ -42,7 +42,7 @@ describe("weekly-report screens", () => {
 
     const openTask = vi.fn();
     page(app, [<Launch key="l" />, <Sheet key="s" openTask={openTask} />]);
-    expect(await screen.findByText(/This week: 1 finished task\./, undefined, SLOW)).toBeTruthy();
+    expect(await screen.findByText(/Ready to draft: 1 finished task\./, undefined, SLOW)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Draft the report" }));
     const line = (await screen.findByRole("textbox", { name: "Line: Compared hosting; the smallest plan costs $40" }, SLOW)) as HTMLTextAreaElement;
 
@@ -56,11 +56,12 @@ describe("weekly-report screens", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "A line of your own" }), { target: { value: "Met the client" } });
     fireEvent.submit(screen.getByRole("textbox", { name: "A line of your own" }).closest("form")!);
     fireEvent.change(screen.getByRole("textbox", { name: "A promise for next time" }), { target: { value: "Sign the hosting contract" } });
-    fireEvent.submit(screen.getByRole("textbox", { name: "A promise for next time" }).closest("form")!);
+    // Typed and not added: approving takes it along.
     press("Approve");
     expect(await screen.findByRole("button", { name: "Reopen" })).toBeTruthy();
+    expect((document.activeElement as HTMLElement).textContent).toBe("Copy");
     expect(screen.queryByRole("textbox")).toBeNull();
-    await waitFor(() => expect(within(document.body).getAllByText("Approved").length).toBe(2), SLOW);
+    await waitFor(() => expect(within(document.body).getAllByText("Approved").length).toBe(3), SLOW);
 
     const writeText = vi.fn(async (_text: string) => undefined);
     const clipboard = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText } as unknown as Clipboard);
@@ -88,8 +89,12 @@ describe("weekly-report screens", () => {
     expect(document.activeElement?.closest("li")?.textContent).toContain("Answer this before you approve.");
     press("Dropped", hire);
     expect(screen.queryByRole("alert")).toBeNull();
+    const next = screen.getByRole("heading", { name: "Next" }).closest("section")!;
+    expect(next.textContent).toContain("Move all customers to the new database");
+    press("Let it go");
+    expect(next.textContent).not.toContain("Move all customers");
     press("Promise it again");
-    expect(screen.getByRole("textbox", { name: "Promise: Move all customers to the new database" })).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Why: Move all customers to the new database" }) as HTMLTextAreaElement).value).toContain("The export stops at 10,000 rows");
     press("Remove: Fixed the sign-up form on small phones");
     press("Undo");
     expect(screen.getByRole("textbox", { name: "Line: Fixed the sign-up form on small phones" })).toBeTruthy();
@@ -110,7 +115,7 @@ describe("weekly-report screens", () => {
     expect(openPage).toHaveBeenCalledWith(SLUG, current);
   });
 
-  it("shows a change made in another window, and says so when a save fails", async () => {
+  it("shows a change made in another window, and loses nothing when a save fails", async () => {
     // Loaded twice: each window has a copy of the plugin's code to itself.
     const [app, Sheet, Other] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
     let broken = false;
@@ -125,10 +130,45 @@ describe("weekly-report screens", () => {
     await add(a.container, "From one window");
     expect(await within(b.container).findByRole("textbox", { name: "Line: From one window" }, SLOW)).toBeTruthy();
     broken = true;
-    await add(b.container, "Never saved");
-    expect((await within(b.container).findByRole("alert", undefined, SLOW)).textContent).toContain("wasn't confirmed");
-    expect(within(b.container).queryByRole("textbox", { name: "Line: Never saved" })).toBeNull();
+    await add(b.container, "Saved late");
+    expect((await within(b.container).findByRole("alert", undefined, SLOW)).textContent).toContain("1 change not saved yet");
+    // It stays, and what comes after waits behind it, so nothing is approved without it.
+    fireEvent.click(within(b.container).getByRole("button", { name: "Approve" }));
+    await waitFor(() => expect(within(b.container).getByRole("alert").textContent).toContain("2 changes not saved yet"), SLOW);
+    expect(within(a.container).queryByText("Saved late")).toBeNull();
+    broken = false;
+    fireEvent.click(within(b.container).getByRole("button", { name: "Save again" }));
+    expect(await within(a.container).findByText("Saved late", undefined, SLOW)).toBeTruthy();
+    expect(within(a.container).getByRole("button", { name: "Reopen" })).toBeTruthy();
+    await waitFor(() => expect(within(b.container).queryByRole("alert")).toBeNull(), SLOW);
   }, 30_000);
+
+  it("doesn't take a report that wasn't read for one that isn't there", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+    const fetcher: typeof fetch = (input, init) => (/\/weekly-report\/.*report/.test(String(input instanceof Request ? input.url : input).replace("/weekly-report/views/shelf", "")) ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init));
+    page({ ...app, fetcher }, <Page openPage={() => undefined} />);
+    expect(await screen.findByText("This report didn’t load.", undefined, SLOW)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Draft|blank/ })).toBeNull();
+  }, 15_000);
+
+  it("puts a line back on Escape, and says when one is too long to save", async () => {
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx")]);
+    page(app, <Sheet />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, SLOW));
+    const line = screen.getByRole("textbox", { name: "Line: Fixed the sign-up form on small phones" }) as HTMLTextAreaElement;
+    line.focus();
+    fireEvent.change(line, { target: { value: "Oops" } });
+    fireEvent.keyDown(line, { key: "Escape" });
+    fireEvent.blur(line);
+    expect(line.value).toBe("Fixed the sign-up form on small phones");
+    fireEvent.change(line, { target: { value: "x".repeat(240) } });
+    fireEvent.blur(line);
+    expect(screen.getByText(/^40 characters too many/)).toBeTruthy();
+    expect(line.value).toHaveLength(240);
+    line.blur();
+    press("Approve");
+    expect(document.activeElement).toBe(line);
+  });
 
   it("keeps a reply from a conversation, and says it has it", async () => {
     const [app, Keep, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
@@ -139,6 +179,6 @@ describe("weekly-report screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "In weekly report" }, SLOW));
     expect(openSheet).toHaveBeenCalledWith("weekly-report/main", undefined);
     page(app, <Sheet />);
-    expect(await screen.findByText(/This week: 1 reply you kept\./, undefined, SLOW)).toBeTruthy();
+    expect(await screen.findByText(/Ready to draft: 1 reply you kept\./, undefined, SLOW)).toBeTruthy();
   });
 });

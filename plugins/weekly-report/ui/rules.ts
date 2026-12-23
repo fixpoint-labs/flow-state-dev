@@ -59,7 +59,8 @@ export type Outcome = "done" | "not" | "dropped";
 interface Tied {
   readonly id: string;
   readonly text: string;
-  readonly task: { readonly sessionId: string; readonly taskId: string } | null;
+  /** Its title is kept to know the same work when it is filed again. */
+  readonly task: { readonly sessionId: string; readonly taskId: string; readonly title: string } | null;
   /** The week it was first promised. */
   readonly first: string;
 }
@@ -68,6 +69,12 @@ export type Promised = Tied;
 export interface Past extends Tied {
   /** What the user said became of it. Null: what the record says stands, if it says anything. */
   readonly outcome: Outcome | null;
+  /** The outcome is the record's, taken when the report was approved. */
+  readonly recorded: boolean;
+  /** Why it isn't done, in the user's words. Null: the reason on record, if there is one. */
+  readonly why: string | null;
+  /** Whether it is promised again. Null: yes, as long as it isn't done yet. */
+  readonly again: boolean | null;
   /** The task's end, once the report is approved. */
   readonly fact: Fact | null;
 }
@@ -80,7 +87,10 @@ export interface Report {
   readonly until: number;
   readonly lines: readonly Line[];
   readonly past: readonly Past[];
+  /** Until approval, without the promises of `past` that are carried over: see `nextOf`. */
   readonly next: readonly Promised[];
+  /** Finished work whose own words say it wasn't really done, by its fact's key, with those words. */
+  readonly checks: readonly { readonly key: string; readonly quote: string }[];
   /** Whether a model worded it, or it uses the titles as they are. */
   readonly wording: "model" | "titles";
   /** Grows with every change. */
@@ -115,6 +125,8 @@ export interface Kept {
   readonly until: number;
   readonly lines: number;
 }
+/** Another week's draft: one at a time, or what it promises would be followed up by nobody. */
+export const unfinished = (kept: readonly Kept[], week: string): Kept | undefined => kept.find((one) => one.status === "draft" && one.week !== week);
 /** The approved report before `week` that it follows up. */
 export const before = (kept: readonly Kept[], week: string): Kept | undefined => kept.filter((one) => one.status === "approved" && one.week < week).sort((a, b) => (a.week < b.week ? 1 : -1))[0];
 /** What a report on `week` covers: from where the last one stopped, so what ended after its approval isn't lost, to the end of the week or now. */
@@ -122,8 +134,8 @@ export function stretchOf(kept: readonly Kept[], week: string, now: number): { f
   const start = startOf(week);
   const end = startOf(shift(week, 1)) - 1;
   const last = before(kept, week)?.until;
-  // After a long gap it covers the week alone: a month of leftovers is no weekly report.
-  const from = last !== undefined && last <= end && last >= startOf(shift(week, -1)) ? last : start;
+  // A skipped week is covered too. After a longer gap it is the week alone: a month of leftovers is no weekly report.
+  const from = last !== undefined && last <= end && last >= startOf(shift(week, -WEEKS_BACK)) ? last : start;
   return { from, until: Math.max(from, Math.min(now, end)) };
 }
 
@@ -159,7 +171,8 @@ export function factsOf(history: History, from: number, until: number): readonly
   };
   const facts = new Map<string, Fact>();
   for (const { task, state, at } of over.sort((a, b) => b.at - a.at)) {
-    if (isPart(task)) continue;
+    // A part that failed is still told: the whole can finish without it.
+    if (state === "done" && isPart(task)) continue;
     // Filed again and finished: the failure is over.
     if (state === "failed" && over.some((one) => one.state === "done" && one.at > at && plain(one.task.title) === plain(task.title))) continue;
     // The same work again and again, a routine say, is one line.
@@ -201,15 +214,36 @@ export function changedSince(history: History, fact: Fact, at: number): string |
 export const openTasks = (history: History, at: number): readonly Task[] =>
   history.tasks.filter((task) => { const step = stateAt(task, at); return step !== undefined && !ended(step.state) && task.parent === undefined; }).sort((a, b) => b.steps[0]!.at - a.steps[0]!.at);
 
+export interface Settled {
+  readonly outcome: Outcome | null;
+  readonly fact: Fact | null;
+  readonly state?: State;
+  /** Words of a finished task that say it wasn't really done, so the user is asked. */
+  readonly doubt?: string;
+}
 /** What the record says became of a promise tied to a task. The user can say otherwise. */
-export function outcomeOf(history: History | undefined, past: Past, until: number): { readonly outcome: Outcome | null; readonly fact: Fact | null; readonly state?: State } {
+export function outcomeOf(history: History | undefined, past: Past, until: number, checks: Report["checks"] = []): Settled {
   if (past.fact !== null) return { outcome: past.outcome, fact: past.fact };
-  const task = past.task === null ? undefined : history?.tasks.find((one) => one.id === past.task!.taskId);
-  const step = task === undefined ? undefined : stateAt(task, until);
-  if (step === undefined) return { outcome: past.outcome, fact: null };
+  const own = past.task === null ? undefined : history?.tasks.find((one) => one.id === past.task!.taskId);
+  const first = own === undefined ? undefined : stateAt(own, until);
+  if (own === undefined || first === undefined) return { outcome: past.outcome, fact: null };
+  // Filed again and finished: that one keeps the promise.
+  const redone = first.state !== "failed" && first.state !== "stopped" ? undefined : history!.tasks.find((one) => { const step = stateAt(one, until); return step?.state === "done" && step.at > first.at && plain(one.title) === plain(own.title); });
+  const [task, step] = redone === undefined ? [own, first] : [redone, stateAt(redone, until)!];
   const says: Outcome = step.state === "done" ? "done" : step.state === "stopped" ? "dropped" : "not";
-  const fact = step.state === "done" || step.state === "failed" ? factOf(history!, task!, step.state, step.at) : null;
-  return { outcome: past.outcome ?? says, fact, state: step.state };
+  const fact = step.state === "done" || step.state === "failed" ? factOf(history!, task, step.state, step.at) : null;
+  const doubt = says === "done" ? checks.find((one) => one.key === fact!.key)?.quote : undefined;
+  return { outcome: past.outcome ?? (doubt === undefined ? says : null), fact, state: step.state, ...(doubt === undefined ? {} : { doubt }) };
+}
+/** Whether `fact` is the end of the task that `one` promised, or of the same work filed again. */
+const keeps = (one: Tied, fact: Fact) => one.task !== null && (fact.key === `task:${one.task.taskId}` || (fact.kind === "done" && plain(fact.title) === plain(one.task.title)));
+/** Why a promise isn't done, for the reader: the user's words, else the reason its task failed. */
+export const whyOf = (past: Past, { outcome, fact }: Settled): string => (outcome !== "not" && outcome !== "dropped" ? "" : (past.why ?? (fact?.kind === "failed" ? short(fact.words, 160) : "")));
+/** What the report promises for next time: what wasn't done yet, unless the user let it go, then what they added. */
+export function nextOf(report: Report, settled: (past: Past) => Settled): { readonly carried: readonly Past[]; readonly all: readonly Promised[] } {
+  if (report.status === "approved") return { carried: [], all: report.next };
+  const carried = report.past.filter((one) => settled(one).outcome === "not" && one.again !== false);
+  return { carried, all: [...carried.map(({ id, text, task, first }) => ({ id, text, task, first })), ...report.next] };
 }
 
 // A draft -------------------------------------------------------------------------------------
@@ -223,19 +257,25 @@ export interface Said {
   readonly worth: boolean;
 }
 const flat = (words: string) => words.toLowerCase().replace(/[“”"'‘’*_`#]/g, "").replace(/\s+/g, " ").trim();
-const numbers = (words: string) => words.match(/\d+(?:[.,:]\d+)*/g) ?? [];
+const SCALES: Readonly<Record<string, string>> = { "%": "%", percent: "%", k: "thousand", thousand: "thousand", m: "million", million: "million", bn: "billion", billion: "billion" };
+/** The numbers in `words`, each with its currency and scale, so that $40 isn't $40k. */
+const amounts = (words: string) => [...words.toLowerCase().matchAll(/([$€£¥]\s?)?(\d+(?:[.,:]\d+)*)(?:\s?(%|(?:percent|thousand|million|billion|bn|[km])\b))?/g)].map(([, sign = "", number, scale = ""]) => `${sign.trim()}${number}${SCALES[scale] ?? ""}`);
+const counts = (words: string) => words.toLowerCase().match(/\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundred|thousand|million|billion|half|twice|double|triple)\b/g) ?? [];
 
-/** A model's words for `fact`, or undefined when they can't be held against the record: a quote that isn't in it, or a number or address it doesn't have. */
-export function worded(fact: Fact, said: Said | undefined): Pick<Line, "text" | "quote" | "doubt"> | undefined {
+/** Whether a model's words name a number or an address the record doesn't have. */
+function invents(text: string, fact: Fact): boolean {
+  const source = `${fact.title}\n${fact.words}`;
+  const known = new Set([...amounts(source), ...counts(source), ...(fact.times > 1 ? [String(fact.times)] : [])]);
+  return [...amounts(text), ...counts(text)].some((one) => !known.has(one)) || (text.match(/\b(?:https?:|www\.)\S+/gi) ?? []).some((one) => !source.includes(one));
+}
+
+/** What of a model's answer about `fact` holds against the record: nothing without a quote that is in it. A refused text leaves the doubt, which rests on the quote alone. */
+export function worded(fact: Fact, said: Said | undefined): { readonly text?: string; readonly quote: string; readonly doubt: boolean } | undefined {
   if (said === undefined) return undefined;
   const text = said.text.replace(/\s+/g, " ").trim().replace(/\.$/, "");
   const quote = said.quote.replace(/\s+/g, " ").trim();
-  if (text === "" || text.length > LONGEST.line || flat(quote) === "") return undefined;
-  const source = `${fact.title}\n${fact.words}`;
-  if (!flat(fact.title).includes(flat(quote)) && !flat(fact.words).includes(flat(quote))) return undefined;
-  const known = new Set([...numbers(source), String(fact.times)]);
-  if (numbers(text).some((one) => !known.has(one)) || (text.match(/\b(?:https?:|www\.)\S+/gi) ?? []).some((one) => !source.includes(one))) return undefined;
-  return { text, quote, doubt: said.doubt && fact.kind === "done" };
+  if (flat(quote) === "" || (!flat(fact.title).includes(flat(quote)) && !flat(fact.words).includes(flat(quote)))) return undefined;
+  return { ...(text === "" || text.length > LONGEST.line || invents(text, fact) ? {} : { text }), quote, doubt: said.doubt && fact.kind === "done" };
 }
 
 /** A fact in its own recorded words. */
@@ -243,16 +283,21 @@ export function titled(fact: Fact): string {
   const title = fact.kind === "decided" ? `${fact.title} ${fact.words}` : fact.title;
   return short(fact.times > 1 ? `${title} (${fact.times} times)` : title, LONGEST.line);
 }
-export const lineOf = (fact: Fact, said?: Said): Line => ({ id: fact.key, section: SECTION_OF[fact.kind], fact, edited: false, ...(worded(fact, said) ?? { text: titled(fact), quote: null, doubt: false }) });
+export const lineOf = (fact: Fact, said?: Said): Line => ({ id: fact.key, section: SECTION_OF[fact.kind], fact, edited: false, text: titled(fact), quote: null, doubt: false, ...worded(fact, said) });
 
-/** What needs someone first, then what was done, newest first; no more than one draft reads. */
-export const inOrder = (facts: readonly Fact[]): readonly Fact[] => [...facts].sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at - a.at).slice(0, MOST.facts);
+/** What a draft is made from: all of a usual week, and of a very full one your answers go first. The rest is listed as left out. */
+export const forDraft = (facts: readonly Fact[]): readonly Fact[] => {
+  const last = (fact: Fact) => (fact.kind === "decided" ? 9 : RANK[fact.kind]);
+  return [...facts].sort((a, b) => last(a) - last(b) || b.at - a.at).slice(0, MOST.facts);
+};
 
 /** A failure counts unless a model says it is trivial; a yes or an answer counts only when one says it matters. */
 const isWorth = (fact: Fact, said: Said | undefined) => fact.kind === "reply" || fact.kind === "waiting" || (said?.worth ?? fact.kind !== "decided");
 const RANK: Readonly<Record<Kind, number>> = { reply: 0, waiting: 1, failed: 2, decided: 3, done: 4 };
 /** No more of a kind than this until the others had their turn. */
 const SHARE: Readonly<Record<Kind, number>> = { reply: 3, waiting: 3, failed: 2, decided: 2, done: 10 };
+/** Places kept for finished work, however much else there is. */
+const DONE = 4;
 
 /** The facts that make the report, at most ten: what the user kept, what needs someone, then what was done. */
 export function pick(facts: readonly Fact[], said: ReadonlyMap<string, Said>): readonly Fact[] {
@@ -263,8 +308,10 @@ export function pick(facts: readonly Fact[], said: ReadonlyMap<string, Said>): r
     taken.set(fact.kind, n);
     return n <= SHARE[fact.kind];
   });
-  const chosen = new Set([...first, ...worth].slice(0, MOST.lines));
-  for (const fact of worth) if (chosen.size < MOST.lines) chosen.add(fact);
+  const done = first.filter((fact) => fact.kind === "done");
+  const rest = first.filter((fact) => fact.kind !== "done").slice(0, MOST.lines - Math.min(DONE, done.length));
+  const chosen = new Set<Fact>();
+  for (const fact of [...rest, ...done, ...worth]) if (chosen.size < MOST.lines) chosen.add(fact);
   return facts.filter((fact) => chosen.has(fact));
 }
 
@@ -273,18 +320,18 @@ const grown = (report: Report | null, now: number) => Math.max(now, (report?.ver
 /** A new draft, following up `last`. */
 export function begin(of: { week: string; from: number; until: number; facts: readonly Fact[]; said: readonly Said[] | null; last: Report | null; old: Report | null }, now: number): Report {
   const said = new Map((of.said ?? []).map((one) => [one.key, one]));
-  const past = (of.last?.next ?? []).map((one): Past => ({ ...one, outcome: null, fact: null }));
+  const past = (of.last?.next ?? []).map((one): Past => ({ ...one, outcome: null, recorded: false, why: null, again: null, fact: null }));
   // What was promised is told at the top, not twice.
-  const promised = new Set(past.flatMap((one) => (one.task === null ? [] : [`task:${one.task.taskId}`])));
-  const facts = pick(of.facts.filter((fact) => !promised.has(fact.key)), said);
+  const facts = pick(of.facts.filter((fact) => !past.some((one) => keeps(one, fact))), said);
+  const checks = of.facts.flatMap((fact) => { const checked = worded(fact, said.get(fact.key)); return checked?.doubt === true ? [{ key: fact.key, quote: checked.quote }] : []; });
   const lines = SECTIONS.flatMap((section) => facts.filter((fact) => SECTION_OF[fact.kind] === section).map((fact) => lineOf(fact, said.get(fact.key))));
-  return { week: of.week, status: "draft", from: of.from, until: of.until, lines, past, next: [], wording: of.said === null ? "titles" : "model", version: grown(of.old, now) };
+  return { week: of.week, status: "draft", from: of.from, until: of.until, lines, past, next: [], checks, wording: of.said === null ? "titles" : "model", version: grown(of.old, now) };
 }
 
 /** The facts a draft doesn't tell, failures and what waits first. */
 export function leftOut(report: Report, facts: readonly Fact[]): readonly Fact[] {
-  const told = new Set([...report.lines.flatMap((line) => line.fact?.key ?? []), ...report.past.flatMap((one) => (one.task === null ? [] : [`task:${one.task.taskId}`]))]);
-  return facts.filter((fact) => !told.has(fact.key)).sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at - a.at);
+  const told = new Set(report.lines.map((line) => line.fact?.key));
+  return facts.filter((fact) => !told.has(fact.key) && !report.past.some((one) => keeps(one, fact))).sort((a, b) => RANK[a.kind] - RANK[b.kind] || b.at - a.at);
 }
 
 // What the user does --------------------------------------------------------------------------
@@ -296,6 +343,9 @@ export type Act =
   | { readonly do: "remove"; readonly line: string }
   | { readonly do: "restore"; readonly line: Line; readonly at: number }
   | { readonly do: "outcome"; readonly past: string; readonly outcome: Outcome }
+  | { readonly do: "why"; readonly past: string; readonly text: string }
+  | { readonly do: "again"; readonly past: string; readonly on: boolean }
+  | { readonly do: "checked"; readonly line: string }
   | { readonly do: "promise"; readonly id: string; readonly text: string; readonly task: Tied["task"]; readonly first: string }
   | { readonly do: "reword"; readonly promise: string; readonly text: string }
   | { readonly do: "unpromise"; readonly promise: string }
@@ -313,8 +363,15 @@ const FULL = `A report holds ${MOST.lines} lines. Remove one first.`;
 
 export function apply(report: Report, act: Act, now: number): Report {
   const next = (more: Partial<Report>): Report => ({ ...report, ...more, version: grown(report, now) });
+  // Sent again because its answer was lost.
+  if ((act.do === "discard" && report.status === "none") || (act.do === "approve" && report.status === "approved")) return report;
   if (report.status === "none") throw new Refused("This report was thrown away in another window.");
-  if (act.do === "reopen") return next({ status: "draft", past: report.past.map((one) => ({ ...one, fact: null })) });
+  if (act.do === "reopen") {
+    if (report.status === "draft") return report;
+    // The record speaks for itself again, and what it carried over goes back to where it came from.
+    const own = new Set(report.past.map((one) => one.id));
+    return next({ status: "draft", next: report.next.filter((one) => !own.has(one.id)), past: report.past.map((one) => ({ ...one, fact: null, ...(one.recorded ? { outcome: null, recorded: false } : {}) })) });
+  }
   if (report.status === "approved") throw new Refused("This report is approved. Reopen it to change it.");
   const line = (id: string) => {
     const found = report.lines.find((one) => one.id === id);
@@ -327,15 +384,18 @@ export function apply(report: Report, act: Act, now: number): Report {
       const text = written(act.text);
       return next({ lines: report.lines.map((one) => (one.id === act.line ? { ...one, text, edited: true } : one)) });
     }
+    case "checked":
+      line(act.line);
+      return next({ lines: report.lines.map((one) => (one.id === act.line ? { ...one, doubt: false } : one)) });
     case "own":
+      if (report.lines.some((one) => one.id === act.id)) return report;
       if (report.lines.length >= MOST.lines) throw new Refused(FULL);
       return next({ lines: [...report.lines, { id: act.id, section: act.section, text: written(act.text), fact: null, quote: null, doubt: false, edited: true }] });
     case "bring":
       if (report.lines.some((one) => one.id === act.fact.key)) return report;
       if (report.lines.length >= MOST.lines) throw new Refused(FULL);
-      return next({ lines: [...report.lines, lineOf(act.fact)] });
+      return next({ lines: [...report.lines, { ...lineOf(act.fact), ...report.checks.filter((one) => one.key === act.fact.key).map(({ quote }) => ({ quote, doubt: true }))[0] }] });
     case "remove":
-      line(act.line);
       return next({ lines: report.lines.filter((one) => one.id !== act.line) });
     case "restore":
       if (report.lines.some((one) => one.id === act.line.id)) return report;
@@ -343,6 +403,13 @@ export function apply(report: Report, act: Act, now: number): Report {
       return next({ lines: [...report.lines.slice(0, act.at), act.line, ...report.lines.slice(act.at)] });
     case "outcome":
       return next({ past: report.past.map((one) => (one.id === act.past ? { ...one, outcome: act.outcome } : one)) });
+    case "why": {
+      const why = act.text.replace(/\s+/g, " ").trim();
+      if (why.length > LONGEST.line) throw new Refused(`Keep a reason to ${LONGEST.line} characters.`);
+      return next({ past: report.past.map((one) => (one.id === act.past ? { ...one, why } : one)) });
+    }
+    case "again":
+      return next({ past: report.past.map((one) => (one.id === act.past ? { ...one, again: act.on } : one)) });
     case "promise":
       if (report.next.some((one) => one.id === act.id || (act.task !== null && one.task?.taskId === act.task.taskId))) return report;
       if (report.next.length >= MOST.promises) throw new Refused(`Promise ${MOST.promises} things at most. Remove one first.`);
@@ -360,12 +427,14 @@ export function apply(report: Report, act: Act, now: number): Report {
         const said = settled.get(one.id);
         const outcome = one.outcome ?? said?.outcome;
         if (outcome === undefined) throw new Refused(`Say what became of “${short(one.text, 60)}” first.`);
-        return { ...one, outcome, fact: said?.fact ?? null };
+        return { ...one, outcome, recorded: one.outcome === null, fact: said?.fact ?? null };
       });
-      return next({ status: "approved", until: Math.max(report.from, Math.min(act.until, now)), past });
+      const promised = nextOf({ ...report, past }, (one) => one).all;
+      if (promised.length > MOST.promises) throw new Refused(`Promise ${MOST.promises} things at most. Take one out of Next first.`);
+      return next({ status: "approved", until: Math.max(report.from, Math.min(act.until, now)), past, next: promised });
     }
     case "discard":
-      return next({ status: "none", lines: [], past: [], next: [] });
+      return next({ status: "none", lines: [], past: [], next: [], checks: [] });
   }
 }
 
@@ -379,19 +448,20 @@ export function ageOf(promise: Pick<Tied, "first">, week: string): string | unde
 }
 
 /** The report's headings and lines, in order, without a word about how it was made. */
-export function outline(report: Report, settled: (past: Past) => Outcome | null = (past) => past.outcome): readonly { readonly heading: string; readonly items: readonly string[] }[] {
+export function outline(report: Report, settled: (past: Past) => Settled = (past) => past): readonly { readonly heading: string; readonly items: readonly string[] }[] {
   const past = report.past.map((one) => {
-    const outcome = settled(one);
-    const age = outcome === "not" ? ageOf(one, report.week) : undefined;
-    return `${outcome === null ? "" : `${OUTCOMES[outcome]}: `}${one.text}${age === undefined ? "" : ` (${age.toLowerCase()})`}`;
+    const now = settled(one);
+    const age = now.outcome === "not" ? ageOf(one, report.week) : undefined;
+    const why = whyOf(one, now);
+    return `${now.outcome === null ? "" : `${OUTCOMES[now.outcome]}: `}${one.text}${age === undefined ? "" : ` (${age.toLowerCase()})`}${why === "" ? "" : `. ${why}`}`;
   });
   return [
     { heading: HEADINGS.past, items: past },
     ...SECTIONS.map((section) => ({ heading: HEADINGS[section], items: report.lines.filter((line) => line.section === section).map((line) => line.text) })),
-    { heading: HEADINGS.next, items: report.next.map((one) => one.text) },
+    { heading: HEADINGS.next, items: nextOf(report, settled).all.map((one) => one.text) },
   ].filter((part) => part.items.length > 0);
 }
 type Outline = ReturnType<typeof outline>;
-export const asMarkdown = (title: string, parts: Outline): string => [`# ${title}`, ...parts.map((part) => `## ${part.heading}\n\n${part.items.map((item) => `- ${item}`).join("\n")}`)].join("\n\n") + "\n";
+export const asMarkdown = (title: string, parts: Outline): string => [`# ${title}`, ...parts.map((part) => `## ${part.heading}\n\n${part.items.map((item) => `- ${item.replace(/</g, "\\<")}`).join("\n")}`)].join("\n\n") + "\n";
 const escaped = (words: string) => words.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 export const asHtml = (title: string, parts: Outline): string => `<h2>${escaped(title)}</h2>${parts.map((part) => `<h3>${escaped(part.heading)}</h3><ul>${part.items.map((item) => `<li>${escaped(item)}</li>`).join("")}</ul>`).join("")}`;

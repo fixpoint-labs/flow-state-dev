@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { historyOf, recordsOf } from "../../../plugins/weekly-report/ui/history";
-import { type Act, ageOf, apply, asHtml, asMarkdown, begin, changedSince, type Fact, factsOf, type Kept, leftOut, lineOf, MOST, openTasks, outcomeOf, outline, pick, Refused, type Report, type Said, shift, startOf, stretchOf, weekOf, weeksBetween, worded } from "../../../plugins/weekly-report/ui/rules";
+import { type Act, ageOf, apply, asHtml, asMarkdown, begin, changedSince, type Fact, factsOf, forDraft, type Kept, leftOut, lineOf, MOST, nextOf, openTasks, outcomeOf, outline, type Past, pick, Refused, type Report, type Said, shift, startOf, stretchOf, unfinished, weekOf, weeksBetween, worded } from "../../../plugins/weekly-report/ui/rules";
 import { sampleWeek } from "../../../plugins/weekly-report/ui/sample";
 import { readingModelOf } from "./example-weekly-report-model";
 import { closePlugins, openPlugin, type OpenedPlugin, packExample } from "./example-plugin-host";
@@ -28,6 +28,8 @@ const said = (key: string, more: Partial<Said> = {}): Said => ({ key, text: "Wor
 const draftOf = (of: Partial<Parameters<typeof begin>[0]> = {}): Report => begin({ week: WEEK, from: MON, until: FRI, facts: [], said: null, last: null, old: null, ...of }, FRI);
 const doing = (report: Report, ...acts: Act[]) => acts.reduce((now, act) => apply(now, act, FRI), report);
 
+const promised = (more: Partial<Past> = {}): Past => ({ id: "p", text: "Write it", task: { sessionId: "home", taskId: "a", title: "Write it" }, first: WEEK, outcome: null, recorded: false, why: null, again: null, fact: null, ...more });
+
 describe("what a week holds", () => {
   it("dates work by when it ended, with its result or its reason", () => {
     const found = facts(over("a", "done", MON + HOUR, { output: "All ten are drafted." }), over("b", "failed", MON + 2 * HOUR, { title: "Move it", error: "No access." }), over("late", "done", FRI + 1, { title: "Later" }), over("old", "done", MON - 1, { title: "Before" }));
@@ -46,6 +48,8 @@ describe("what a week holds", () => {
   it("tells repeated work once, and leaves parts to the task they were part of", () => {
     const found = facts(over("a", "done", MON + HOUR), over("b", "done", MON + 2 * HOUR), over("whole", "done", MON + 9 * HOUR, { title: "Whole" }), over("part", "done", MON + 3 * HOUR, { title: "Part", parent: "whole" }), over("loose", "done", MON + 4 * HOUR, { title: "Loose", parent: "elsewhere" }));
     expect(found.map((one) => [one.title, one.times])).toEqual([["Whole", 1], ["Loose", 1], ["Write it", 2]]);
+    // The whole can finish without a part that failed, so that is told.
+    expect(facts(over("whole", "done", MON + 9 * HOUR, { title: "Launch" }), over("part", "failed", MON + HOUR, { title: "Send mail", parent: "whole", error: "Refused." })).map((one) => one.title)).toEqual(["Launch", "Send mail"]);
   });
 
   it("counts an answer as decided and an unanswered question as waiting, however old", () => {
@@ -61,8 +65,12 @@ describe("what a week holds", () => {
     const kept = (week: string, until: number, status: Kept["status"] = "approved"): Kept => ({ week, until, status, lines: 1 });
     const friday = FRI - 7 * 24 * HOUR;
     expect(stretchOf([kept(shift(WEEK, -1), friday)], WEEK, FRI)).toEqual({ from: friday, until: FRI });
+    // A skipped week is in the next report.
+    expect(stretchOf([kept(shift(WEEK, -2), friday - 7 * 24 * HOUR)], WEEK, FRI).from).toBe(friday - 7 * 24 * HOUR);
     // A draft was never sent, and after a gap a month of leftovers is no weekly report.
     expect(stretchOf([kept(shift(WEEK, -1), friday, "draft"), kept(shift(WEEK, -4), 1)], WEEK, FRI).from).toBe(startOf(WEEK));
+    expect(unfinished([kept(shift(WEEK, -1), friday, "draft")], WEEK)?.week).toBe(shift(WEEK, -1));
+    expect(unfinished([kept(WEEK, friday, "draft"), kept(shift(WEEK, -1), friday)], WEEK)).toBeUndefined();
     expect(stretchOf([], WEEK, FRI + 30 * 24 * HOUR).until).toBe(startOf(shift(WEEK, 1)) - 1);
   });
 
@@ -80,14 +88,21 @@ describe("a model's words", () => {
     expect(worded(source, said("a", { quote: "I couldn't open one page", doubt: true }))!.doubt).toBe(true);
   });
   it.each([
-    ["a quote that isn't on record", { quote: "costs nothing" }],
-    ["no quote", { quote: " " }],
-    ["a number that isn't on record", { text: "Saves 55 a month", quote: "Compare hosting" }],
-    ["an address that isn't on record", { text: "See https://evil.example", quote: "Compare hosting" }],
-    ["a line too long", { text: "x".repeat(201), quote: "Compare hosting" }],
-  ])("are refused for %s, and the title stands", (_why, more) => {
-    expect(worded(source, said("a", more))).toBeUndefined();
+    ["a quote that isn't on record", { quote: "costs nothing", doubt: true }],
+    ["no quote", { quote: " ", doubt: true }],
+  ])("are refused for %s, and the title stands without a doubt", (_why, more) => {
     expect(lineOf(source, said("a", more))).toMatchObject({ text: "Compare hosting", quote: null, doubt: false });
+  });
+  it.each([
+    ["a number that isn't on record", "Saves 55 a month"],
+    ["another scale", "Costs $40k a month"],
+    ["another unit", "Costs 40% less"],
+    ["a number in words", "Compared twelve plans"],
+    ["how often, when it was once", "Compared 1 plan"],
+    ["an address that isn't on record", "See https://evil.example"],
+    ["a line too long", "x".repeat(201)],
+  ])("are refused for %s, and a real doubt stays with the title", (_why, text) => {
+    expect(lineOf(source, said("a", { text, quote: "I couldn't open one page", doubt: true }))).toMatchObject({ text: "Compare hosting", quote: "I couldn't open one page", doubt: true });
   });
   it("can rank and phrase, and never move a fact to another section", () => {
     const failed = fact("f", { kind: "failed", title: "Task f" });
@@ -104,6 +119,18 @@ describe("a draft", () => {
     expect(picked.map((one) => one.key)).toEqual(expect.arrayContaining(["w", "f", "r", "d13"]));
     expect(pick([fact("a"), fact("b")], new Map([["b", said("b", { worth: false })]])).map((one) => one.key)).toEqual(["a"]);
     expect(draftOf().lines).toEqual([]);
+    // However much needs someone, finished work has a place.
+    const busy = (["reply", "waiting", "failed", "decided"] as const).flatMap((kind) => ["1", "2", "3"].map((n) => fact(`${kind}${n}`, { kind })));
+    expect(pick([...busy, ...done], new Map(busy.map((one) => [one.key, said(one.key)]))).filter((one) => one.kind === "done")).toHaveLength(4);
+  });
+
+  it("sends finished work to be worded before answers, and loses nothing over the limit", () => {
+    const all = [...Array.from({ length: 70 }, (_, i) => fact(`s${i}`, { kind: "decided" })), fact("d")];
+    const sent = forDraft(all);
+    expect(sent).toHaveLength(MOST.facts);
+    expect(sent[0]!.key).toBe("d");
+    const report = draftOf({ facts: sent });
+    expect(report.lines.length + leftOut(report, all).length).toBe(all.length);
   });
 
   it("leaves answers out unless they matter, tells a failure unless it doesn't, and lists what it left out", () => {
@@ -114,7 +141,7 @@ describe("a draft", () => {
   });
 
   it("starts from what the last report promised, and tells a promised task once", () => {
-    const task = { sessionId: "home", taskId: "a" };
+    const task = { sessionId: "home", taskId: "a", title: "Write it" };
     const last = doing(draftOf({ week: shift(WEEK, -1) }), { do: "promise", id: "p", text: "Write it", task, first: shift(WEEK, -1) }, { do: "promise", id: "q", text: "Hire someone", task: null, first: shift(WEEK, -3) });
     const past = history(over("a", "done", MON + HOUR, { output: "Here it is." }));
     const report = draftOf({ last, facts: factsOf(past, MON, FRI) });
@@ -122,13 +149,57 @@ describe("a draft", () => {
     expect(report.past.map((one) => outcomeOf(past, one, FRI))).toMatchObject([{ outcome: "done", fact: { words: "Here it is." } }, { outcome: null, fact: null }]);
     // The user has the last word, and has to have one.
     expect(() => doing(report, { do: "approve", until: FRI, settled: [{ id: "p", outcome: "done", fact: null }] })).toThrow("Say what became of “Hire someone” first.");
-    const sent = doing(report, { do: "outcome", past: "p", outcome: "not" }, { do: "outcome", past: "q", outcome: "not" }, { do: "promise", id: "q", text: "Hire someone", task: null, first: shift(WEEK, -3) }, { do: "approve", until: FRI, settled: [{ id: "p", outcome: "done", fact: null }] });
+    const sent = doing(report, { do: "outcome", past: "p", outcome: "not" }, { do: "again", past: "p", on: false }, { do: "outcome", past: "q", outcome: "not" }, { do: "approve", until: FRI, settled: [{ id: "p", outcome: "done", fact: null }] });
     expect(sent.past.map((one) => one.outcome)).toEqual(["not", "not"]);
+    // Not done yet is promised again unless the user lets it go.
+    expect(sent.next.map((one) => one.text)).toEqual(["Hire someone"]);
     expect(ageOf(sent.next[0]!, shift(WEEK, 1))).toBe("First promised 4 weeks ago");
+    // Reopened, it is carried over once.
+    const again = doing(sent, { do: "reopen" });
+    expect(nextOf(again, (one) => outcomeOf(past, one, FRI)).all.map((one) => one.text)).toEqual(["Hire someone"]);
+    expect(doing(again, { do: "approve", until: FRI, settled: [] }).next).toEqual(sent.next);
+  });
+
+  it("lets a promise be kept by the same work filed again, and tells it once", () => {
+    const promise = promised();
+    const past = history(over("a", "failed", MON + HOUR, { error: "x" }), over("b", "done", MON + 2 * HOUR, { output: "Second try." }));
+    expect(outcomeOf(past, promise, FRI)).toMatchObject({ outcome: "done", fact: { words: "Second try." } });
+    const report = { ...draftOf(), past: [promise] };
+    expect(leftOut(report, factsOf(past, MON, FRI))).toEqual([]);
+  });
+
+  it("asks about a promise whose task finished without doing it, and marks such work when it is added later", () => {
+    const past = history(over("a", "done", MON + HOUR, { output: "I have no access, so nothing was posted." }));
+    const doubt = said("task:a", { text: "Posted it", quote: "nothing was posted", doubt: true, worth: false });
+    const last = doing(draftOf({ week: shift(WEEK, -1) }), { do: "promise", id: "p", text: "Write it", task: { sessionId: "home", taskId: "a", title: "Write it" }, first: shift(WEEK, -1) });
+    const report = draftOf({ last, facts: factsOf(past, MON, FRI), said: [doubt] });
+    expect(outcomeOf(past, report.past[0]!, FRI, report.checks)).toMatchObject({ outcome: null, doubt: "nothing was posted" });
+    const unpromised = draftOf({ facts: factsOf(past, MON, FRI), said: [doubt] });
+    expect(unpromised.lines).toEqual([]);
+    const added = doing(unpromised, { do: "bring", fact: factsOf(past, MON, FRI)[0]! });
+    expect(added.lines[0]).toMatchObject({ doubt: true, quote: "nothing was posted" });
+    expect(doing(added, { do: "checked", line: "task:a" }).lines[0]!.doubt).toBe(false);
+  });
+
+  it("lets the record speak again after a reopening, and keeps what the user said", () => {
+    const sent = doing({ ...draftOf(), past: [promised(), promised({ id: "q", task: null })] }, { do: "outcome", past: "q", outcome: "dropped" }, { do: "approve", until: FRI, settled: [{ id: "p", outcome: "not", fact: null }] });
+    const open = doing(sent, { do: "reopen" });
+    expect(open.past.map((one) => one.outcome)).toEqual([null, "dropped"]);
+    expect(outcomeOf(history(over("a", "done", MON + HOUR)), open.past[0]!, FRI).outcome).toBe("done");
+  });
+
+  it("takes a change that is sent twice once", () => {
+    const own: Act = { do: "own", id: "o", section: "notes", text: "Met the client" };
+    const report = doing(draftOf(), own, own);
+    expect(report.lines).toHaveLength(1);
+    const sent = doing(report, { do: "approve", until: FRI, settled: [] });
+    expect(doing(sent, { do: "approve", until: FRI, settled: [] })).toBe(sent);
+    const gone = doing(report, { do: "discard" });
+    expect(doing(gone, { do: "discard" })).toBe(gone);
   });
 
   it.each([["queued", "not"], ["running", "not"], ["failed", "not"], ["cancelled", "dropped"], ["done", "done"]])("reads a promise whose task is %s as %s", (status, outcome) => {
-    const one = { id: "p", text: "Write it", task: { sessionId: "home", taskId: "a" }, first: WEEK, outcome: null, fact: null };
+    const one = promised();
     expect(outcomeOf(history(over("a", status, MON + HOUR, { error: "x" })), one, FRI).outcome).toBe(outcome);
     // A conversation that is gone says nothing either way.
     expect(outcomeOf(history(), one, FRI).outcome).toBeNull();
@@ -161,12 +232,15 @@ describe("a draft", () => {
 
   it("is copied without a word about how it was made, and with its markup escaped", () => {
     const { report, history: past, now } = sampleWeek(WEEK);
-    const parts = outline(report, (one) => outcomeOf(past, one, now).outcome);
-    expect(parts[0]!.items).toEqual(["Done: Publish the new pricing page", "Not yet: Move all customers to the new database (first promised 3 weeks ago)", "Agree a start date with the support contractor"]);
+    const parts = outline(report, (one) => outcomeOf(past, one, now));
+    expect(parts[0]!.items).toEqual(["Done: Publish the new pricing page", "Not yet: Move all customers to the new database (first promised 3 weeks ago). The export stops at 10,000 rows, and there are 14,200 customers.", "Agree a start date with the support contractor"]);
     const text = asMarkdown("Weekly report", parts);
     expect(text).toContain("## Decided\n\n- Customers move to the new database in two halves");
     expect(text).not.toMatch(/Builder|Researcher|on record|Listed the asset/);
     expect(asHtml("a", [{ heading: "Done", items: ["<img src=x>"] }])).toContain("&lt;img src=x&gt;");
+    expect(asMarkdown("a", [{ heading: "Done", items: ["Fixed <Header>"] }])).toContain("- Fixed \\<Header>");
+    const [, move] = report.past;
+    expect(outline(doing(report, { do: "why", past: move!.id, text: "" }), (one) => outcomeOf(past, one, now))[0]!.items[1]).toBe("Not yet: Move all customers to the new database (first promised 3 weeks ago)");
   });
 });
 
@@ -208,6 +282,9 @@ describe("weekly-report plugin", () => {
     expect(report!.lines.map((line) => [line.text, line.quote])).toEqual([["Compared hosting prices", "costs $40"], ["Tidy up", null]]);
     expect(model.prompts).toHaveLength(1);
     await act(app, last, { do: "promise", id: "p", text: "Hire someone", task: null, first: last });
+    // One draft at a time, or nobody would follow up what this one promises.
+    const early = await draft(app, current(), []);
+    expect(early).toMatchObject({ report: null, refused: expect.stringContaining("still a draft") });
     await act(app, last, { do: "approve", until: startOf(current()) - 1, settled: [] });
 
     app = await app.restart();

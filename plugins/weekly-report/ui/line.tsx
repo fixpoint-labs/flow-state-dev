@@ -5,39 +5,67 @@ import { type Fact, type Line, LONGEST, titled } from "./rules";
 import type { Links } from "./shared/page";
 import { happened, moment } from "./words";
 
-/** Text that looks like the page's own and is edited where it stands. Saved with Enter, or on leaving it. */
-export function Words({ value, label, onSave }: { value: string; label: string; onSave: ((text: string) => void) | undefined }) {
+/** How far `text` is over what a line holds, in words, or undefined. */
+export const tooLong = (text: string): string | undefined => (text.trim().length > LONGEST.line ? `${text.trim().length - LONGEST.line} characters too many. A line holds ${LONGEST.line}.` : undefined);
+
+/** Text that looks like the page's own and is edited where it stands. Saved with Enter, or on leaving it; Escape puts it back. `empty`: may be left without words, and says this then. */
+export function Words({ value, label, onSave, empty }: { value: string; label: string; onSave: ((text: string) => void) | undefined; empty?: string }) {
   // Held only once something was typed: a field that was just looked at must not save old words over newer ones.
   const [typed, setTyped] = useState<string>();
   const latest = useRef({ typed, value, onSave });
   latest.current = { typed, value, onSave };
+  const note = useId();
   const save = () => {
     const { typed: text, value: old, onSave: keep } = latest.current;
-    if (text === undefined) return;
+    if (text === undefined || tooLong(text) !== undefined) return;
     latest.current.typed = undefined;
-    if (text.trim() !== "" && text.trim() !== old) keep?.(text.trim());
+    if ((text.trim() !== "" || empty !== undefined) && text.trim() !== old) keep?.(text.trim());
     setTyped(undefined);
   };
   // Closing the sheet takes the field away without leaving it first.
   useEffect(() => () => save(), []);
+  const editing = typed !== undefined;
+  // On the window, since a sheet closes on Escape before the field hears it.
+  useEffect(() => {
+    if (!editing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.stopPropagation();
+      event.preventDefault();
+      latest.current.typed = undefined;
+      setTyped(undefined);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [editing]);
   if (onSave === undefined) return <p className="wk-words">{value}</p>;
   const text = typed ?? value;
+  const over = tooLong(text);
   return (
-    <span className="wk-words" data-grow={`${text} `}>
-      <textarea
-        aria-label={label}
-        rows={1}
-        maxLength={LONGEST.line}
-        value={text}
-        onChange={(event) => setTyped(event.target.value.replace(/\n/g, " "))}
-        onBlur={save}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          event.currentTarget.blur();
-        }}
-      />
-    </span>
+    <div className="wk-field-of">
+      <span className="wk-words" data-grow={`${text || empty || ""} `}>
+        <textarea
+          aria-label={label}
+          aria-invalid={over !== undefined || undefined}
+          aria-describedby={over === undefined ? undefined : note}
+          rows={1}
+          placeholder={empty}
+          value={text}
+          onChange={(event) => setTyped(event.target.value.replace(/\n/g, " "))}
+          onBlur={save}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            save();
+          }}
+        />
+      </span>
+      {over === undefined ? null : (
+        <p id={note} role="alert" className="wk-age">
+          {over} It isn’t saved yet.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -117,11 +145,11 @@ export function Remove({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-export function ReportLine({ line, changed, nameOf, openTask, onSave, onRemove }: { line: Line; changed: string | undefined; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"]; onSave: ((text: string) => void) | undefined; onRemove: () => void }) {
+export function ReportLine({ line, changed, nameOf, openTask, onSave, onRemove, onChecked }: { onChecked?: () => void; line: Line; changed: string | undefined; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"]; onSave: ((text: string) => void) | undefined; onRemove: () => void }) {
   const { fact, quote } = line;
   const said = quote ?? (fact?.kind === "decided" || fact?.kind === "waiting" ? "" : (fact?.words ?? ""));
   return (
-    <li className="wk-line">
+    <li className="wk-line" data-line={line.id}>
       <div className="wk-line-top">
         <Words value={line.text} label={`Line: ${line.text}`} onSave={onSave} />
         {onSave === undefined ? null : <Remove label={`Remove: ${line.text}`} onClick={onRemove} />}
@@ -144,6 +172,11 @@ export function ReportLine({ line, changed, nameOf, openTask, onSave, onRemove }
             {onSave === undefined || line.text === titled(fact) ? undefined : <Button onClick={() => onSave(titled(fact))}>Use the recorded words</Button>}
           </Evidence>
         </Source>
+      )}
+      {!line.doubt || line.edited || onSave === undefined ? null : (
+        <Button className="wk-carry" aria-label={`Looks right: ${line.text}`} onClick={onChecked}>
+          Looks right
+        </Button>
       )}
       {changed === undefined ? null : <p className="wk-changed">{changed}</p>}
     </li>

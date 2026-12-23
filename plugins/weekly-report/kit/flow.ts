@@ -1,8 +1,8 @@
 /** The plugin's flow. `shelf` and `report` are what the screens read; `draft` words a week; `act` and `hold` are what the user does. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
-import { type Act, apply, before, begin, MOST, Refused, SECTIONS, WEEKS_BACK, weeksBetween } from "../ui/rules";
-import { changeReport, changeShelf, factSchema, keptOf, lineSchema, outcomeSchema, readReport, readShelf, reportSchema, resources, shelfSchema, trimHeld, weekSchema } from "./store";
+import { type Act, apply, before, begin, MOST, Refused, SECTIONS, unfinished, WEEKS_BACK, weeksBetween } from "../ui/rules";
+import { changeReport, changeShelf, factSchema, keptOf, lineSchema, outcomeSchema, readReport, readShelf, reportSchema, resources, shelfSchema, tiedSchema, trimHeld, weekSchema } from "./store";
 import { inWords, saidSchema, TASK, writingModel } from "./writer";
 
 const id = z.string().min(1).max(300);
@@ -34,6 +34,7 @@ const start = handler({
     if (weeksBetween(week, new Date(now).toISOString().slice(0, 10)) > WEEKS_BACK + 1 || from > until || until > now + 60_000) return { report: null, refused: "That week is too long ago to draft." };
     const shelf = readShelf(ctx as never);
     if (shelf.reports.some((one) => one.status === "approved" && one.week > week)) return { report: await readReport(ctx as never, week), refused: "A later week is already approved." } as never;
+    if (unfinished(keptOf(shelf), week) !== undefined) return { report: await readReport(ctx as never, week), refused: "Another week’s report is still a draft. Approve or discard that one first." } as never;
     const last = before(keptOf(shelf), week);
     const previous = last === undefined ? null : await readReport(ctx as never, last.week);
     const words = said === null ? null : said.lines.flatMap((one) => (facts[Number(one.id) - 1] === undefined ? [] : [{ ...one, key: facts[Number(one.id) - 1]!.key }]));
@@ -57,7 +58,6 @@ const draft = sequencer({ name: "draft", inputSchema: weekInput })
   .step(start);
 
 const text = z.string().max(2000);
-const task = z.object({ sessionId: id, taskId: id }).nullable();
 const actSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("write"), line: id, text }),
   z.object({ do: z.literal("own"), id, section: z.enum(SECTIONS), text }),
@@ -65,13 +65,16 @@ const actSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("remove"), line: id }),
   z.object({ do: z.literal("restore"), line: lineSchema, at: z.number().int().min(0) }),
   z.object({ do: z.literal("outcome"), past: id, outcome: outcomeSchema }),
-  z.object({ do: z.literal("promise"), id, text, task, first: weekSchema }),
+  z.object({ do: z.literal("why"), past: id, text }),
+  z.object({ do: z.literal("again"), past: id, on: z.boolean() }),
+  z.object({ do: z.literal("checked"), line: id }),
+  z.object({ do: z.literal("promise"), id, text, task: tiedSchema, first: weekSchema }),
   z.object({ do: z.literal("reword"), promise: id, text }),
   z.object({ do: z.literal("unpromise"), promise: id }),
   z.object({ do: z.literal("approve"), until: z.number(), settled: z.array(z.object({ id, outcome: outcomeSchema, fact: factSchema.nullable() })).max(MOST.promises) }),
   z.object({ do: z.literal("reopen") }),
   z.object({ do: z.literal("discard") }),
-]);
+]) satisfies z.ZodType<Act>;
 const act = handler({
   name: "act",
   inputSchema: z.object({ week: weekSchema, act: actSchema }),
@@ -85,7 +88,7 @@ const act = handler({
       refused = undefined;
       if (now === null) return null;
       try {
-        return apply(now, act as Act, Date.now());
+        return apply(now, act, Date.now());
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
         refused = error.message;

@@ -1,10 +1,10 @@
 /** The report: one week at a time, a sample when there is nothing yet. */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { type Links, useStartAtTop } from "./shared/page";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import { type OnRecord, type Shelf, useHold, usePageReport, useRecord, useShelf, useStoredReport } from "./api";
 import { Document } from "./document";
-import { before, type Fact, factsOf, inOrder, type Kept, shift, stretchOf, WEEKS_BACK, weekOf, weeksBetween } from "./rules";
+import { before, type Fact, factsOf, forDraft, type Kept, shift, stretchOf, WEEKS_BACK, weekOf, unfinished } from "./rules";
 import { sampleName, sampleWeek } from "./sample";
 import { counted, many, weekDates, weekName } from "./words";
 import "./weekly-report.css";
@@ -68,7 +68,7 @@ export function Reports({ week: asked, onWeek, openTask, inSheet = false }: Link
           ) : (
             <>
               <Weeks weeks={weeks} week={chosen} current={current} onChoose={onWeek} />
-              <Week key={chosen} week={chosen} shelf={shelf.value} record={record} now={now} openTask={openTask} inSheet={inSheet} fresh={reports!.length === 0} onSample={() => setSample(true)} />
+              <Week key={chosen} week={chosen} shelf={shelf.value} record={record} now={now} openTask={openTask} inSheet={inSheet} onWeek={onWeek} fresh={reports!.length === 0} onSample={() => setSample(true)} />
             </>
           )}
         </>
@@ -107,9 +107,10 @@ function Weeks({ weeks, week, current, onChoose }: { weeks: readonly string[]; w
   );
 }
 
-function Week({ week, shelf, record, now, openTask, inSheet, fresh, onSample }: { inSheet: boolean;  week: string; shelf: Shelf; record: OnRecord; now: number; fresh: boolean; onSample: () => void } & Links) {
+function Week({ week, shelf, record, now, openTask, inSheet, onWeek, fresh, onSample }: { inSheet: boolean; onWeek: (week: string) => void;  week: string; shelf: Shelf; record: OnRecord; now: number; fresh: boolean; onSample: () => void } & Links) {
   const held = useStoredReport(week);
   const hold = useHold();
+  const made = useRef(false);
   const { report } = held;
   const { history } = record;
   const kept = useMemo(() => shelf.reports.filter((one) => one.status !== "none"), [shelf.reports]);
@@ -118,7 +119,7 @@ function Week({ week, shelf, record, now, openTask, inSheet, fresh, onSample }: 
   const { until } = stretch;
   const facts = useMemo((): readonly Fact[] => {
     if (history === undefined) return [];
-    return inOrder([...shelf.held.filter((one) => one.week === null || one.week === week).map((one) => one.fact), ...factsOf(history, from, until)]);
+    return [...shelf.held.filter((one) => one.week === null || one.week === week).map((one) => one.fact), ...factsOf(history, from, until)];
   }, [history, shelf.held, week, from, until]);
   const unread = record.unread === 0 ? null : <Problem onRetry={record.refresh}>{many(record.unread, "conversation")} couldn’t be read, so something may be missing here.</Problem>;
 
@@ -127,7 +128,7 @@ function Week({ week, shelf, record, now, openTask, inSheet, fresh, onSample }: 
     return (
       <>
         {report.status === "draft" ? unread : null}
-        <Document inSheet={inSheet} report={report} held={held} facts={facts} until={until} history={history} nameOf={record.nameOf} openTask={openTask} onForget={(fact) => void hold(week, fact, false).catch(() => undefined)} />
+        <Document inSheet={inSheet} name={week} now={now} arrived={made.current} followed={kept.some((one) => one.week > week)} report={report} held={held} facts={facts} until={until} history={history} nameOf={record.nameOf} openTask={openTask} onForget={(fact) => void hold(week, fact, false).catch(() => undefined)} />
       </>
     );
   }
@@ -155,10 +156,26 @@ function Week({ week, shelf, record, now, openTask, inSheet, fresh, onSample }: 
   }
   if (kept.some((one) => one.status === "approved" && one.week > week)) return <p className="wk-meta">There is no report for this week, and a later one is already approved.</p>;
   const last = before(kept, week);
-  const start = () => void held.draft({ from, until, facts });
+  const other = unfinished(kept, week);
+  if (other !== undefined) {
+    return (
+      <div className="wk-start">
+        <p>The report for {weekDates(other.week)} is still a draft. Approve or discard it first, so its promises are followed up.</p>
+        <div className="wk-buttons">
+          <Button look="primary" onClick={() => onWeek(other.week)}>
+            Open that draft
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const start = () => {
+    made.current = true;
+    void held.draft({ from, until, facts: forDraft(facts) });
+  };
   const found = counted(facts);
   const action = (
-    <Button look="primary" onClick={start}>
+    <Button look={found === "" && fresh ? "quiet" : "primary"} onClick={start}>
       {found === "" && last === undefined ? "Start a blank report" : "Draft the report"}
     </Button>
   );
@@ -169,16 +186,18 @@ function Week({ week, shelf, record, now, openTask, inSheet, fresh, onSample }: 
         {problem}
         <Welcome
           title="The weekly report that remembers what you promised"
+          body={<p className="wk-found">{found === "" ? (unread === null ? "Nothing is on record for this week yet." : "Nothing was found for this week.") : `Ready to draft: ${found}.`}</p>}
           actions={
             <>
-              {action}
-              <Button look="quiet" onClick={onSample}>
+              {found === "" ? null : action}
+              <Button look={found === "" ? "primary" : "quiet"} onClick={onSample}>
                 Show me a sample
               </Button>
+              {found === "" ? action : null}
             </>
           }
         >
-          {found === "" ? (unread === null ? "It is drafted from what your team really did, and the next one says what became of what you promised. Nothing is on record for this week yet." : "Nothing was found for this week.") : `It is drafted from what your team really did, and the next one says what became of what you promised. This week: ${found}.`}
+          Your team’s finished work, problems and open questions, drafted into a report you can edit and send. The next one starts with what became of your promises.
         </Welcome>
       </>
     );
@@ -202,7 +221,7 @@ function Sample({ week, onClose, inSheet }: { inSheet: boolean; week: string; on
   return (
     <>
       <SampleNote onRemove={onClose}>A made-up Friday, with last week’s promises followed up. Try it: nothing is saved.</SampleNote>
-      {report.status === "none" ? <p className="wk-meta">You discarded the sample’s draft.</p> : <Document inSheet={inSheet} report={report} held={held} facts={facts} until={sample.now} history={sample.history} nameOf={sampleName} openTask={undefined} />}
+      {report.status === "none" ? <p className="wk-meta">You discarded the sample’s draft.</p> : <Document inSheet={inSheet} name="sample" now={sample.now} report={report} held={held} facts={facts} until={sample.now} history={sample.history} nameOf={sampleName} openTask={undefined} />}
     </>
   );
 }

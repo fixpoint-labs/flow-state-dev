@@ -25,10 +25,11 @@ export default function KeepButton({ workerId, replyId, text, ReplyButton, ...li
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
   if (value === undefined || text.trim() === "") return null;
   const key = `reply:${replyId}`;
-  if (value.held.some((one) => one.fact.key === key)) {
+  const kept = value.held.find((one) => one.fact.key === key);
+  if (kept !== undefined) {
     const open = mainScreenOpener(links, "weekly-report");
     return (
-      <ReplyButton disabled={open === undefined} onClick={() => open?.()}>
+      <ReplyButton disabled={open === undefined} onClick={() => open?.(kept.week ?? undefined)}>
         In weekly report
       </ReplyButton>
     );

@@ -51,10 +51,11 @@ export function sampleWeek(week: string): Sample {
     lines: [],
     past: [],
     next: [
-      { id: "p-pricing", text: "Publish the new pricing page", task: { sessionId: "sample", taskId: "pricing" }, first: shift(week, -1) },
-      { id: "p-move", text: "Move all customers to the new database", task: { sessionId: "sample", taskId: "move" }, first: shift(week, -3) },
+      { id: "p-pricing", text: "Publish the new pricing page", task: { sessionId: "sample", taskId: "pricing", title: "Publish the new pricing page" }, first: shift(week, -1) },
+      { id: "p-move", text: "Move all customers to the new database", task: { sessionId: "sample", taskId: "move", title: "Move the customer list to the new database" }, first: shift(week, -3) },
       { id: "p-hire", text: "Agree a start date with the support contractor", task: null, first: shift(week, -1) },
     ],
+    checks: [],
     wording: "model",
     version: 1,
   };

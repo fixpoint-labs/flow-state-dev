@@ -1,5 +1,5 @@
 /** What the screens read and change: the reports the user keeps, and what the conversations recorded. */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 import { type History, historyOf, recordOfRow, type Records, recordsOf } from "./history";
@@ -22,21 +22,69 @@ export function useHold() {
 export interface Held {
   readonly report: Report | null | undefined;
   readonly act: (act: Act) => void;
+  /** Why something wasn't done. */
   readonly problem: string | undefined;
+  /** Set while changes wait because the last try to save failed: how many, and why. */
+  readonly unsaved?: { readonly count: number; readonly why: string; readonly retry: () => void };
   readonly busy: boolean;
 }
 
-const newer = (a: Report | null | undefined, b: Report | null | undefined) => (a == null ? b : b == null ? a : b.version > a.version ? b : a);
+/** The later of a read and an answer. Undefined as long as nothing was read: that isn't the same as no report. */
+const newer = (read: Report | null | undefined, answer: Report | null | undefined) => (answer == null || (read != null && read.version >= answer.version) ? read : answer);
 
-/** The user's stored report of `week`. Changes show at once and are saved one after the other. */
+interface Outbox {
+  /** Made here and not saved yet, in order. They show at once. */
+  readonly waiting: readonly Act[];
+  readonly stuck?: string;
+  readonly problem?: string;
+  readonly answered: Report | null;
+}
+/** Changes on their way, by user and week. It outlives the screen, so leaving a week loses none of them. */
+class Sender {
+  state: Outbox = { waiting: [], answered: null };
+  private readonly listeners = new Set<() => void>();
+  private sending = false;
+  readonly subscribe = (changed: () => void) => {
+    this.listeners.add(changed);
+    return () => void this.listeners.delete(changed);
+  };
+  set(more: Partial<Outbox>) {
+    this.state = { ...this.state, ...more };
+    for (const changed of this.listeners) changed();
+  }
+  /** One after the other. The first that fails stops the rest, so nothing is approved without the change before it. */
+  async send(save: (act: Act) => Promise<{ report: Report | null; refused?: string }>) {
+    if (this.sending) return;
+    this.sending = true;
+    this.set({ stuck: undefined });
+    while (this.state.waiting.length > 0) {
+      const act = this.state.waiting[0]!;
+      try {
+        const { report, refused } = await save(act);
+        const rest = this.state.waiting.slice(1);
+        const words = "text" in act ? `“${act.text}” wasn’t saved. ` : "";
+        this.set({ answered: newer(this.state.answered, report) ?? null, ...(refused === undefined ? { waiting: rest } : { waiting: rest.filter((one) => one.do !== "approve"), problem: words + refused }) });
+      } catch (error) {
+        this.set({ stuck: errorText(error) });
+        break;
+      }
+    }
+    this.sending = false;
+  }
+}
+const senders = new Map<string, Sender>();
+function senderOf(key: string): Sender {
+  if (!senders.has(key)) senders.set(key, new Sender());
+  return senders.get(key)!;
+}
+
+/** The user's stored report of `week`. */
 export function useStoredReport(week: string): Held & { readonly draft: (of: { from: number; until: number; facts: readonly Fact[] }) => Promise<void>; readonly drafting: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
   const { value, failed, refresh } = useLive<Report | null>(FLOW, "report", { week });
   const run = useRun(FLOW);
-  const [answered, setAnswered] = useState<Report | null>(null);
-  const [waiting, setWaiting] = useState<readonly Act[]>([]);
-  const [problem, setProblem] = useState<string>();
+  const sender = senderOf(`${usePageClient().userId} ${week}`);
+  const { waiting, stuck, problem, answered } = useSyncExternalStore(sender.subscribe, () => sender.state);
   const [drafting, setDrafting] = useState(false);
-  const line = useRef<Promise<void>>(Promise.resolve());
   // The newer of the last read and the last answer: a read that began before a change can land after it.
   const base = newer(value, answered);
   const report = useMemo(
@@ -50,41 +98,31 @@ export function useStoredReport(week: string): Held & { readonly draft: (of: { f
       }, base),
     [base, waiting],
   );
-  const send = useCallback(
-    async (action: string, input: Record<string, unknown>) => {
-      try {
-        const done = await run<{ report: Report | null; refused?: string }>(action, input);
-        setAnswered((now) => newer(now, done.report) ?? null);
-        if (done.refused !== undefined) setProblem(done.refused);
-      } catch (error) {
-        // It may have been stored and only the answer lost, so the next read decides.
-        setProblem(`That change wasn't confirmed. What you see is what is saved. ${errorText(error)}`);
-      }
-      refresh();
-    },
-    [run, refresh],
-  );
+  const send = useCallback(() => void sender.send((act) => run("act", { week, act })).then(refresh), [sender, run, week, refresh]);
   const act = useCallback(
     (one: Act) => {
-      setProblem(undefined);
-      setWaiting((now) => [...now, one]);
-      line.current = line.current.then(async () => {
-        await send("act", { week, act: one });
-        setWaiting((now) => now.filter((other) => other !== one));
-      });
+      sender.set({ problem: undefined, waiting: [...sender.state.waiting, one] });
+      send();
     },
-    [send, week],
+    [sender, send],
   );
   const draft = useCallback(
     async (of: { from: number; until: number; facts: readonly Fact[] }) => {
-      setProblem(undefined);
+      sender.set({ problem: undefined });
       setDrafting(true);
-      await send("draft", { week, ...of });
+      try {
+        const { report: made, refused } = await run<{ report: Report | null; refused?: string }>("draft", { week, ...of });
+        sender.set({ answered: newer(sender.state.answered, made) ?? null, problem: refused });
+      } catch (error) {
+        sender.set({ problem: `The draft wasn’t made. ${errorText(error)}` });
+      }
+      refresh();
       setDrafting(false);
     },
-    [send, week],
+    [sender, run, week, refresh],
   );
-  return { report: report?.status === "none" ? null : report, act, draft, drafting, problem, busy: waiting.length > 0, failed, refresh };
+  const unsaved = stuck === undefined ? undefined : { count: waiting.length, why: stuck, retry: send };
+  return { report: report?.status === "none" ? null : report, act, draft, drafting, problem, unsaved, busy: waiting.length > 0, failed, refresh };
 }
 
 /** A report that lives in this page only, for the sample. */

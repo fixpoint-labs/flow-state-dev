@@ -19,7 +19,8 @@ export const factSchema = z.object({
   task: taskSchema,
 });
 export const lineSchema = z.object({ id, section: z.enum(SECTIONS), text: z.string().max(LONGEST.line), fact: factSchema.nullable(), quote: z.string().max(LONGEST.words + 50).nullable(), doubt: z.boolean(), edited: z.boolean() });
-const promiseSchema = z.object({ id, text: z.string(), task: taskSchema, first: weekSchema });
+export const tiedSchema = z.object({ sessionId: id, taskId: id, title: z.string().max(400) }).nullable();
+const promiseSchema = z.object({ id, text: z.string(), task: tiedSchema, first: weekSchema });
 export const outcomeSchema = z.enum(["done", "not", "dropped"]);
 export const reportSchema = z.object({
   week: weekSchema,
@@ -27,8 +28,9 @@ export const reportSchema = z.object({
   from: z.number(),
   until: z.number(),
   lines: z.array(lineSchema),
-  past: z.array(promiseSchema.extend({ outcome: outcomeSchema.nullable(), fact: factSchema.nullable() })),
+  past: z.array(promiseSchema.extend({ outcome: outcomeSchema.nullable(), recorded: z.boolean(), why: z.string().nullable(), again: z.boolean().nullable(), fact: factSchema.nullable() })),
   next: z.array(promiseSchema),
+  checks: z.array(z.object({ key: id, quote: z.string() })),
   wording: z.enum(["model", "titles"]),
   version: z.number(),
 });
