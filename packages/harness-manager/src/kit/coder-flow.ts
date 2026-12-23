@@ -351,15 +351,16 @@ async function frozenRunSettingsFor(
     // A chain's record is told by the chain it names, below.
     const record = await readRunRecord(ctx, runTopic(epic, taskIssueSegment(root), spec.name));
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
+    const settings = frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
+    // On a record another task of the chain wrote last, a model of the task's own says it was claimed before.
+    return settings === undefined ? undefined : { settings, own: !chained || Object.hasOwn(record?.frozenModels ?? {}, task.id) };
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
-    if (own !== undefined) return { settings: own, own: true };
+    if (own !== undefined) return own;
   }
   if (ownMode === undefined || !Object.hasOwn(resolved.modes, ownMode)) return undefined;
-  const chained = await read(resolved.modes[ownMode]!, true);
-  return chained === undefined ? undefined : { settings: chained, own: false };
+  return read(resolved.modes[ownMode]!, true);
 }
 
 /**

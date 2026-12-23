@@ -241,6 +241,23 @@ describe("a follow-up of a finished coding task, on the harness kit's coder", ()
     expect(await runRecord()).toMatchObject({ frozenHarness: "stub", frozenModel: bigger });
   }, 60_000);
 
+  // A retry is the same attempt at the same work: a bigger model asked for later is the follow-up's, never the root's.
+  it("runs a retried root on the model its own claim froze, though a follow-up has since moved the chain to another", async () => {
+    const { stub, fileAndSettle, release } = await boot();
+    const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });
+    const harder = await fileAndSettle({ goal: "Now make it streaming", followUpOf: root.id, input: { model: "m-2" } });
+    expect(harder.status, JSON.stringify(harder)).toBe("done");
+    const ran = stub.runs.length;
+    const again = await release(root.id);
+    expect(again.status, JSON.stringify(again)).toBe("done");
+    expect(stub.runs.slice(0, 2).map((run) => run.model)).toEqual(["m-1", "m-2"]);
+    expect(stub.runs.slice(ran).find((run) => run.prompt.includes("Add the export"))?.model).toBe("m-1");
+    // The follow-up's own retry keeps its own.
+    const before = stub.runs.length;
+    await release(harder.id);
+    expect(stub.runs.slice(before).find((run) => run.prompt.includes("Now make it streaming"))?.model).toBe("m-2");
+  }, 60_000);
+
   it("keeps a follow-up that froze its own mode on it, and its session, though it now reads as the mode its root froze", async () => {
     const { stub, fileAndSettle, rewriteTask, settled } = await boot(twoModes);
     const root = await fileAndSettle({ goal: "Add the export", assignee: "core.coder" });

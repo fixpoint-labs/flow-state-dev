@@ -298,6 +298,11 @@ export const runRecordStateSchema = z.object({
    */
   frozenModelRefusal: z.string().nullable().default(null),
   /**
+   * The model each task of the chain froze, by task id: a follow-up may name its own, and a
+   * retry of an earlier task still runs on that task's. {@link frozenModel} is the last run's.
+   */
+  frozenModels: z.record(z.object({ model: harnessModelSchema.nullable(), refused: z.string().nullable() })).default({}),
+  /**
    * The root of the follow-up chain the task that last opened the record is
    * of: its `Task.followUpOf`, or its own id for a root. A follow-up takes a
    * record another task of its chain wrote by this, never by which tasks are
@@ -570,6 +575,8 @@ export async function openRunRecord(
     landedPullRequests?: string[];
     /** The run settings this attempt runs with, which the task's later attempts and its chain's next task read. */
     frozen?: FrozenRunSettings;
+    /** The models the chain's tasks froze so far, kept beside this one's. */
+    frozenModels?: RunRecordState["frozenModels"];
     /** The root of the chain the attempt's task is of ({@link chainRootOf}). */
     chainRoot: string;
   },
@@ -588,6 +595,7 @@ export async function openRunRecord(
             frozenReview: opened.frozen.review,
             frozenMode: opened.frozen.mode,
             frozenModelRefusal: opened.frozen.modelRefused ?? null,
+            frozenModels: { ...opened.frozenModels, [identity.taskId]: { model: opened.frozen.model, refused: opened.frozen.modelRefused ?? null } },
           }),
       chainRoot: opened.chainRoot,
       workspacePath: opened.workspacePath,
@@ -632,7 +640,8 @@ export type FrozenRunSettings = z.infer<typeof frozenRunSettingsSchema>;
  * same root ({@link chainRootOf}): a follow-up continues its chain's run, so the
  * settings that run froze are the follow-up's. The chain is the one each task
  * was filed with, so a chain task deleted never changes which records a
- * follow-up takes. A record carrying no chain is taken by no other task.
+ * follow-up takes. A record carrying no chain is taken by no other task. A task that froze a
+ * model on that record before another task ran keeps it (`frozenModels`).
  */
 export function frozenRunSettingsOf(
   record: Partial<RunRecordState> | undefined,
@@ -650,13 +659,14 @@ export function frozenRunSettingsOf(
       return undefined;
     }
   }
+  const kept = task === undefined ? undefined : record.frozenModels?.[task.taskId];
   return {
     harness: record.frozenHarness,
-    model: record.frozenModel ?? null,
+    model: kept === undefined ? (record.frozenModel ?? null) : kept.model,
     plan: record.frozenPlan ?? null,
     review: record.frozenReview === true,
     mode: record.frozenMode,
-    modelRefused: record.frozenModelRefusal ?? null,
+    modelRefused: kept === undefined ? (record.frozenModelRefusal ?? null) : kept.refused,
   };
 }
 
