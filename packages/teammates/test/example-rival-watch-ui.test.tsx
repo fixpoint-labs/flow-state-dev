@@ -63,10 +63,15 @@ describe("rival-watch screens", () => {
 
     const field = first.getByLabelText<HTMLTextAreaElement>("What to do about it");
     expect(field.value).toBe("Write a short email to trial users saying our free plan stays.");
+    // It came from the rival's page, and goes out as the user's words: the screen says both.
+    expect(first.getByText("Suggested from Tallyfern's page. It goes out as your own words, so read it first.")).toBeTruthy();
     // An emptied field stays empty.
     fireEvent.change(field, { target: { value: "" } });
     expect(field.value).toBe("");
     fireEvent.change(field, { target: { value: "Write two lines for our bakers." } });
+    expect(first.queryByText(/^Suggested from/)).toBeNull();
+    // Nobody who can file tasks or change code is offered a request that began on a rival's page.
+    expect(first.queryByRole("combobox")).toBeNull();
     // What will be sent can be read first.
     expect(first.getByText(/^Write two lines for our bakers\.\s+What this is about: our competitor Tallyfern changed its page/)).toBeTruthy();
     press(first, "Hand it to Writer");
@@ -93,7 +98,7 @@ describe("rival-watch screens", () => {
     expect(first.getByRole("button", { name: "Show me a sample" })).toBeTruthy();
   }, 60_000);
 
-  it("shows a change in the page's own words when no model could read it, and still hands it over", async () => {
+  it("shows a change in the page's own words when no model could read it, and hands over only what the user wrote", async () => {
     const model = scriptedModel([say("A short note.")]);
     const { first } = await open(model);
     await watchTallyfern(first);
@@ -101,11 +106,15 @@ describe("rival-watch screens", () => {
     press(first, "Check now");
     await waitFor(() => expect(headline(first)).toContain("Tallyfern changed “$19 per user"), SLOW);
     expect(await first.findByRole("button", { name: "Try again" }, SLOW)).toBeTruthy();
-    expect(first.getByLabelText<HTMLTextAreaElement>("What to do about it").value).toContain("Draft a short note to our team");
+    const field = first.getByLabelText<HTMLTextAreaElement>("What to do about it");
+    expect(field.value).toBe("");
+    expect(first.getByRole<HTMLButtonElement>("button", { name: "Hand it to Writer" }).disabled).toBe(true);
+    fireEvent.change(field, { target: { value: "Tell our team that Pro went up." } });
     press(first, "Hand it to Writer");
     expect(await first.findByText("A short note.", {}, SLOW)).toBeTruthy();
     const [sent] = model.calls as ModelCall[];
-    expect(sent!.prompt).toContain("Now: $24 per user, billed monthly");
+    expect(sent!.prompt).toContain("Tell our team that Pro went up.");
+    expect(sent!.prompt).not.toContain("$24");
   }, 60_000);
 
   it("sees a handover through when saving it failed, without sending it twice", async () => {

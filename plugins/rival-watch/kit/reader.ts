@@ -20,7 +20,7 @@ Say what happened, whether it matters, and what to do about it.
 - matters: true when it could change what a buyer pays, gets or believes, or shows where they are heading. false for rewording, layout, testimonials, event notices and the like.
 - why: what it means for the reader's own customers or sales, in one plain sentence, at most ${LONGEST.why} characters. When it doesn't matter, say why it doesn't.
 - kind: price (an amount changed), plan (a plan, limit, trial or term came, went or changed), product (a feature), message (how they describe themselves), other.
-- response: one concrete thing to do this week that a colleague could draft right away, as an instruction to them, at most ${LONGEST.response} characters. Name what to write and for whom, and say "our" for what the reader sells. Empty when it doesn't matter.
+- response: one concrete thing to do this week that a colleague could draft right away, as an instruction to them, at most ${LONGEST.response} characters. Name what to write and for whom, and what the competitor did, with its numbers: the colleague is told nothing else. Say "our" for what the reader sells. Empty when it doesn't matter.
 
 Rules:
 - Use only what is in the change. Never guess a reason, a number or a date they didn't give.
@@ -47,10 +47,10 @@ export function changeInWords(watch: Watch, change: Change): string {
   ].join("\n\n");
 }
 
-/** A model's answer cut to the space it is shown in. */
+/** A model's answer cut to the space it is shown in. The response has no invisible characters: the user has to see all they send. */
 export const fitted = <T extends { headline: string; why: string; response: string }>(said: T): T => ({
   ...said,
   headline: fit(said.headline, LONGEST.headline).replace(/\.$/, ""),
   why: fit(said.why, LONGEST.why),
-  response: fit(said.response, LONGEST.response),
+  response: fit(said.response, LONGEST.response).replace(/\p{C}/gu, ""),
 });

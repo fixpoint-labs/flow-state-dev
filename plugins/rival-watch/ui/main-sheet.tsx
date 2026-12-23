@@ -1,7 +1,7 @@
 /** The plugin's screen (`teammates.sheets`): the newest news, the long view, and the pages being watched. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Change, isChecking, isNews, type Watch } from "./rules";
-import { focusOn, type Held, useKept, useSampleWatch, useStoredWatch, useTeammates } from "./api";
+import { focusOn, type Held, useKept, useSampleWatch, useStoredWatch, useWriter } from "./api";
 import { History, Ignored } from "./history";
 import { News } from "./news";
 import { AddPage, Pages, useTyped } from "./pages";
@@ -15,7 +15,7 @@ import "./rival-watch.css";
 /** The news on show and what came before it, over a stored watch or the sample. `quiet` stands in while there is none. */
 function Told({ held, sample, quiet, openTeammate }: { held: Held; sample: boolean; quiet?: ReactNode } & Links) {
   const { watch, act } = held;
-  const team = useTeammates();
+  const writer = useWriter();
   const [chosen, setChosen] = useState<string>();
   const top = useRef<HTMLDivElement>(null);
   const newest = watch.changes.find((one) => isNews(one) && !one.seen) ?? watch.changes.find(isNews);
@@ -47,7 +47,7 @@ function Told({ held, sample, quiet, openTeammate }: { held: Held; sample: boole
           {fresh.length === 1 ? "See 1 more new" : `See the next of ${fresh.length} new`}
         </Button>
       ) : null}
-      {open === undefined ? quiet : <News change={open} held={held} team={team.length === 0 && sample ? [{ id: "sample", name: "Writer" }] : team} sample={sample} openTeammate={openTeammate} />}
+      {open === undefined ? quiet : <News change={open} held={held} writer={writer ?? (sample ? { id: "sample", name: "Writer" } : undefined)} sample={sample} openTeammate={openTeammate} />}
       <History watch={watch} open={open?.id} onOpen={show} />
       <Ignored watch={watch} onOpen={show} />
     </div>

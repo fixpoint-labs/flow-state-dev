@@ -16,12 +16,15 @@ export interface Teammate {
   readonly id: string;
   readonly name: string;
 }
-/** Everyone a request can go to, Writer first: drafting is what it is there for. */
-export function useTeammates(): readonly Teammate[] {
+/**
+ * The one teammate a request can go to. A suggestion comes from a rival's page, so it never goes to somebody
+ * who can file tasks or change code. Undefined while the team isn't read, or without a Writer on it.
+ */
+export function useWriter(): Teammate | undefined {
   const team = useTeam();
   return useMemo(() => {
-    const listed = (team ?? []).map((one) => ({ id: one.id, name: one.name ?? one.id }));
-    return listed.sort((a, b) => Number(b.id === "teammates.writer") - Number(a.id === "teammates.writer"));
+    const writer = team?.find((one) => one.id === "teammates.writer");
+    return writer && { id: writer.id, name: writer.name ?? "Writer" };
   }, [team]);
 }
 

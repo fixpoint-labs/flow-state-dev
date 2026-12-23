@@ -1,6 +1,6 @@
 /** One change, told large: what they did, before and now, and what to do about it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { canHandOver, type Change, headlineOf, isNews, LONGEST, messageFor, pattern, plainRequest } from "./rules";
+import { canHandOver, type Change, headlineOf, isNews, LONGEST, messageFor, pattern } from "./rules";
 import { focusOn, type Held, type Teammate, useKept } from "./api";
 import { Slips } from "./slips";
 import { Button } from "./shared/parts";
@@ -9,7 +9,7 @@ import { whenOf } from "./times";
 
 const BUSY_FOR = 60_000;
 
-export function News({ change, held, team, sample, openTeammate }: { change: Change; held: Held; team: readonly Teammate[]; sample: boolean; openTeammate: Links["openTeammate"] }) {
+export function News({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
   const adds = pattern(held.watch.changes, change);
   const news = isNews(change);
   return (
@@ -24,7 +24,7 @@ export function News({ change, held, team, sample, openTeammate }: { change: Cha
       </h2>
       {change.reading === null ? <NotRead change={change} held={held} /> : <p className="rw-why">{change.reading.why}</p>}
       <Slips key={change.id} change={change} />
-      {news ? <Answer key={`${change.id} answer`} change={change} held={held} team={team} sample={sample} openTeammate={openTeammate} /> : null}
+      {news ? <Answer key={`${change.id} answer`} change={change} held={held} writer={writer} sample={sample} openTeammate={openTeammate} /> : null}
     </article>
   );
 }
@@ -43,13 +43,12 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
   );
 }
 
-function Answer({ change, held, team, sample, openTeammate }: { change: Change; held: Held; team: readonly Teammate[]; sample: boolean; openTeammate: Links["openTeammate"] }) {
+function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
   const { handover } = change;
   const field = useId();
-  const suggested = change.reading?.response || plainRequest(change);
+  const suggested = change.reading?.response ?? "";
   // What was typed is kept until it is handed over; an untouched field follows the suggestion.
   const [typed, setTyped] = useKept(`rival-watch.request.${sample ? "sample." : ""}${change.id}`);
-  const [to, setTo] = useState("");
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(Date.now);
   // An unconfirmed handover can be tried again once its time is up.
@@ -70,7 +69,6 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
   }, [handedOver]);
 
   const request = typed ?? handover?.request ?? suggested;
-  const chosen = team.find((one) => one.id === to) ?? team[0];
   if (handedOver) {
     const name = openTeammate === undefined || sample ? handover.name : (
       <button type="button" className="rw-link" onClick={() => openTeammate(handover.to)}>
@@ -95,29 +93,32 @@ function Answer({ change, held, team, sample, openTeammate }: { change: Change; 
   return (
     <section className="rw-do" aria-label="What to do">
       <label htmlFor={field}>What to do about it</label>
-      <textarea id={field} className="rw-field" rows={3} maxLength={LONGEST.request} value={request} onChange={(event) => setTyped(event.target.value)} />
+      <textarea
+        id={field}
+        aria-describedby={`${field}-from`}
+        className="rw-field"
+        rows={3}
+        maxLength={LONGEST.request}
+        placeholder={`Say what to write, and what ${change.rival} changed.`}
+        value={request}
+        onChange={(event) => setTyped(event.target.value)}
+      />
+      <p className="rw-quiet" id={`${field}-from`}>
+        {suggested !== "" && request === suggested ? `Suggested from ${change.rival}'s page. It goes out as your own words, so read it first.` : "This goes out as your own words."}
+      </p>
       <div className="rw-hand">
-        {team.length > 1 ? (
-          <select className="rw-field" aria-label="Who to hand it to" value={chosen?.id ?? ""} onChange={(event) => setTo(event.target.value)}>
-            {team.map((one) => (
-              <option key={one.id} value={one.id}>
-                {one.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
         <Button
           look="primary"
-          disabled={chosen === undefined || sending || request.trim() === ""}
+          disabled={writer === undefined || sending || request.trim() === ""}
           onClick={async () => {
             setSending(true);
             pressed.current = true;
-            if (await held.handOver(change, chosen!, request)) setTyped(undefined);
+            if (await held.handOver(change, writer!, request)) setTyped(undefined);
             else pressed.current = false;
             setSending(false);
           }}
         >
-          Hand it to {chosen?.name ?? "a teammate"}
+          Hand it to {writer?.name ?? "Writer"}
         </Button>
       </div>
       {handover === null ? null : (

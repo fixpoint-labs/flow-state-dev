@@ -330,12 +330,7 @@
   justify-content: flex-end;
   gap: var(--s2);
 }
-.rw-hand select {
-  width: auto;
-  max-width: 100%;
-}
-.rw-hand .rw-btn,
-.rw-hand select {
+.rw-hand .rw-btn {
   min-height: 36px;
 }
 .rw-whole {
@@ -733,8 +728,7 @@
   .rw-add[data-first] > span + span {
     display: none;
   }
-  .rw-hand .rw-btn,
-  .rw-hand select {
+  .rw-hand .rw-btn {
     flex: 1;
   }
 }

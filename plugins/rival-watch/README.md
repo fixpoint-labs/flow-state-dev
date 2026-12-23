@@ -1,6 +1,6 @@
 # Rival Watch
 
-Reads your rivals' pages every morning and tells you what changed: before and now, what it means, and what to do about it. One press hands that to a teammate.
+Reads your rivals' pages every morning and tells you what changed: before and now, what it means, and what to do about it. One press hands that to Writer.
 
 ![Tallyfern dropped its free plan, before and now](screenshot.png)
 
@@ -24,7 +24,8 @@ Reads your rivals' pages every morning and tells you what changed: before and no
 - Teammates has to be running for the morning check. A morning it missed is caught up within the hour once it is back.
 - It checks after 8:00 in your time zone, for up to 10 pages, and keeps the last 120 changes. On a day with no news no model is called.
 - It can't read pages behind a sign-in, or ones that only draw themselves in a browser. It says so when you add one. Ticks drawn as pictures are not seen, and of a very long page the first 2,000 lines are read.
-- Only public web pages are read. The model that reads a page's text has no tools. Its suggestion comes from that text, so read it before you hand it over: the teammate gets your request, and a few short quotes marked as the rival's words. **See the whole message** shows exactly what is sent.
+- Only public web pages are read. The model that reads a page's text has no tools. Its suggestion comes from that text and goes out as your own words, so read it before you hand it over. Nothing else from the page is sent. **See the whole message** shows exactly what is.
+- Only Writer can be handed a response, because Writer can't file tasks or change code. Writer can still open pages, read the project's files and save routines.
 - On a server with several people, the morning check runs for the server's own user. Everyone else can press **Check now**.
 
 ## Remove it
