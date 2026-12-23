@@ -11,4 +11,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: No file says red
-        run: if grep -rqs '^ci: red$' goal-work; then exit 1; fi
+        run: |
+          if grep -rqs '^ci: red$' goal-work; then exit 1; fi
