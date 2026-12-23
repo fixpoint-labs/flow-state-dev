@@ -4,7 +4,6 @@
  * `example-focus-group-ui.test.tsx`.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, deal, type Edit, fit, type Group, isIn, LONGEST, modelName, mood, NO_GROUP, PATIENCE, Refused, type Reply, TOO_LONG, withoutWrongMonths, unsettling } from "../../../plugins/focus-group/ui/rules";
 import { PEOPLE } from "../../../plugins/focus-group/ui/people";
