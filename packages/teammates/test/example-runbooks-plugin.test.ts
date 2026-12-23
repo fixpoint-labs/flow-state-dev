@@ -81,7 +81,7 @@ describe("runbooks plugin", () => {
   }, 40_000);
 
   it.each([
-    ["a stray word", "I could not do the work you asked for.", "the work"],
+    ["a stray word", "I could not finish the work this time.", "the work"],
     ["a name changed on the way", "The field is client_id in every table.", "The field is clientid"],
   ])("doesn't take %s for proof", async (_what, text, quote) => {
     const book = { ...RELEASE, steps: RELEASE.steps.map((one) => ({ ...one, approval: false })) };
@@ -156,6 +156,20 @@ describe("runbooks plugin", () => {
     await mine.edit({ do: "stop", why: "Postponed" });
     await mine.act("remove", { id: "release" });
     expect(await mine.shelf()).toEqual({ runbooks: [], runs: [] });
+  }, 40_000);
+
+  it("keeps the twenty runs that finished last, the one that just finished among them", async () => {
+    const { app, mine } = await open({ work: () => "" });
+    for (let i = 2; i <= 21; i++) {
+      await mine.start(`run-${i}`);
+      await mine.edit({ do: "stop", why: "" }, `run-${i}`);
+    }
+    // The oldest start, and the newest finish.
+    await mine.edit({ do: "stop", why: "" }, "run-1");
+    const kept = ((await hands(app.client()).shelf()).runs as { id: string }[]).map((one) => one.id);
+    expect(kept).toHaveLength(20);
+    expect(kept).toContain("run-1");
+    expect(kept).not.toContain("run-2");
   }, 40_000);
 
   it("shows nobody another user's runs, and gives its tool to Runbook Clerk alone", async () => {

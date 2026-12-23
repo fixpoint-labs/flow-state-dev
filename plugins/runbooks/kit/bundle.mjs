@@ -389,16 +389,17 @@ var startRun = (ctx, input) => refusing(async () => {
   if (runs.filter((run3) => run3.ended === null).length >= MOST.underWay) throw new Refused(`${MOST.underWay} runs are under way. Finish or stop one first.`);
   const run2 = begin(runbook, input, Date.now());
   await held(ctx).runbookRuns.create(run2.id, run2);
-  for (const old of outlived(runs.filter((one) => one.runbook === runbook.id))) await held(ctx).runbookRuns.delete(old.id);
   return { run: run2 };
 });
 var editRun = (ctx, run2, edit2) => refusing(async () => {
   const ref = await held(ctx).runbookRuns.getOptional(run2);
   if (ref === void 0) throw new Refused("This run is gone. It was removed in another window.");
-  return update(ref, (now) => {
+  const done = await update(ref, (now) => {
     const after = applyRun(now, edit2, Date.now());
-    return { state: after, result: { run: after } };
+    return { state: after, result: { run: after, ends: now.ended === null && after.ended !== null } };
   });
+  if (done.ends) for (const old of outlived((await readRuns(ctx)).filter((one) => one.runbook === done.run.runbook))) await held(ctx).runbookRuns.delete(old.id);
+  return { run: done.run };
 });
 
 // ../../plugins/runbooks/kit/flow.ts

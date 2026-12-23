@@ -136,7 +136,6 @@ export const startRun = (ctx: BlockContext, input: { runbook: string; id: string
     if (runs.filter((run) => run.ended === null).length >= MOST.underWay) throw new Refused(`${MOST.underWay} runs are under way. Finish or stop one first.`);
     const run = begin(runbook, input, Date.now());
     await held(ctx).runbookRuns.create(run.id, run);
-    for (const old of outlived(runs.filter((one) => one.runbook === runbook.id))) await held(ctx).runbookRuns.delete(old.id);
     return { run };
   });
 
@@ -145,8 +144,10 @@ export const editRun = (ctx: BlockContext, run: string, edit: RunEdit | Heard) =
   refusing(async () => {
     const ref = await held(ctx).runbookRuns.getOptional(run);
     if (ref === undefined) throw new Refused("This run is gone. It was removed in another window.");
-    return update(ref, (now) => {
+    const done = await update(ref, (now) => {
       const after = applyRun(now, edit, Date.now());
-      return { state: after, result: { run: after } };
+      return { state: after, result: { run: after, ends: now.ended === null && after.ended !== null } };
     });
+    if (done.ends) for (const old of outlived((await readRuns(ctx)).filter((one) => one.runbook === done.run.runbook))) await held(ctx).runbookRuns.delete(old.id);
+    return { run: done.run };
   });

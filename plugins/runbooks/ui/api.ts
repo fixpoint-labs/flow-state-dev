@@ -179,8 +179,9 @@ export function useKeepMoving(shelf: Shelf | undefined, now: number): void {
           } catch (error) {
             await edit({ do: "trouble", at, turn, by: WINDOW, why: errorText(error) });
           }
-        } catch {
-          // Teammates isn't answering. The next read tries again.
+        } catch (error) {
+          // The record itself couldn't be reached, so there is nowhere on the page to say it. The next read tries again.
+          console.warn("Runbooks couldn't hand a step over yet.", error);
         } finally {
           going.current.delete(run.id);
         }
