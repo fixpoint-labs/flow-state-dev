@@ -62,9 +62,9 @@ describe("what the numbers mean", () => {
   it("puts the user's own price before the list, and finds a model however its id is written", () => {
     const own = pricesOf(apply(EMPTY, { do: "price", model: "Anthropic/claude-haiku-5.5", price: [7, 9] }).own, LISTED);
     expect(own("anthropic/claude-haiku-5-5")).toEqual({ price: [7, 9], own: true });
-    expect(own("openrouter:anthropic/claude-opus-5-6-20261101")).toEqual({ price: LISTED.prices["anthropic/claude-opus-5.6"], own: false });
+    expect(own("openrouter:anthropic/claude-opus-5-6-20261101")).toEqual({ price: LISTED.prices["anthropic/claude-opus-5-6"], own: false });
     // A model the list doesn't have is unknown, not priced as its nearest relative.
-    expect(own("anthropic/claude-opus-5.6-mega")).toBeNull();
+    expect(own("anthropic/claude-opus-5-6-mega")).toBeNull();
   });
 
   it("says what a task cost only as far as its record allows", () => {

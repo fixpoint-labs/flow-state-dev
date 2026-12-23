@@ -3,9 +3,9 @@ import type { Task, Teammate } from "./api";
 import type { Kept, Source, Usage } from "./rules";
 import { EMPTY } from "./rules";
 
-const OPUS = "anthropic/claude-opus-5.6";
-const SONNET = "anthropic/claude-sonnet-5.6";
-const HAIKU = "anthropic/claude-haiku-5.5";
+const OPUS = "anthropic/claude-opus-5-6";
+const SONNET = "anthropic/claude-sonnet-5-6";
+const HAIKU = "anthropic/claude-haiku-5-5";
 export const SAMPLE_MODELS = [SONNET, OPUS, HAIKU] as const;
 
 const model = (source: string, inputTokens: number, outputTokens: number): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens });
