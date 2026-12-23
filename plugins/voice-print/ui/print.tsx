@@ -9,7 +9,7 @@ import { Wave } from "./wave";
 const SHOWN = 8;
 
 /** Bring what just opened into view, when the click left it outside. */
-const intoView = (node: HTMLElement | null) => node?.scrollIntoView?.({ block: "nearest" });
+const intoView = (node: HTMLElement | null) => void node?.scrollIntoView?.({ block: "nearest" });
 
 export function Print({ drafts, open, onOpen, live, children }: { drafts: readonly Line[]; open: string | undefined; onOpen: (id: string | undefined) => void; /** The edits so far of the draft being edited. */ live?: readonly Mark[]; children: (draft: Line) => ReactNode }) {
   const [all, setAll] = useState(false);

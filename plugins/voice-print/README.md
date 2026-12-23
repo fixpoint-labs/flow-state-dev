@@ -20,7 +20,7 @@ You can also press **Edit as mine** under any longer reply in a conversation.
 - **An edit** is one changed passage inside a sentence, or a sentence added or taken out. Spaces don't count. The count is a comparison of the two texts, not a model's opinion.
 - **A rule** comes from one model call that reads your edits. It is stored only with the edits it came from, and they are always shown under it. A correction of a fact teaches nothing.
 - **Change** a rule in your own words, or **delete** it. A deleted rule isn't learned again.
-- The switches under **rules learned** decide which teammates follow the rules, from their next message on. Writer does to begin with. The coding teammates can't.
+- The switches under **rules learned** decide which teammates follow the rules, from their next message on. Writer does to begin with. They follow them in conversations and in tasks. The coding teammates can't.
 - The rules are about wording. What you ask for in the moment comes first.
 
 A draft asked for here is written in a conversation of its own, so what changes between drafts is the rules. Teammates may still remember other things about you on their own.
