@@ -1,8 +1,9 @@
 /** The `soundscape` example plugin: what is packed, how work becomes voices, and how voices become music. Its screens: `example-soundscape-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { begin, chime, compose, HEARD, landing, LAST, semitones, TUNES, type Chord, type Note, type Score } from "../../../plugins/soundscape/ui/score";
 import { changes, inWords, marksOf, readWork, TUNE_COUNT, tunesOf, type Inbox, type Voice } from "../../../plugins/soundscape/ui/work";
-import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
+import { closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "soundscape";
 afterEach(closePlugins);
@@ -22,6 +23,18 @@ describe("soundscape plugin", () => {
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
     }
+  });
+
+  it("only listens: a teammate gets no tool and no words from it", async () => {
+    const { resolver, calls } = scriptedModel([say("Hello.")]);
+    const app = await openPlugin(SLUG, { model: resolver });
+    const workforce = createWorkforceClient(app.client());
+    const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
+    const { requestId } = await workforce.send(session.id, "Hi");
+    expect((await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result()).status).toBe("completed");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.tools.length).toBeGreaterThan(0);
+    expect(`${calls[0]!.tools.join(" ")} ${calls[0]!.prompt}`).not.toMatch(/soundscape/i);
   });
 });
 
