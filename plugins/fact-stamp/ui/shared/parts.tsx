@@ -92,17 +92,19 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
   // Takes focus while open, keeps Tab inside, and gives focus back after.
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
-    frame.current?.focus();
+    if (!frame.current!.contains(before)) frame.current!.focus();
     const onKey = (event: KeyboardEvent) => {
       const node = frame.current;
-      if (node === null || !node.contains(document.activeElement)) return;
+      // A focused control that goes away leaves the keyboard on the page's body: that is still this window's.
+      const lost = document.activeElement === document.body;
+      if (node === null || !(lost || node.contains(document.activeElement))) return;
       if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
         event.preventDefault();
         close.current();
       } else if (event.key === "Tab") {
         const stops = [...node.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((el) => !el.hasAttribute("disabled"));
         const edge = event.shiftKey ? stops[0] : stops.at(-1);
-        if (document.activeElement === edge || document.activeElement === node) {
+        if (lost || document.activeElement === edge || document.activeElement === node) {
           event.preventDefault();
           (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
         }

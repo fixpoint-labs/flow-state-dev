@@ -114,11 +114,11 @@ describe("fact-stamp screens", () => {
   it("says so when a change can't be saved, and keeps the draft typed", async () => {
     const { app, Desk, page } = await open();
     let down = false;
-    page(<Desk />, (input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    page(<Desk />, (input, init) => (down && init?.method === "POST" ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init)));
     fireEvent.change(await screen.findByLabelText("Now yours"), { target: { value: TEXT } });
     down = true;
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
-    expect((await screen.findByRole("alert", {}, later)).textContent).toMatch(/offline|answering/);
+    expect((await screen.findByRole("alert", {}, later)).textContent).toContain("Teammates isn't answering. Try again in a moment.");
     await waitFor(() => expect((screen.getByLabelText("Now yours") as HTMLTextAreaElement).value).toBe(TEXT));
     expect((await stored(app)).drafts).toEqual([]);
   });
