@@ -191,22 +191,19 @@ only for "nothing came back". Then moving on mid-answer spends money they didn't
 
 ## Notes from review
 
-Round 1 (PR 6767, automated reviewers). For the implementer to weigh:
+Round 1 (PR 6767, automated reviewers). For the implementer to weigh, verbatim:
 
-- On `model: [a, b]` a mid-answer error can cost the adapter's retry and then the next model:
-  two extra calls. Intended (D3); say so in the implementation PR (Cursor).
-- Copy `applyContentDone`'s queued-delta delete into `applyContentAdded`, with a unit test
-  beside the frame-batching case `reset.mts` shows (Cursor).
-- Do no logging in the per-delta loop (Cursor).
+- "on `model: [failing, answering]`, a mid-answer retryable error can cost **adapter retry (D1) + fallback leg (D3)** before success — not a spec problem, but the stacked cost is easy to miss when reading D1 in isolation." ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025911869))
+- "Suggest impl explicitly copy the **delta-queue delete** pattern from `applyContentDone` into `applyContentAdded` (POC `reset.mts` case 2) and add a unit test beside that POC so frame-batching regressions don't slip through." ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025911877))
+- "Implementation should keep marker detection O(1) per stream part and avoid logging in the per-delta loop." The marker is gone (round 2); the logging half stands. ([Cursor](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025911860))
 
-Round 2 (Jake, on PR 6767). Folded:
+Round 2 (Jake, on PR 6767). Folded, each thread's heading verbatim:
 
-- A plain retry loop in the adapter's `streamStep`, not the SDK's stream retry and a marker.
-  D1, *The retry loop*, *Tool input*, *Spend*.
-- Withdrawal on `streamStep` only; the legacy `stream` path fails mid-answer. D3, and the
-  convergence point (also Cursor's round-1 note).
-- Text-to-speech is a reader. Every reader, and a row in *What's already here*.
-- One restartable-stream rule for the fallback list. Filed as FIX-3379, retries at one level.
+- "Consider a plain retry loop in the adapter's `streamStep` instead of the SDK's `onError` retry plus a transform marker." D1, *The retry loop*, *Tool input*, *Spend*. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964247))
+- "I'd support withdrawal on `streamStep` only." D3 and the convergence point; it answers Cursor's round-1 scope note. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964444))
+- "Text-to-speech is a reader too, and it's missing here." Every reader, and a row in *What's already here*. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964251))
+- "Refactor opportunity (optional, could be a follow-up): one retry rule for streaming and non-streaming." Filed as FIX-3379, with retries at one level. ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964256))
+- "The "Today" column is wrong for a provider error part, and the fix is missing from "What changes"." Already folded in round 1 (*Ending a failed attempt*, *Which errors*). ([thread](https://github.com/fixpoint-labs/flow-state-dev/pull/6767#discussion_r5025964239))
 
 ## Analysis
 
