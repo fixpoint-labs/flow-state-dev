@@ -7,9 +7,10 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { type Answer, apply, type Comment, faultsOf, isWhole, landed, latest, paragraphsOf, Refused, type Review, sending, sentOf, type Span, textOf } from "../ui/rules";
-import { pickReviser } from "./models";
+import { orFirst, revisers } from "./models";
 import { id } from "./schema";
 import { changeReview, readReview, resources } from "./store";
+import { Misfit, whyFailed } from "./why";
 
 export const reviseInput = z.object({ id, round: id });
 const answerSchema = z.object({
@@ -29,7 +30,7 @@ const answerSchema = z.object({
     }),
   ),
 });
-const job = z.object({ id: z.string(), round: z.string(), model: z.string(), material: z.string(), first: answerSchema.nullable().default(null), faults: z.array(z.string()) });
+const job = z.object({ id: z.string(), round: z.string(), models: z.array(z.string()), material: z.string(), first: answerSchema.nullable().default(null), faults: z.array(z.string()) });
 type Job = z.infer<typeof job>;
 
 const RULES = [
@@ -86,7 +87,7 @@ const begin = handler({
   resources,
   execute: async (input, ctx) => {
     const review = await changeReview(ctx, input.id, (now) => sending(now, { round: input.round, request: ctx.request.identity.id, since: Date.now() }));
-    return { ...input, model: pickReviser(), material: materialOf(review), first: null, faults: [] };
+    return { ...input, models: orFirst(revisers()), material: materialOf(review), first: null, faults: [] };
   },
 });
 
@@ -95,7 +96,8 @@ const writer = (name: string) =>
     name,
     inputSchema: job,
     outputSchema: answerSchema,
-    model: (input: { model: string }) => input.model,
+    // Tried in order, so one key that is refused or out of credit doesn't end the round.
+    model: (input: { models: string[] }) => input.models,
     prompt: RULES,
     user: (input: Job) =>
       input.faults.length === 0 ? input.material : `${input.material}\n\nYour last answer couldn't be used:\n${input.faults.map((one) => `- ${one}`).join("\n")}\n\nThat answer was:\n${JSON.stringify(input.first)}\n\nGive the whole answer again, put right.`,
@@ -125,7 +127,7 @@ const store = handler({
   resources,
   execute: async (input, ctx) => {
     // A comment left without an answer is shown as one. Any other fault would put a change in the wrong place.
-    if (input.faults.some((one) => !one.startsWith("Comment "))) throw new Error("The answer didn't fit the document.");
+    if (input.faults.some((one) => !one.startsWith("Comment "))) throw new Misfit("The answer didn't fit the document.");
     await changeReview(ctx, input.id, (now) => landed(now, input.round, input.answer as Answer, Date.now()));
     return { ok: true };
   },
@@ -136,12 +138,12 @@ const failed = handler({
   outputSchema: done,
   parentInputSchema: job,
   resources,
-  execute: async (_error, ctx) => {
+  execute: async (error, ctx) => {
     const { id: review, round } = ctx.parent!.input as Job;
     try {
-      await changeReview(ctx, review, (now) => apply(now, [{ do: "stopped", round, why: "The new version couldn't be written. Your comments are safe: send them again." }], Date.now()));
-    } catch (error) {
-      if (!(error instanceof Refused) && (await readReview(ctx, review)) !== undefined) throw error; // Else it was deleted meanwhile.
+      await changeReview(ctx, review, (now) => apply(now, [{ do: "stopped", round, why: whyFailed(error) }], Date.now()));
+    } catch (refusal) {
+      if (!(refusal instanceof Refused) && (await readReview(ctx, review)) !== undefined) throw refusal; // Else it was deleted meanwhile.
     }
     return { ok: false };
   },

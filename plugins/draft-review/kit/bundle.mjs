@@ -743,9 +743,25 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
 // ../../plugins/draft-review/kit/models.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { describeModelRoute, GATEWAY_ENV_VARS } from "@flow-state-dev/core/models";
 var KNOWN = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6", "openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-var pickReviser = () => KNOWN.find((model) => describeModelRoute(model).available) ?? KNOWN[0];
+var PER_KEY = 3;
+function revisers(env = process.env) {
+  const gateways = Object.keys(GATEWAY_ENV_VARS).flatMap((name) => [`${name}:openai/gpt-6-sol`, `${name}:openai/gpt-6-luna`]);
+  const tried = /* @__PURE__ */ new Map();
+  const usable = [...KNOWN, ...gateways].filter((model) => {
+    const via = routeOf(model, env);
+    if (via === null || model.includes(":") && KNOWN.some((plain) => routeOf(plain, env) === via)) return false;
+    tried.set(via, (tried.get(via) ?? 0) + 1);
+    return tried.get(via) <= PER_KEY;
+  });
+  return usable;
+}
+function routeOf(model, env = process.env) {
+  const route = describeModelRoute(model, env);
+  return route.available ? route.via : null;
+}
+var orFirst = (models) => models.length === 0 ? [KNOWN[0]] : models;
 
 // ../../plugins/draft-review/kit/schema.ts
 import { z } from "zod";
@@ -865,6 +881,50 @@ async function told(make) {
   }
 }
 
+// ../../plugins/draft-review/kit/why.ts
+import { containsSecret } from "@flow-state-dev/core";
+var Misfit = class extends Error {
+};
+var SAFE2 = "Your comments are safe: send them again.";
+var KEYS = "in Settings, under Keys";
+var NAMES = { "openai key": "OpenAI", "anthropic key": "Anthropic", "google key": "Google" };
+var REASONS = [
+  [/no provider available|not installed|failed to load/i, (who) => `Teammates can't run ${who}'s models with the key it has.`, `Add a key for OpenAI, Anthropic or a gateway ${KEYS}.`],
+  [/budget|quota|credit|billing|payment|\b402\b/i, (who) => `${who} says this key has no credit left or has reached its limit.`, `Add credit or raise the limit with that provider, or add another provider's key ${KEYS}.`],
+  [/api[ -]?key|x-api-key|unauthori[sz]ed|authenticat|\b401\b/i, (who) => `${who} didn't accept its key.`, `Check the key ${KEYS}.`],
+  [/rate.?limit|too many requests|overloaded|\b(429|529)\b/i, (who) => `${who} is too busy right now.`, "Wait a minute first."],
+  [/context.?(length|window)|too long|maximum context/i, (who) => `The document is too long for ${who}.`, "Review it in parts."],
+  [/fetch failed|cannot connect|network|ECONN|ENOTFOUND|ETIMEDOUT|timed? ?out|socket/i, (who) => `${who} couldn't be reached.`, "Check your internet connection first."],
+  [/does not exist|not.?found|no access|not have access|permission|forbidden|not allowed|\b(403|404)\b/i, (who) => `${who} doesn't let this key use the models Draft Review needs.`, `Give the key access to them with that provider, or add another provider's key ${KEYS}.`]
+];
+function triesOf(error) {
+  const lines2 = [...error.message.matchAll(/^ {2}(\S+\/\S+): (.*)$/gm)];
+  return lines2.length > 0 ? lines2.map(([, model, said2]) => ({ model, said: said2 })) : [{ model: revisers()[0] ?? null, said: error.message }];
+}
+function quoted(said2) {
+  const first = said2.replace(/\s+/g, " ").trim().split(/(?<=[.!?]) /)[0].slice(0, 160);
+  return first === "" || containsSecret(said2) ? "" : ` It said: \u201C${first}\u201D`;
+}
+function whyFailed(error) {
+  const failure = error instanceof Error ? error : new Error(String(error));
+  if (failure instanceof Misfit || failure.name === "OutputValidationError") {
+    return `The model answered twice, but its changes didn't fit the document. Try fewer comments at once. ${SAFE2}`;
+  }
+  if (revisers().length === 0 && /no provider available|no available models/i.test(failure.message)) {
+    return `Draft Review writes with a model of its own, and Teammates has no model key to run it on. Add one for OpenAI, Anthropic or a gateway ${KEYS}, and restart Teammates. Your comments are safe: then send them again.`;
+  }
+  const told2 = /* @__PURE__ */ new Map();
+  for (const { model, said: said2 } of triesOf(failure)) {
+    const via = model === null ? null : routeOf(model);
+    const who = via === null ? "The model's provider" : NAMES[via] ?? via;
+    if (told2.has(who)) continue;
+    const reason = REASONS.find(([words2]) => words2.test(said2));
+    told2.set(who, reason === void 0 ? [`${who} didn't answer.${quoted(said2)}`, ""] : [reason[1](who), reason[2]]);
+  }
+  const all = [...told2.values()];
+  return ["The new version couldn't be written.", ...all.map(([what]) => what), ...new Set(all.map(([, todo]) => todo).filter((todo) => todo !== "")), SAFE2].join(" ");
+}
+
 // ../../plugins/draft-review/kit/revise.ts
 var reviseInput = z2.object({ id, round: id });
 var answerSchema = z2.object({
@@ -884,7 +944,7 @@ var answerSchema = z2.object({
     })
   )
 });
-var job = z2.object({ id: z2.string(), round: z2.string(), model: z2.string(), material: z2.string(), first: answerSchema.nullable().default(null), faults: z2.array(z2.string()) });
+var job = z2.object({ id: z2.string(), round: z2.string(), models: z2.array(z2.string()), material: z2.string(), first: answerSchema.nullable().default(null), faults: z2.array(z2.string()) });
 var RULES = [
   "You revise a document from a reader's comments. You are careful, and you change only what they ask for.",
   "You are given the document in numbered paragraphs and the reader's numbered comments. Give back only the paragraphs that change. Every paragraph you don't name stays exactly as it is.",
@@ -943,14 +1003,15 @@ var begin2 = handler({
   resources,
   execute: async (input, ctx) => {
     const review = await changeReview(ctx, input.id, (now) => sending(now, { round: input.round, request: ctx.request.identity.id, since: Date.now() }));
-    return { ...input, model: pickReviser(), material: materialOf(review), first: null, faults: [] };
+    return { ...input, models: orFirst(revisers()), material: materialOf(review), first: null, faults: [] };
   }
 });
 var writer = (name) => generator({
   name,
   inputSchema: job,
   outputSchema: answerSchema,
-  model: (input) => input.model,
+  // Tried in order, so one key that is refused or out of credit doesn't end the round.
+  model: (input) => input.models,
   prompt: RULES,
   user: (input) => input.faults.length === 0 ? input.material : `${input.material}
 
@@ -983,7 +1044,7 @@ var store = handler({
   outputSchema: done,
   resources,
   execute: async (input, ctx) => {
-    if (input.faults.some((one) => !one.startsWith("Comment "))) throw new Error("The answer didn't fit the document.");
+    if (input.faults.some((one) => !one.startsWith("Comment "))) throw new Misfit("The answer didn't fit the document.");
     await changeReview(ctx, input.id, (now) => landed(now, input.round, input.answer, Date.now()));
     return { ok: true };
   }
@@ -994,12 +1055,12 @@ var failed = handler({
   outputSchema: done,
   parentInputSchema: job,
   resources,
-  execute: async (_error, ctx) => {
+  execute: async (error, ctx) => {
     const { id: review, round: round2 } = ctx.parent.input;
     try {
-      await changeReview(ctx, review, (now) => apply(now, [{ do: "stopped", round: round2, why: "The new version couldn't be written. Your comments are safe: send them again." }], Date.now()));
-    } catch (error) {
-      if (!(error instanceof Refused) && await readReview(ctx, review) !== void 0) throw error;
+      await changeReview(ctx, review, (now) => apply(now, [{ do: "stopped", round: round2, why: whyFailed(error) }], Date.now()));
+    } catch (refusal) {
+      if (!(refusal instanceof Refused) && await readReview(ctx, review) !== void 0) throw refusal;
     }
     return { ok: false };
   }

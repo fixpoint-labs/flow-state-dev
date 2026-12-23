@@ -76,7 +76,7 @@ describe("draft-review plugin", () => {
     await edit(alice, "r1", [comment("c1", null, "Shorter")]);
     await act(alice, "revise", { id: "r1", round: "one" });
     const failed = (await reviewOf(alice, "r1"))!;
-    expect(failed).toMatchObject({ waiting: null, trouble: expect.stringContaining("send them again"), comments: [{ state: "draft" }] });
+    expect(failed).toMatchObject({ waiting: null, trouble: expect.stringMatching(/didn't fit the document.*send them again/), comments: [{ state: "draft" }] });
     expect(latest(failed).n).toBe(1);
     await act(alice, "revise", { id: "r1", round: "two" });
     expect(await reviewOf(alice, "r1")).toMatchObject({ trouble: null, comments: [{ state: "answered", outcome: "unchanged" }] });
@@ -146,9 +146,9 @@ describe("draft-review plugin", () => {
     expect(calls[0]!.tools.filter((name) => /draft|review|comment/i.test(name))).toEqual([]);
   });
 
-  it("has a row, a sheet and a button under replies that build", async () => {
+  it("has a page and a button under replies that build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/draft-review"], ["sheets", "draft-review/main"], ["replyButtons", "draft-review"]] as const) {
+    for (const [slot, key] of [["pages", "draft-review"], ["replyButtons", "draft-review"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();

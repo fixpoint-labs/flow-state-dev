@@ -1,6 +1,6 @@
 {
   "name": "draft-review",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Comment on a teammate's draft, send every comment at once, and see each one answered beside the change it caused.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
