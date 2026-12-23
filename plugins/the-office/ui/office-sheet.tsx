@@ -1,10 +1,10 @@
 /** The Office (`teammates.sheets`): the request box, the drawn office under it, and the desk you opened. */
-import { type Dispatch, type FormEvent, type RefObject, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion, useStartAtTop } from "./shared/page";
-import { Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
+import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
 import { type Office, PresenceOf, useKept, useOffice } from "./api";
 import { DeskPanel } from "./panel";
-import { type Facts, type Flight, headline, LEAD } from "./rules";
+import { type Desk, type Facts, type Flight, headline, LEAD } from "./rules";
 import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample } from "./sample";
 import { Stage, useDesks } from "./stage";
 import "./the-office.css";
@@ -18,16 +18,28 @@ export default function OfficeSheet(links: Links) {
   const { facts, failed, refresh, setPresence } = office;
   // Kept up here so they last when the office moves into the full window and back.
   const opened = useOpenDesk();
-  const request = useState<Request>();
+  const request = useRequest(office.presence[LEAD]?.conversation);
+  const sampleButton = useRef<HTMLButtonElement>(null);
+  const [back, setBack] = useState(false);
+  // The keyboard goes back to the button that started the sample.
+  useEffect(() => {
+    if (back && !sample) sampleButton.current?.focus({ preventScroll: true });
+  }, [back, sample]);
   const body = (
     <>
       {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "The office didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
       {sample ? (
-        <SampleOffice full={full} onEnd={() => setSample(false)} />
+        <SampleOffice
+          full={full}
+          onEnd={() => {
+            setSample(false);
+            setBack(true);
+          }}
+        />
       ) : facts === undefined ? (
         failed === undefined ? <Loading label="Loading the office" /> : null
       ) : (
-        <RealOffice office={office} facts={facts} opened={opened} request={request} full={full} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
+        <RealOffice office={office} facts={facts} opened={opened} request={request} full={full} sampleButton={sampleButton} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
       )}
     </>
   );
@@ -61,53 +73,127 @@ function useOpenDesk() {
     // The keyboard goes back to the desk it came from.
     if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
   }, []);
-  return { open, setOpen, choose, close };
+  return { open, setOpen, choose, close, opener };
 }
 
-/** A request made here: on its way to Chief of Staff, or being worked on. */
-type Request = { readonly flight?: Flight; readonly stage: "sent" | "busy" };
+/** A request made here, from the press until its answer is on Chief of Staff's desk. */
+interface Sent {
+  readonly title: string;
+  /** Your own paper, while it is in the air. */
+  readonly flight?: Flight;
+  /** Chief of Staff's first reply is through. It may have handed out work that isn't. */
+  readonly replied: boolean;
+}
+
+function useRequest(conversation: string | undefined) {
+  const client = usePageClient();
+  const still = useReducedMotion();
+  const [text, setText] = useKept("the-office.request", "");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const [sent, setSent] = useState<Sent>();
+  const send = async () => {
+    const message = text.trim();
+    if (message === "" || busy) return;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      const { flow, requestId } = await messageTeammate(client, LEAD, message, conversation);
+      const mine: Sent = { title: message, replied: false, ...(still ? {} : { flight: { key: `ask/${requestId}`, title: message, from: "you", to: LEAD, kind: "handout" } }) };
+      // Whatever was typed meanwhile stays.
+      setText((now) => (now.trim() === message ? "" : now));
+      setSent(mine);
+      void client
+        .flow(flow)
+        .request(requestId)
+        .result({ pollMs: 500, timeoutMs: 60 * 60_000 })
+        .then(
+          (done) => {
+            if (done.status === "completed") return setSent((now) => (now?.title === message ? { ...now, replied: true } : now));
+            setSent(undefined);
+            setProblem(`Chief of Staff couldn’t answer. ${done.error?.message ?? "Try again."}`);
+          },
+          // Teammates went away. The office says so itself, and shows the rest once it is back.
+          () => setSent(undefined),
+        );
+    } catch (error) {
+      setProblem(`Chief of Staff didn’t get that. ${errorText(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const land = useCallback(() => setSent((now) => now && { title: now.title, replied: now.replied }), []);
+  const clear = useCallback(() => setSent(undefined), []);
+  return { text, setText, busy, problem, send, sent, land, clear };
+}
+
 interface RealProps extends Links {
   readonly office: Office;
   readonly facts: Facts;
   readonly opened: ReturnType<typeof useOpenDesk>;
-  readonly request: [Request | undefined, Dispatch<SetStateAction<Request | undefined>>];
+  readonly request: ReturnType<typeof useRequest>;
   readonly full: boolean;
+  readonly sampleButton: RefObject<HTMLButtonElement | null>;
   readonly onFull: () => void;
   readonly onSample: () => void;
 }
-function RealOffice({ office, facts, opened, request: [asked, setAsked], full, onFull, onSample, ...links }: RealProps) {
+function RealOffice({ office, facts, opened, request, full, sampleButton, onFull, onSample, ...links }: RealProps) {
   const still = useReducedMotion();
-  const { desks, air, land, now } = useDesks(facts, still);
-  const { open, setOpen, choose, close } = opened;
+  const { sent, land: landRequest, clear } = request;
+  // Chief of Staff's lamp comes on when your paper lands, and stays on until its reply is through.
+  const known = useMemo(() => {
+    if (sent === undefined || (sent.flight === undefined && sent.replied)) return facts;
+    const replying = new Set(facts.replying);
+    if (sent.flight === undefined) replying.add(LEAD);
+    else replying.delete(LEAD);
+    return { ...facts, replying };
+  }, [facts, sent]);
+  const { desks: working, air, land, now } = useDesks(known, still);
+  const { open, setOpen, choose, close, opener } = opened;
+  const [answered, setAnswered] = useState(false);
   const doorway = useRef<HTMLFormElement>(null);
-  const lead = desks.find((desk) => desk.who.id === LEAD);
-  const busy = lead !== undefined && lead.state !== "free";
-  // When the request you made here is through, its answer opens on Chief of Staff's desk.
+  const lead = working.find((desk) => desk.who.id === LEAD);
+  const through = sent?.replied === true && sent.flight === undefined && lead !== undefined && lead.state !== "working" && lead.state !== "waiting";
+  // When the request you made here is through, its answer opens on Chief of Staff's desk. It waits a moment: a finished task may start one more reply.
   useEffect(() => {
-    if (asked === undefined) return;
-    if (asked.stage === "sent") {
-      if (busy) setAsked((was) => was && { ...was, stage: "busy" });
-      return;
-    }
-    if (busy) return;
+    if (!through) return;
     const timer = setTimeout(() => {
-      setAsked(undefined);
-      setOpen((now) => now ?? LEAD);
+      clear();
+      setAnswered(true);
+      setOpen(LEAD);
     }, 1_500);
     return () => clearTimeout(timer);
-  }, [asked, busy, setOpen]);
-  const flying = useMemo(() => (asked?.flight === undefined ? air : [asked.flight, ...air]), [asked, air]);
-  const onLand = useCallback((key: string) => (key.startsWith("ask/") ? setAsked((was) => was && { stage: was.stage }) : land(key)), [land]);
+  }, [through, clear, setOpen]);
+  useEffect(() => {
+    if (sent !== undefined || (open !== LEAD && open !== undefined)) setAnswered(false);
+  }, [sent, open]);
+  const flying = useMemo(() => (sent?.flight === undefined ? air : [sent.flight, ...air]), [sent?.flight, air]);
+  const onLand = useCallback((key: string) => (key.startsWith("ask/") ? landRequest() : land(key)), [landRequest, land]);
+  // Not while it has a question for you, or went on working.
+  const fresh = answered && (lead?.state === "free" || lead?.state === "stuck");
+  const desks = useMemo(() => (fresh ? working.map((desk) => (desk.who.id === LEAD ? { ...desk, state: "free" as const, line: "Has your answer" } : desk)) : working), [fresh, working]);
   const chosen = desks.find((desk) => desk.who.id === open);
-  const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} onOpen={setOpen} onClose={close} {...links} />;
+  const isNew = facts.tasks.length === 0 && sent === undefined && !answered;
+  const panel =
+    chosen === undefined ? null : (
+      <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD} takeFocus={!answered} onOpen={setOpen} onClose={close} {...links} />
+    );
   return (
     <div className="of-office" data-full={full || undefined}>
       <div className="of-main">
         <header className="of-top">
-          <h2>{headline(desks)}</h2>
-          <Button look="quiet" onClick={onSample}>
+          <Headline
+            desks={desks}
+            answered={fresh}
+            open={open}
+            onOpen={(id, from) => {
+              opener.current = from;
+              setOpen(id);
+            }}
+          />
+          <button ref={sampleButton} type="button" className="of-btn" data-look={isNew ? undefined : "quiet"} onClick={onSample}>
             Watch a sample
-          </Button>
+          </button>
           {full ? null : (
             <Button className="of-wide-only" onClick={onFull}>
               Full window
@@ -117,72 +203,113 @@ function RealOffice({ office, facts, opened, request: [asked, setAsked], full, o
         {lead === undefined ? (
           <p className="of-quiet">Chief of Staff isn’t on your team, so there is nobody to hand out work. Press a desk to ask that teammate directly.</p>
         ) : (
-          <RequestBox
-            form={doorway}
-            conversation={office.presence[LEAD]?.conversation}
-            onSent={(title) => setAsked({ stage: "sent", ...(still ? {} : { flight: { key: `ask/${Date.now()}`, title, from: "you", to: LEAD, kind: "handout" } }) })}
-          />
+          <RequestBox form={doorway} request={request} isNew={isNew} />
         )}
         <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} panel={full ? null : panel} />
       </div>
       {full ? panel : null}
+      <Announce>{sent !== undefined ? "Chief of Staff has your request." : fresh ? "Your answer is ready on Chief of Staff’s desk." : ""}</Announce>
     </div>
   );
 }
 
-function RequestBox({ form, conversation, onSent }: { form: RefObject<HTMLFormElement | null>; conversation: string | undefined; onSent: (title: string) => void }) {
-  const client = usePageClient();
-  const [text, setText] = useKept("the-office.request", "");
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string>();
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
-    const message = text.trim();
-    if (message === "" || busy) return;
-    setBusy(true);
-    setProblem(undefined);
-    try {
-      await messageTeammate(client, LEAD, message, conversation);
-      setText("");
-      onSent(message);
-    } catch (error) {
-      setProblem(`Chief of Staff didn't get that. ${errorText(error)}`);
-    } finally {
-      setBusy(false);
-    }
-  };
+/** What is going on, in one line. Each part opens the desks it counts, one press after another. */
+function Headline({ desks, answered = false, open, onOpen }: { desks: readonly Desk[]; answered?: boolean; open: string | undefined; onOpen: (id: string, from: HTMLElement) => void }) {
+  const parts = headline(desks);
+  const quiet = parts[0]!.desks.length === 0;
+  return (
+    <h2>
+      {answered ? "Your answer is ready" : null}
+      {answered && !quiet ? ", " : null}
+      {answered && quiet
+        ? null
+        : parts.map(({ text, desks: those }, i) => (
+            <span key={text}>
+              {i > 0 ? ", " : null}
+              {those.length === 0 ? (
+                text
+              ) : (
+                <button type="button" className="of-jump" onClick={(event) => onOpen(those[(those.indexOf(open ?? "") + 1) % those.length]!, event.currentTarget)}>
+                  {text}
+                </button>
+              )}
+            </span>
+          ))}
+    </h2>
+  );
+}
+
+const EXAMPLE = "Compare tea, coffee and water as a morning drink, then write a short post about it";
+
+function RequestBox({ form, request, isNew }: { form: RefObject<HTMLFormElement | null>; request: ReturnType<typeof useRequest>; isNew: boolean }) {
+  const { text, setText, busy, problem, send } = request;
+  const field = useRef<HTMLInputElement>(null);
   return (
     <>
-      <form ref={form} className="of-request" onSubmit={(event) => void send(event)}>
+      <form
+        ref={form}
+        className="of-request"
+        onSubmit={(event: FormEvent) => {
+          event.preventDefault();
+          void send();
+        }}
+      >
         <label htmlFor="of-request">Hand the team something big and watch the lamps come on.</label>
-        <input id="of-request" className="of-field" placeholder="Compare our three rivals, then draft a post about it" value={text} onChange={(event) => setText(event.target.value)} />
+        <input ref={field} id="of-request" className="of-field" placeholder="What should they do?" value={text} onChange={(event) => setText(event.target.value)} />
         <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
           {busy ? "Handing it over" : "Hand it over"}
         </Button>
+        {isNew && text === "" ? (
+          <button
+            type="button"
+            className="of-example"
+            onClick={() => {
+              setText(EXAMPLE);
+              field.current?.focus();
+            }}
+          >
+            <strong>Try this one:</strong> {EXAMPLE}
+          </button>
+        ) : null}
       </form>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
     </>
   );
 }
 
+/** One object for good: a new one would send the paper off again. */
+const SAMPLE_PAPER: Flight = { key: "ask/sample", title: "Get launch week ready", from: "you", to: "sample.juno", kind: "handout" };
 function SampleOffice({ full, onEnd }: { full: boolean; onEnd: () => void }) {
   const still = useReducedMotion();
   const { facts, asked, over, again } = useSample();
-  const { desks, air, land, now } = useDesks(facts, still);
-  const { open, choose, close, setOpen } = useOpenDesk();
-  const doorway = useRef<HTMLDivElement>(null);
   const [sent, setSent] = useState(false);
-  const flying = useMemo(() => (asked && !sent && !still ? [{ key: "ask/sample", title: "Get launch week ready", from: "you", to: "sample.juno", kind: "handout" } as const, ...air] : air), [asked, sent, still, air]);
+  const inAir = asked && !sent && !still;
+  const known = useMemo(() => (inAir ? { ...facts, replying: new Set<string>() } : facts), [facts, inAir]);
+  const { desks, air, land, now } = useDesks(known, still);
+  const { open, choose, close, setOpen, opener } = useOpenDesk();
+  const top = useRef<HTMLDivElement>(null);
+  // The button that was pressed is gone, so the keyboard starts at the sample.
+  useEffect(() => top.current?.focus({ preventScroll: true }), []);
+  const doorway = useRef<HTMLDivElement>(null);
+  const flying = useMemo(() => (inAir ? [SAMPLE_PAPER, ...air] : air), [inAir, air]);
   const onLand = useCallback((key: string) => (key === "ask/sample" ? setSent(true) : land(key)), [land]);
   useEffect(() => void (over && setOpen((was) => was ?? "sample.juno")), [over, setOpen]);
   const chosen = desks.find((desk) => desk.who.id === open);
-  const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} now={now} sample={over && chosen.who.id === "sample.juno" ? { said: SAMPLE_ANSWER } : {}} onOpen={setOpen} onClose={close} />;
+  const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} now={now} sample={over && chosen.who.id === "sample.juno" ? { said: SAMPLE_ANSWER } : {}} answers={over && chosen.who.id === "sample.juno"} takeFocus={!over} onOpen={setOpen} onClose={close} />;
   return (
-    <div className="of-office" data-full={full || undefined}>
+    <div className="of-office" data-full={full || undefined} ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "That’s the whole idea. Now try it with your own team." : "An invented team on an invented job. Yours is untouched."}</SampleNote>
         <header className="of-top">
-          <h2>{headline(desks)}</h2>
+          <Headline
+            desks={desks}
+            answered={over}
+            open={open}
+            onOpen={(id, from) => {
+              opener.current = from;
+              setOpen(id);
+            }}
+          />
           {over ? (
             <Button
               onClick={() => {

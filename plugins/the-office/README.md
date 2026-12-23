@@ -2,14 +2,14 @@
 
 A drawn office where every teammate has a desk. You see who is working, who is stuck and who needs you, and you see work pass between them.
 
-![Three teammates at work on one request, their lamps on, with a paper on its way between two desks](screenshot.png)
+![Chief of Staff and Researcher at work with their lamps on, while two papers fly to Plugin Manager and Writer](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/the-office --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/the-office-1.0.0.fsd-plugin`, approve it and restart.
 3. Press **The Office** in the sidebar. **Watch a sample** plays 25 seconds with an invented team.
-4. Type one big request and press **Hand it over**. The paper lands on Chief of Staff's desk, the work goes out desk by desk, and each lamp comes on as its paper arrives. When it is through, Chief of Staff's desk opens with the answer.
+4. Type one big request, or press the one it suggests, and press **Hand it over**. The paper lands on Chief of Staff's desk, the work goes out desk by desk, and each lamp comes on as its paper arrives. When it is through, Chief of Staff's desk opens with the answer.
 
 ## What a desk tells you
 
@@ -19,6 +19,7 @@ A drawn office where every teammate has a desk. You see who is working, who is s
 | Lamp on and a **?** | It needs you. Press the desk to answer, or to say yes or no |
 | Awake, lamp off | It waits for others, or its task is on hold. Dashed lines lead to the desks that have its work |
 | A red **!** | Its last task failed in the past day. Press the desk to read why and to ask for help |
+| A green check | It just finished a task, or it has your answer |
 | "Not responding" | Its task says it is running, but nothing has moved for two and a half minutes |
 | Asleep | Free |
 

@@ -12,8 +12,9 @@ export function usePageClient(): Client {
   return useMemo(() => createClient({ userId: userId!, baseUrl: baseUrl ?? "", apiPath, fetcher }), [userId, baseUrl, apiPath, fetcher]);
 }
 
-/** A thrown value in words. */
-export const errorText = (error: unknown): string => (error instanceof Error && error.message !== "" ? error.message : String(error));
+/** A thrown value in words. A browser says a lost connection in its own terms, so that one gets ours. */
+export const errorText = (error: unknown): string =>
+  error instanceof TypeError ? "Teammates isn’t answering. Try again in a moment." : error instanceof Error && error.message !== "" ? error.message : String(error);
 
 /** A new id with `prefix`. `randomUUID` is missing on a page served over plain HTTP from another machine. */
 export function newId(prefix: string): string {

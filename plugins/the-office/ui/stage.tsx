@@ -4,12 +4,12 @@ import { Announce } from "./shared/parts";
 import { useNow } from "./api";
 import { Bot } from "./bot";
 import { Floor, LIT, place, planOf, spot } from "./floor";
-import { type Desk, deskOf, type Facts, type Flight, flights, isAbout, keyOf, span } from "./rules";
+import { type Desk, deskOf, type Facts, type Flight, flights, from, isAbout, isGlad, keyOf, span } from "./rules";
 
 /** Desks to a floor. More than nine and their names no longer fit. */
 const PER_FLOOR = 9;
-const FLY = 1_000;
-const APART = 380;
+const FLY = 1_300;
+const APART = 550;
 
 /** The desks as they stand now. A task still in the air hasn't reached its desk yet. */
 export function useDesks(facts: Facts | undefined, still: boolean): { desks: Desk[]; air: readonly Flight[]; land: (key: string) => void; now: number } {
@@ -29,7 +29,8 @@ export function useDesks(facts: Facts | undefined, still: boolean): { desks: Des
     if (facts === undefined) return [];
     const coming = new Set(air.flatMap((one) => (one.kind === "handout" ? [one.key] : [])));
     const flying = facts.tasks.filter((task) => coming.has(`${keyOf(task)}/handout`));
-    const landed = { ...facts, tasks: facts.tasks.filter((task) => !flying.includes(task)), waiting: facts.waiting.filter((one) => !flying.some((task) => isAbout(one, task))) };
+    const handing = new Set(flying.map(from));
+    const landed = { ...facts, handing, tasks: facts.tasks.filter((task) => !flying.includes(task)), waiting: facts.waiting.filter((one) => !flying.some((task) => isAbout(one, task))) };
     return facts.team.map((who) => deskOf(who, landed, now));
   }, [facts, air, now]);
   return { desks, air, land, now };
@@ -129,13 +130,31 @@ function DeskButton({ desk, now, over, chosen, onChoose }: { desk: Desk; now: nu
   const long = desk.since !== undefined && desk.state !== "free" ? `, for ${span(now - desk.since)}` : "";
   const word = desk.state === "working" ? `At work: ${desk.line}` : desk.line;
   return (
-    <button type="button" className="of-seat" data-desk={desk.who.id} data-state={desk.state} aria-pressed={chosen} aria-label={`${desk.who.name}. ${word}${long}.`} style={over} onClick={(event) => onChoose(desk.who.id, event.currentTarget)}>
-      {over === undefined ? <Face who={desk.who} mood={desk.state === "free" && desk.line !== "Just finished" ? "asleep" : "awake"} lit={LIT.has(desk.state)} /> : null}
+    <button type="button" className="of-seat" data-desk={desk.who.id} data-state={desk.state} title={desk.line} aria-expanded={chosen} aria-controls={chosen ? "of-panel" : undefined} aria-label={`${desk.who.name}. ${word}${long}.`} style={over} onClick={(event) => onChoose(desk.who.id, event.currentTarget)}>
+      {over === undefined ? <Face who={desk.who} mood={desk.state === "free" && !isGlad(desk) ? "asleep" : "awake"} lit={LIT.has(desk.state)} /> : null}
       <span className="of-plate">
         <span className="of-plate-name">{desk.who.name}</span>
         <span className="of-plate-line">{desk.line}</span>
+        <Mark desk={desk} />
       </span>
     </button>
+  );
+}
+
+const SIGNS: Partial<Record<Desk["state"], string>> = { needs: "?", stuck: "!", silent: "!" };
+/** On the corner of a nameplate: it needs you, it is stuck, or it just finished. */
+function Mark({ desk }: { desk: Desk }) {
+  const kind = SIGNS[desk.state] !== undefined ? desk.state : isGlad(desk) ? "done" : undefined;
+  return kind === undefined ? null : (
+    <span className="of-mark" data-kind={kind}>
+      {kind === "done" ? (
+        <svg viewBox="0 0 16 16">
+          <path d="M3 8.5l3.4 3.4L13 4.8" />
+        </svg>
+      ) : (
+        SIGNS[desk.state]
+      )}
+    </span>
   );
 }
 
@@ -158,12 +177,11 @@ function Paper({ flight, delay, middle, onLand }: { flight: Flight; delay: numbe
       return () => clearTimeout(now);
     }
     const lift = 50 + Math.hypot(end.x - start.x, end.y - start.y) * 0.22;
-    const turn = end.x > start.x ? 10 : -10;
     const steps = Array.from({ length: 17 }, (_, i) => {
       const t = i / 16;
       const x = start.x + (end.x - start.x) * t;
       const y = start.y + (end.y - start.y) * t - Math.sin(Math.PI * t) * lift;
-      return { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) rotate(${turn * Math.sin(Math.PI * 2 * t)}deg) scale(${0.7 + 0.45 * Math.sin(Math.PI * t)})`, opacity: t === 0 || t === 1 ? 0.2 : 1 };
+      return { transform: `translate(${x}px, ${y}px) translate(-50%, -50%)`, opacity: t === 0 || t === 1 ? 0 : 1 };
     });
     const flying = node.current.animate(steps, { duration: FLY, delay: wait, easing: "cubic-bezier(.45,.05,.4,1)", fill: "both" });
     // Cancelling rejects this, and nobody waits for it.
@@ -190,13 +208,16 @@ function News({ desks }: { desks: readonly Desk[] }) {
   const before = useRef(new Map<string, string>());
   const [said, setSaid] = useState("");
   useEffect(() => {
-    const first = before.current.size === 0;
-    const news = desks.filter((desk) => {
-      const was = before.current.get(desk.who.id);
-      return was !== undefined && was !== `${desk.state} ${desk.line}` && desk.line !== "Free" && desk.line !== "Thinking";
-    });
-    before.current = new Map(desks.map((desk) => [desk.who.id, `${desk.state} ${desk.line}`]));
-    if (!first && news.length > 0) setSaid(news.map((desk) => `${desk.who.name}: ${desk.line}.`).join(" "));
+    // Once it settles: a desk whose paper just took off is only lit for an instant.
+    const timer = setTimeout(() => {
+      const news = desks.filter((desk) => {
+        const was = before.current.get(desk.who.id);
+        return was !== undefined && was !== `${desk.state} ${desk.line}` && desk.line !== "Free" && desk.line !== "Thinking";
+      });
+      before.current = new Map(desks.map((desk) => [desk.who.id, `${desk.state} ${desk.line}`]));
+      if (news.length > 0) setSaid(news.map((desk) => `${desk.who.name}: ${desk.line}.`).join(" "));
+    }, 300);
+    return () => clearTimeout(timer);
   }, [desks]);
   return <Announce>{said}</Announce>;
 }

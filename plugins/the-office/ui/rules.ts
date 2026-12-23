@@ -29,7 +29,7 @@ export interface Task {
   readonly goal?: string | null;
   readonly status: string;
   readonly assignee: string | null;
-  readonly run: { readonly sessionId: string } | null;
+  readonly run: { readonly sessionId: string; readonly requestId?: string } | null;
   readonly error: string | null;
   readonly holds: readonly Hold[];
   readonly createdAt: number | null;
@@ -57,6 +57,8 @@ export interface Facts {
   readonly waiting: readonly Waiting[];
   /** The teammates with a reply running in a conversation. */
   readonly replying: ReadonlySet<string>;
+  /** The teammates whose papers are in the air, on their way to other desks. */
+  readonly handing?: ReadonlySet<string>;
 }
 
 export type State = "needs" | "working" | "silent" | "waiting" | "stuck" | "free";
@@ -96,7 +98,7 @@ export const isAbout = ({ task: held }: Pick<Waiting, "task">, task: Task) => he
 const at = (task: Task) => task.completedAt ?? task.updatedAt ?? task.createdAt ?? 0;
 
 /** Chief of Staff first, then the team in the order Teammates lists it: a desk doesn't move when its state changes. */
-export const seated = (team: readonly Teammate[]): Teammate[] => [...team.filter((one) => one.id === LEAD), ...team.filter((one) => one.id !== LEAD)];
+export const inOrder = (team: readonly Teammate[]): Teammate[] => [...team.filter((one) => one.id === LEAD), ...team.filter((one) => one.id !== LEAD)];
 
 const putWhenFiled = (hold: Hold | undefined) => hold?.source.kind === "task" && hold.midway !== true;
 
@@ -129,30 +131,39 @@ export function deskOf(who: Teammate, facts: Facts, now: number): Desk {
     return be("needs", ask.ask.kind === "approval" ? "Needs your OK" : ask.ask.kind === "review" ? "Needs your review" : "Has a question", task, ask.openedAt);
   }
   if (live !== undefined) return be("working", live.title, live, live.startedAt);
+  if (facts.handing?.has(who.id)) return be("working", "Handing out work");
   if (facts.replying.has(who.id)) return be("working", "Thinking");
   if (running[0] !== undefined) return be("silent", "Not responding", running[0], running[0].updatedAt);
   if (parked?.holds.some((hold) => hold.ask.kind === "external")) return be("waiting", "Waiting on a pull request", parked);
   if (waitsFor.length > 0) return be("waiting", waitsFor.length === 1 ? `Waiting for ${name(waitsFor[0]!)}` : `Waiting for ${waitsFor.length} others`, parked);
   if (parked !== undefined) return be("waiting", "Task on hold", parked);
+  // A failure takes the tasks that needed it down too: those are cancelled, and must not hide it.
+  const last = ended.find((task) => task.status !== "cancelled");
   // Anything filed after the failure is a fresh start.
-  const last = ended[0];
-  if (last?.status === "failed" && now - at(last) < DAY && upNext.length === 0) return be("stuck", "Last task failed", last, at(last));
+  if (last?.status === "failed" && now - at(last) < DAY && !upNext.some((task) => (task.createdAt ?? 0) > at(last))) return be("stuck", "Last task failed", last, at(last));
   if (upNext.length > 0) return be("free", upNext.length === 1 ? "1 task up next" : `${upNext.length} tasks up next`);
   if (last?.status === "done" && now - at(last) < 2 * 60_000) return be("free", "Just finished", last, at(last));
   return be("free", "Free");
 }
 
-/** The office in one sentence. */
-export function headline(desks: readonly Desk[]): string {
-  const count = (state: State) => desks.filter((desk) => desk.state === state).length;
-  const needs = desks.filter((desk) => desk.state === "needs");
+/** It has something to show for itself: a task just done, or the answer to your request. */
+export const isGlad = (desk: Desk) => desk.line === "Just finished" || desk.line === "Has your answer";
+
+/** The office in one line, in parts. Each part names the desks it counts. */
+export function headline(desks: readonly Desk[]): readonly { readonly text: string; readonly desks: readonly string[] }[] {
+  const on = (...states: State[]) => desks.filter((desk) => states.includes(desk.state));
+  const part = (those: readonly Desk[], text: string) => (those.length === 0 ? [] : [{ text, desks: those.map((desk) => desk.who.id) }]);
+  const needs = on("needs");
+  const working = on("working");
+  const stuck = on("stuck", "silent");
+  const waiting = needs.length + working.length > 0 ? [] : on("waiting");
   const parts = [
-    needs.length === 0 ? "" : needs.length === 1 ? `${needs[0]!.who.name} needs you` : `${needs.length} need you`,
-    count("working") === 0 ? "" : `${count("working")} at work`,
-    count("stuck") + count("silent") === 0 ? "" : `${count("stuck") + count("silent")} stuck`,
-    count("waiting") === 0 || count("working") + needs.length > 0 ? "" : `${count("waiting")} waiting`,
-  ].filter(Boolean);
-  return parts.length === 0 ? "All quiet" : parts.join(", ");
+    ...part(needs, needs.length === 1 ? `${needs[0]!.who.name} needs you` : `${needs.length} need you`),
+    ...part(working, `${working.length} at work`),
+    ...part(stuck, `${stuck.length} stuck`),
+    ...part(waiting, `${waiting.length} waiting`),
+  ];
+  return parts.length === 0 ? [{ text: "All quiet", desks: [] }] : parts;
 }
 
 /** A sheet of paper that crosses the office. */

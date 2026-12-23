@@ -1,5 +1,5 @@
 /** A desk, opened: what waits on you, what its teammate is doing, what comes next, what it finished, and a way to talk to it. */
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useSessionFeed } from "@flow-state-dev/react";
 import { errorText, type Links, messageTeammate, usePageClient } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
@@ -14,26 +14,43 @@ interface Props extends Links {
   readonly now: number;
   /** What the sample's teammate said last. Set for the sample, whose desks can't be acted on. */
   readonly sample?: { readonly said?: string };
+  /** It opened by itself with the answer to a request made here, so the answer comes first. */
+  readonly answers?: boolean;
+  /** The user opened it, so the keyboard goes there. */
+  readonly takeFocus?: boolean;
   readonly onOpen: (id: string) => void;
   readonly onClose: () => void;
 }
 
-export function DeskPanel({ desk, team, presence, now, sample, onOpen, onClose, openTeammate, openTask }: Props) {
+export function DeskPanel({ desk, team, presence, now, sample, answers = false, takeFocus = false, onOpen, onClose, openTeammate, openTask }: Props) {
   const { who, task, asks, waitsFor, upNext, state } = desk;
   const node = useRef<HTMLElement>(null);
   // `void`: newer browsers answer with a promise, which an effect must not return.
-  useEffect(() => void node.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), [who.id]);
+  const show = useCallback(() => void node.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }), []);
+  useEffect(() => {
+    if (takeFocus) node.current?.focus({ preventScroll: true });
+    show();
+  }, [show, takeFocus]);
   const nameOf = (id: string) => team.find((one) => one.id === id)?.name ?? "someone who left";
   // A failure that has its own box above isn't listed twice.
   const ended = desk.ended.filter((one) => state !== "stuck" || one !== task).slice(0, 4);
   const working = state === "working" || state === "silent" || (state === "waiting" && task !== undefined);
+  const heading = answers ? "Here’s your answer" : "Last said";
+  const said =
+    sample?.said !== undefined ? (
+      <Part title={heading}>
+        <p className="of-said">{sample.said}</p>
+      </Part>
+    ) : presence?.conversation !== undefined ? (
+      <LastSaid key={presence.conversation} title={heading} conversation={presence.conversation} onRead={show} />
+    ) : null;
   return (
-    <section ref={node} className="of-panel" aria-label={`${who.name}'s desk`} data-state={state}>
+    <section ref={node} id="of-panel" tabIndex={-1} className="of-panel" aria-label={`${who.name}'s desk`} data-state={state}>
       <header>
         <Face who={who} />
         <div>
           <h3>{who.name}</h3>
-          <p>{who.about}</p>
+          {answers ? null : <p>{who.about}</p>}
         </div>
         <span className="of-pill" data-state={state}>
           {stateWord(desk)}
@@ -43,6 +60,7 @@ export function DeskPanel({ desk, team, presence, now, sample, onOpen, onClose, 
         </Button>
       </header>
 
+      {answers ? said : null}
       {asks.map(({ ask, task: about }) => (
         <Question key={ask.id} ask={ask} about={about} name={who.name} sample={sample !== undefined} openTask={openTask} openTeammate={openTeammate} />
       ))}
@@ -87,13 +105,7 @@ export function DeskPanel({ desk, team, presence, now, sample, onOpen, onClose, 
         </Part>
       )}
 
-      {sample?.said !== undefined ? (
-        <Part title="Last said">
-          <p className="of-said">{sample.said}</p>
-        </Part>
-      ) : presence?.conversation !== undefined ? (
-        <LastSaid key={presence.conversation} conversation={presence.conversation} />
-      ) : null}
+      {answers ? null : said}
 
       {ended.length === 0 ? null : (
         <Part title="Finished lately">
@@ -171,7 +183,9 @@ function Question({ ask, about, name, sample, openTask, openTeammate }: { ask: D
       {sample ? (
         <Quiet>In the sample, this one answers itself.</Quiet>
       ) : sent ? (
-        <p role="status">Answered. {name} can go on.</p>
+        <p role="status" tabIndex={-1} ref={(line) => line?.focus({ preventScroll: true })}>
+          Answered. {name} can go on.
+        </p>
       ) : !answerableHere(ask) ? (
         <span className="of-people">
           <Quiet>This needs more than a line. Answer it where it was asked.</Quiet>
@@ -228,7 +242,7 @@ function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Tea
         <p role="status">{helper.name} has it.</p>
       ) : (
         <span className="of-people">
-          <Button disabled={busy} onClick={() => void run(() => messageTeammate(client, helper.id, silent ? `The task “${task.title}” says it is running, but it has stopped responding. Check on it, and start it again if it is still needed.` : `The task “${task.title}” failed: ${why} Work out why, and try again if that makes sense.`))}>
+          <Button disabled={busy} onClick={() => void run(() => messageTeammate(client, helper.id, silent ? `The task “${task.title}” says it is running, but it has stopped responding. Check on it, and start it again if it is still needed.` : `The task “${task.title}” failed: ${why} Work out why, and try again if that makes sense.`, helper.id === from(task) ? task.ownerSessionId : undefined))}>
             Ask {helper.name} to sort it out
           </Button>
         </span>
@@ -240,12 +254,14 @@ function Rescue({ task, team, sample, silent }: { task: Task; team: readonly Tea
 
 const plain = (text: string) => text.replace(/\*\*|^#+ /gm, "").trim();
 
-/** The last thing said in a conversation: live, and `undefined` until it was read. */
-function useLastSaid(conversation: string | undefined): string | null | undefined {
+/** The last thing said in a conversation: live, and `undefined` until it was read. Tasks can share a conversation, so `turn` picks out one task's words. */
+function useLastSaid(conversation: string | undefined, turn?: string): string | null | undefined {
   const client = usePageClient();
   const feed = useSessionFeed(conversation, { client: client as never, itemTypes: ["message"] });
   if (feed?.items === undefined) return undefined;
-  for (const item of [...feed.items].reverse() as readonly { role?: string; content?: readonly { type: string; text?: string }[] }[]) {
+  const items = feed.items as readonly { requestId?: string; role?: string; content?: readonly { type: string; text?: string }[] }[];
+  const own = items.filter((item) => item.requestId === turn);
+  for (const item of [...(own.length > 0 ? own : items)].reverse()) {
     const text = item.role === "assistant" ? plain((item.content ?? []).map((part) => (part.type === "output_text" ? (part.text ?? "") : "")).join("")) : "";
     if (text !== "") return text;
   }
@@ -267,10 +283,15 @@ function Long({ text }: { text: string }) {
   );
 }
 
-function LastSaid({ conversation }: { conversation: string }) {
+function LastSaid({ title, conversation, onRead }: { title: string; conversation: string; onRead: () => void }) {
   const said = useLastSaid(conversation);
+  // It arrives after the desk opened, and makes it taller.
+  const read = said != null;
+  useEffect(() => {
+    if (read) onRead();
+  }, [read, onRead]);
   return said == null ? null : (
-    <Part title="Last said">
+    <Part title={title}>
       <Long text={said} />
     </Part>
   );
@@ -293,12 +314,12 @@ function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links
           </Button>
         )}
       </span>
-      {open ? <Result conversation={task.run!.sessionId} /> : null}
+      {open ? <Result conversation={task.run!.sessionId} turn={task.run!.requestId} /> : null}
     </li>
   );
 }
-function Result({ conversation }: { conversation: string }) {
-  const said = useLastSaid(conversation);
+function Result({ conversation, turn }: { conversation: string; turn: string | undefined }) {
+  const said = useLastSaid(conversation, turn);
   return said === undefined ? <Quiet>Loading</Quiet> : said === null ? <Quiet>It finished without writing anything.</Quiet> : <Long text={said} />;
 }
 

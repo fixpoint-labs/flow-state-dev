@@ -1,7 +1,7 @@
 /** The `the-office` example plugin: what is packed, what it adds to Teammates, and the rules its desks are drawn by. Its screens: `example-the-office-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { type Ask, deskOf, type Facts, flights, headline, LEAD, seated, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/the-office/ui/rules";
+import { type Ask, deskOf, type Facts, flights, headline, inOrder, LEAD, SILENT_AFTER, type Task, type Teammate } from "../../../plugins/the-office/ui/rules";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "the-office";
@@ -70,6 +70,10 @@ describe("a desk", () => {
     expect(desk(ANN, [dead], { replying: new Set([ANN.id]) }).line).toBe("Thinking");
   });
 
+  it("is handing out work while its papers are in the air", () => {
+    expect(desk(CHIEF, [], { handing: new Set([LEAD]) })).toMatchObject({ state: "working", line: "Handing out work" });
+  });
+
   it("shows a question first, whatever else is going on", () => {
     const asking = task({ id: "1", status: "waiting", holds: [hold(true)] });
     expect(desk(ANN, [asking, task({ id: "2" })], { waiting: on("1") })).toMatchObject({ state: "needs", line: "Has a question", asks: [{ task: { id: "1" } }] });
@@ -95,7 +99,10 @@ describe("a desk", () => {
   it("is stuck after a failure, until it gets something new or a day goes by", () => {
     const failed = ended("failed", 60_000);
     expect(desk(ANN, [failed])).toMatchObject({ state: "stuck", line: "Last task failed" });
-    expect(desk(ANN, [failed, task({ id: "2", status: "queued" })])).toMatchObject({ state: "free", line: "1 task up next" });
+    expect(desk(ANN, [failed, task({ id: "2", status: "queued", createdAt: NOW - 1_000 })])).toMatchObject({ state: "free", line: "1 task up next" });
+    // What was filed before the failure, or fell with it, doesn't hide it.
+    expect(desk(ANN, [failed, task({ id: "2", status: "queued", createdAt: NOW - 90_000 })]).state).toBe("stuck");
+    expect(desk(ANN, [failed, { ...ended("cancelled", 59_000), id: "fell" }]).state).toBe("stuck");
     expect(desk(ANN, [failed, { ...ended("done", 1_000), id: "later" }]).state).toBe("free");
     expect(desk(ANN, [ended("failed", 25 * 3_600_000)]).state).toBe("free");
   });
@@ -123,14 +130,16 @@ describe("papers", () => {
 
 describe("the office", () => {
   it("is summed up in one line that puts what needs you first", () => {
-    const line = (tasks: Task[], over?: Partial<Facts>) => headline([CHIEF, ANN, BO].map((who) => desk(who, tasks, over)));
+    const line = (tasks: Task[], over?: Partial<Facts>) => headline([CHIEF, ANN, BO].map((who) => desk(who, tasks, over))).map((part) => part.text).join(", ");
     expect(line([])).toBe("All quiet");
     expect(line([task({ id: "1" })])).toBe("1 at work");
     expect(line([task({ id: "1", status: "waiting", holds: [hold(true)] }), task({ id: "2", assignee: BO.id })], { waiting: on("1") })).toBe("Ann needs you, 1 at work");
     expect(line([ended("failed", 1_000)])).toBe("1 stuck");
+    // Each part leads to the desks it counts.
+    expect(headline([desk(CHIEF, []), desk(ANN, [task({ id: "1" })])])).toEqual([{ text: "1 at work", desks: [ANN.id] }]);
   });
 
   it("keeps Chief of Staff's desk first, and everyone else's where it was", () => {
-    expect(seated([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Chief of Staff", "Ann", "Bo"]);
+    expect(inOrder([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Chief of Staff", "Ann", "Bo"]);
   });
 });

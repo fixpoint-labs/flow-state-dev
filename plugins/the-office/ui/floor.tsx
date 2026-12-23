@@ -1,7 +1,7 @@
 /** One floor of the office, drawn at an angle: walls, windows, and a desk per teammate. A picture only; the desks' names and buttons lie over it (`stage.tsx`). */
 import { memo, type ReactNode } from "react";
 import { Bot } from "./bot";
-import type { Desk } from "./rules";
+import { type Desk, isGlad } from "./rules";
 
 const WALL = 1.02;
 /** How steeply the floor falls away. Steep enough that a nameplate never covers the face of whoever sits in front. */
@@ -149,24 +149,6 @@ function Keepsake({ x, y, kind }: { x: number; y: number; kind: number }) {
   return <Box x={x - 0.05} y={y - 0.06} z={0.32} w={0.1} d={0.14} h={0.07} kind="books" />;
 }
 
-/** What a bot has to say, beside its head, where no nameplate covers it: it needs you, it is stuck, or it just finished. */
-function Mark({ desk }: { desk: Desk }) {
-  const kind = desk.state === "needs" ? "needs" : desk.state === "stuck" ? "stuck" : desk.state === "silent" ? "silent" : desk.line === "Just finished" ? "done" : undefined;
-  if (kind === undefined) return null;
-  return (
-    <g className="of-mark" data-kind={kind}>
-      <path d="M0 3l8 -8v-5a6 6 0 0 1 6 -6h22a6 6 0 0 1 6 6v18a6 6 0 0 1 -6 6h-22a6 6 0 0 1 -6 -6v-1z" />
-      {kind === "done" ? (
-        <path className="of-mark-sign" d="M17 0l6 6 11 -12" />
-      ) : (
-        <text x="25" y="6.5" textAnchor="middle">
-          {kind === "needs" ? "?" : kind === "stuck" ? "!" : "…"}
-        </text>
-      )}
-    </g>
-  );
-}
-
 export const LIT = new Set(["working", "needs"]);
 
 const DeskDrawing = memo(function DeskDrawing({ desk, x, y, index, ground }: { desk: Desk; x: number; y: number; index: number; ground: string }) {
@@ -183,7 +165,7 @@ const DeskDrawing = memo(function DeskDrawing({ desk, x, y, index, ground }: { d
       <polygon className="of-rug" points={line(place(x - 0.38, y - 0.36), place(x + 0.4, y - 0.36), place(x + 0.4, y + 0.42), place(x - 0.38, y + 0.42))} />
       <Box x={x - 0.15} y={y - 0.38} z={0.12} w={0.3} d={0.05} h={0.42} kind="chair" />
       <g transform={`translate(${bx - 32} ${by - 64})`}>
-        <Bot face={who.face} mood={state === "free" ? (desk.line === "Just finished" ? "glad" : "asleep") : "awake"} />
+        <Bot face={who.face} mood={state === "free" ? (isGlad(desk) ? "glad" : "asleep") : "awake"} />
       </g>
       <Box x={x - 0.36} y={y} w={0.05} d={0.36} h={0.28} kind="wood" />
       <Box x={x - 0.3} y={y + 0.02} z={0.08} w={0.6} d={0.02} h={0.2} kind="wood" />
@@ -207,9 +189,6 @@ const DeskDrawing = memo(function DeskDrawing({ desk, x, y, index, ground }: { d
         <path className="of-lamp-arm" d={`M${lx} ${ly}l-3 -26l8 -13`} />
         <path className="of-shade" d={`M${lx + 1} ${ly - 45}l10 -1 9 13 -18 3z`} />
       </g>
-      <g transform={`translate(${bx + 31} ${by - 54})`}>
-        <Mark desk={desk} />
-      </g>
     </g>
   );
 });
@@ -230,7 +209,7 @@ export const Floor = memo(function Floor({ desks, first, plan, ground, doneToday
   const forward = [...spots].sort((a, b) => (a % cols) + Math.floor(a / cols) - (b % cols) - Math.floor(b / cols));
   const index = (id: string) => desks.findIndex((desk) => desk.who.id === id);
   return (
-    <svg className="of-floor" aria-hidden="true" viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}>
+    <svg className="of-floor" aria-hidden="true" data-busy={desks.some((desk) => LIT.has(desk.state)) || undefined} viewBox={`${box.x} ${box.y} ${box.width} ${box.height}`}>
       <defs>
         <radialGradient id="of-pool">
           <stop offset="0" className="of-pool-in" />

@@ -91,7 +91,9 @@ describe("the-office screens", () => {
     await desk(/^Writer\. Just finished/);
     // It opens by itself, on the desk the request went to.
     const chief = await screen.findByRole("region", { name: "Chief of Staff's desk" }, later);
+    expect(await within(chief).findByText("Here’s your answer", {}, later)).toBeTruthy();
     expect(await within(chief).findByText("Launch week is ready.", {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Your answer is ready" })).toBeTruthy();
 
     // What a desk finished can be read there.
     fireEvent.click(screen.getByLabelText(/^Researcher\. Just finished/));
@@ -183,6 +185,40 @@ describe("the-office screens", () => {
     await waitFor(() => expect(heard.some((last) => last.includes("“Count sign-ups” failed: The sheet is locked."))).toBe(true), later);
   }, 60_000);
 
+  it("says so when Chief of Staff can't answer", async () => {
+    const { show } = await open(
+      teamModel(() => {
+        throw new Error("No key");
+      }),
+    );
+    show();
+    await request("Launch week");
+    expect(await screen.findByText(/^Chief of Staff couldn’t answer\./, {}, later)).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /answer is ready/ })).toBeNull();
+  }, 20_000);
+
+  it("hands a request over once when the full window opens while it is on its way", async () => {
+    const { app, show } = await open(teamModel(() => say("Noted.")));
+    const slow = gate();
+    let sends = 0;
+    show(async (input, init) => {
+      if (init?.method === "POST" && String(init.body).includes("Launch week")) {
+        sends += 1;
+        await slow.passed;
+      }
+      return app.fetcher(input, init);
+    });
+    await request("Launch week");
+    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Handing it over" });
+    expect(button.disabled).toBe(true);
+    slow.open();
+    const field = screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/);
+    await waitFor(() => expect(field.value).toBe(""), later);
+    expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
+    expect(sends).toBe(1);
+  }, 20_000);
+
   it("plays a labelled sample with an invented team, and one press brings yours back", async () => {
     const { show } = await open();
     show();
@@ -220,7 +256,7 @@ describe("the-office screens", () => {
     await desk(/^Researcher\. Free/);
     down = true;
     await request("Launch week");
-    expect(await screen.findByText(/^Chief of Staff didn't get that/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/^Chief of Staff didn’t get that/, {}, later)).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toBe("Launch week");
     // A reload keeps it too.
     cleanup();

@@ -1,9 +1,9 @@
 /** What the office is drawn from, live, and what its buttons send. All of it is Teammates' own: the plugin keeps nothing. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { useLive } from "./shared/page";
 import { lookOf } from "./bot";
-import { type Ask, type Facts, seated, type Task, type Teammate, type Waiting } from "./rules";
+import { type Ask, type Facts, inOrder, type Task, type Teammate, type Waiting } from "./rules";
 
 const TEAM = "workforce-roster";
 interface Listed {
@@ -59,7 +59,7 @@ export function useOffice(): Office {
     () =>
       roster.value === undefined
         ? undefined
-        : seated(
+        : inOrder(
             roster.value.map((one): Teammate => ({ id: one.id, name: one.name ?? one.id.slice(one.id.lastIndexOf(".") + 1), about: one.description ?? "", talks: one.flow !== "coder", ...lookOf(one.id, one.settings?.icon, one.settings?.color) })),
           ),
     [roster.value],
@@ -86,7 +86,7 @@ export function useNow(every = 5_000): number {
 }
 
 /** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first: string): [string, (value: string) => void] {
+export function useKept(key: string, first: string): [string, Dispatch<SetStateAction<string>>] {
   const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
