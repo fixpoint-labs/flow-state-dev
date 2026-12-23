@@ -35,6 +35,7 @@ describe("finding words in a text", () => {
     for (const [text, part] of [
       ["It holds 1,500 jobs at a time.", "500 jobs at a time"],
       ["It grew 2.5 percent last year.", "5 percent last year"],
+      ["It grew .5 percent last year.", "5 percent last year"],
       ["It was -40 degrees that night.", "40 degrees that night"],
       ["The population reached 1,500 in May.", "The population reached 1"],
       ["The rate was 3.75 percent.", "The rate was 3"],
@@ -45,8 +46,9 @@ describe("finding words in a text", () => {
 
   it("keeps characters that only look like Markdown, and stays quick on a page made to be slow", () => {
     expect(readable("max_retries is 5 * 3, about ~500, see max\\_wait [sic] and `a_b*`.").words).toBe("max_retries is 5 * 3, about ~500, see max_wait [sic] and a_b*.");
+    expect(readable("It retries **three *times*** or ***four* times**, in *a **b** c*, for *.ts and *.js.").words).toBe("It retries three times or four times, in a b c, for *.ts and *.js.");
     const start = Date.now();
-    for (const part of ["*a ", "_a ", "`a", "[a", "[a](b", "\\"]) find(part.repeat(250_000 / part.length), "not on this page at all");
+    for (const part of ["*a ", "a* ", "_a ", "*", "a*", "`a", "[a", "[a](b", "\\"]) find(part.repeat(250_000 / part.length), "not on this page at all");
     expect(Date.now() - start).toBeLessThan(5_000);
   });
 
@@ -79,6 +81,8 @@ describe("a draft's claims", () => {
     };
     expect(swap("It retries **three times**, and stops.", "retries three times", "retries five times")).toBe("It retries five times, and stops.");
     expect(swap("It opened on [May 3, 1999](https://a.org/x) in Rome.", "opened on May 3, 1999", "opened on June 4, 2001")).toBe("It opened on June 4, 2001 in Rome.");
+    expect(swap("It costs \\$500 per person.", "$500 per person", "free per person")).toBe("It costs free per person.");
+    expect(swap("It retries **three *times*** before stopping.", "retries three times", "retries five times")).toBe("It retries five times before stopping.");
     expect(swap("**It opened in May 1999 in Rome.**", "opened in May 1999", "opened in June 2001")).toBe("**It opened in June 2001 in Rome.**");
   });
 

@@ -35,29 +35,48 @@ var clip = (text, most) => {
   const line = oneLine(text);
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/\s+\S*$/, "")}\u2026`;
 };
-var MARKS = /(?<code>`+)(?!`)[^\n]{0,400}?[^`\n]\k<code>(?!`)|!\[[^\]\n]{0,400}\]\([^)]{0,2000}\)|\[\\\[[^\]]{0,80}\\\]\]\([^)]{0,2000}\)|\[\d{1,3}\](?!\()|\[(?<link>(?:\\.|[^[\]\\]){0,400})\]\((?:[^()\s]|\([^()\s]{0,200}\)){0,2000}(?:\s+"[^"]{0,400}")?\)|(?<escape>\\)(?=[^\sA-Za-z0-9]|\n)|(?<star>\*{1,3})(?=[^\s*])(?:(?!\n\s*\n)[^]){0,400}?[^\s*]\k<star>(?!\*)|(?<![\p{L}\p{N}_])(?<line>_{1,3})(?=[^\s_])(?:(?!\n\s*\n)[^]){0,400}?[^\s_]\k<line>(?![\p{L}\p{N}_])/gu;
+var MARKS = /(?<code>`+)(?!`)[^\n]{0,400}?[^`\n]\k<code>(?!`)|!\[[^\]\n]{0,400}\]\([^)]{0,2000}\)|\[\\\[[^\]]{0,80}\\\]\]\([^)]{0,2000}\)|\[\d{1,3}\](?!\()|\[(?<link>(?:\\.|[^[\]\\]){0,400})\]\((?:[^()\s]|\([^()\s]{0,200}\)){0,2000}(?:\s+"[^"]{0,400}")?\)|(?<escape>\\)(?=[^\sA-Za-z0-9]|\n)|(?<run>\*+|_+)|(?<gap>\n[ \t]*\n)/gu;
 var ALONE = /^[ \t]*(?:#{1,6}|>)[ \t]+|[\u200b\ufeff]/gm;
 function markup(text) {
   const gone = new Uint8Array(text.length);
   const pairs = [];
+  const pair = (outer, inner) => {
+    gone.fill(1, outer.start, inner.start);
+    gone.fill(1, inner.end, outer.end);
+    pairs.push({ outer, inner });
+  };
   const scan = (part, from) => {
     const marks = new RegExp(MARKS);
+    let open = { "*": [], _: [] };
     for (let hit = marks.exec(part); hit !== null; hit = marks.exec(part)) {
       const start = from + hit.index;
       const end = start + hit[0].length;
-      const { code, link, escape, star, line } = hit.groups;
-      if (escape !== void 0) {
+      const { code, link, escape, run, gap } = hit.groups;
+      if (gap !== void 0) open = { "*": [], _: [] };
+      else if (escape !== void 0) {
         gone[start] = 1;
         marks.lastIndex = hit.index + 2;
-        continue;
-      }
-      const wide = (code ?? star ?? line)?.length;
-      const inner = wide !== void 0 ? { start: start + wide, end: end - wide } : link !== void 0 ? { start: start + 1, end: start + 1 + link.length } : void 0;
-      gone.fill(1, start, inner?.start ?? end);
-      if (inner === void 0) continue;
-      gone.fill(1, inner.end, end);
-      pairs.push({ outer: { start, end }, inner });
-      if (code === void 0) scan(text.slice(inner.start, inner.end), inner.start);
+      } else if (run !== void 0) {
+        const [before, after] = [text[start - 1], text[end]];
+        const opens = after !== void 0 && /\S/.test(after) && !(run[0] === "_" && wordy(before));
+        const closes = before !== void 0 && /\S/.test(before) && !(run[0] === "_" && wordy(after));
+        const waiting = open[run[0]];
+        let at = start;
+        while (closes && at < end && waiting.length > 0) {
+          const opener = waiting.at(-1);
+          const wide = Math.min(2, end - at, opener.end - opener.start);
+          pair({ start: opener.end - wide, end: at + wide }, { start: opener.end, end: at });
+          at += wide;
+          opener.end -= wide;
+          if (opener.end === opener.start) waiting.pop();
+        }
+        if (opens && at < end) waiting.push({ start: at, end });
+      } else if (code !== void 0) pair({ start, end }, { start: start + code.length, end: end - code.length });
+      else if (link !== void 0) {
+        const inner = { start: start + 1, end: start + 1 + link.length };
+        pair({ start, end }, inner);
+        scan(link, inner.start);
+      } else gone.fill(1, start, end);
     }
   };
   scan(text, 0);
@@ -87,7 +106,7 @@ function cuts(hay, i, last) {
   const before = hay.slice(Math.max(0, i - 2), i);
   const after = hay.slice(last, last + 2);
   if (wordy(hay[i]) && wordy(before.at(-1)) || wordy(hay[last - 1]) && wordy(after[0])) return true;
-  return /\d/.test(hay[i]) && /\d[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before) || /\d/.test(hay[last - 1]) && /^[.,]\d/.test(after);
+  return /\d/.test(hay[i]) && /[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before) || /\d/.test(hay[last - 1]) && /^[.,]\d/.test(after);
 }
 function find(text, phrase, free = () => true) {
   const { words, at } = readable(text);
@@ -106,13 +125,15 @@ function find(text, phrase, free = () => true) {
 }
 function whole(text, span) {
   let { start, end } = span;
-  for (const { outer, inner } of markup(text).pairs.reverse()) {
+  const { gone, pairs } = markup(text);
+  for (const { outer, inner } of pairs.sort((a, b) => a.outer.end - a.outer.start - (b.outer.end - b.outer.start))) {
     const apart = end <= outer.start || start >= outer.end;
     const within = start >= inner.start && end <= inner.end;
     if (apart || within) continue;
     start = Math.min(start, outer.start);
     end = Math.max(end, outer.end);
   }
+  if (text[start - 1] === "\\" && gone[start - 1] === 1) start -= 1;
   return { start, end };
 }
 var endOf = (claim2) => claim2.start + claim2.says.length;
@@ -318,6 +339,7 @@ function lookups(ctx) {
   for (const item of ctx.session.items.selectForContext({ itemTypes: ["tool_output"] })) {
     if (item.status !== "completed") continue;
     const web = page.safeParse(item.payload);
+    if (web.success && web.data.metadata.statusCode >= 400) continue;
     const own = file.safeParse(item.payload);
     const done = answer.safeParse(item.payload);
     if (done.success && STAMPED.test(done.data.said)) {

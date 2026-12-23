@@ -76,9 +76,9 @@ export const clip = (text: string, most: number): string => {
   return line.length <= most ? line : `${line.slice(0, most - 1).replace(/\s+\S*$/, "")}…`;
 };
 
-/** Marks with words between them, and marks that stand alone: code, images, footnotes, links, escapes, emphasis. Every length has a limit, so no page can make this slow. */
+/** Code, images, footnotes, links, escapes, runs of emphasis marks, and the gap between paragraphs. Every length has a limit, so no page can make this slow. */
 const MARKS =
-  /(?<code>`+)(?!`)[^\n]{0,400}?[^`\n]\k<code>(?!`)|!\[[^\]\n]{0,400}\]\([^)]{0,2000}\)|\[\\\[[^\]]{0,80}\\\]\]\([^)]{0,2000}\)|\[\d{1,3}\](?!\()|\[(?<link>(?:\\.|[^[\]\\]){0,400})\]\((?:[^()\s]|\([^()\s]{0,200}\)){0,2000}(?:\s+"[^"]{0,400}")?\)|(?<escape>\\)(?=[^\sA-Za-z0-9]|\n)|(?<star>\*{1,3})(?=[^\s*])(?:(?!\n\s*\n)[^]){0,400}?[^\s*]\k<star>(?!\*)|(?<![\p{L}\p{N}_])(?<line>_{1,3})(?=[^\s_])(?:(?!\n\s*\n)[^]){0,400}?[^\s_]\k<line>(?![\p{L}\p{N}_])/gu;
+  /(?<code>`+)(?!`)[^\n]{0,400}?[^`\n]\k<code>(?!`)|!\[[^\]\n]{0,400}\]\([^)]{0,2000}\)|\[\\\[[^\]]{0,80}\\\]\]\([^)]{0,2000}\)|\[\d{1,3}\](?!\()|\[(?<link>(?:\\.|[^[\]\\]){0,400})\]\((?:[^()\s]|\([^()\s]{0,200}\)){0,2000}(?:\s+"[^"]{0,400}")?\)|(?<escape>\\)(?=[^\sA-Za-z0-9]|\n)|(?<run>\*+|_+)|(?<gap>\n[ \t]*\n)/gu;
 /** Headings, quotes and invisible characters. */
 const ALONE = /^[ \t]*(?:#{1,6}|>)[ \t]+|[\u200b\ufeff]/gm;
 interface Span {
@@ -89,24 +89,45 @@ interface Span {
 function markup(text: string): { gone: Uint8Array; pairs: { outer: Span; inner: Span }[] } {
   const gone = new Uint8Array(text.length);
   const pairs: { outer: Span; inner: Span }[] = [];
+  const pair = (outer: Span, inner: Span) => {
+    gone.fill(1, outer.start, inner.start);
+    gone.fill(1, inner.end, outer.end);
+    pairs.push({ outer, inner });
+  };
   const scan = (part: string, from: number) => {
     const marks = new RegExp(MARKS);
+    /** Emphasis that has opened and not closed yet, the innermost last. */
+    let open: Record<string, { readonly start: number; end: number }[]> = { "*": [], _: [] };
     for (let hit = marks.exec(part); hit !== null; hit = marks.exec(part)) {
       const start = from + hit.index;
       const end = start + hit[0].length;
-      const { code, link, escape, star, line } = hit.groups!;
-      if (escape !== undefined) {
+      const { code, link, escape, run, gap } = hit.groups!;
+      if (gap !== undefined) open = { "*": [], _: [] };
+      else if (escape !== undefined) {
         gone[start] = 1;
         marks.lastIndex = hit.index + 2; // What it escapes is a plain character.
-        continue;
-      }
-      const wide = (code ?? star ?? line)?.length;
-      const inner = wide !== undefined ? { start: start + wide, end: end - wide } : link !== undefined ? { start: start + 1, end: start + 1 + link.length } : undefined;
-      gone.fill(1, start, inner?.start ?? end);
-      if (inner === undefined) continue;
-      gone.fill(1, inner.end, end);
-      pairs.push({ outer: { start, end }, inner });
-      if (code === undefined) scan(text.slice(inner.start, inner.end), inner.start);
+      } else if (run !== undefined) {
+        const [before, after] = [text[start - 1], text[end]];
+        // An underscore inside a word is part of the word: max_retries.
+        const opens = after !== undefined && /\S/.test(after) && !(run[0] === "_" && wordy(before));
+        const closes = before !== undefined && /\S/.test(before) && !(run[0] === "_" && wordy(after));
+        const waiting = open[run[0]!]!;
+        let at = start;
+        while (closes && at < end && waiting.length > 0) {
+          const opener = waiting.at(-1)!;
+          const wide = Math.min(2, end - at, opener.end - opener.start);
+          pair({ start: opener.end - wide, end: at + wide }, { start: opener.end, end: at });
+          at += wide;
+          opener.end -= wide;
+          if (opener.end === opener.start) waiting.pop();
+        }
+        if (opens && at < end) waiting.push({ start: at, end });
+      } else if (code !== undefined) pair({ start, end }, { start: start + code.length, end: end - code.length });
+      else if (link !== undefined) {
+        const inner = { start: start + 1, end: start + 1 + link.length };
+        pair({ start, end }, inner);
+        scan(link, inner.start);
+      } else gone.fill(1, start, end);
     }
   };
   scan(text, 0);
@@ -139,12 +160,12 @@ const plain = (words: string): string => Array.from({ length: words.length }, (_
 const bare = (words: string): string => plain(words).trim().replace(/^["']+|["']+$/g, "").trim();
 const wordy = (char: string | undefined): boolean => char !== undefined && /[\p{L}\p{N}]/u.test(char);
 
-/** Whether a needle from `i` to `last` would cut a word or a number of `hay` in two: "12" in "112", "500" in "1,500", "40" in "-40". */
+/** Whether a needle from `i` to `last` would cut a word or a number of `hay` in two: "12" in "112", "500" in "1,500", "5" in ".5", "40" in "-40". */
 function cuts(hay: string, i: number, last: number): boolean {
   const before = hay.slice(Math.max(0, i - 2), i);
   const after = hay.slice(last, last + 2);
   if ((wordy(hay[i]) && wordy(before.at(-1))) || (wordy(hay[last - 1]) && wordy(after[0]))) return true;
-  return (/\d/.test(hay[i]!) && /\d[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before)) || (/\d/.test(hay[last - 1]!) && /^[.,]\d/.test(after));
+  return (/\d/.test(hay[i]!) && /[.,]$|^-$|[^\p{L}\p{N}]-$/u.test(before)) || (/\d/.test(hay[last - 1]!) && /^[.,]\d/.test(after));
 }
 
 /** Where `phrase` stands in `text`, whole words and numbers only, whatever the Markdown, the quote marks and the case. The first place `free` allows. */
@@ -167,14 +188,17 @@ export function find(text: string, phrase: string, free: (start: number, end: nu
 /** `span`, grown until every pair of marks is wholly in it or wholly out, so other words can take its place. */
 function whole(text: string, span: Span): Span {
   let { start, end } = span;
-  // Outer pairs come before the ones inside them, so one look from the inside out settles it.
-  for (const { outer, inner } of markup(text).pairs.reverse()) {
+  const { gone, pairs } = markup(text);
+  // The smallest first: growing over one can reach into the one around it.
+  for (const { outer, inner } of pairs.sort((a, b) => a.outer.end - a.outer.start - (b.outer.end - b.outer.start))) {
     const apart = end <= outer.start || start >= outer.end;
     const within = start >= inner.start && end <= inner.end;
     if (apart || within) continue;
     start = Math.min(start, outer.start);
     end = Math.max(end, outer.end);
   }
+  // The backslash in front of its first character goes with it.
+  if (text[start - 1] === "\\" && gone[start - 1] === 1) start -= 1;
   return { start, end };
 }
 

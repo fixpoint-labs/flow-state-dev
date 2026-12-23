@@ -27,6 +27,8 @@ function lookups(ctx: BlockContext): { opened: Opened[]; lately: Opened[]; answe
   for (const item of ctx.session.items.selectForContext({ itemTypes: ["tool_output"] })) {
     if (item.status !== "completed") continue;
     const web = page.safeParse(item.payload);
+    // An error page has words too, and says nothing about the claim.
+    if (web.success && web.data.metadata.statusCode >= 400) continue;
     const own = file.safeParse(item.payload);
     const done = answer.safeParse(item.payload);
     if (done.success && STAMPED.test(done.data.said)) {
