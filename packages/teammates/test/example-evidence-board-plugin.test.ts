@@ -207,6 +207,28 @@ describe("evidence-board plugin", () => {
     expect(await shown(app)).toEqual(before);
   });
 
+  it("takes every edit the screen can make, and stores what the rules say", async () => {
+    const app = await openPlugin(SLUG);
+    const doubt = { by: "You", why: "Old numbers." };
+    const every: Record<Edit["do"], Edit[]> = {
+      start: [START],
+      pin: [theory("a"), { do: "pin", card: { id: "1", kind: "clue", text: "One", source: "notes.md", weight: "shaky", x: 40, y: 300, by: "You", stood: false } }, clue("2", "solid")],
+      tie: [tie("s1", "1", "a"), { do: "tie", tie: { id: "s2", clue: "2", theory: "a", side: "against", doubt } }],
+      change: [{ do: "change", id: "1", text: "Uno", source: "log.txt", weight: "solid" }],
+      move: [{ do: "move", id: "a", x: 300, y: 60 }],
+      doubt: [{ do: "doubt", id: "s1", doubt }],
+      cut: [{ do: "cut", id: "s2" }, { do: "cut", id: "s1", unstood: true }],
+      unpin: [tie("s3", "1", "a"), { do: "unpin", id: "1", unstood: true }],
+      clear: [{ do: "clear" }],
+    };
+    let expected = NO_BOARD;
+    for (const [name, edits] of Object.entries(every)) {
+      expected = apply(expected, edits);
+      const { output } = await edit(app, edits);
+      expect(output, name).toEqual({ board: expected });
+    }
+  });
+
   it("loses neither of two edits made at once", async () => {
     const app = await openPlugin(SLUG);
     await edit(app, [START]);
