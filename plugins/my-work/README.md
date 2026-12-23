@@ -8,7 +8,7 @@ One place for the work you hand to your team. It shows what needs you, what is r
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/my-work --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/my-work-1.1.0.fsd-plugin`, approve it and restart.
-3. Open **My Work**: a tab on the left rail where Teammates has pages for plugins, else a row in the sidebar. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
+3. Open **My Work**, the briefcase on the left rail. Press the request it suggests, a welcome note for a tea shop, then **Hand it over**.
 4. Hand over a second one while the first is under way. Each shows its pieces, who has them and how far along they are.
 5. When an answer comes back, read it under **Ready for you**. Press **Ask for a change** to send it back, or **Done** to put it away.
 
@@ -23,7 +23,7 @@ Nothing to hand over yet? **Watch a sample** shows the list with an invented tea
 | Under way | Each open request, its pieces, and a warning when one has stopped responding |
 | Earlier | What you marked as done in the past week |
 
-A change you ask for, and a failed piece you ask to have sorted out, stay on the card of the request. The new answer takes the place of the old one there. Where Teammates has a sidebar row for it, the row says how much needs you and how much is ready.
+A change you ask for, and a failed piece you ask to have sorted out, stay on the card of the request. The new answer takes the place of the old one there.
 
 A request counts as finished once all its pieces are through and the answer is written. It covers the past week and the twelve conversations with the latest work, and reads back up to 3,000 entries in each. What is older is left out.
 
