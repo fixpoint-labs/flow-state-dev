@@ -45,12 +45,12 @@ function useNow(running: boolean): number {
 }
 
 /** The page's own frame: a bar, and the table under it. */
-function Page({ bar, children }: { title: string; bar: ReactNode; onClose: () => void; children: ReactNode }) {
+function Page({ title, bar, children }: { title: string; bar: ReactNode; /** For the window over the app. A page has no way to close. */ onClose?: () => void; children: ReactNode }) {
   return (
-    <div className="dt-root dt-window dt-window-page">
+    <section className="dt-root dt-window dt-window-page" aria-label={title}>
       <div className="dt-window-bar">{bar}</div>
       <div className="dt-window-body">{children}</div>
-    </div>
+    </section>
   );
 }
 

@@ -232,21 +232,41 @@ const isOtherCurrency = (currency: string, quote: string): boolean => {
   return currency !== "" && currency !== "%" && named.length > 0 && !named.includes(currency);
 };
 
+const PERCENTAGE = /\d+(?:[.,]\d+)?\s*\)?\s*(?:%|per\s?cent|pct|pro[zc]ent)/gi;
+
+const MONTH = `(${MONTHS.join("|")})[a-z]*\\.?`;
+/** 31 March 2027, 31st day of March, 2027, 31-Mar-27 · March 31, 2027 · March 2027 · 31.03.2027, 3/31/27 · 2027-03-31 · 03/2027 */
+const WRITTEN = [
+  new RegExp(`(?<!\\d)(?<day>\\d{1,2})(?:st|nd|rd|th)?[).]?(?:\\s*\\([^)]*\\))?(?:\\s+day)?(?:\\s+(?:of|de))?[\\s./-]*\\b(?<name>${MONTH})(?:\\s+de)?[\\s,./-]*(?<year>\\d{4}|\\d{2})(?!\\d)`, "gi"),
+  new RegExp(`\\b(?<name>${MONTH})\\s*(?<day>\\d{1,2})(?:st|nd|rd|th)?[\\s,]+(?<year>\\d{4})(?!\\d)`, "gi"),
+  new RegExp(`\\b(?<name>${MONTH})[\\s,/-]*(?:(?:of|de)\\s+)?(?<year>\\d{4})(?!\\d)`, "gi"),
+  /(?<!\d)(?<day>\d{1,2})\s?\.\s?(?<month>\d{1,2})\s?\.\s?(?<year>\d{4}|\d{2})(?!\d)/g,
+  /(?<!\d)(?<day>\d{1,2})(?<sign>[/-])(?<month>\d{1,2})\k<sign>(?<year>\d{4}|\d{2})(?!\d)/g,
+  // The same with the month first, as in the United States. Which of the two it is, the model has to say.
+  /(?<!\d)(?<month>\d{1,2})(?<sign>[/-])(?<day>\d{1,2})\k<sign>(?<year>\d{4}|\d{2})(?!\d)/g,
+  /(?<!\d)(?<year>\d{4})[./-](?<month>\d{1,2})[./-](?<day>\d{1,2})(?!\d)/g,
+  /(?<![\d./-])(?<month>\d{1,2})[./-](?<year>\d{4})(?!\d)/g,
+];
+/** Every date `quote` writes out. Its parts are taken together: a notice of 5 days lends no month to a year beside it. */
+const datesIn = (quote: string): { year: number; month: number; day: number | null }[] =>
+  WRITTEN.flatMap((written) =>
+    [...quote.matchAll(written)].map(({ groups }) => {
+      const { year, month, name, day } = groups!;
+      return { year: Number(year) + (year!.length === 2 ? 2000 : 0), month: name === undefined ? Number(month) : MONTHS.findIndex((one) => name.toLowerCase().startsWith(one.toLowerCase())) + 1, day: day === undefined ? null : Number(day) };
+    }),
+  );
+
 /** Whether the figures of a date or an amount stand in the quoted words. Anything else was worked out from them. */
 export function isQuoted(answer: string, quote: string, kind: Kind): boolean {
   if (kind === "amount") {
     const amount = amountOf(answer);
-    // 5% isn't 5 USD.
-    const said = amount?.currency === "%" ? quote : quote.replace(/\d+(?:[.,]\d+)?\s*%/g, " ");
+    // 5% isn't 5 USD, nor the other way round.
+    const said = amount?.currency === "%" ? (quote.match(PERCENTAGE) ?? []).join(" ") : quote.replace(PERCENTAGE, " ");
     return amount !== undefined && figures(said).includes(Math.abs(amount.figure)) && !isOtherCurrency(amount.currency, quote);
   }
   if (kind === "date") {
     const date = dateOf(answer);
-    if (date === undefined) return false;
-    const has = [...quote.matchAll(/\d+/g)].map(Number);
-    const month = has.includes(date.month) || quote.replace(/\bmay\b/g, "").toLowerCase().includes(MONTHS[date.month - 1]!.toLowerCase());
-    const year = has.includes(date.year) || new RegExp(`[/.-]${String(date.year).slice(2)}\\b`).test(quote);
-    return year && month && (date.day === null || has.includes(date.day));
+    return date !== undefined && datesIn(quote).some((one) => one.year === date.year && one.month === date.month && (date.day === null || one.day === date.day));
   }
   return true;
 }

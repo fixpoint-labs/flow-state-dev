@@ -40,11 +40,12 @@ export function ReadingPanel({
   const state = stateOf(document, question, now);
   const answer = answerOf(cell);
   const spot = `${document.id} ${question.id}`;
-  const [typing, setTyping] = useState<{ spot: string; text: string }>();
+  const [typing, setTyping] = useState<{ spot: string; text: string; /** What was read when the user began. */ over: string }>();
   const [refusal, setRefusal] = useState<string>();
   const main = useRef<HTMLButtonElement>(null);
   const label = useId();
   const editing = typing?.spot === spot ? typing : undefined;
+  const over = JSON.stringify([document.version, cell.reading?.asked, cell.reading?.answer]);
   /** What the user had said, when a new reading says something else. */
   const mine = state.kind === "look" && cell.check !== null && cell.check.read !== cell.reading?.answer ? cell.check.answer : undefined;
   const settled = state.kind === "unchecked" || state.kind === "look" || state.kind === "checked";
@@ -62,6 +63,12 @@ export function ReadingPanel({
   }, [spot, settled, changing]);
 
   const save = () => {
+    // It would be stored as an answer to words the user hasn't seen.
+    if (editing!.over !== over) {
+      setTyping({ ...editing!, over });
+      setRefusal(`This was read again while you were typing${answer === undefined ? "" : `, and now says: ${answer === null ? "Not stated" : shown(answer, question.kind)}`}. Save again if yours still holds.`);
+      return;
+    }
     try {
       onCheck(editing!.text.trim() === "" ? null : editing!.text);
       setTyping(undefined);
@@ -102,7 +109,7 @@ export function ReadingPanel({
               save();
             }}
           >
-            <input className="dt-field" autoFocus aria-label={`${KIND_NAME[question.kind]} answer`} aria-describedby={`${label}h`} value={editing.text} onChange={(event) => setTyping({ spot, text: event.target.value })} />
+            <input className="dt-field" autoFocus aria-label={`${KIND_NAME[question.kind]} answer`} aria-describedby={`${label}h`} value={editing.text} onChange={(event) => setTyping({ ...editing, text: event.target.value })} />
             <span id={`${label}h`} className="dt-hint">
               {refusal ?? HINT[question.kind]}
             </span>
@@ -139,7 +146,7 @@ export function ReadingPanel({
                 </Button>
               )}
               {mine === undefined ? null : <Button onClick={onKeep}>Keep {mine === null ? "not stated" : shown(mine, question.kind)}</Button>}
-              <Button onClick={() => setTyping({ spot, text: answer === null || answer === undefined ? "" : shown(answer, question.kind) })}>Change</Button>
+              <Button onClick={() => setTyping({ spot, over, text: answer === null || answer === undefined ? "" : shown(answer, question.kind) })}>Change</Button>
               {state.kind === "checked" ? <Button look="quiet" onClick={onUncheck}>Undo check</Button> : more ? <Button look="quiet" onClick={onNext}>Skip</Button> : null}
               <Button look="quiet" onClick={onAgain}>
                 Read again

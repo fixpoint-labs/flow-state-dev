@@ -149,6 +149,15 @@ describe("document-table screens", () => {
     await screen.findByRole("button", { name: "Read again" }, SLOW);
     expect(document.activeElement).toBe(screen.getByLabelText("Find in document"));
 
+    // A correction begun before the document was replaced isn't stored against the new one unseen.
+    press("Change");
+    fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files: [new File(["The fee is GBP 900 a year."], "one.txt")] } });
+    await screen.findByText(/now says something else|document changed since/, {}, SLOW);
+    press("Save answer");
+    expect(screen.getByText(/and now says: 900 GBP. Save again/)).toBeTruthy();
+    press("Save answer");
+    expect(await screen.findByRole("button", { name: /^550 GBP ?, checked$/ }, SLOW)).toBeTruthy();
+
     // Escape closes what is open beside the table, then the table.
     fireEvent.keyDown(screen.getByRole("complementary"), { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();

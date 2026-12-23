@@ -8,11 +8,12 @@ import { defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Cell, type Document, KINDS, NO_CELL, Refused, type Table } from "../ui/rules";
+import { type Cell, type Document, KINDS, NO_CELL, type Question, Refused, type Table } from "../ui/rules";
 
 const kind = z.enum(KINDS);
-export const questionSchema = z.object({ id: z.string(), text: z.string(), kind });
-export const tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) });
+// `satisfies` holds each record to the shape the rules read, so a field added to one and not the other doesn't compile.
+export const questionSchema = z.object({ id: z.string(), text: z.string(), kind }) satisfies z.ZodType<Question>;
+export const tableSchema = z.object({ id: z.string(), name: z.string(), sample: z.boolean(), createdAt: z.number(), questions: z.array(questionSchema) }) satisfies z.ZodType<Table>;
 const answer = z.string().nullable();
 const cellSchema = z.object({
   reading: z
@@ -28,7 +29,7 @@ const cellSchema = z.object({
   check: z.object({ answer, read: answer, asked: z.string(), version: z.string() }).nullable(),
   mark: z.object({ run: z.string(), at: z.number(), asked: z.string(), version: z.string() }).nullable(),
   trouble: z.string().nullable(),
-});
+}) satisfies z.ZodType<Cell>;
 export const documentSchema = z.object({
   id: z.string(),
   table: z.string(),
@@ -39,7 +40,7 @@ export const documentSchema = z.object({
   scans: z.number(),
   file: z.string().nullable(),
   cells: z.record(cellSchema),
-});
+}) satisfies z.ZodType<Document>;
 const textSchema = z.object({ text: z.string(), version: z.string() });
 
 const shared = { scope: "user", flowIsolation: false, prefetchMode: "lazy" } as const;
