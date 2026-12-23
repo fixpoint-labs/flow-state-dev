@@ -290,9 +290,10 @@ function PastLine({ past, week, now, wanted, draft, act, nameOf, openTask }: { p
   const { outcome, fact, state, doubt } = now;
   const why = whyOf(past, now);
   const unsure = doubt !== undefined && outcome === null;
-  const words = doubt ?? fact?.words ?? "";
-  const record = fact === null ? (state === undefined ? undefined : `On record: ${STATE[state].toLowerCase()}`) : `${happened(fact)}${words === "" ? "" : ` · “${words}”`}`;
   const late = outcome === "not" || outcome === "dropped";
+  // The reason has its own field below.
+  const words = doubt ?? (late && fact?.kind === "failed" && why !== "" ? "" : (fact?.words ?? ""));
+  const record = fact === null ? (state === undefined ? undefined : `On record: ${STATE[state].toLowerCase()}`) : `${happened(fact)}${words === "" ? "" : ` · “${words}”`}`;
   return (
     <li className="wk-line" data-outcome={outcome ?? "open"}>
       <div className="wk-line-top">
