@@ -64,6 +64,7 @@ function stand(finding3, seen) {
     } else if (entry2.do === "tested") {
       const { sent: sent2, read: read2 } = entry2;
       const told = sent2?.result === "yes" || sent2?.result === "no" && showed.has(asked(sent2)) || read2?.result === "open" || read2?.result === "fixed";
+      const same3 = entry2.hash === "" || entry2.hash === hash;
       if (entry2.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry2.hash;
       if (sent2?.result === "yes") {
         shown3 = true;
@@ -78,7 +79,7 @@ function stand(finding3, seen) {
         else [state, because] = ["looksFixed", `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
       } else if (read2?.result === "open") reopen(read2.says);
       else if (read2?.result === "fixed") {
-        if (state !== "fixed") [state, because] = exact ? ["fixed", read2.says] : ["looksFixed", read2.says];
+        if (state !== "fixed" || !same3) [state, because] = exact ? ["fixed", read2.says] : ["looksFixed", read2.says];
       } else because = sent2?.says ?? read2?.says ?? because;
     }
   }
@@ -98,8 +99,8 @@ var waitingFor = (standings) => standings.filter((one2) => ["open", "again"].inc
 var ELSEWHERE = "https://security-review.invalid";
 var TAG = "<sr-check>";
 var OWN = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
-function appAddress(given2) {
-  const text = given2.trim();
+function appAddress(given3) {
+  const text = given3.trim();
   let url;
   try {
     url = new URL(/^\w+:\/\//.test(text) ? text : `http://${/^\d+$/.test(text) ? `localhost:${text}` : text}`);
@@ -697,6 +698,7 @@ var refused = z2.string().optional();
 var shown2 = z2.object({ register: registerSchema, seen: seenSchema, running: z2.boolean() });
 var answered = shown2.extend({ refused });
 var running = /* @__PURE__ */ new Set();
+var given2 = /* @__PURE__ */ new Map();
 var show = async (ctx, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) });
 var words = (text, most) => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -834,7 +836,7 @@ var claims = z2.object({
     z2.object({ check: z2.enum(CHECKS.map((check) => check.id)), severity, title: z2.string(), path: z2.string(), quote: z2.string(), line: z2.number(), why: z2.string(), steps: z2.array(z2.string()), fix: z2.string(), route: z2.string(), param: z2.string() })
   )
 });
-var load = async (root, paths) => (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text }) => ({ path, text }), () => void 0)))).filter((file) => file !== void 0);
+var load = async (root, paths) => (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text, hash }) => ({ path, text, hash }), () => void 0)))).filter((file) => file !== void 0);
 var find = generator({
   name: "find",
   transient: true,
@@ -846,7 +848,9 @@ var find = generator({
   user: async (input, ctx) => {
     const root = projectFolder(ctx);
     const paths = input.files.map((file) => file.path);
-    return finding(await load(root, paths), await around(root, paths, BESIDE.batch));
+    const own = await load(root, paths);
+    for (const { path, hash } of own) given2.set(`${input.run} ${path}`, hash);
+    return finding(own, await around(root, paths, BESIDE.batch));
   }
 });
 var one = z2.object({ run: z2.string(), id: z2.string() });
@@ -864,7 +868,9 @@ var recordFound = handler({
     const read2 = {};
     let dropped = 0;
     const now = /* @__PURE__ */ new Map();
-    for (const { path, hash } of files2) {
+    for (const { path } of files2) {
+      const hash = given2.get(`${run} ${path}`);
+      given2.delete(`${run} ${path}`);
       const source = await sourceOf(root, path).catch(() => void 0);
       if (source === void 0) continue;
       now.set(path, source);

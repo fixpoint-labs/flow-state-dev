@@ -218,6 +218,7 @@ export function stand(finding: Finding, seen?: Seen): Standing {
     } else if (entry.do === "tested") {
       const { sent, read } = entry;
       const told = sent?.result === "yes" || (sent?.result === "no" && showed.has(asked(sent))) || read?.result === "open" || read?.result === "fixed";
+      const same = entry.hash === "" || entry.hash === hash;
       // A test that couldn't tell leaves a closed finding waiting for one that can.
       if (entry.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry.hash;
       if (sent?.result === "yes") {
@@ -234,7 +235,8 @@ export function stand(finding: Finding, seen?: Seen): Standing {
         else [state, because] = ["looksFixed", `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
       } else if (read?.result === "open") reopen(read.says);
       else if (read?.result === "fixed") {
-        if (state !== "fixed") [state, because] = exact ? ["fixed", read.says] : ["looksFixed", read.says];
+        // What showed a fix showed it of that version. Of another, this is only a reading.
+        if (state !== "fixed" || !same) [state, because] = exact ? ["fixed", read.says] : ["looksFixed", read.says];
       } else because = sent?.says ?? read?.says ?? because;
     }
   }

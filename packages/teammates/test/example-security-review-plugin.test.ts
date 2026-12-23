@@ -345,6 +345,30 @@ describe("security-review plugin", () => {
     expect((await it.review()).refused).toBe("Every file was already read as it is now.");
   });
 
+  it("counts a file as read only in the version the model was given", async () => {
+    let removed = () => {};
+    const gone = new Promise<void>((done) => (removed = done));
+    const it = await open({
+      find: async (text) => {
+        const own = text.split("Reference files.")[0]!;
+        // Gone when its request is put together, and back before the answer is on record.
+        if (own.includes("FILE src/a1.ts")) rmSync(join(repo(), "src/z.ts")), removed();
+        await gone;
+        if (own.includes("FILE src/y.ts")) {
+          expect(own).not.toContain("FILE src/z.ts");
+          write("src/z.ts", "export const z = 1;\n");
+        }
+        return [];
+      },
+    });
+    // Four requests go out at once. The fifth, with y and z, waits for one of them.
+    for (const n of [1, 2, 3, 4]) write(`src/a${n}.ts`, `export const a = ${n};\n${"export const pad = 1;\n".repeat(1_080)}`);
+    write("src/y.ts", "export const y = 1;\n".repeat(80));
+    write("src/z.ts", "export const z = 1;\n");
+    await it.review();
+    expect(await it.project()).toMatchObject({ files: 6, unread: ["src/z.ts"] });
+  });
+
   it("lets no other user stop a review, or start one under its name", async () => {
     let go = () => {};
     const held = new Promise<void>((done) => (go = done));
@@ -435,6 +459,13 @@ describe("security-review rules", () => {
     expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "open", says: "", guard: null } }] }).state).toBe("confirmed");
     // A reading alone is never proof.
     expect(stand({ ...finding, log: [{ ...test("yes", true), sent: null, read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
+  });
+
+  it("takes a reading of a later version for a reading, not for the proof it had before", () => {
+    const read = (hash: string) => ({ do: "tested", at: 2, hash, changed: true, sent: null, read: { result: "fixed", says: "", guard: null } }) as const;
+    const closed = { do: "decided", at: 1, is: "fixed", why: "", hash: "b" } as const;
+    expect(stand({ ...finding, log: [closed, read("b")] }).state).toBe("fixed");
+    expect(stand({ ...finding, log: [closed, read("c")] }).state).toBe("looksFixed");
   });
 
   it("takes no other app's word for a fix", () => {

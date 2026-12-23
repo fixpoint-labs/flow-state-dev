@@ -21,6 +21,8 @@ const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.
 const answered = shown.extend({ refused });
 /** The reviews this server is running. One it doesn't know was cut off by a restart. */
 const running = new Set<string>();
+/** The version of each file that went to the model, by review and path, until its batch is on record. */
+const given = new Map<string, string>();
 
 const show = async (ctx: BlockContext, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) }) as never;
 const words = (text: string, most: number) => {
@@ -182,8 +184,8 @@ const claims = z.object({
   ),
 });
 /** The files at `paths` that can still be read. */
-const load = async (root: string, paths: readonly string[]): Promise<File[]> =>
-  (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text }) => ({ path, text }), () => undefined)))).filter((file) => file !== undefined);
+const load = async (root: string, paths: readonly string[]): Promise<(File & { hash: string })[]> =>
+  (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text, hash }) => ({ path, text, hash }), () => undefined)))).filter((file) => file !== undefined);
 
 const find = generator({
   name: "find",
@@ -196,7 +198,9 @@ const find = generator({
   user: async (input, ctx) => {
     const root = projectFolder(ctx as never);
     const paths = input.files.map((file) => file.path);
-    return finding(await load(root, paths), await around(root, paths, BESIDE.batch));
+    const own = await load(root, paths);
+    for (const { path, hash } of own) given.set(`${input.run} ${path}`, hash);
+    return finding(own, await around(root, paths, BESIDE.batch));
   },
 });
 
@@ -215,11 +219,13 @@ const recordFound = handler({
     const read: Record<string, string> = {};
     let dropped = 0;
     const now = new Map<string, Awaited<ReturnType<typeof sourceOf>>>();
-    for (const { path, hash } of files) {
+    for (const { path } of files) {
+      const hash = given.get(`${run} ${path}`);
+      given.delete(`${run} ${path}`);
       const source = await sourceOf(root, path).catch(() => undefined);
       if (source === undefined) continue;
       now.set(path, source);
-      // One that changed while it was read stays due.
+      // One that changed since, or never reached the model, stays due.
       if (said && source.hash === hash) read[path] = hash;
       for (const { name, line, mark } of source.keys) {
         const { quote, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1]!.trim(), line);
