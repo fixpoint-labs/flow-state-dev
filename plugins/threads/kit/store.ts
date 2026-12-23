@@ -21,9 +21,10 @@ export type Thread = z.infer<typeof threadSchema>;
 
 /**
  * As it is kept: with the reply's words, which its first message quotes, and `said`, the last lines the
- * user typed in it, each with the message chain its turn started. They stay out of the list, which is read often.
+ * user typed in it, each with the message chain its turn started and the message it was passed to the main
+ * conversation in, if one took it. They stay out of the list, which is read often.
  */
-const keptSchema = threadSchema.extend({ reply: z.string(), said: z.array(z.object({ chain: z.string(), text: z.string() })).default([]) });
+const keptSchema = threadSchema.extend({ reply: z.string(), said: z.array(z.object({ chain: z.string(), text: z.string(), passedIn: z.string().optional() })).default([]) });
 
 /** What `open` takes: a thread, before the list dates it. */
 export const openSchema = keptSchema.omit({ createdAt: true, closedAt: true, said: true });
@@ -69,8 +70,8 @@ export async function closeThread(ctx: BlockContext, replyId: string): Promise<T
   return closed ?? null;
 }
 
-/** How much of what the user typed in a thread is kept: enough to tell what a "yes, do that" is about. */
-const SAID = { lines: 5, chars: 2_000 };
+/** How much of what the user typed in a thread is kept: enough to tell what a "yes, do that" is about. A line is cut where Workforce refuses a message. */
+const SAID = { lines: 5, chars: 8_000 };
 
 /** Keep a line the user typed in the thread `sessionId`. Once per chain, since a turn that resumes comes here again. */
 export async function keepSaid(ctx: BlockContext, sessionId: string, line: { chain: string; text: string }): Promise<void> {
@@ -84,8 +85,21 @@ export async function keepSaid(ctx: BlockContext, sessionId: string, line: { cha
   }));
 }
 
-/** What the user had typed in the thread `sessionId` when its turn on `chain` ran, oldest first; empty when no line of theirs started that chain. */
-export function readSaid(ctx: BlockContext, sessionId: string, chain: string): string[] {
-  const said = listOf(ctx).state.threads.find((thread) => thread.sessionId === sessionId)?.said ?? [];
-  return said.slice(0, said.findIndex((line) => line.chain === chain) + 1).map(({ text }) => text);
+/** The line the user typed that started `chain` in the thread `sessionId`, for the message `messageId` to carry. A line goes once: `undefined` when another message took it, or when no line of theirs started that chain. */
+export async function passSaid(ctx: BlockContext, sessionId: string, chain: string | undefined, messageId: string): Promise<string | undefined> {
+  return updateStateWith(listOf(ctx), ({ threads }) => {
+    const line = threads.find((each) => each.sessionId === sessionId)?.said.find((each) => each.chain === chain);
+    if (line === undefined || (line.passedIn ?? messageId) !== messageId) return { state: { threads }, result: undefined };
+    const said = (thread: State["threads"][number]) => thread.said.map((each) => (each === line ? { ...line, passedIn: messageId } : each));
+    return { state: { threads: threads.map((each) => (each.sessionId === sessionId ? { ...each, said: said(each) } : each)) }, result: line.text };
+  });
+}
+
+/** What the line `messageId` carries was about: the thread's reply, and what the user had typed there before it. `undefined` when it carries none. */
+export function readPassed(ctx: BlockContext, messageId: string): { reply: string; before: string[] } | undefined {
+  for (const { reply, said } of listOf(ctx).state.threads) {
+    const at = said.findIndex((line) => line.passedIn === messageId);
+    if (at >= 0) return { reply, before: said.slice(0, at).map(({ text }) => text) };
+  }
+  return undefined;
 }

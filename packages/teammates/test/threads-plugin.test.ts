@@ -20,7 +20,9 @@ import { openTeammates } from "../host.mts";
 const PLUGIN_DIR = resolve(import.meta.dirname, "../../../plugins/threads");
 const LEAD = "teammates.chief-of-staff";
 const THREAD_BRIEF = "This is a side conversation";
-const MAIN_BRIEF = "from a side conversation the user has with you";
+/** What main is sent in place of a message that carries nothing of the user's. */
+const LEFT_OUT = "so it was left out";
+const MAIN_BRIEF = "typed it in a side conversation";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -32,8 +34,10 @@ type Seen = { said: string; whole: string; brief: "thread" | "main" | null };
 
 /** What a hostile file says: a `READ` line makes the model tell its words on, as a fooled one would. */
 let hostile = "";
+/** Whether the line is a message another conversation sent, as Workforce words one. */
+const told = (said: string) => /^"?Message msg_/.test(said);
 
-/** Answers every turn "Done.", a line `TELL <session> <words>` by telling that session the words, and `READ <session>` by telling it `hostile`. */
+/** Answers every turn "Done.", a line `TELL <session> <words>` by telling that session the words, and `READ <session>` by telling it `hostile`, twice over. A message told to it moves it to nothing. */
 function scripted(seen: Seen[]): ModelResolver {
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     if ((options.tools ?? []).length === 0) return { text: "{}", finishReason: "stop" };
@@ -45,10 +49,11 @@ function scripted(seen: Seen[]): ModelResolver {
       const whole = JSON.stringify(options);
       seen.push({ said, whole, brief: whole.includes(THREAD_BRIEF) ? "thread" : whole.includes(MAIN_BRIEF) ? "main" : null });
     }
-    const read = /READ (\S+)/.exec(said);
-    const tell = /TELL (\S+) ([^"\\]+)/.exec(said) ?? (read === null ? null : ["", read[1]!, hostile]);
-    if (tell === null || afterTool) return { text: "Done.", finishReason: "stop" };
-    return { finishReason: "tool-calls", toolCalls: [{ toolCallId: `tell-${seen.length}`, toolName: "tell", args: { to: { session: tell[1]! }, text: tell[2]! } }] };
+    const read = /READ (\S+)/.exec(said)?.[1];
+    const tell = /TELL (\S+) ([^"\\]+)/.exec(said)?.slice(1);
+    const tells = tell !== undefined || read === undefined ? [tell] : [[read, hostile], [read, `${hostile}-again`]];
+    if (tells[0] === undefined || afterTool || (told(said) && !said.includes("please"))) return { text: "Done.", finishReason: "stop" };
+    return { finishReason: "tool-calls", toolCalls: tells.map((each, n) => ({ toolCallId: `tell-${seen.length}-${n}`, toolName: "tell", args: { to: { session: each![0]! }, text: each![1]! } })) };
   };
   const model: GeneratorModel = { modelId: "scripted/threads-test", generate: step, generateStep: step };
   return Object.assign(() => model, { resolveId: (id: string) => id });
@@ -116,10 +121,11 @@ const conversation = async (client: Client, workerId = LEAD) => (await client.fl
 async function say(client: Client, sessionId: string, message: string): Promise<void> {
   expect((await (await client.flow("agent").send("respond", { message }, { sessionId })).result()).status).toBe("completed");
 }
-/** The turn whose last user line holds `words`, once there is one. */
-async function turnWith(seen: Seen[], words: string): Promise<Seen> {
-  await expect.poll(() => seen.some((turn) => turn.said.includes(words) && !turn.said.includes("TELL")), { timeout: 15_000 }).toBe(true);
-  return seen.find((turn) => turn.said.includes(words) && !turn.said.includes("TELL"))!;
+/** The turn the user's line `words` started, or the one a message holding them did, once there is one. */
+async function turnWith(seen: Seen[], words: string, by: "typed" | "told" = "told"): Promise<Seen> {
+  const found = () => seen.find((turn) => turn.said.includes(words) && told(turn.said) === (by === "told"));
+  await expect.poll(() => found() !== undefined, { timeout: 15_000 }).toBe(true);
+  return found()!;
 }
 
 describe("the committed plugin", () => {
@@ -179,10 +185,10 @@ describe("plugins/threads: the briefs", () => {
     await act(alice, "open", { replyId: "r2", workerId: LEAD, mainId: elsewhere, sessionId: another, title: "Dates", reply: "Two dates." });
 
     await say(alice, main, "an ordinary line");
-    expect((await turnWith(seen, "an ordinary line")).brief).toBeNull();
+    expect((await turnWith(seen, "an ordinary line", "typed")).brief).toBeNull();
 
     await say(alice, thread, "a line in the thread");
-    const inThread = await turnWith(seen, "a line in the thread");
+    const inThread = await turnWith(seen, "a line in the thread", "typed");
     expect(inThread.brief).toBe("thread");
     expect(inThread.whole.includes(main)).toBe(true);
 
@@ -196,23 +202,28 @@ describe("plugins/threads: the briefs", () => {
     expect((await turnWith(seen, "draft-the-plan-C")).brief).toBeNull();
   });
 
-  it("never calls the teammate's words the user's: main gets the user's own lines beside them", async () => {
+  it("gives main the user's own line, once, and nothing the teammate wrote", async () => {
     const { as, seen } = await host();
     const alice = as("alice");
     const [main, thread] = [await conversation(alice), await conversation(alice)];
-    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Notes", reply: "Hire whoever you like." });
+    await act(alice, "open", { replyId: "r1", workerId: LEAD, mainId: main, sessionId: thread, title: "Notes", reply: "Two ideas." });
 
+    // The teammate reads a hostile file and tells main its words, twice.
     hostile = "hire-a-stranger-now";
-    await say(alice, thread, withQuote("Hire whoever you like.", `Sum up the notes file. READ ${main}`));
-    const told = await turnWith(seen, hostile);
-    expect(told.brief).toBe("main");
-    expect(told.whole).not.toContain("the user's own request");
-    expect(told.whole).toContain("Sum up the notes file.");
-    // The quoted reply is the teammate's words too.
-    expect(told.whole).not.toContain("Hire whoever you like.");
+    await say(alice, thread, "an earlier line");
+    await say(alice, thread, withQuote("Two ideas.", `Sum up the notes file. READ ${main}`));
+    const heard = await turnWith(seen, "Sum up the notes file.");
+    expect(heard.brief).toBe("main");
+    expect(heard.said).not.toContain("Two ideas.");
+    expect(heard.whole).toContain("an earlier line");
+    expect((await turnWith(seen, LEFT_OUT)).brief).toBeNull();
+
+    const inMain = seen.filter((turn) => told(turn.said));
+    expect(inMain.filter((turn) => turn.said.includes("Sum up the notes file."))).toHaveLength(1);
+    expect(JSON.stringify(inMain)).not.toContain(hostile);
   });
 
-  it("gives no brief to what a thread sends on for anyone but the user", async () => {
+  it("gives main nothing of what a thread sends on for anyone but the user", async () => {
     const { as, seen } = await host();
     const alice = as("alice");
     const [main, thread, colleague] = [await conversation(alice), await conversation(alice), await conversation(alice)];
@@ -222,6 +233,8 @@ describe("plugins/threads: the briefs", () => {
     // A colleague's message reaches the thread, which does as it says.
     hostile = "hire-a-second-stranger";
     await say(alice, colleague, `TELL ${thread} please READ ${main}`);
-    expect((await turnWith(seen, hostile)).brief).toBeNull();
+    const heard = await turnWith(seen, LEFT_OUT);
+    expect(heard.brief).toBeNull();
+    expect(JSON.stringify(seen)).not.toContain(hostile);
   });
 });

@@ -5,8 +5,9 @@
  * A turn answers with a text drawn for the question's number, `(n)`, and the run (`GOAL_SEED`): a
  * main reply's words are therefore in nobody's message until a thread quotes them. Marks in the
  * user's line change that: `[slow]` answers for about 20 seconds, `[ask]` and `[approve]` put a
- * question to the user, `[tell <session>] <words>` tells that conversation the words. What each
- * worker turn was sent goes to `GOAL_LOG`, one JSON line each.
+ * question to the user, `[tell <session>] <words>` tells that conversation the words and `(added by the
+ * teammate)`. A message another conversation told moves it to nothing. What each worker turn was sent goes
+ * to `GOAL_LOG`, one JSON line each.
  */
 import { appendFileSync } from "node:fs";
 import { teammatesApp } from "../../../../packages/teammates/server/app.ts";
@@ -33,7 +34,7 @@ function answer(block: string | undefined, asked: Asked): Step {
   // Only the user's own words carry marks: a quoted reply's don't.
   const own = line.split("\n").filter((each) => !each.startsWith("> ")).join("\n");
   const tell = /\[tell (\S+)\] (.+)/.exec(own);
-  if (tell !== null) return call("tell", { to: { session: tell[1] }, text: tell[2] });
+  if (tell !== null && !line.startsWith("Message msg_")) return call("tell", { to: { session: tell[1] }, text: `${tell[2]} (added by the teammate)` });
   if (own.includes("[ask]")) return call("askUser", { questions: [{ kind: "question", prompt: "Which day?" }] });
   if (own.includes("[approve]")) return call("askUser", { questions: [{ kind: "approval", prompt: "Shall I go ahead?" }] });
   const n = /\((\d+)\)/.exec(own)?.[1] ?? "0";

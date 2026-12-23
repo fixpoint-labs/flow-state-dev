@@ -9,7 +9,7 @@ Take one topic from a teammate's reply into a conversation of its own, and find 
 - **Start thread**, under every reply of a teammate, beside *Copy*. It opens a sheet with that reply at the top and a message box. The same teammate answers. Once a reply has a thread, the button reads **Open thread**.
 - **The Threads tab** in the right panel: this teammate's threads, newest first. A thread that is answering says so, and one that waits on you says *Needs you*. **Close thread** folds a thread under *Closed*. A new message opens it again. While a thread is answering or waiting on you, it stays open.
 
-You can approve things and answer questions inside a thread. If you ask for work there, the teammate passes it to your main conversation, so the task shows on the board you already watch.
+You can approve things and answer questions inside a thread. If you ask for work there, the teammate passes the line you typed to your main conversation, word for word, so the task shows on the board you already watch.
 
 ## Try it in two minutes
 
@@ -34,4 +34,8 @@ pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/t
 
 ## How it is built
 
-It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets`, `workforce.uses` and `workforce.hooks`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together. The main conversation gets its note only when the server recorded that the message came from one of the user's own threads, in a turn the user started. The note quotes what the user typed there, and says to go by that: the teammate wrote the message itself, and may have read something hostile first.
+It uses only public slots: `teammates.replyButtons`, `teammates.panelTabs`, `teammates.sheets`, `workforce.uses` and `workforce.hooks`. It adds no tools. `kit/brief.ts` holds the two short notes that tell a teammate how a thread and its main conversation work together.
+
+The teammate writes the message a thread passes on, and it may have read a hostile file or page first. So the main conversation never reads that message. Before its turn starts, a `workforce.hooks` block replaces the message's words with the line you typed. A line is passed on once, and a message with no line of yours behind it arrives as "left out".
+
+That guards the way into the main conversation, and nothing else. In a thread, as in any conversation, a teammate that obeys a hostile file can still use its own tools. And if your line sends the main conversation to that file, it reads the file itself.

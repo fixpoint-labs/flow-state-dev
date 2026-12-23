@@ -238,7 +238,9 @@ it("names the main conversation and other teammates in what a thread passes on, 
   fireEvent.change(box, { target: { value: "Draft it" } });
   fireEvent.keyDown(box, { key: "Enter" });
   const sheet = within(screen.getByRole("dialog"));
-  await sheet.findByText("Messaged your main conversation:", {}, { timeout: 4_000 });
+  // That conversation got the user's line, so the teammate's own words aren't shown as what was sent.
+  const sent = (await sheet.findByText("Messaged your main conversation:", {}, { timeout: 4_000 })).closest("[data-line]");
+  expect(sent?.textContent).toContain("only what you typed goes there");
   expect(await sheet.findByRole("region", { name: "Reply from Your main conversation" })).toBeTruthy();
   expect(await sheet.findByRole("region", { name: "Reply from Writer" }, { timeout: 4_000 })).toBeTruthy();
   expect(screen.getByRole("dialog").textContent).not.toMatch(/conversation main|teammates\./);

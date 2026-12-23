@@ -7,7 +7,7 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
-import { keepUserLine, threadsMixin } from "./brief";
+import { holdToUser, threadsMixin } from "./brief";
 import { threadsFlow } from "./flow";
 
 const TEAMMATES = { kitName: "teammates", slots: { replyButtons: "teammates.replyButtons", panelTabs: "teammates.panelTabs", sheets: "teammates.sheets" } } as const;
@@ -21,7 +21,7 @@ export default defineKit({
   requires: [TEAMMATES, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [threadsMixin],
-    [WORKFORCE.slots.requestStarted]: [keepUserLine],
+    [WORKFORCE.slots.requestStarted]: [holdToUser],
     [TEAMMATES.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
     [TEAMMATES.slots.panelTabs]: { threads: { title: "Threads", entry: ui("threads-tab.tsx") } },
     [TEAMMATES.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } },

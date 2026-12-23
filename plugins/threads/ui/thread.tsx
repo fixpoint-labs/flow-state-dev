@@ -48,7 +48,9 @@ function namedLines(drawn: RendererRegistry["data"], thread: { mainId: string; w
   return {
     ...as("workforce:sent", (value) => {
       if (typeof value.to === "string") return { ...value, to: named(value.to) };
-      return (value.to as { session?: string } | undefined)?.session === thread?.mainId ? { ...value, to: "your main conversation" } : value;
+      if ((value.to as { session?: string } | undefined)?.session !== thread?.mainId) return value;
+      // What arrives there is the user's line (`kit/brief.ts`), not the words the teammate sent.
+      return { ...value, to: "your main conversation", text: "only what you typed goes there" };
     }),
     // The teammate's reply to itself is its main conversation's.
     ...as("workforce:received", (value) => ({ ...value, from: value.from === thread?.workerId && value.inReplyTo !== undefined ? "Your main conversation" : named(value.from ?? "") })),

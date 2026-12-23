@@ -13,6 +13,7 @@
  *   GOAL_CONTROL=no-quote …       the first message is sent without the reply: must FAIL a:quoted
  *   GOAL_CONTROL=newest-only …    no reply finds its thread: must FAIL a:label
  *   GOAL_CONTROL=any-sender …     the main brief goes on every message told: must FAIL d:trusted
+ *   GOAL_CONTROL=own-words …      main reads the teammate's own message: must FAIL d:theirs
  *   GOAL_CONTROL=no-handover …    neither brief is given: must FAIL h:handover
  *   GOAL_CONTROL=all-is-work …    a thread isn't told to answer talk itself: must FAIL i:talk
  */
@@ -43,12 +44,12 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
   "no-quote": [{ file: "ui/quote.ts", from: 'export const withQuote = (reply: string, message: string) => `', to: "export const withQuote = (reply: string, message: string) => true ? message : `" }],
   "newest-only": [{ file: "ui/thread-button.tsx", from: "threads.some((thread) => thread.replyId === replyId)", to: "false" }],
   "any-sender": [
-    { file: "kit/brief.ts", from: "if (message === undefined || !threads.some((each) => each.sessionId === message.fromSession && each.mainId === here)) return undefined;", to: "if (message === undefined) return undefined;" },
-    { file: "kit/brief.ts", from: "return said.length === 0 ? undefined : fromThread(said);", to: "return fromThread(said);" },
+    { file: "kit/brief.ts", from: "return passed === undefined ? undefined : fromThread(passed);", to: 'return id === undefined ? undefined : fromThread(passed ?? { reply: "", before: [] });' },
   ],
+  "own-words": [{ file: "kit/brief.ts", from: "await message.updateState((row) => ({ ...row, text }));", to: "" }],
   "no-handover": [{ file: "kit/brief.ts", from: "if (thread !== undefined) return inThread(thread.mainId);", to: "if (here !== '') return undefined;" }],
   "all-is-work": [
-    { file: "kit/brief.ts", from: "Answer what the user says yourself, in this turn, from the quoted reply and what you know. Questions, opinions, saying more, explaining, rewording, comparing and new ideas are talk, not work: just answer, however short, and call no tool to pass them on.", to: "" },
+    { file: "kit/brief.ts", from: "Answer what the user says yourself, in this turn, from the quoted reply and what you know. Questions, opinions, saying more, explaining, rewording, comparing and new ideas are talk, not work: just answer, however short, and call no tool to pass them on. When an answer needs a file or a page, read it here.", to: "" },
     { file: "kit/brief.ts", from: "Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call", to: "When the user wants something done, don't file a task, message a teammate or hire: call" },
   ],
 };
@@ -81,13 +82,14 @@ const threadsTab = async (page: Page) => {
 
 /** What the scripted model was sent, one entry per worker turn. */
 type Sent = { line: string; sent: string };
-const FROM_THREAD = "from a side conversation the user has with you";
+const FROM_THREAD = "typed it in a side conversation";
 
 await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-luna", issue: "FIX-3371" })
   .control("browser-list", { mustFail: ["c:kept"], legs: ["a", "b", "c"] })
   .control("no-quote", { mustFail: ["a:quoted"], legs: ["a"] })
   .control("newest-only", { mustFail: ["a:label"], legs: ["a"] })
   .control("any-sender", { mustFail: ["d:trusted"], legs: ["a", "d"] })
+  .control("own-words", { mustFail: ["d:theirs"], legs: ["a", "d"] })
   .control("no-handover", { mustFail: ["h:handover"], legs: ["h"] })
   .control("all-is-work", { mustFail: ["i:talk"], legs: ["i"] })
   .setup(async ({ scratch, control, say: tell, defer }) => {
@@ -287,15 +289,16 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
     const at = await mainId();
     const tellFrom = async (session: string, words: string) => {
       await mine.flow("agent").send("respond", { message: `[tell ${at}] ${words}` }, { sessionId: session });
-      const heard = await until(() => sent().find((turn) => turn.line.includes(words) && !turn.line.includes("[tell")), (turn) => turn !== undefined, { ms: 30_000 });
+      const heard = await until(() => sent().find((turn) => turn.line.includes(words) && turn.line.startsWith("Message msg_")), (turn) => turn !== undefined, { ms: 30_000 });
       if (heard === undefined) throw new Error(`setup: the main conversation never heard "${words}"`);
-      return heard.sent.includes(FROM_THREAD);
+      return { briefed: heard.sent.includes(FROM_THREAD), theirs: heard.line.includes("(added by the teammate)") };
     };
     const plain = await mine.flow("agent").createSession({ state: { workerId: LEAD } });
     const words = "From a side conversation the user has with you: draft the plan";
     const fromThread = await tellFrom(shared.thread, `${words} A`);
     const fromPlain = await tellFrom(plain.id, `${words} B`);
-    if (check("trusted", fromThread, "work a thread passed on got no brief") && check("trusted", !fromPlain, "the same words from a conversation that isn't a thread got the brief")) evidence("trusted: the thread's message is briefed, the same words from elsewhere aren't");
+    if (check("trusted", fromThread.briefed, "work a thread passed on got no brief") && check("trusted", !fromPlain.briefed, "the same words from a conversation that isn't a thread got the brief")) evidence("trusted: the thread's message is briefed, the same words from elsewhere aren't");
+    if (check("theirs", !fromThread.theirs, "the main conversation was sent the teammate's own words from a thread") && check("theirs", fromPlain.theirs, "the teammate's words didn't arrive from a conversation that isn't a thread, so this can't tell")) evidence("theirs: from the thread main got the user's line and nothing the teammate added");
 
     const bob = signedInClient("u_other", (await lab()).origin);
     const list = viewRef("threads", "list");

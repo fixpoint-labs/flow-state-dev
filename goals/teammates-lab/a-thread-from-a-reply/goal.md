@@ -13,6 +13,7 @@
 - `b:answer`: an approval and a question asked in the thread are answered there, and none of it reaches the main conversation.
 - `c:kept`: after a server restart, in a new browser profile, the button, the tab and the messages are there.
 - `d:trusted`: work a thread passes to the main conversation arrives with the plugin's brief; the same words from a conversation that isn't a thread arrive without it.
+- `d:theirs`: from a thread, the main conversation is sent the line the user typed and nothing the teammate added to it; from a conversation that isn't a thread, it is sent what the teammate wrote.
 - `d:private`: a second user asking about the thread, its reply or the list gets the same answers as for ids that never existed.
 - `e:gone`: with the plugin removed, replies have only *Copy*, there is no tab, and nothing in Teammates' code names Threads.
 - `h:handover`: in 5 of 5 tries on a real model, work asked for in a thread becomes one task on the main conversation's board and none on the thread's.
@@ -26,6 +27,7 @@
 - `no-quote`: the first message goes without the reply. Must FAIL `a:quoted`.
 - `newest-only`: the button no longer finds its reply's thread. Must FAIL `a:label`.
 - `any-sender`: the main brief goes on every message told. Must FAIL `d:trusted`.
+- `own-words`: the main conversation reads the teammate's own message. Must FAIL `d:theirs`.
 - `no-handover`: neither brief is given. Must FAIL `h:handover` (real model).
 - `all-is-work`: a thread isn't told to answer talk itself. Must FAIL `i:talk` (real model).
 
@@ -39,3 +41,7 @@
 | 2026-12-23 | 903002a49 + the change that quotes the user's own lines to main | scripted | PASS (legs a to e) | `any-sender` and `no-quote` run again: `d:trusted` and `a:quoted`, each alone. |
 | 2026-12-23 | ea7610911 | openai/gpt-6-luna | PASS (leg h) | `h:handover` 5 of 5 with the new brief. It tries no hostile message |
 | 2026-12-23 | ea7610911, with this control's edit moved to `briefFor` | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five, each task filed on the thread's own board |
+| 2026-12-23 | 4c943fe6b | openai/gpt-6-luna | PASS (legs h and i) | `h:handover` 5 of 5, `i:talk` 5 of 5 |
+| 2026-12-23 | 4c943fe6b | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five · `all-is-work`: `i:talk` missed three of five |
+| 2026-12-23 | 4c943fe6b + main gets only the user's typed line | scripted | PASS (legs a to e) | `d:theirs` is new |
+| 2026-12-23 | same | scripted | FAIL (expected) | `own-words`: d:theirs · `any-sender`: d:trusted, each alone. Legs h and i have not run on this text |
