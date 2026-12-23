@@ -246,8 +246,13 @@ const findBy = (library: Pick<Library, "answers">, wording: Wording, fits: (one:
   stands(wording) ? library.answers.find((known) => known.wordings.some((one) => sameWords(one, wording) && fits(one))) : undefined;
 /** The answer to these words under this very heading. */
 export const findExact = (library: Pick<Library, "answers">, wording: Wording): Known | undefined => findBy(library, wording, (one) => sameUnder(one, wording));
+/** The same heading, where a form of several sheets put the sheet's name before it: "Security · Access" and "Access". */
+const sameHeading = (a: Wording, b: Wording): boolean => {
+  const [short, long] = [a.under, b.under].map((under) => under.split(" · ").map(plain)).sort((one, other) => one.length - other.length) as [string[], string[]];
+  return short.join("") !== "" && short.join("\n") === long.slice(long.length - short.length).join("\n");
+};
 /** The answer that may be used without asking: to these words under this heading, else to these words on their own. */
-export const findKnown = (library: Pick<Library, "answers">, wording: Wording): Known | undefined => findExact(library, wording) ?? findBy(library, wording, (one) => plain(one.under) === "");
+export const findKnown = (library: Pick<Library, "answers">, wording: Wording): Known | undefined => findExact(library, wording) ?? findBy(library, wording, (one) => sameHeading(one, wording)) ?? findBy(library, wording, (one) => plain(one.under) === "");
 /** The wording of an answer nearest to a question, for reading the two side by side. */
 export const wordingFor = (known: Known, question: string): Wording => known.wordings.find((one) => plain(one.says) === plain(question)) ?? known.wordings[0]!;
 
@@ -383,6 +388,12 @@ export const approve = (questionnaire: Questionnaire, id: string, words: { choic
   change(questionnaire, id, (item) => {
     if (isBlank(words)) throw new Refused("Write an answer first.");
     return { ...item, status: "ready", by: item.by === "library" && sameAnswer(item, words) ? "library" : "user", choice: words.choice, answer: tidy(words.answer), from, missing: null, failed: false, approvedAt: now, seen: from?.id === item.from?.id && from?.version === item.from?.version ? item.seen : null };
+  });
+/** The Yes or No that an approved answer went without. */
+export const choose = (questionnaire: Questionnaire, id: string, choice: Choice, from: Item["from"]): Questionnaire =>
+  change(questionnaire, id, (item) => {
+    if (item.status !== "ready" || item.choice !== null) throw new Refused("This was answered in another window. Open it to change it.");
+    return { ...item, choice, from, by: "user" };
   });
 /** "Keep it as it is", when the library's answer moved on. */
 export const keepAsIs = (questionnaire: Questionnaire, id: string, version: number): Questionnaire => change(questionnaire, id, (item) => ({ ...item, by: "user", seen: version }));

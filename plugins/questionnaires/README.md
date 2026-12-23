@@ -11,7 +11,7 @@ Answers security reviews, tenders and grant forms from what you already approved
 - **Near ones ask.** You see your library's question beside the customer's, and say whether it's the same.
 - **The rest are drafted** from your documents, each with the exact sentence it rests on. A draft whose quote isn't in the document is thrown away. Numbers and words like "all" that the quote doesn't have are pointed out.
 - **What nobody wrote down** stays blank, with what to find out.
-- **Send back the customer's own Excel file**, with your answers in its answer cells. Its formulas, drop-downs, colours and other sheets stay as they were. Before you download, it lists what the file still needs: unapproved answers, an empty Yes/No cell, an answer the form's drop-down doesn't offer, questions you took off, sheets it left alone. Pasting the answers beside the questions, or a CSV, works too. It says how many aren't approved, and leaves those blank.
+- **Send back the customer's own Excel file**, with your answers in its answer cells. Its formulas, drop-downs, colours and other sheets stay as they were. Before you download, it lists what the file still needs: unapproved answers, an empty Yes/No cell, a Yes or No with no comment, an answer the form's drop-down doesn't offer, questions you took off, sheets you left out. Pasting the answers beside the questions, or a CSV, works too. It says how many aren't approved, and leaves those blank.
 
 Approved answers join the library with an owner, a source and a review date. One past its date, or whose source sentence has left the document, stops filling forms until you say it's still right. When an answer changes, you see which sent questionnaires used the old one.
 

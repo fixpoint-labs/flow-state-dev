@@ -85,6 +85,10 @@ describe("a customer's file", () => {
     const fill = (...sections: string[]) => fillKnown(sections.map((section, at) => one(`q${at}`, section)), library, "2026-01-01").map((item) => item.status);
     expect(fill("At rest", "In transit")).toEqual(["match", "match"]);
     expect(fill("At rest", "At rest")).toEqual(["ready", "ready"]);
+    // With another sheet taken too, the sheet's name goes before the heading. It is the same heading.
+    const under = { answers: [{ ...library.answers[0]!, wordings: [wordingOf("Do you encrypt our customer data?", null, "At rest")] }] };
+    const asked = (section: string) => findKnown(under, wordingOf("Do you encrypt our customer data?", null, section))?.id;
+    expect([asked("Security · At rest"), asked("In transit"), asked("Security · In transit"), asked("")]).toEqual(["a", undefined, undefined, undefined]);
   });
   it("keeps a line break inside its cell", () => expect(toCsv([["Hello\r=1+1", "x"]])).toContain('"Hello\r=1+1",x'));
   it("keeps every question, and what is said beside a Yes or No", () => {

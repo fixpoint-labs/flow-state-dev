@@ -4,7 +4,7 @@ import { useAct, useOriginal } from "./api";
 import { copyText, download, plural, useDoing } from "./bits";
 import type { Shown } from "./form";
 import { fromBase64 } from "./files";
-import { fillWorkbook } from "./fill-workbook";
+import { fillWorkbook, letters, type Other } from "./fill-workbook";
 import type { Questionnaire, Standing, Tally } from "./rules";
 import { type Open, Settle } from "./settle";
 import { Button } from "./shared/parts";
@@ -44,9 +44,21 @@ export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { on
     );
   };
   // Filled in as soon as this opens, so what the file will still need is said before it is downloaded.
-  const [left, setLeft] = useState<{ open: readonly Open[]; others: readonly string[] }>();
+  const [left, setLeft] = useState<{ open: readonly Open[]; others: readonly Other[] }>();
   const now = JSON.stringify(outs);
-  const plain = useMemo(() => it.tabs.flatMap((tab, at) => (JSON.parse(now) as typeof outs)[at]!.flatMap((one): Open[] => (tab.columns.choice === null || one.answer === "" || placed(one, tab.columns, tab.loose).choice !== "" ? [] : [{ at, row: one.row, why: "choice" }]))), [it.tabs, now]);
+  const read = useMemo(
+    () =>
+      it.tabs.flatMap(({ columns, loose }, at) =>
+        (JSON.parse(now) as typeof outs)[at]!.flatMap((one): Open[] => {
+          if (columns.choice === null) return [];
+          const { choice, answer } = placed(one, columns, loose);
+          const open = (column: number, why: Open["why"]): Open[] => [{ at, row: one.row, why, cell: `${letters(column)}${one.row + 1}` }];
+          if (choice === "" && answer !== "") return open(columns.choice, "choice");
+          return one.choice !== null && answer === "" && columns.answer !== null ? open(columns.answer, "bare") : [];
+        }),
+      ),
+    [it.tabs, now],
+  );
   useEffect(() => {
     if (it.file === null) return undefined;
     let here = true;
@@ -103,11 +115,11 @@ export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { on
         );
       });
   const done = copied !== undefined || saved;
-  const open = it.file === null ? plain : left?.open;
+  const open = it.file === null ? read : left && [...left.open, ...read.filter((one) => one.why === "bare")];
   return (
     <section className="qn-card qn-stack" aria-labelledby="qn-give">
       <h3 id="qn-give">{sent ? "What was sent" : blank === 0 ? `All ${count.total} answers are approved` : `${going} of ${count.total + it.removed.length} questions answered and approved`}</h3>
-      {sent ? blank === 0 ? null : <p className="qn-quiet">{plural(blank, "question")} went out blank.</p> : open === undefined ? null : <Settle it={it} count={count} left={open} others={left?.others ?? []} refresh={refresh} onShow={onShow} onOpen={onOpen} />}
+      {open === undefined ? null : <Settle it={it} count={count} left={open} others={left?.others ?? []} refresh={refresh} onShow={onShow} onOpen={onOpen} />}
       {blank === 0 || sent ? null : <p className="qn-quiet">Nothing goes out that you haven’t approved.</p>}
       {said}
       {it.file === null ? null : (
@@ -118,7 +130,7 @@ export function GiveBack({ it, count, standings, refresh, onShow, onOpen }: { on
             </Button>
             <small>Your customer’s own file with the answers in it. Nothing else in it changes.</small>
           </div>
-          <div role="status">{saved ? <small>Downloaded. Open it and look it over before you send it.</small> : null}</div>
+          <div role="status">{saved ? <small>Downloaded. {open === undefined || open.length + blank === 0 ? "Every question has its answer in it." : "What it still needs is listed above."}</small> : null}</div>
         </div>
       )}
       {it.file === null ? (

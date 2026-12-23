@@ -80,6 +80,7 @@ describe("questionnaires screens", () => {
     press("How often do you test your backups?");
     expect(await screen.findByRole("region", { name: /^Answer to: How often/ })).toBeTruthy();
     press("Copy or download");
+    fireEvent.click(screen.getByText("1 answer with no Yes or No, so that cell stays empty"));
     press("Copy both columns");
     await waitFor(() => expect(copied).toHaveBeenCalled());
     expect(copied.mock.calls[0]![0].split("\n")).toEqual(["Yes\tWith AES-256.", "\tWe test restoring from a backup twice a year.", "\t"]);
@@ -90,6 +91,15 @@ describe("questionnaires screens", () => {
     fireEvent.click(screen.getByRole("button", { name: /^All/ }));
     expect(screen.getByText("Left blank")).toBeTruthy();
     expect(screen.queryByText("Not approved words", { selector: ".qn-preview" })).toBeNull();
+    // Nor is the Yes/No cell that went out empty passed over in what was sent.
+    expect(screen.getByText("It went out with")).toBeTruthy();
+    expect(screen.getByText("1 answer with no Yes or No, so that cell stays empty")).toBeTruthy();
+    press("Reopen");
+    await waitFor(() => expect(screen.getByText("Before you send it")).toBeTruthy(), { timeout: 8_000 });
+    fireEvent.click(screen.getByRole("button", { name: "Yes" }));
+    await waitFor(() => expect(screen.queryByText("1 answer with no Yes or No, so that cell stays empty")).toBeNull(), { timeout: 8_000 });
+    // The library learns it as well, so the next form doesn't ask.
+    expect((await read<{ library: { answers: { choice: string | null; answer: string }[] } }>(client, "home")).library.answers.find((one) => one.answer.startsWith("We test"))!.choice).toBe("Yes");
   }, 30_000);
 
   it("takes a customer's Excel file and gives the same file back with the answers in it", async () => {
@@ -113,7 +123,7 @@ describe("questionnaires screens", () => {
       press("Load 6 questions");
       fireEvent.click(await screen.findByRole("button", { name: "Copy or download" }, { timeout: 8_000 }));
       // The sheet it leaves alone is named before the file is made.
-      expect(await screen.findByText(/^One sheet stays as it came: Read me\./, {}, { timeout: 8_000 })).toBeTruthy();
+      expect(await screen.findByText(/^No place for answers was found on one other sheet: Read me\./, {}, { timeout: 8_000 })).toBeTruthy();
       press("Download the filled-in Excel file");
       expect(await screen.findByText(/^Downloaded\./, {}, { timeout: 8_000 })).toBeTruthy();
       const { rows: cells } = (await readWorkbook(new Uint8Array(await made!.arrayBuffer())))[1]!;

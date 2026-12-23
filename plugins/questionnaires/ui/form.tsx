@@ -155,7 +155,7 @@ function Loaded({ one, it, start, home, refresh, go }: { one: One; it: Questionn
       <div className="qn-progress">
         <Bar ready={count.ready} total={count.total} />
         <span role="status" data-plain={one.running || sent ? undefined : ""}>
-          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${went} of ${plural(count.total + it.removed.length, "answer")}.` : count.ready === count.total ? "Every answer is approved." : `${count.ready} of ${count.total} approved`}
+          {one.running ? `Looking for answers. ${plural(count.todo, "question")} to go.` : sent ? `Sent with ${went} of ${plural(count.total + it.removed.length, "answer")}.` : count.ready === count.total ? (it.removed.length === 0 ? "Every answer is approved." : `Every answer is approved. You took ${plural(it.removed.length, "question")} off the form.`) : `${count.ready} of ${count.total} approved`}
         </span>
       </div>
       {failedLooks > 0 && !one.running ? <Problem onRetry={look}>{`The model didn’t answer for ${plural(failedLooks, "question")}.`}</Problem> : null}

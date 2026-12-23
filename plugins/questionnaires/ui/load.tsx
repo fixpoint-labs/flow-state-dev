@@ -264,6 +264,9 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
     </div>
   );
   const places = [sheet.columns.choice, sheet.columns.answer].filter((one) => one !== null);
+  // The headings name a place for answers that isn't chosen, so its cells would go back empty.
+  const named = useMemo(() => findColumns(sheet.rows), [sheet.rows]);
+  const missed = [named?.choice, named?.answer].filter((one): one is number => typeof one === "number" && one !== sheet.columns.question && !places.includes(one));
   const words = !sheet.on ? "Left out" : count === 0 ? "No questions in this column" : plural(count, "question");
   return (
     <div className="qn-sheet">
@@ -277,6 +280,7 @@ function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boole
         )}
         <span>{words}</span>
       </div>
+      {!sheet.on || missed.length === 0 ? null : <p className="qn-warn">{missed.map((one) => `“${options[one]}”`).join(" and ")} {missed.length === 1 ? "looks" : "look"} like a place for answers, and will go back empty.</p>}
       {options.length < 2 || !sheet.on ? null : many ? (
         <details className="qn-more">
           <summary>

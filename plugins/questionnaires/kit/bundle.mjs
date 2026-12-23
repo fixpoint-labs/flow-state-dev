@@ -64,7 +64,11 @@ var isDay = (text) => /^\d{4}-\d{2}-\d{2}$/.test(text) && dayOf(/* @__PURE__ */ 
 var needsReview = (known3, today2) => known3.lost ? "source" : known3.reviewBy < today2 ? "date" : null;
 var findBy = (library, wording2, fits) => stands(wording2) ? library.answers.find((known3) => known3.wordings.some((one) => sameWords(one, wording2) && fits(one))) : void 0;
 var findExact = (library, wording2) => findBy(library, wording2, (one) => sameUnder(one, wording2));
-var findKnown = (library, wording2) => findExact(library, wording2) ?? findBy(library, wording2, (one) => plain(one.under) === "");
+var sameHeading = (a, b) => {
+  const [short, long] = [a.under, b.under].map((under) => under.split(" \xB7 ").map(plain)).sort((one, other) => one.length - other.length);
+  return short.join("") !== "" && short.join("\n") === long.slice(long.length - short.length).join("\n");
+};
+var findKnown = (library, wording2) => findExact(library, wording2) ?? findBy(library, wording2, (one) => sameHeading(one, wording2)) ?? findBy(library, wording2, (one) => plain(one.under) === "");
 var withKnown = (library, known3) => ({ ...library, answers: library.answers.some((one) => one.id === known3.id) ? library.answers.map((one) => one.id === known3.id ? known3 : one) : [known3, ...library.answers] });
 function keep(library, kept, now) {
   if (isBlank(kept)) throw new Refused("Write an answer first.");
@@ -158,6 +162,10 @@ var write = (questionnaire, id2, words2, by = "user") => change(questionnaire, i
 var approve = (questionnaire, id2, words2, from, now) => change(questionnaire, id2, (item2) => {
   if (isBlank(words2)) throw new Refused("Write an answer first.");
   return { ...item2, status: "ready", by: item2.by === "library" && sameAnswer(item2, words2) ? "library" : "user", choice: words2.choice, answer: tidy(words2.answer), from, missing: null, failed: false, approvedAt: now, seen: from?.id === item2.from?.id && from?.version === item2.from?.version ? item2.seen : null };
+});
+var choose = (questionnaire, id2, choice2, from) => change(questionnaire, id2, (item2) => {
+  if (item2.status !== "ready" || item2.choice !== null) throw new Refused("This was answered in another window. Open it to change it.");
+  return { ...item2, choice: choice2, from, by: "user" };
 });
 var keepAsIs = (questionnaire, id2, version) => change(questionnaire, id2, (item2) => ({ ...item2, by: "user", seen: version }));
 var reopen = (questionnaire, id2) => change(questionnaire, id2, (item2) => ({ ...item2, status: "draft", approvedAt: null }));
@@ -841,6 +849,18 @@ var pick2 = act("pick", z3.object({ ...at, answer: id }), async (input, ctx) => 
   const library = await freshLibrary(ctx);
   await changeQuestionnaire(ctx, input.questionnaire, (it) => pick(it, library, input.item, input.answer));
 });
+var choose2 = act("choose", z3.object({ ...at, choice: z3.enum(CHOICES) }), async (input, ctx) => {
+  const now = await freshQuestionnaire(ctx, input.questionnaire);
+  const item2 = now.items.find((one) => one.id === input.item);
+  choose(now, input.item, input.choice, null);
+  const from = await tellLibrary(ctx, (was) => {
+    const known3 = was.answers.find((one) => one.id === item2.from?.id);
+    if (known3 === void 0 || known3.version !== item2.from.version || known3.choice !== null || known3.answer.trim() !== item2.answer.trim()) return { state: was, result: item2.from };
+    const state = keep(was, { ...known3, choice: input.choice }, Date.now());
+    return { state, result: { id: known3.id, version: known3.version + 1 } };
+  });
+  await changeQuestionnaire(ctx, input.questionnaire, (it) => choose(it, input.item, input.choice, from));
+});
 var simple = {
   write: act("write", z3.object({ ...at, ...words, by: z3.enum(["user", "reply"]) }), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => write(it, input.item, input, input.by))),
   keepAsIs: act("keepAsIs", z3.object({ ...at, version: z3.number().int().min(0) }), async (input, ctx) => void await changeQuestionnaire(ctx, input.questionnaire, (it) => keepAsIs(it, input.item, input.version))),
@@ -983,7 +1003,7 @@ var views = {
 };
 var createFlow = () => defineFlow({
   kind: "questionnaires",
-  actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve: approve2, approveMatches, reopen: reopen2, useNew, pick: pick2, ...simple, ...known2, ...documents, ...samples },
+  actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve: approve2, approveMatches, reopen: reopen2, useNew, pick: pick2, choose: choose2, ...simple, ...known2, ...documents, ...samples },
   views
 })({ id: "questionnaires" });
 

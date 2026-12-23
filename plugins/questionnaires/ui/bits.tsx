@@ -73,11 +73,11 @@ export function Words({ value, onChange, ...rest }: { value: string; onChange: (
   return <textarea ref={box} rows={2} {...rest} className="qn-field qn-words" value={value} onChange={(event) => onChange(event.target.value)} />;
 }
 
-export function Choices({ value, onChange }: { value: Choice; onChange: (value: Choice) => void }) {
+export function Choices({ value, onChange, disabled }: { value: Choice; onChange: (value: Choice) => void; disabled?: boolean }) {
   return (
     <div role="group" aria-label="Yes or no" className="qn-choices">
       {CHOICES.map((choice) => (
-        <button key={choice} type="button" aria-pressed={value === choice} onClick={() => onChange(value === choice ? null : choice)}>
+        <button key={choice} type="button" disabled={disabled} aria-pressed={value === choice} onClick={() => onChange(value === choice ? null : choice)}>
           {choice}
         </button>
       ))}

@@ -238,6 +238,20 @@ const pick = act("pick", z.object({ ...at, answer: id }), async (input, ctx) => 
   await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.pick(it, library, input.item, input.answer));
 });
 
+/** Yes or No for an answer that is approved without one. The library's answer, still the same words, gets it too, so the next form doesn't ask. */
+const choose = act("choose", z.object({ ...at, choice: z.enum(rules.CHOICES) }), async (input, ctx) => {
+  const now = await freshQuestionnaire(ctx, input.questionnaire);
+  const item = now.items.find((one) => one.id === input.item);
+  rules.choose(now, input.item, input.choice, null);
+  const from = await tellLibrary<Item["from"]>(ctx, (was) => {
+    const known = was.answers.find((one) => one.id === item!.from?.id);
+    if (known === undefined || known.version !== item!.from!.version || known.choice !== null || known.answer.trim() !== item!.answer.trim()) return { state: was, result: item!.from };
+    const state = rules.keep(was, { ...known, choice: input.choice }, Date.now());
+    return { state, result: { id: known.id, version: known.version + 1 } };
+  });
+  await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.choose(it, input.item, input.choice, from));
+});
+
 const simple = {
   write: act("write", z.object({ ...at, ...words, by: z.enum(["user", "reply"]) }), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.write(it, input.item, input, input.by)))),
   keepAsIs: act("keepAsIs", z.object({ ...at, version: z.number().int().min(0) }), async (input, ctx) => void (await changeQuestionnaire(ctx, input.questionnaire, (it) => rules.keepAsIs(it, input.item, input.version)))),
@@ -391,6 +405,6 @@ const views = {
 export const createFlow = () =>
   defineFlow({
     kind: "questionnaires",
-    actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve, approveMatches, reopen, useNew, pick, ...simple, ...known, ...documents, ...samples } as never,
+    actions: { load, learn, look: { inputSchema: lookInput, block: look }, approve, approveMatches, reopen, useNew, pick, choose, ...simple, ...known, ...documents, ...samples } as never,
     views,
   })({ id: "questionnaires" });

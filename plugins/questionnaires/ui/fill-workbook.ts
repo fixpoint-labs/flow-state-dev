@@ -2,9 +2,9 @@
  * Writes answers into the customer's own Excel file. Only the answer cells change: every other part of
  * the archive is copied as it is stored, and the sheets keep every byte around those cells.
  */
-import { boxOf, columnAt, holds, type Part, partsOf, sheetsOf, tags, attribute, Unreadable, unpack, WORKBOOK } from "./files";
+import { boxOf, columnAt, holds, type Part, partsOf, type Sheet, sheetsOf, tags, attribute, Unreadable, unpack, WORKBOOK } from "./files";
 import type { Columns } from "./rules";
-import { choiceOf, isPrompt, joined, newColumn, type Out, placed } from "./table";
+import { choiceOf, findColumns, isPrompt, joined, newColumn, type Out, placed, questionsOf } from "./table";
 
 export interface Fill {
   readonly name: string;
@@ -20,9 +20,14 @@ export interface Left {
   readonly cell: string;
   readonly why: "choice" | "list" | "formula" | "merged";
 }
-const letters = (column: number): string => (column < 26 ? "" : letters(Math.floor(column / 26) - 1)) + String.fromCharCode(65 + (column % 26));
+/** A visible sheet that no answers were meant for, and how many questions with a place for an answer it seems to hold. */
+export interface Other {
+  readonly name: string;
+  readonly questions: number;
+}
+export const letters = (column: number): string => (column < 26 ? "" : letters(Math.floor(column / 26) - 1)) + String.fromCharCode(65 + (column % 26));
 
-export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): Promise<{ bytes: Uint8Array; left: Left[]; others: string[] }> {
+export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): Promise<{ bytes: Uint8Array; left: Left[]; others: Other[] }> {
   const parts = partsOf(bytes);
   const texts = await unpack(parts, (name) => WORKBOOK.test(name));
   const sheets = sheetsOf(texts);
@@ -72,9 +77,13 @@ export async function fillWorkbook(bytes: Uint8Array, fills: readonly Fill[]): P
   }
   // Scores and guidance that read the answers were worked out without them.
   if (changed.size > 0 && [...texts].some(([path, xml]) => path.startsWith("xl/worksheets/") && /<(\w+:)?f[\s>]/.test(xml))) changed.set("xl/workbook.xml", recalculating(texts.get("xl/workbook.xml")!));
-  return { bytes: await packed(parts, changed), left, others: sheets.flatMap((sheet) => (fills.some((one) => one.name === sheet.name) ? [] : [sheet.name])) };
+  return { bytes: await packed(parts, changed), left, others: sheets.flatMap((sheet) => (fills.some((one) => one.name === sheet.name) ? [] : [{ name: sheet.name, questions: askedOn(sheet) }])) };
 }
 
+function askedOn({ rows, marks }: Sheet): number {
+  const columns = findColumns(rows);
+  return columns === undefined || (columns.choice === null && columns.answer === null) ? 0 : questionsOf(rows, columns, marks).length;
+}
 const escaped = (text: string): string =>
   text
     // Characters that XML can't hold.
