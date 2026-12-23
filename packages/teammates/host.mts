@@ -2,7 +2,7 @@
 import type { GitHubAccount, Harness } from "@flow-state-dev/core/harness";
 import { dirname, join, resolve } from "node:path";
 import type { KitInstance } from "@flow-state-dev/core";
-import { buildUiFills, serveUiFills } from "@flow-state-dev/app/host";
+import { buildUiFills, serveUiFills, slotFills } from "@flow-state-dev/app/host";
 import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -11,7 +11,7 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
-import { githubTrustedReviewers, operatorGitHub, pullRequestWorkstreamKit, runProjectLookup, type OperatorGitHubTokenRead, type PullRequestWorkstreamOptions, type WorkerInstallation } from "@flow-state-dev/workforce";
+import { githubTrustedReviewers, operatorGitHub, pullRequestWorkstreamKit, runProjectLookup, type OperatorGitHubTokenRead, type WorkerInstallation } from "@flow-state-dev/workforce";
 import { projectSourceTools } from "@flow-state-dev/projects";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import type { FolderSources } from "@flow-state-dev/engine/folder";
@@ -27,6 +27,7 @@ import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { coder, teammates, teammatesSidebar } from "./kit.mts";
+import { pullRequestReviewerOf } from "./server/slots.ts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -73,8 +74,6 @@ export interface TeammatesOptions {
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
   adapters?: Parameters<typeof createFlowState>[0]["adapters"];
-  /** The Pull Request workstream's reviewer, an act posting one GitHub review on each head a coding task's pull request reaches. Unset: no workstream. */
-  pullRequestReview?: PullRequestWorkstreamOptions["review"];
   /** Kits installed beside the lab's own, such as a plugin's that fills the `teammates` kit's slots. */
   kits?: readonly KitInstance[];
   /** The user's and the folder's `.flow-state/`, read beside the built-in team (`server/built-in-team.ts`). Unset: none. */
@@ -131,8 +130,8 @@ export async function openTeammates(options: TeammatesOptions) {
   const githubProblem = gitHubProblem(options.github, options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl });
   const github = operatorGitHub({ operator: options.userId, token: options.github?.token, reviewers, ...agents?.github, ...(options.githubApiUrl === undefined ? {} : { apiUrl: options.githubApiUrl }) });
   let installation: WorkerInstallation | undefined;
-  const prWorkstream = options.pullRequestReview === undefined ? undefined : pullRequestWorkstreamKit({ review: options.pullRequestReview, github, installation: () => installation });
-  const kits = [
+  let prWorkstream: ReturnType<typeof pullRequestWorkstreamKit> | undefined; // Set below, once the kits' fills are read; the follower reads it when the flows are built.
+  const kits: KitInstance[] = [
     workforce({
       agent: {
         settings: { icon: z.string().optional(), color: z.string().optional(), suggestions: z.array(z.string().trim().min(1)).max(3).optional(), preferredCoder: z.string().trim().min(1).nullable().optional() },
@@ -157,9 +156,8 @@ export async function openTeammates(options: TeammatesOptions) {
       branchPrefix: "teammates/",
       logReadiness: coding.on,
       exposeAccount: options.user === undefined,
-      onPullRequestRecorded: reviewers.follow(github, prWorkstream === undefined ? {} : { workstream: prWorkstream.workstream }),
+      onPullRequestRecorded: (on) => reviewers.follow(github, prWorkstream === undefined ? {} : { workstream: prWorkstream.workstream })(on),
     }),
-    ...(prWorkstream === undefined ? [] : [prWorkstream.kit]),
     teammates(),
     options.sidebar ?? teammatesSidebar(),
     options.coder ?? coder(),
@@ -169,6 +167,9 @@ export async function openTeammates(options: TeammatesOptions) {
   // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
   // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
   const fill = { ...team.fill, [workforce.slots.flows]: { installation: (on: WorkerInstallation) => ((installation = on), []) }, ...(agents === undefined ? {} : { [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] }) };
+  // A plugin that reviews pull requests turns the Pull Request workstream on; the review says which one wrote it.
+  const reviewer = pullRequestReviewerOf(slotFills(kits, teammates.slots.pullRequestReviewer, fill) as Parameters<typeof pullRequestReviewerOf>[0]);
+  if (reviewer !== undefined) kits.push((prWorkstream = pullRequestWorkstreamKit({ ...reviewer, github, installation: () => installation })).kit);
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list
