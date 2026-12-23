@@ -904,19 +904,20 @@ describe("a plugin's import of a host library only the app depends on, under pla
     });
     const dir = join(box.home, ".flow-state/plugins/notes-extra");
     box.plant(dir, {
-      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "@flow-state-dev/only-the-app": "^1.0.0" }, flowState: {} }),
       "kit/bundle.mjs": `import { from } from "@flow-state-dev/only-the-app";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { from } });\n`,
     });
     await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", "notes-extra", await treeHash(dir));
     return pathToFileURL(join(app, "server.js")).href;
   }
 
-  it("resolves from the app that named itself, and fails naming the package when none did", async () => {
+  it("loads from the app that named itself, its declared peer included, and doesn't load when none did", async () => {
     const appUrl = await installed();
     const host = runInstalled({ APP_URL: appUrl });
     expect(host.stderr).toBe("");
     expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { from: "the app" } }]);
-    expect(runInstalled().stderr).toMatch(/Cannot find package '@flow-state-dev\/only-the-app'/);
+    // Unnamed, the host doesn't ship the peer the plugin declares, so the plugin isn't loaded.
+    expect(JSON.parse(runInstalled().stdout)).toEqual([]);
   });
 });
 

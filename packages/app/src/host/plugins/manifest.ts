@@ -147,7 +147,9 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
   // Every other host package it names comes from the host too: checked against the version installed here.
   for (const [name, wanted] of checkRange ? Object.entries(parsed.data.peerDependencies) : []) {
     if (!isHostPackage(name) || name === HOST_PACKAGE) continue;
-    const installed = readInstalledSdkVersion(name, import.meta.url);
+    const beside = readInstalledSdkVersion(name, import.meta.url);
+    // As its import resolves: from this package, then from the app's.
+    const installed = beside.kind === "absent" && appUrl !== undefined ? readInstalledSdkVersion(name, appUrl) : beside;
     if (installed.kind === "absent") throw new Error(`plugin "${parsed.data.name}" needs ${name}, which this host doesn't ship.`);
     if (installed.kind !== "version") throw new Error(`plugin "${parsed.data.name}" needs ${name}, and the version installed here could not be read: ${installed.reason}.`);
     if (validRange(wanted) === null || !satisfies(installed.version, wanted)) {
@@ -306,7 +308,7 @@ let appUrl: string | undefined;
 
 /**
  * Name the app that runs plugins, by a URL inside its package (`import.meta.url`): a plugin's import of an
- * `@flow-state-dev/*` package this one doesn't depend on, such as a kit the app runs, then resolves from the app.
+ * `@flow-state-dev/*` package this one doesn't depend on, such as a kit the app runs, then resolves from the app, and a peer it declares on one is checked there.
  * Call it where the app's module loads: the first plugin kit imported in the process fixes the answer.
  *
  * @throws Error when a kit was already imported without this app named.
