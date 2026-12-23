@@ -14,6 +14,7 @@ import { useStatus } from "../lib/status";
 import { cn } from "../lib/utils";
 import { useFillLinks } from "./fill-links";
 import type { TeammatesContentTabProps } from "./fill-props";
+import { useItemScroll } from "./use-item-scroll";
 
 /** The conversation's own tab. */
 export const CONVERSATION = "conversation";
@@ -74,6 +75,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
     [links, worker.id, sessionId, item],
   );
   const shown = tabs.find((tab) => tab.key === open);
+  const scroll = useItemScroll(`${sessionId} ${open}`, item);
   // Arrow keys walk the tabs, as the right panel's do; the ends hold.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -124,7 +126,7 @@ export function TeammateScreen({ worker, sessionId, tabs, open, item, onPick, na
         {open === CONVERSATION ? (
           children
         ) : shown?.fill === undefined ? null : (
-          <section aria-label={shown.title} data-content-tab={shown.key} tabIndex={-1} className="h-full overflow-auto bg-background outline-none">
+          <section aria-label={shown.title} data-content-tab={shown.key} {...scroll} tabIndex={-1} className="h-full overflow-auto bg-background outline-none">
             <ConversationOnScreen.Provider value={children}>
               <UiFill key={`${sessionId} ${shown.key}`} fill={shown.fill} where={`${TEAMMATES_KIT}.contentTabs`} props={props} placeholder={<p className="px-6 py-5 text-sm text-text-3">Loading…</p>} />
             </ConversationOnScreen.Provider>
