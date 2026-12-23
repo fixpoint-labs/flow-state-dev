@@ -1,0 +1,295 @@
+/* The plugin's own styles. The plant has colors of its own, for Paper and for Night; the rest are Teammates' variables. */
+.op-plant {
+  --op-leaf: #2f8f5b;
+  --op-leaf-shade: #24774a;
+  --op-dull: #a89a5c;
+  --op-dull-shade: #8d8049;
+  --op-rib: #a8d8bd;
+  --op-stem: #4f7d4c;
+  --op-pot: #e4573d;
+  --op-pot-shade: #c9452d;
+  --op-rim: #1b1a15;
+  --op-petal: #f39a86;
+  --op-heart: #fff3cf;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+:root[data-theme="night"] .op-plant {
+  --op-leaf: #4bb27a;
+  --op-leaf-shade: #379563;
+  --op-dull: #968a58;
+  --op-dull-shade: #7b7146;
+  --op-rib: #1f5c3b;
+  --op-stem: #6d9a68;
+  --op-pot: #e0664e;
+  --op-pot-shade: #bd4e38;
+  --op-rim: #f0dccb;
+  --op-petal: #f7b0a0;
+  --op-heart: #7a3b1e;
+}
+.op-stem,
+.op-stalk,
+.op-rib {
+  fill: none;
+  stroke-linecap: round;
+}
+.op-stem {
+  stroke: var(--op-stem);
+  stroke-width: 2.6;
+}
+.op-stalk {
+  stroke: var(--op-stem);
+  stroke-width: 1.1;
+}
+.op-blade {
+  fill: color-mix(in oklab, var(--op-dull) var(--curl), var(--op-leaf));
+}
+.op-shade {
+  fill: color-mix(in oklab, var(--op-dull-shade) var(--curl), var(--op-leaf-shade));
+}
+.op-rib {
+  stroke: var(--op-rib);
+  stroke-width: 0.9;
+  opacity: 0.8;
+}
+.op-pot {
+  fill: var(--op-pot);
+}
+.op-pot-shade {
+  fill: var(--op-pot-shade);
+}
+.op-rim {
+  fill: var(--op-rim);
+}
+.op-petal {
+  fill: var(--op-petal);
+}
+.op-heart {
+  fill: var(--op-heart);
+}
+
+/* The row: the pot stands where a teammate's face would be, and the plant may lean out over the gap. */
+.op-launch {
+  align-items: flex-end;
+}
+.op-launch .op-plant {
+  margin-right: -10px;
+}
+.op-launch .op-launch-words {
+  align-self: center;
+}
+
+/* Why, beside the row */
+.op-why {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  /* A click on it would count as one on the row. */
+  pointer-events: none;
+}
+.op-why strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The sheet */
+.op-sheet {
+  container-type: inline-size;
+  gap: var(--s5);
+}
+.op-scene {
+  /* Stays in sight while you answer, so you see the leaf open. */
+  position: sticky;
+  z-index: 1;
+  /* The sheet's own padding counts as its edge. */
+  top: calc(-1 * var(--s4));
+  display: grid;
+  grid-template-columns: 232px 1fr;
+  align-items: center;
+  gap: var(--s5);
+  margin-top: calc(-1 * var(--s4));
+  margin-bottom: calc(-1 * var(--s3));
+  padding: var(--s4) 0 var(--s3);
+  background: var(--card);
+}
+.op-sill {
+  display: flex;
+  justify-content: center;
+  padding: var(--s5) 0 0;
+  border-radius: var(--radius-xl);
+  /* The sill it stands on. */
+  background: linear-gradient(to top, var(--accent) 14px, var(--accent-soft) 14px);
+}
+.op-sill .op-plant {
+  /* The pot stands left of the drawing's middle. */
+  margin: 0 0 9px 34px;
+}
+.op-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.op-words h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.op-words h2:focus-visible {
+  outline: none;
+}
+.op-words > p {
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.op-words .op-btn {
+  margin-top: var(--s2);
+}
+.op-words .op-sample {
+  padding: 2px 8px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 12px;
+}
+.op-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.op-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: op-appear var(--move) both;
+}
+.op-from {
+  display: flex;
+  min-width: 0;
+  gap: var(--s2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.op-from span {
+  overflow: hidden;
+  color: var(--ink3);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.op-prompt {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.op-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.op-reply .op-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  max-height: 160px;
+  resize: none;
+  field-sizing: content;
+}
+.op-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.op-hint {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.op-key {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.op-key div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  gap: var(--s2);
+}
+.op-key dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+.op-key dd {
+  margin: 0;
+}
+/* Narrow: a small plant beside its heading, and the reason under both. */
+@container (max-width: 520px) {
+  .op-scene {
+    grid-template-columns: 92px 1fr;
+    gap: var(--s2) var(--s4);
+  }
+  .op-sill {
+    grid-row: 1 / 3;
+    padding-top: var(--s3);
+  }
+  .op-sill .op-plant {
+    width: 72px;
+    height: auto;
+    margin-left: 14px;
+  }
+  .op-words {
+    display: contents;
+  }
+  .op-words h2 {
+    grid-column: 2;
+    grid-row: 1 / 3;
+    font-size: 18px;
+  }
+  .op-words .op-sample {
+    align-self: end;
+    grid-column: 2;
+    font-size: 11px;
+  }
+  .op-words .op-sample + h2 {
+    align-self: start;
+    grid-row: 2;
+  }
+  .op-words > p:not(.op-sample),
+  .op-words .op-btn {
+    grid-column: 1 / -1;
+  }
+  .op-key div {
+    grid-template-columns: 72px 1fr;
+  }
+}
+/* A low window: a smaller plant, so the question under it can be seen too. */
+@media (max-height: 640px) and (min-width: 700px) {
+  .op-sill .op-plant {
+    width: 96px;
+    height: auto;
+  }
+}

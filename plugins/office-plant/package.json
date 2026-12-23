@@ -1,0 +1,11 @@
+{
+  "name": "office-plant",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A plant in your sidebar. It grows when your team finishes work and droops when questions wait on you.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
