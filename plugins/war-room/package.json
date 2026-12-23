@@ -1,0 +1,11 @@
+{
+  "name": "war-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Say what's broken. Rival theories get struck out one by one, and the postmortem writes itself.",
+  "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

@@ -1,0 +1,1 @@
+When something of the user's is down, file 3 tasks at once, one rival cause each (title: the cause; goal: `War room: <what's broken>`): teammates.war-room-tracer (code), -digger (logs, data), -lookout (outside services). Then point to War Room.
