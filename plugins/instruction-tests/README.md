@@ -22,18 +22,20 @@ You can also press **Save as test** under any reply. The request, the talk befor
 - **Exact checks.** Word limits and words that must or must not appear are decided by code.
 - **Judged checks.** For anything else, such as "Names a price", a model judges one answer at a time. It isn't told which version wrote it. If it quotes words that aren't in the answer, the check counts as "couldn't tell".
 - **More than one answer.** Each version answers every request three times. Where any check differs, each answers three more times.
-- **Better or worse** means a check moved in at least half of the answers. Less than that is "Too close to call". One check that got worse outweighs others that got better.
+- **Better or worse** means a check moved in at least half of the answers. Less than that is "Too close to call". A check that got worse, slipped or couldn't be told outweighs others that got better.
+- **Chance.** Three to six answers show large effects, not small ones. If a check fails in one answer of three with either version, about one request in ten looks better or worse by chance alone. **Get more answers** asks both versions up to 12 times.
+- **Exact words** are whole words: "refund" doesn't find "refunds". In languages without spaces between words, they are found anywhere.
 - **Your call wins.** You can mark any request better, the same or worse. What the checks said stays beside it.
 
 ## What a test leaves out
 
 Both versions answer without tools, files, memory, skills or the team's shared instructions, so a test shows what the instructions do, not everything the teammate can. Paste the facts an answer needs. Teammates that hand their work to a coding tool, and those that manage plugins, can't be tested.
 
-Tests use your model keys: 6 to 12 answers for each saved request, plus one judging call for each answer that has a judged check. A test runs only on the models listed in `ui/models.ts`.
+Tests use your model keys: 6 to 12 answers for each saved request, plus one judging call for each answer that has a judged check. **Get more answers** goes up to 24 for one request. After a failure, only what failed is asked for again. A test runs only on the models listed in `ui/models.ts`. To compare two models, add a second one in Teammates' settings.
 
 ## Where things are kept
 
-Saved requests, results and answers are kept with your Teammates data, for you alone. Half-written changes stay in the browser. **Copy result** gives you a result as Markdown. A teammate changes only when you press **Apply** or **Put the old version back**, and not if it was changed since the test. A change saved elsewhere in the very moment you press can still be replaced.
+Saved requests, results and answers are kept with your Teammates data, for you alone. The newest 30 results of each teammate are kept, and the one you applied last. Half-written changes stay in the browser. **Copy result** gives you a result as Markdown. A teammate changes only when you press **Apply** or **Put the old version back**, and not if it was changed since the test. A change saved elsewhere in the very moment you press can still be replaced.
 
 **Put the old version back** gives a teammate the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
 

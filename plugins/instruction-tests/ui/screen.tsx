@@ -1,6 +1,6 @@
 /** Everything the plugin shows, on its page or in its sheet: the first time a sample, then a teammate's page, a request or a result. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Actions, type Done, type Draft, draftKey, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser } from "./api";
+import { type Actions, type Done, type Draft, draftKey, readDraft, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser, writeDraft } from "./api";
 import { Home } from "./home";
 import { RequestForm } from "./request";
 import { Change, Result, Tests } from "./result";
@@ -91,22 +91,25 @@ function Page({ item, onOpen, teammate, kept, teamModel, models, place, picker, 
     readLive();
   }, [refresh, readLive]);
   const actions = useActions(done);
-  const [draft, setDraft] = useDraft<Draft>(draftKey(user, teammate.id));
+  const key = draftKey(user, teammate.id);
+  const [draft] = useDraft<Draft>(key);
+  /** Whether `written` is the change `run` tested. */
+  const tests = (run: Run, written: Draft) => written.words === ownOf(run.changed, run.fixed) && (written.model ?? run.now.model) === run.changed.model;
   /** Once a tested change is applied, turned down or put back, it is no longer half-written work. Another one still is. */
   const over = async (run: Run, made: Done): Done => {
     const why = await made;
-    const same = draft?.words === ownOf(run.changed, run.fixed) && (draft.model ?? run.now.model) === run.changed.model;
-    if (why === undefined && same && run.worker === teammate.id) setDraft(undefined);
+    const written = readDraft<Draft>(key);
+    if (why === undefined && written !== undefined && run.worker === teammate.id && tests(run, written)) writeDraft(key, undefined);
     return why;
   };
   // Its base is what the teammate had then, so the editor says when that was changed since.
   const editAgain = (run: Run) => {
-    setDraft({ words: ownOf(run.changed, run.fixed), model: run.now.model === run.changed.model ? undefined : run.changed.model, base: ownOf(run.now, run.fixed) });
+    writeDraft<Draft>(key, { words: ownOf(run.changed, run.fixed), model: run.now.model === run.changed.model ? undefined : run.changed.model, base: ownOf(run.now, run.fixed) });
     home();
   };
   const putAway: Actions = { ...actions, drop: (run) => over(run, actions.drop(run)), put: (run, how) => over(run, actions.put(run, how)) };
   if (place.at === "request") return <RequestForm key={item} teammate={teammate} saved={place.saved} from={place.from} actions={actions} onClose={home} />;
-  if (place.at === "result") return <Result key={place.id} id={place.id} worker={teammate.id} live={live} actions={putAway} toTop={toTop} onClose={home} onEdit={editAgain} />;
+  if (place.at === "result") return <Result key={place.id} id={place.id} worker={teammate.id} live={live} actions={putAway} toTop={toTop} onClose={home} onEdit={editAgain} writing={(run) => draft !== undefined && !tests(run, draft)} />;
   return (
     <>
       {picker}

@@ -81,6 +81,7 @@ export function Home({ teammate, live, failed, retry, models, kept, actions, onR
 function Counts({ run }: { run: Summary }) {
   const state = stateOf(run, useClock(run.landed < run.wanted && !run.stopped));
   if (state !== "done") return <Pill verdict="waiting">{state === "running" ? `${run.landed} of ${run.wanted} answers` : state === "stopped" ? "Stopped" : "Cut off"}</Pill>;
+  if (run.silent === true) return <Pill verdict="unsure">No answers</Pill>;
   const said = (["worse", "better", "unsure", "close"] as const).filter((one) => run.counts[one] > 0);
   const words: Record<Verdict, string> = { worse: "worse", better: "better", unsure: "unclear", close: "too close", same: "same" };
   return said.length === 0 ? <Pill verdict="same">{VERDICT.same}</Pill> : said.map((one) => <Pill key={one} verdict={one}>{`${run.counts[one]} ${words[one]}`}</Pill>);
@@ -152,7 +153,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
           onChange={(event) => set({ words: event.target.value })}
         />
       </div>
-      {options.length < 2 ? null : (
+      {options.length < 2 ? <p className="it-dim">To compare models too, add another one under Settings.</p> : (
         <div className="it-field-group">
           <label htmlFor="it-model">Model</label>
           <select id="it-model" className="it-field" value={model} onChange={(event) => set({ model: event.target.value === version.model ? undefined : event.target.value })}>

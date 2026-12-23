@@ -98,7 +98,7 @@ describe("instruction-tests screens", () => {
     await press("Save request");
     await screen.findByText("At most 10 words", {}, later);
 
-    expect((screen.getByRole("button", { name: "Test this change" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(((await screen.findByRole("button", { name: "Test this change" }, later)) as HTMLButtonElement).disabled).toBe(true);
     await tryChange();
     expect(await screen.findByRole("heading", { name: "1 request got worse" }, later)).toBeTruthy();
     expect(screen.getByRole("row", { name: /At most 10 words 6 of 6 0 of 6/ })).toBeTruthy();
@@ -174,6 +174,37 @@ describe("instruction-tests screens", () => {
     await screen.findByText(/You chose not to use this change/, {}, later);
     await press("← Writer");
     expect(((await screen.findByLabelText("Additional instructions", {}, later)) as HTMLTextAreaElement).value).toBe("Something else.");
+  });
+
+  it("keeps what was typed since when an older result is put aside, and asks before replacing it", async () => {
+    const { app, show } = await open();
+    await save(app);
+    const first = show();
+    await tryChange();
+    await screen.findByRole("heading", { name: "1 request got worse" }, later);
+    // Opened again, as after a reload: what the page read then is the change that was tested.
+    first.unmount();
+    show();
+    const words = async () => (await screen.findByLabelText("Additional instructions", {}, later)) as HTMLTextAreaElement;
+    fireEvent.change(await words(), { target: { value: "Newer words." } });
+    await press(/Added “Be warm\.”/);
+    await press("Edit the change");
+    await press("Keep mine");
+    await press("Don't use it");
+    await screen.findByText(/You chose not to use this change/, {}, later);
+    await press("← Writer");
+    expect((await words()).value).toBe("Newer words.");
+    await press(/Added “Be warm\.”/);
+    await press("Edit the change");
+    await press("Replace it");
+    expect((await words()).value).toBe("Be warm.");
+    // Turned down, it is no longer being written, whichever screen reads it.
+    await press(/Added “Be warm\.”/);
+    await press("Apply to Writer");
+    await press("Put the old version back");
+    await screen.findByText(/You put the old version back/, {}, later);
+    await press("← Writer");
+    expect((await words()).value).toBe("");
   });
 
   it("doesn't move a teammate back to the model it had when the words were written", async () => {

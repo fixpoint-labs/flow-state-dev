@@ -2,7 +2,7 @@
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Answer, begin, change, countWords, decide, LONGEST, type Mark, missing, Refused, type Run, type RunEdit, type Ruling, summaryOf, weigh } from "../ui/rules";
+import { type Answer, begin, change, countWords, cut, decide, LONGEST, type Mark, missing, Refused, type Run, type RunEdit, type Ruling, summaryOf, weigh } from "../ui/rules";
 import { pickJudge, runnable } from "./models";
 import { answering, JUDGING, judging, requestWords } from "./prompts";
 import { addRun, call, dropRun, id, keep, keepRun, keptSchema, outcome, readKept, readKeptNow, readRun, readRunNow, resources, runSchema, savedInput, side, versionSchema } from "./store";
@@ -60,9 +60,11 @@ const edit = handler({
 
 const job = z.object({ run: id, turn: z.number(), test: id, side, n: z.number() });
 type AnswerJob = z.infer<typeof job>;
-const task = z.object({ job, model: z.string(), system: z.string(), user: z.string() });
+/** `given` is the answer when it was written before and only its judging failed. */
+const task = z.object({ job, model: z.string(), system: z.string(), user: z.string(), given: z.string().nullable().default(null) });
 const written = z.object({ text: z.string().nullable(), why: z.string().nullable() });
 const ruling = z.object({ check: z.number(), met: z.boolean(), quote: z.string(), why: z.string() });
+const ruled = z.object({ rulings: z.array(ruling), failure: z.string().nullable() });
 
 const quiet = { client: false, history: false } as const;
 const write = generator({
@@ -86,7 +88,9 @@ const judge = generator({
 function whyOf(failed: unknown): string {
   const error = (failed as { error?: unknown } | null)?.error ?? failed;
   const message = (error as { message?: unknown } | null)?.message;
-  return (typeof message === "string" && message !== "" ? message : "The model gave no answer.").slice(0, LONGEST.quote);
+  const words = typeof message === "string" && message !== "" ? message : "The model gave no answer.";
+  // At a space, so that a link isn't left half there.
+  return words.length <= LONGEST.quote ? words : `${cut(words, LONGEST.quote).replace(/\s\S*$/, "")}…`;
 }
 const writeOrSay = sequencer({ name: "instruction-tests-write", inputSchema: task })
   .step(write)
@@ -94,7 +98,8 @@ const writeOrSay = sequencer({ name: "instruction-tests-write", inputSchema: tas
   .rescue([{ block: handler({ name: "instruction-tests-silent", inputSchema: z.any(), outputSchema: written, execute: (failed: unknown) => ({ text: null, why: whyOf(failed) }) }) }]);
 const judgeOrNot = sequencer({ name: "instruction-tests-rule", inputSchema: task })
   .step(judge)
-  .rescue([{ block: handler({ name: "instruction-tests-no-ruling", inputSchema: z.any(), outputSchema: z.object({ rulings: z.array(ruling) }), execute: () => ({ rulings: [] }) }) }]);
+  .map(({ rulings }) => ({ rulings, failure: null as string | null }))
+  .rescue([{ block: handler({ name: "instruction-tests-no-ruling", inputSchema: z.any(), outputSchema: ruled, execute: (failed: unknown) => ({ rulings: [], failure: whyOf(failed) }) }) }]);
 
 /** The test `given` is an answer of, or `null` once its result was deleted. */
 async function testOf(ctx: BlockContext, given: AnswerJob) {
@@ -104,13 +109,13 @@ async function testOf(ctx: BlockContext, given: AnswerJob) {
 }
 const land = handler({
   name: "instruction-tests-land",
-  inputSchema: z.object({ job, written, rulings: z.array(ruling) }),
+  inputSchema: ruled.extend({ job, written }),
   resources,
-  execute: async ({ job: given, written: { text, why }, rulings }, ctx) => {
+  execute: async ({ job: given, written: { text, why }, rulings, failure }, ctx) => {
     const run = await readRun(ctx, given.run);
     const test = run?.tests.find((one) => one.id === given.test);
     if (test === undefined) return;
-    const marks: Mark[] = text === null ? [] : test.checks.map((check, at) => (check.kind === "judged" ? weigh((rulings as Ruling[]).find((one) => one.check === at), text) : decide(check, text)));
+    const marks: Mark[] = text === null ? [] : test.checks.map((check, at) => (check.kind === "judged" ? weigh((rulings as Ruling[]).find((one) => one.check === at), text, failure) : decide(check, text)));
     const answer: Answer = { n: given.n, text: text !== null && text.length > LONGEST.answer ? `${text.slice(0, LONGEST.answer)}\n\n[The rest isn't shown. The checks read all of it.]` : text, why, words: text === null ? 0 : countWords(text), marks };
     await editRun(ctx, given.run, { do: "land", test: given.test, side: given.side, answer });
   },
@@ -122,25 +127,30 @@ const answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job })
     // Stopped: nothing new is written. What was already written is still judged and kept.
     if (found === null || found.run.stopped) return null;
     // Stopped and finished again meanwhile, or written by another window's "Finish it": it isn't paid for twice.
-    if (found.run.turn !== given.turn || found.test[given.side].some((one) => one.n === given.n)) return null;
+    if (found.run.turn !== given.turn || found.test[given.side].some((one) => one.n === given.n && !one.again)) return null;
     const version = found.run[given.side];
-    return { job: given, model: runnable(version.model), system: answering(version), user: requestWords(found.test) };
+    return { job: given, model: runnable(version.model), system: answering(version), user: requestWords(found.test), given: found.test[given.side].find((one) => one.n === given.n)?.text ?? null };
   })
   .exitIf((input) => input === null)
   .map((input) => input!)
-  .parallel({ job: sequencer({ name: "instruction-tests-which", inputSchema: task }).map((input) => input.job), written: writeOrSay })
+  .parallel({
+    asked: sequencer({ name: "instruction-tests-which", inputSchema: task }).map((input) => input),
+    // An answer that is already there is only judged.
+    wrote: sequencer({ name: "instruction-tests-unwritten", inputSchema: task }).forEach((input: z.infer<typeof task>) => (input.given === null ? [input] : []), writeOrSay),
+  })
+  .map(({ asked, wrote }: any) => ({ job: asked.job as AnswerJob, written: ((wrote as z.infer<typeof written>[])[0] ?? { text: asked.given, why: null }) as z.infer<typeof written> }))
   .parallel({
     landed: sequencer({ name: "instruction-tests-written", inputSchema: z.any() }).map((input) => input as { job: AnswerJob; written: z.infer<typeof written> }),
     judged: sequencer({ name: "instruction-tests-judged", inputSchema: z.any() }).forEach(
       async (input: { job: AnswerJob; written: z.infer<typeof written> }, ctx) => {
         const found = input.written.text === null ? null : await testOf(ctx, input.job);
         if (found === null || !found.test.checks.some((check) => check.kind === "judged")) return [];
-        return [{ job: input.job, model: found.run.judge, system: JUDGING, user: judging(found.test, input.written.text!) }];
+        return [{ job: input.job, model: found.run.judge, system: JUDGING, user: judging(found.test, input.written.text!), given: null }];
       },
       judgeOrNot,
     ),
   })
-  .map(({ landed, judged }: any) => ({ ...(landed as { job: AnswerJob; written: z.infer<typeof written> }), rulings: (judged as { rulings: Ruling[] }[])[0]?.rulings ?? [] }))
+  .map(({ landed, judged }: any) => ({ ...(landed as { job: AnswerJob; written: z.infer<typeof written> }), ...((judged as z.infer<typeof ruled>[])[0] ?? { rulings: [], failure: null }) }))
   .tap(land)
   .map(() => null);
 
@@ -184,18 +194,18 @@ const start = handler({
       return run;
     }),
 });
-const resumeInput = z.object({ run: id });
+const resumeInput = z.object({ run: id, more: id.optional() });
 const goOn = handler({
   name: "instruction-tests-go-on",
   inputSchema: resumeInput,
   outputSchema: started,
   resources,
-  execute: ({ run }, ctx) =>
+  execute: ({ run, more }, ctx) =>
     refusable(run, async () => {
       const found = await readRunNow(ctx, run);
       // Before it counts as running again: a key may have gone since it started.
       for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version.model);
-      return editKnownRun(ctx, run, { do: "resume" });
+      return editKnownRun(ctx, run, { do: "resume", more });
     }),
 });
 // Two rounds: the second is owed only where the first one's answers differ.

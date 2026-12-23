@@ -51,6 +51,8 @@ export interface Answer {
   readonly words: number;
   /** One for each check, in the checks' order. */
   readonly marks: readonly Mark[];
+  /** Written, but still to be judged once more: the judge failed on it. */
+  readonly again?: boolean;
 }
 export type Verdict = "worse" | "better" | "close" | "unsure" | "same";
 export type Call = "worse" | "better" | "same";
@@ -64,6 +66,8 @@ export interface Tested {
   readonly changed: readonly Answer[];
   /** The user's own word on it, which stands before the checks'. */
   readonly call: Call | null;
+  /** Whether the user asked for more answers than the rounds give. */
+  readonly more?: boolean;
 }
 export type Outcome = "applied" | "dropped" | "undone";
 /** One tested change. */
@@ -96,6 +100,8 @@ export interface Summary {
   readonly counts: Readonly<Record<Verdict, number>>;
   /** The requests that got worse. */
   readonly broke: readonly string[];
+  /** Whether no model gave a single answer. */
+  readonly silent?: boolean;
   readonly landed: number;
   readonly wanted: number;
   readonly beat: number;
@@ -116,6 +122,8 @@ export const LONGEST = { request: 6_000, material: 24_000, instructions: 24_000,
 export const MOST = { requests: 12, checks: 5, runs: 30 } as const;
 /** How often each version answers a request, and how often once the two differ. */
 export const ROUNDS = [3, 6] as const;
+/** How often each version answers a request in all once the user asks for more. */
+export const MORE = 12;
 /** A test nothing has landed in for this long was cut off. */
 export const QUIET = 180_000;
 
@@ -125,9 +133,9 @@ export class Refused extends Error {}
 // ---- Deciding a check
 
 const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
-/** Words as a reader counts them: a dash or a bullet by itself is none. Chinese and Japanese put no spaces between words, so each character counts. */
+/** Words as a reader counts them: a dash, a bullet or a list's number is none, and a dash between two words parts them. Chinese and Japanese put no spaces between words, so each character counts. */
 export const countWords = (text: string): number =>
-  (text.match(UNSPACED)?.length ?? 0) + text.replace(UNSPACED, " ").split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  (text.match(UNSPACED)?.length ?? 0) + text.replace(UNSPACED, " ").replace(/^\s*\d+[.)]\s/gm, " ").split(/[\s—]+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
 /** Scripts whose words join up without a space, or take endings straight after them, so where a word ends can't be told from its neighbours. */
 const JOINED = "\\p{scx=Han}\\p{scx=Hiragana}\\p{scx=Katakana}\\p{scx=Hangul}\\p{scx=Thai}\\p{scx=Lao}\\p{scx=Khmer}\\p{scx=Myanmar}";
@@ -136,22 +144,24 @@ const LETTER = `(?![${JOINED}])[\\p{L}\\p{N}]`;
 const EDGE = new RegExp(`^${LETTER}`, "u");
 const EACH_JOINED = new RegExp(`[${JOINED}]`, "gu");
 const MARKUP = /[*_`#>]+/g;
-/** Text with its markup, spacing, quote marks and capitals evened out, so the same words compare equal. */
+/** Text with its markup, spacing, quote marks, dashes and capitals evened out, so the same words compare equal. */
 const even = (text: string, keepMarks = false): string =>
   (keepMarks ? text : text.replace(MARKUP, ""))
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
+    .replace(/[‐‑‒–—−]/g, "-")
+    .replace(/…/g, "...")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely". In Chinese, Japanese, Korean, Thai and the like, anywhere will do. */
+/** Whether `phrase` stands in `text` as whole words: "free" isn't in "freely", nor "$49" in "$49.99". In Chinese, Japanese, Korean, Thai and the like, anywhere will do. */
 export function contains(text: string, phrase: string): boolean {
   // "C#" and "snake_case" are looked for as they are written.
   const keepMarks = phrase.search(MARKUP) !== -1;
   const wanted = even(phrase, keepMarks);
   if (wanted === "") return false;
   const letters = [...wanted];
-  const source = `${EDGE.test(letters[0]!) ? `(?<!${LETTER})` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)!) ? `(?!${LETTER})` : ""}`;
+  const source = `${EDGE.test(letters[0]!) ? `(?<!${LETTER})${/\d/.test(letters[0]!) ? "(?<!\\d[.,])" : ""}` : ""}${wanted.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${EDGE.test(letters.at(-1)!) ? `(?!${LETTER})${/\d/.test(letters.at(-1)!) ? "(?![.,]\\d)" : ""}` : ""}`;
   return new RegExp(source, "u").test(even(text, keepMarks));
 }
 /** Whether a quote's words really stand in `text`, in a row. Punctuation is left out: a judge rarely copies an arrow or a dash as it was. */
@@ -184,9 +194,9 @@ export interface Ruling {
   readonly why: string;
 }
 const UNJUDGED = "The judge gave no answer on this.";
-/** A judge's word on `text`. It counts only when the words it quotes are really there. */
-export function weigh(ruling: Ruling | undefined, text: string): Mark {
-  if (ruling === undefined) return { met: null, quote: null, why: UNJUDGED };
+/** A judge's word on `text`. It counts only when the words it quotes are really there. `failure` is why the judge gave none. */
+export function weigh(ruling: Ruling | undefined, text: string, failure: string | null = null): Mark {
+  if (ruling === undefined) return { met: null, quote: null, why: failure === null ? UNJUDGED : `${UNJUDGED} ${failure}` };
   const why = ruling.why.trim().slice(0, LONGEST.quote) || null;
   const quote = ruling.quote.trim().replace(/^[.,;:]\s*|\*\*|`/g, "");
   // A judge asked about something that isn't there may "quote" a lone comma.
@@ -221,10 +231,32 @@ export function moved(test: Tested, check: number): Verdict {
   const by = changed.met / changed.of - now.met / now.of;
   return by === 0 ? "same" : by <= -0.5 ? "worse" : by >= 0.5 ? "better" : "close";
 }
-/** What the checks say of a request: one that broke outweighs one that improved. */
+/** The checks that fewer answers passed with the change, however little: a promise kept in four answers of six is one that breaks. */
+export const slipped = (test: Tested): number[] =>
+  test.checks.flatMap((_, at) => {
+    const [now, changed] = [tally(test.now, at), tally(test.changed, at)];
+    return now.of > 0 && changed.of > 0 && changed.met / changed.of < now.met / now.of ? [at] : [];
+  });
+/** What the checks say of a request. One that broke, slipped or couldn't be told outweighs one that improved. */
 export function verdictOf(test: Tested): Verdict {
   const all = test.checks.map((_, at) => moved(test, at));
-  return (["worse", "better", "unsure", "close"] as const).find((one) => all.includes(one)) ?? "same";
+  if (all.includes("worse")) return "worse";
+  if (all.includes("unsure")) return "unsure";
+  if (slipped(test).length > 0) return "close";
+  return (["better", "close"] as const).find((one) => all.includes(one)) ?? "same";
+}
+/** The pair of answers that shows the most: a check that fell where the change fails it, then one that rose. */
+export function tellingPair(test: Tested): number | undefined {
+  const ns = [...new Set([...test.now, ...test.changed].map((one) => one.n))].sort((a, b) => a - b);
+  const met = (side: Side, n: number, at: number) => test[side].find((one) => one.n === n)?.marks[at]?.met ?? null;
+  const fell = [...slipped(test)].sort((a, b) => Number(moved(test, b) === "worse") - Number(moved(test, a) === "worse"));
+  const rose = test.checks.flatMap((_, at) => (moved(test, at) === "better" || (moved(test, at) === "close" && !fell.includes(at)) ? [at] : []));
+  for (const [checks, was] of [[fell, true], [rose, false]] as const)
+    for (const at of checks) {
+      const apart = ns.find((n) => met("now", n, at) === was && met("changed", n, at) === !was) ?? ns.find((n) => met("changed", n, at) === !was);
+      if (apart !== undefined) return apart;
+    }
+  return ns.find((n) => SIDES.every((side) => test[side].some((one) => one.n === n && one.text !== null))) ?? ns[0];
 }
 /** The user's word when there is one, and what the checks say otherwise. */
 export const resultOf = (test: Tested): Verdict => test.call ?? verdictOf(test);
@@ -241,27 +273,35 @@ export interface Job {
   readonly side: Side;
   readonly n: number;
 }
-/** How many answers a version owes: more once both gave the first round and any check differs. */
+/** How many answers a version owes: more once both gave the first round and any check differs, or the user asked. */
 const owed = (test: Tested): number => {
   const [first, second] = ROUNDS;
   if (test.now.length < first || test.changed.length < first) return first;
-  return test.now.length > first || test.changed.length > first || verdictOf(test) !== "same" ? second : first;
+  if (test.more === true) return MORE;
+  if (test.now.length > first || test.changed.length > first) return second;
+  // A model that failed every time isn't asked three times more.
+  return SIDES.some((side) => test[side].every(failed)) || verdictOf(test) === "same" ? first : second;
 };
-/** The answers still to be written. */
+/** The answers still to be written, or to be judged again. */
 export const missing = (run: Run): Job[] =>
   run.tests.flatMap((test) => {
     const wanted = Array.from({ length: owed(test) }, (_, n) => n);
     // By run, then by version, so both sides fill up together.
-    return wanted.flatMap((n) => SIDES.filter((side) => !test[side].some((one) => one.n === n)).map((side) => ({ run: run.id, turn: run.turn, test: test.id, side, n })));
+    return wanted.flatMap((n) => SIDES.filter((side) => !test[side].some((one) => one.n === n && one.again !== true)).map((side) => ({ run: run.id, turn: run.turn, test: test.id, side, n })));
   });
 export const progress = (run: Run): { landed: number; wanted: number } => {
-  const landed = run.tests.reduce((sum, test) => sum + test.now.length + test.changed.length, 0);
+  const landed = run.tests.reduce((sum, test) => sum + [...test.now, ...test.changed].filter((one) => one.again !== true).length, 0);
   return { landed, wanted: landed + missing(run).length };
 };
 /** Whether a model failed to write this answer, or to judge it. */
-const failed = (one: Answer): boolean => one.text === null || one.marks.some((mark) => mark.why === UNJUDGED);
-/** How many answers a model failed to give or to judge. They can be tried again. */
-export const failures = (run: Run): number => run.tests.reduce((sum, test) => sum + [...test.now, ...test.changed].filter(failed).length, 0);
+const failed = (one: Answer): boolean => one.text === null || one.marks.some((mark) => mark.why?.startsWith(UNJUDGED) === true);
+/** Why each answer failed that a model failed to give or to judge, or `null` where it gave no reason. They can be tried again. */
+export const failures = (run: Run): (string | null)[] =>
+  run.tests.flatMap((test) =>
+    [...test.now, ...test.changed].filter(failed).map((one) => (one.text === null ? one.why : one.marks.find((mark) => mark.why?.startsWith(UNJUDGED) === true)!.why)),
+  );
+/** Whether no model gave a single answer, so there is nothing to compare. */
+export const silent = (run: Run): boolean => run.tests.every((test) => [...test.now, ...test.changed].every((one) => one.text === null));
 export type State = "running" | "stopped" | "cut" | "done";
 export const stateOf = (run: Pick<Summary, "landed" | "wanted" | "stopped" | "beat">, at: number): State =>
   run.landed >= run.wanted ? "done" : run.stopped ? "stopped" : at - run.beat > QUIET ? "cut" : "running";
@@ -286,6 +326,13 @@ export function headline(counts: Readonly<Record<Verdict, number>>): string {
     .map((one, at) => `${at === 0 ? times(counts[one], "request") : counts[one]} ${said[one]}`)
     .join(", ");
 }
+export const titleOf = (run: Run): string => (silent(run) ? "No answers were written" : headline(countsOf(run)));
+/** The checks that slipped, with their counts: "Contains “14 March”, 6 of 6 to 4 of 6". */
+export const slips = (test: Tested): string[] =>
+  slipped(test).map((at) => {
+    const [now, changed] = [tally(test.now, at), tally(test.changed, at)];
+    return `${checkWords(test.checks[at]!)}, ${now.met} of ${now.of} to ${changed.met} of ${changed.of}`;
+  });
 /** What a request that didn't move still gets wrong with the change, in its checks' words. */
 export const stillMissed = (test: Tested): string[] =>
   test.checks.filter((_, at) => {
@@ -338,7 +385,8 @@ export function diff(before: string, after: string): Piece[] {
   put("same", a.slice(a.length - end).join(""));
   return pieces;
 }
-const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most - 1).trimEnd()}…`);
+/** `text`, or its start with an ellipsis when it is longer than `most`. */
+export const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most - 1).trimEnd()}…`);
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 /** The part of a version the user edits. */
 export const ownOf = (version: Version, fixed: boolean): string => (fixed ? version.added : version.core);
@@ -346,10 +394,21 @@ export const ownOf = (version: Version, fixed: boolean): string => (fixed ? vers
 export function changeWords(run: Pick<Run, "now" | "changed" | "fixed">): string {
   const parts: string[] = [];
   if (!sameWords(run.now, run.changed)) {
-    const pieces = diff(ownOf(run.now, run.fixed), ownOf(run.changed, run.fixed));
-    const longest = (how: Piece["how"]) => pieces.filter((one) => one.how === how).map((one) => oneLine(one.text)).sort((a, b) => b.length - a.length)[0] ?? "";
+    // Words changed side by side are one edit, whatever the spaces between them.
+    const edits: { out: string; in: string }[] = [];
+    let near = false;
+    for (const { how, text } of diff(ownOf(run.now, run.fixed), ownOf(run.changed, run.fixed))) {
+      const blank = text.trim() === "";
+      if (how !== "same" && !blank && !near) edits.push({ out: "", in: "" });
+      if (!blank) near = how !== "same";
+      const last = near ? edits.at(-1) : undefined;
+      if (last !== undefined && how !== "in") last.out += text;
+      if (last !== undefined && how !== "out") last.in += text;
+    }
+    const longest = (how: "out" | "in") => edits.map((one) => oneLine(one[how])).sort((a, b) => b.length - a.length)[0] ?? "";
     const [added, removed] = [longest("in"), longest("out")];
-    parts.push(added !== "" ? `Added “${cut(added, 70)}”` : removed !== "" ? `Took out “${cut(removed, 70)}”` : "Changed the spacing");
+    const more = edits.length < 2 ? "" : ` and ${edits.length - 1} more ${edits.length === 2 ? "edit" : "edits"}`;
+    parts.push(added !== "" ? `Added “${cut(added, 70)}”${more}` : removed !== "" ? `Took out “${cut(removed, 70)}”${more}` : "Changed the spacing");
   }
   if (run.now.model !== run.changed.model) parts.push(`${modelName(run.now.model)} to ${modelName(run.changed.model)}`);
   return parts.join(", ");
@@ -370,6 +429,7 @@ export const summaryOf = (run: Run): Summary => ({
   change: changeWords(run),
   counts: countsOf(run),
   broke: worstFirst(run.tests).filter((test) => resultOf(test) === "worse").map((test) => cut(oneLine(test.request), 90)),
+  silent: silent(run),
   ...progress(run),
   beat: run.beat,
   stopped: run.stopped,
@@ -377,9 +437,16 @@ export const summaryOf = (run: Run): Summary => ({
   version: run.version,
 });
 
+/** The lines taken out and put in, whole. */
+function changedLines(run: Run): string[] {
+  const [before, after] = [run.now, run.changed].map((one) => ownOf(one, run.fixed).split("\n").map((line) => line.trimEnd()));
+  const only = (these: string[], those: string[], sign: string) => these.filter((line) => line !== "" && !those.includes(line)).map((line) => `${sign} ${line}`);
+  const lines = [...only(before!, after!, "-"), ...only(after!, before!, "+")];
+  return lines.length === 0 ? [] : ["", "~~~~diff", ...lines, "~~~~"];
+}
 /** A result to paste elsewhere, in Markdown. */
 export function markdown(run: Run): string {
-  const lines = [`# ${run.name}: ${headline(countsOf(run))}`, "", `Change: ${changeWords(run)}`, `Tested ${new Date(run.at).toISOString().slice(0, 10)}${run.outcome === null ? "" : `, ${OUTCOME[run.outcome]}`}`];
+  const lines = [`# ${run.name}: ${titleOf(run)}`, "", `Change: ${changeWords(run)}`, `Tested ${new Date(run.at).toISOString().slice(0, 10)}${run.outcome === null ? "" : `, ${OUTCOME[run.outcome]}`}`, ...changedLines(run)];
   for (const test of worstFirst(run.tests)) {
     lines.push("", `## ${VERDICT[resultOf(test)]}: ${cut(oneLine(test.request), 90)}`, "");
     if (test.call !== null) lines.push(`Your call. The checks said: ${VERDICT[verdictOf(test)].toLowerCase()}.`, "");
@@ -388,9 +455,10 @@ export function markdown(run: Run): string {
       const [now, changed] = [tally(test.now, at), tally(test.changed, at)];
       lines.push(`| ${checkWords(check).replace(/\|/g, "\\|")} | ${now.met} of ${now.of} | ${changed.met} of ${changed.of} |`);
     });
+    const pair = tellingPair(test);
     for (const [side, title] of [["now", "Now"], ["changed", "With the change"]] as const) {
-      const first = test[side].find((one) => one.text !== null);
-      if (first !== undefined) lines.push("", `**${title}, first answer**`, "", ...first.text!.split("\n").map((line) => `> ${line}`));
+      const shown = test[side].find((one) => one.n === pair && one.text !== null);
+      if (shown !== undefined) lines.push("", `**${title}, answer ${shown.n + 1} of ${test[side].length}**`, "", ...shown.text!.split("\n").map((line) => `> ${line}`));
     }
   }
   return `${lines.join("\n")}\n`;
@@ -442,18 +510,21 @@ export function apply(kept: Kept, edit: Edit, at: number): Kept {
       return kept.runs.some((one) => one.id === edit.id) ? next({ runs: kept.runs.filter((one) => one.id !== edit.id) }) : kept;
   }
 }
-/** The oldest results over what is kept for one teammate. */
-export const tooMany = (kept: Kept, worker: string): string[] =>
-  kept.runs
-    .filter((one) => one.worker === worker)
-    .sort((a, b) => b.at - a.at)
+/** The oldest results over what is kept for one teammate, but never the one last applied: it holds the only way back. */
+export function tooMany(kept: Kept, worker: string): string[] {
+  const runs = kept.runs.filter((one) => one.worker === worker).sort((a, b) => b.at - a.at);
+  const applied = runs.find((one) => one.outcome === "applied");
+  return runs
     .slice(MOST.runs)
+    .filter((one) => one !== applied)
     .map((one) => one.id);
+}
 
 export type RunEdit =
   | ({ readonly do: "land"; readonly answer: Answer } & Omit<Job, "run" | "turn" | "n">)
   | { readonly do: "stop" }
-  | { readonly do: "resume" }
+  /** Go on: without the answers a model failed to give, with those only the judge failed on, and with `more` answers to one request. */
+  | { readonly do: "resume"; readonly more?: string }
   | { readonly do: "call"; readonly test: string; readonly call: Call | null }
   | { readonly do: "outcome"; readonly outcome: Outcome };
 /** A tested change after `edit`. */
@@ -463,13 +534,14 @@ export function change(run: Run, edit: RunEdit, at: number): Run {
   switch (edit.do) {
     case "land":
       // The same answer written twice, by a test that was finished while it still ran: the first stands.
-      if (run.tests.find((test) => test.id === edit.test)?.[edit.side].some((one) => one.n === edit.answer.n) !== false) return run;
-      return next({ beat: at, tests: tests(edit.test, (test) => ({ ...test, [edit.side]: [...test[edit.side], edit.answer].sort((a, b) => a.n - b.n) })) });
+      if (run.tests.find((test) => test.id === edit.test)?.[edit.side].some((one) => one.n === edit.answer.n && one.again !== true) !== false) return run;
+      return next({ beat: at, tests: tests(edit.test, (test) => ({ ...test, [edit.side]: [...test[edit.side].filter((one) => one.n !== edit.answer.n), edit.answer].sort((a, b) => a.n - b.n) })) });
     case "stop":
       return next({ stopped: true });
     case "resume": {
-      const given = (answers: readonly Answer[]) => answers.filter((one) => !failed(one));
-      return next({ stopped: false, turn: run.turn + 1, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed) })) });
+      // An answer that was cut to be kept can't be judged from what is left of it.
+      const given = (answers: readonly Answer[]) => answers.flatMap((one) => (!failed(one) ? [one] : one.text === null || one.text.length > LONGEST.answer ? [] : [{ ...one, again: true }]));
+      return next({ stopped: false, turn: run.turn + 1, beat: at, tests: run.tests.map((test) => ({ ...test, now: given(test.now), changed: given(test.changed), more: test.more === true || test.id === edit.more })) });
     }
     case "call":
       return next({ tests: tests(edit.test, (test) => ({ ...test, call: edit.call })) });

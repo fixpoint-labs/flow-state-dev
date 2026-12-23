@@ -124,6 +124,7 @@ export function RequestForm({ teammate, saved, from, actions, onClose }: { teamm
             />
           ))}
         </ul>
+        {form.checks.some((one) => one.kind === "has" || one.kind === "lacks") ? <p className="it-dim">These look for the exact words. “refund” doesn't find “refunds” or “refunded”: add a check for each, or say it in your own words.</p> : null}
         {form.checks.length >= MOST.checks ? null : (
           <div className="it-chips" role="group" aria-label="Add a check">
             {ADD.map(([kind, label]) => (

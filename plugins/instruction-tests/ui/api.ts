@@ -1,5 +1,5 @@
 /** What the screens read and change: the plugin's own record, the team, and the teammate a tested change is put on. */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { listed, sameModel } from "./models";
 import { type Call, type Check, type Kept, LONGEST, type Outcome, ownOf, type Run, sameVersion, type Saved, type Version } from "./rules";
@@ -82,7 +82,8 @@ export interface Actions {
   readonly remove: (id: string) => Done;
   /** Start a test. Resolves once it has been taken, not once it is answered. */
   readonly test: (teammate: Teammate, live: Live, changed: Version) => Promise<{ readonly id?: string; readonly problem?: string }>;
-  readonly resume: (run: string) => Done;
+  /** Finish a test, or with `more`, ask both versions a request more often. */
+  readonly resume: (run: string, more?: string) => Done;
   readonly stop: (run: string) => Done;
   readonly call: (run: string, test: string, call: Call | null) => Done;
   readonly forget: (run: string) => Done;
@@ -128,9 +129,9 @@ export function useActions(onDone: () => void): Actions {
         const problem = await begun("test", { id, worker: teammate.id, name: teammate.name, fixed: live.fixed, now: live.version, changed }, async () => (await readRun(id)) !== null);
         return problem === undefined ? { id } : { problem };
       },
-      resume: async (id) => {
+      resume: async (id, more) => {
         const turn = await readRun(id).then((run) => run?.turn, () => undefined);
-        return begun("resume", { run: id }, async () => (await readRun(id))?.turn !== turn);
+        return begun("resume", { run: id, more }, async () => (await readRun(id))?.turn !== turn);
       },
       stop: (id) => edit({ do: "stop", run: id }),
       call: (id, test, call) => edit({ do: "call", run: id, test, call }),
@@ -254,27 +255,41 @@ export async function readReply(client: Client, { session, reply }: ReplyRef, na
 
 // ---- Half-written work
 
-/** A value kept in this browser under `key`, so closing the sheet doesn't lose it. `undefined` clears it. */
+const stored = (key: string): string | null => {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+};
+const parsed = <T>(raw: string | null): T | undefined => {
+  try {
+    return (JSON.parse(raw ?? "null") as T | null) ?? undefined;
+  } catch {
+    return undefined;
+  }
+};
+const drafts = new Set<() => void>();
+const watchDrafts = (changed: () => void) => {
+  drafts.add(changed);
+  // Written in another window.
+  window.addEventListener("storage", changed);
+  return () => {
+    drafts.delete(changed);
+    window.removeEventListener("storage", changed);
+  };
+};
+/** What is kept under `key` at this moment, for work that finishes after the user typed on. */
+export const readDraft = <T>(key: string): T | undefined => parsed<T>(stored(key));
+export function writeDraft<T>(key: string, value: T | undefined): void {
+  if (value === undefined) localStorage.removeItem(key);
+  else localStorage.setItem(key, JSON.stringify(value));
+  for (const changed of drafts) changed();
+}
+/** A value kept in this browser under `key`, so closing the sheet doesn't lose it. `undefined` clears it. There is one copy, whoever reads it: two would write over each other. */
 export function useDraft<T>(key: string): [T | undefined, (value: T | undefined) => void] {
-  const read = useCallback((): T | undefined => {
-    try {
-      return (JSON.parse(localStorage.getItem(key) ?? "null") as T | null) ?? undefined;
-    } catch {
-      return undefined;
-    }
-  }, [key]);
-  const [held, setHeld] = useState<{ key: string; value: T | undefined }>(() => ({ key, value: read() }));
-  // Another teammate's draft is read as its key comes in.
-  useEffect(() => setHeld((now) => (now.key === key ? now : { key, value: read() })), [key, read]);
-  const set = useCallback(
-    (value: T | undefined) => {
-      if (value === undefined) localStorage.removeItem(key);
-      else localStorage.setItem(key, JSON.stringify(value));
-      setHeld({ key, value });
-    },
-    [key],
-  );
-  return [held.key === key ? held.value : read(), set];
+  const raw = useSyncExternalStore(watchDrafts, () => stored(key));
+  return [useMemo(() => parsed<T>(raw), [raw]), useCallback((value: T | undefined) => writeDraft(key, value), [key])];
 }
 /** A change being written. `base` is what the teammate had when it was started. */
 export interface Draft {
