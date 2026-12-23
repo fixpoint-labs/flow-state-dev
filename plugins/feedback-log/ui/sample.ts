@@ -101,7 +101,7 @@ export function sample(now: number): { log: Log; texts: Record<string, Entry[]> 
   log = apply(log, { do: "tell", themes: [reminders], customer: log.customers.find((one) => one.name === "Kite Studio")!.id, told: true }, now, newId).log;
   const theme = (key: string) => log.themes.find((one) => one.title === THEMES[key]![0])!.id;
   const check = (id: string, title: string, daysAgo: number, notes: string, against: readonly string[], claims: Parameters<typeof checked>[3]) => {
-    log = checked(log, { id, title, on: dayAt(now - daysAgo * DAY), against }, notes, claims, now);
+    log = checked(log, { id, title, on: dayAt(now - daysAgo * DAY), against }, notes, claims);
   };
   check("sample-older", "Version 3.8", 14, "New\n- Reminders: pick the days, and unpaid invoices are chased by themselves", [reminders, theme("sso")], [{ theme: reminders, says: "answered", proof: "unpaid invoices are chased by themselves" }]);
   check("sample-newer", "Version 3.9", 1, NEWEST, [theme("csv"), theme("sso"), theme("slow"), theme("approve"), theme("currency")], [

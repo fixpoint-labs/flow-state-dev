@@ -64,7 +64,7 @@ export function Themes() {
   return (
     <>
       <p className="fl-week">
-        {shown.week.requests === 0 ? "Nothing new in the last seven days." : `New in the last seven days: ${many(shown.week.requests, "request")} from ${many(shown.week.customers, "customer")}.`}
+        {shown.week.requests === 0 ? "Nobody asked for anything in the last seven days." : `Asked in the last seven days: ${many(shown.week.requests, "request")} from ${many(shown.week.customers, "customer")}.`}
         {shown.review.count === 0 ? null : (
           <>
             {" "}
@@ -107,7 +107,7 @@ export function Themes() {
             <tr>
               {head("title", "Theme")}
               {head("customers", "Customers", "fl-num")}
-              {head("recent", "30 days", "fl-num")}
+              {head("recent", "30 days", "fl-num fl-roomy")}
               {head("last", "Last asked", "fl-num fl-wide")}
             </tr>
           </thead>
@@ -140,10 +140,10 @@ export function Themes() {
                 </th>
                 <td className="fl-num">
                   <b>{one.customers}</b>
-                  {one.gained > 0 && one.gained < one.customers ? <em title="Came in the last seven days">+{one.gained}</em> : null}
+                  {one.gained > 0 && one.gained < one.customers ? <em title="First asked in the last seven days">+{one.gained}</em> : null}
                   {one.unnamed > 0 ? <small>+{one.unnamed} no name</small> : null}
                 </td>
-                <td className="fl-num">{one.recent}</td>
+                <td className="fl-num fl-roomy">{one.recent}</td>
                 <td className="fl-num fl-wide">{one.last === null ? "Unknown" : dayWords(one.last)}</td>
               </tr>
             ))}

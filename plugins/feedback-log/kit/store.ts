@@ -24,7 +24,7 @@ export const themeSchema = z.object({
 export const requestState = z.enum(["suggested", "counted", "skipped"]);
 const logSchema = z.object({
   themes: z.array(themeSchema),
-  customers: z.array(z.object({ id, name: z.string(), company: z.boolean(), emails: z.array(z.string()), into: z.string().nullable().default(null), apart: z.array(z.string()) })),
+  customers: z.array(z.object({ id, name: z.string(), was: z.array(z.string()), company: z.boolean(), emails: z.array(z.string()), into: z.string().nullable().default(null), apart: z.array(z.string()) })),
   requests: z.array(
     z.object({
       id,
@@ -39,7 +39,6 @@ const logSchema = z.object({
       theme: z.string().nullable().default(null),
       state: requestState,
       placed: z.boolean(),
-      at: z.number().nullable().default(null),
     }),
   ),
   sources: z.array(
@@ -59,7 +58,7 @@ const logSchema = z.object({
       repeated: z.number(),
     }),
   ),
-  releases: z.array(z.object({ id, title: z.string(), on: day, at: z.number(), against: z.array(z.string()), findings: z.array(z.object({ theme: z.string(), says: z.enum(["answered", "mentioned"]), proof: z.string(), under: z.string() })) })),
+  releases: z.array(z.object({ id, title: z.string(), on: day, against: z.array(z.string()), findings: z.array(z.object({ theme: z.string(), says: z.enum(["answered", "mentioned"]), proof: z.string(), under: z.string() })) })),
   replies: z.array(z.object({ customer: z.string(), themes: z.array(z.string()), text: z.string() })),
   sample: z.boolean(),
   version: z.number(),

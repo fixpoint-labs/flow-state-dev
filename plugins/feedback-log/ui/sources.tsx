@@ -35,6 +35,7 @@ export function Progress({ source }: { source: SourceLine }) {
   const readOn = useReadOn();
   const [asked, setAsked] = useState(false);
   const going = source.state === "reading" && !source.stopped;
+  // It runs: the next time it stops, it can be asked for again.
   useEffect(() => {
     if (going) setAsked(false);
   }, [going]);

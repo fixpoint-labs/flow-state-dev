@@ -93,22 +93,24 @@ export function toEntries(rows: readonly string[][], columns: Columns): Entry[] 
     .filter((entry) => entry.text !== "");
 }
 
-/** One cell. A spreadsheet runs a cell that starts like a formula, so such a cell gets a quote mark in front. */
+/** A spreadsheet runs a cell that starts like a formula, so such a text gets a quote mark in front. */
+const tame = (value: string | number | null): string => (typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? `'${value}` : String(value ?? ""));
 const cellOf = (value: string | number | null): string => {
-  const text = String(value ?? "");
-  const safe = typeof value === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\n\r]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  const text = tame(value);
+  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 };
 export const toCsv = (rows: readonly (readonly (string | number | null)[])[]): string => rows.map((row) => row.map(cellOf).join(",")).join("\r\n");
+/** For the clipboard: a spreadsheet splits what is pasted at its tabs. */
+export const toTabs = (rows: readonly (readonly (string | null)[])[]): string => rows.map((row) => row.map((value) => tame(oneLine(value ?? ""))).join("\t")).join("\n");
+export const many = (count: number, one: string, more = `${one}s`): string => `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
 export const requestsCsv = (list: readonly RequestLine[]): string =>
   toCsv([["Theme", "Customer", "Person", "Email", "Date", "Request", "Their words", "Source"], ...list.map((one) => [one.theme?.title ?? "", one.customer?.name ?? "", one.person, one.email, one.date, one.gist, one.quote, one.source.title])]);
 
-const count = (many: number, one: string): string => `${many.toLocaleString("en")} ${many === 1 ? one : `${one}s`}`;
 /** Words from a customer as Markdown shows them, whatever they hold. */
 const quiet = (text: string): string => text.replace(/([\\`*_[\]<>#|])/g, "\\$1");
 /** One theme as a brief to plan from: how many asked, how lately, and their words. */
 export function themeMarkdown(theme: ThemeLine, requests: readonly RequestLine[], most = 12): string {
-  const facts = [count(theme.customers, "customer"), `${theme.recent} of them in the last 30 days`, ...(theme.last === null ? [] : [`last asked ${theme.last}`]), ...(theme.unnamed === 0 ? [] : [`plus ${count(theme.unnamed, "request")} with no name on it`])];
+  const facts = [many(theme.customers, "customer"), `${theme.recent} of them in the last 30 days`, ...(theme.last === null ? [] : [`last asked ${theme.last}`]), ...(theme.unnamed === 0 ? [] : [`plus ${many(theme.unnamed, "request")} with no name on it`])];
   // One quote per customer first, so a loud customer doesn't fill the brief.
   const seen = new Set<string>();
   const [first, more]: [RequestLine[], RequestLine[]] = [[], []];
@@ -123,7 +125,7 @@ export function themeMarkdown(theme: ThemeLine, requests: readonly RequestLine[]
     ...(theme.about === "" ? [] : [quiet(theme.about)]),
     `${facts.join(", ")}.${theme.link?.url ? ` [${quiet(theme.link.title || "Task")}](${theme.link.url.replace(/[()\s]/g, encodeURIComponent)})` : ""}`,
     quotes.map((one) => `- "${quiet(one.quote)}" ${[one.customer?.name ?? "No name", one.date].filter((part) => part !== null).map((part) => quiet(part)).join(", ")}`).join("\n"),
-    ...(requests.length > quotes.length ? [`${count(requests.length - quotes.length, "more request")}.`] : []),
+    ...(requests.length > quotes.length ? [`${many(requests.length - quotes.length, "more request")}.`] : []),
   ].join("\n\n");
 }
 export const fileName = (what: string): string => `feedback-log-${what}-${dayAt(Date.now())}`;

@@ -1,6 +1,6 @@
 /** The `feedback-log` example plugin's rules, on their own: who is one customer, which day a text means, what a file holds, and what an export may not do. */
 import { describe, expect, it } from "vitest";
-import { guessColumns, parseCsv, requestsCsv, toCsv, toEntries } from "../../../plugins/feedback-log/ui/csv";
+import { guessColumns, parseCsv, requestsCsv, toCsv, toEntries, toTabs } from "../../../plugins/feedback-log/ui/csv";
 import { added, apply, begun, customerPage, dayOf, doubles, EMPTY, type Edit, ended, type Entry, everything, find, type Found, type Log, matched, partsOf, shown, taken, themePage, tidy } from "../../../plugins/feedback-log/ui/rules";
 import { checked, letters, lineOf, releasePage } from "../../../plugins/feedback-log/ui/release-rules";
 import { sample } from "../../../plugins/feedback-log/ui/sample";
@@ -86,18 +86,21 @@ describe("what a release answers", () => {
   it("shows the whole line and its heading, where a plan can't hide", () => {
     expect(lineOf("# New\n- Dark mode\n\n# Coming next\n- **Export** lists to CSV, planned for spring", "export lists to CSV")).toEqual({ proof: "Export lists to CSV, planned for spring", under: "Coming next" });
     expect(lineOf("Later this year:\n* Export to CSV", "Export to CSV")?.under).toBe("Later this year");
+    expect(lineOf("Coming in spring\n----------------\n\n- Export to CSV", "Export to CSV")?.under).toBe("Coming in spring");
+    expect(lineOf("## Coming next\n### Reports\n- Export to CSV", "Export to CSV")?.under).toBe("Coming next › Reports");
+    expect(lineOf("Coming in spring\nExport to CSV from every list.", "Export to CSV")?.under).toBe("Coming in spring");
     expect(lineOf("Export is delayed", "Export")).toBeUndefined();
     expect(lineOf("- Export", "Export")?.proof).toBe("Export");
     const long = `${"We changed many small things. ".repeat(20)}Export to CSV comes later. ${"And more. ".repeat(20)}`;
     expect(lineOf(long, "Export to CSV")?.proof).toBe("Export to CSV comes later.");
   });
   it("drops a line the notes don't have and a theme it wasn't held against, and ships nothing by itself", () => {
-    const after = checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to Excel" }, { theme: "other", says: "answered", proof: "Export to CSV" }], NOW);
+    const after = checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to Excel" }, { theme: "other", says: "answered", proof: "Export to CSV" }]);
     expect(releasePage(after, "r1")).toMatchObject({ answered: [], mentioned: [], missing: [{ id: theme }] });
-    expect(shown(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }], NOW), NOW)).toMatchObject({ toTell: 0, themes: [{ state: "open" }] });
+    expect(shown(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }]), NOW)).toMatchObject({ toTell: 0, themes: [{ state: "open" }] });
   });
   it("tells a customer who spoke after it shipped apart, since that may be a fault in it", () => {
-    const shipped = apply(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }], NOW), { do: "release", id: "r1", themes: [theme], on: "2026-12-10", out: true }, NOW, newId).log;
+    const shipped = apply(checked(start, release, "Export to CSV", [{ theme, says: "answered", proof: "Export to CSV" }]), { do: "release", id: "r1", themes: [theme], on: "2026-12-10", out: true }, NOW, newId).log;
     expect(letters(shipped).map((one) => [one.name, one.about[0]!.since, one.about[0]!.proof?.proof])).toEqual([["Acme", null, "Export to CSV"], ["Beta", "Need export two", "Export to CSV"]]);
   });
 });
@@ -163,4 +166,78 @@ it("has a sample whose every quote is in its text", () => {
   expect(view.sources.reduce((sum, one) => sum + one.invented + one.repeated, 0)).toBe(0);
   expect(view.themes).toHaveLength(6);
   expect(view.review.count).toBe(5);
+});
+
+it("copies a list that pastes into columns, and runs nothing there", () => {
+  expect(toTabs([["Name", "Said"], ["=1+1", "two\nlines, one\tcell"]])).toBe("Name\tSaid\n'=1+1\ttwo lines, one cell");
+});
+
+describe("what must not go wrong over months", () => {
+  const theme = (of: Log) => shown(of, NOW).themes[0]!;
+  const go = (from: Log, ...edits: Edit[]) => edits.reduce((now, edit) => tidy(apply(now, edit, NOW, newId).log), from);
+  const who = (of: Log, name: string) => of.customers.find((one) => one.name === name)!.id;
+  const paste = (from: Log, id: string, day: string, text = "We need export") => added(from, { id, title: id, kind: "paste" }, [{ text, customer: "", person: "", email: "", date: day }], NOW).log;
+
+  it("opens after customers were merged in a chain and the middle ones are gone", () => {
+    const names = ["Alpha", "Beta", "Gamma", "Delta"];
+    let all = names.reduce((so, name) => log(so, name, { text: `${name} needs export`, customer: name }), EMPTY);
+    all = go(all, ...[0, 1, 2].map((i): Edit => ({ do: "mergeCustomer", id: who(all, names[i]!), into: who(all, names[i + 1]!) })), { do: "removeSource", id: "Beta" }, { do: "removeSource", id: "Gamma" });
+    expect(shown(all, NOW).customers.map((one) => [one.name, one.requests])).toEqual([["Delta", 2]]);
+  });
+  it("never gives one person's address to another whose name is a part of it", () => {
+    const text = "Joanna (joanna@kim.test) needs export one. Ann needs export two.";
+    const read = begun(paste(EMPTY, "a", "2026-12-20", text), "a", NOW);
+    const found = [["export one", "Joanna"], ["export two", "Ann"]].map(([quote, person]): Found => ({ entry: 0, quote: quote!, gist: quote!, company: "", person: person!, date: "" }));
+    const kept = taken(read, "a", 0, [{ text, customer: "", person: "", email: "", date: null }], found, NOW, newId);
+    expect(kept.requests.map((one) => one.email)).toEqual(["joanna@kim.test", ""]);
+    expect(new Set(kept.requests.map((one) => one.customer)).size).toBe(2);
+  });
+  it("knows pasted notes again on another day, and trusts a day in the text over the day of pasting", () => {
+    const text = "3 December: We need export";
+    const first = begun(paste(EMPTY, "a", "2026-12-19", text), "a", NOW);
+    expect(() => paste(first, "b", "2026-12-20", text)).toThrow("in the log already");
+    const kept = (date: string) => taken(first, "a", 0, [{ text, customer: "", person: "", email: "", date: "2026-12-19" }], [{ entry: 0, quote: "We need export", gist: "", company: "", person: "", date }], NOW, newId).requests[0]!.date;
+    expect([kept("2026-12-03"), kept("")]).toEqual(["2026-12-03", "2026-12-19"]);
+  });
+  it("keeps two people without a name who say the same words", () => {
+    expect(theme(log(EMPTY, "a", { text: "We need export", person: "" }, { text: "We need export", date: "2026-12-01" })).unnamed).toBe(2);
+    expect(theme(log(log(EMPTY, "a", { text: "We need export", date: "2026-12-01" }), "b", { text: "We need export", date: "2026-12-02" })).unnamed).toBe(2);
+  });
+  it("counts what lately was said, not what lately was added", () => {
+    const old = log(EMPTY, "a", { text: "Need export one", customer: "Acme", date: "2026-10-01" }, { text: "Need export two", customer: "Beta", date: "2026-12-18" });
+    expect(theme(old).gained).toBe(1);
+    expect(shown(old, NOW).week).toEqual({ requests: 1, customers: 1 });
+  });
+  it("takes a change back without touching what was decided since", () => {
+    const two = log(EMPTY, "a", { text: "Need export one", customer: "Acme" }, { text: "Need export two", customer: "Beta" });
+    const [a, b] = two.requests;
+    const its = a!.theme!;
+    const waiting = { ...two, requests: two.requests.map((one) => ({ ...one, state: "suggested" as const })), themes: two.themes.map((one) => ({ ...one, state: "proposed" as const })) };
+    const first = apply(waiting, { do: "accept", requests: [a!.id] }, NOW, newId);
+    const later = go(first.log, { do: "accept", requests: [b!.id] }, { do: "ship", id: its, on: "2026-12-19" });
+    expect(theme(go(later, first.undo!))).toMatchObject({ state: "shipped", customers: 1 });
+
+    // A theme made by the change goes again, and a proposed one emptied by it comes back.
+    const move = apply(waiting, { do: "move", requests: [a!.id, b!.id], theme: "mine", title: "Fresh" }, NOW, newId);
+    const back = go(tidy(move.log), move.undo!);
+    expect(back.themes.map((one) => [one.title, one.state])).toEqual([["Export", "proposed"]]);
+    expect(shown(back, NOW).review.groups[0]!.requests).toHaveLength(2);
+  });
+  it("knows a renamed customer by the old name, until the rename is taken back", () => {
+    const one = log(EMPTY, "a", { text: "Need export one", customer: "Acme" });
+    const renamed = apply(one, { do: "renameCustomer", id: who(one, "Acme"), name: "Beta" }, NOW, newId);
+    expect(theme(log(renamed.log, "b", { text: "Need export two", customer: "Acme" })).customers).toBe(1);
+    expect(theme(log(go(renamed.log, renamed.undo!), "b", { text: "Need export two", customer: "Beta" })).customers).toBe(2);
+  });
+  it("tells nobody twice after a merge of shipped themes, and keeps the user's reply after a merge of customers", () => {
+    let all = log(EMPTY, "a", { text: "Need export one", customer: "Acme" }, { text: "Need export two", customer: "Beta" });
+    const [from, into] = [all.requests[0]!, all.requests[1]!];
+    all = go(all, { do: "move", requests: [into.id], theme: "other", title: "Other" }, { do: "ship", id: from.theme!, on: "2026-12-10" }, { do: "ship", id: "other", on: "2026-12-10" });
+    const told = go(all, { do: "tell", themes: [from.theme!], customer: who(all, "Acme"), told: true }, { do: "mergeTheme", id: from.theme!, into: "other" });
+    expect(letters(told).map((one) => one.name)).toEqual(["Beta"]);
+    expect(themePage(go(told, { do: "tell", themes: ["other"], customer: who(all, "Acme"), told: false }), "other", NOW)!.tell.map((one) => one.told)).toEqual([false, false]);
+
+    const wrote = go(all, { do: "reply", customer: who(all, "Acme"), text: "old" }, { do: "reply", customer: who(all, "Beta"), text: "older" }, { do: "mergeCustomer", id: who(all, "Acme"), into: who(all, "Beta") }, { do: "reply", customer: who(all, "Beta"), text: "mine" });
+    expect(letters(wrote).map((one) => one.reply)).toEqual(["mine"]);
+  });
 });

@@ -52,7 +52,7 @@ const keepCheck = handler({
   resources,
   execute: async ({ given, said }, ctx) => {
     const claims = said.findings.map((one) => ({ ...one, theme: given.against.find((theme) => short(theme) === one.theme.replace(/[[\]]/g, "")) ?? "" }));
-    await change(ctx, (now) => ({ log: checked(now, given, given.notes, claims, Date.now()), result: {} }));
+    await change(ctx, (now) => ({ log: checked(now, given, given.notes, claims), result: {} }));
     return {};
   },
 });
@@ -67,7 +67,7 @@ export const checkRelease = sequencer({ name: "feedback-log-check", inputSchema:
 const AT_ONCE = 12;
 /** One customer's reply again, or the next ones that have none. */
 export const draftInput = z.object({ customer: id.optional() });
-const jobs = z.object({ customers: z.array(z.object({ id, themes: z.array(z.string()) })), letters: z.string(), model: z.string() });
+const jobs = z.object({ customers: z.array(z.object({ id, themes: z.array(z.string()), reply: z.string().describe("Empty when there is none.") })), letters: z.string(), model: z.string() });
 const repliesSchema = z.object({ replies: z.array(z.object({ letter: z.number().describe("The number of the letter it is for."), text: z.string() })) });
 const pickLetters = handler({
   name: "feedback-log-pick-letters",
@@ -80,7 +80,7 @@ const pickLetters = handler({
     const tag = (name: string, text: string) => `<${name}>${inert(text)}</${name}>`;
     return {
       model: readingModel(),
-      customers: list.map((one) => ({ id: one.id, themes: one.about.map(({ theme }) => theme.id) })),
+      customers: list.map((one) => ({ id: one.id, themes: one.about.map(({ theme }) => theme.id), reply: one.reply ?? "" })),
       letters: list
         .map((one, i) => {
           // With several people at a customer, nobody knows yet who it goes to.
@@ -110,17 +110,15 @@ const write = generator({
 const keepReplies = handler({
   name: "feedback-log-keep-replies",
   inputSchema: z.object({ given: jobs, said: repliesSchema }),
-  parentInputSchema: draftInput,
   outputSchema: none,
   resources,
   execute: async ({ given: { customers }, said }, ctx) => {
-    const again = ctx.parent!.input.customer !== undefined;
     const drafts = said.replies.flatMap(({ letter, text }) => (customers[letter - 1] === undefined || text.trim() === "" ? [] : [{ ...customers[letter - 1]!, text: text.trim().replace(/\s*\n\s*/g, "\n\n") }]));
     if (drafts.length === 0) throw new Error("No reply came back. Try again.");
     await change(ctx, (now) => {
-      const waiting = letters(now);
+      const waiting = new Map(letters(now).map((one) => [one.id, one.reply ?? ""]));
       // Not over what the user wrote meanwhile, and not when something else has shipped or been told since.
-      const log = drafts.reduce((so, { id: customer, themes, text }) => ((again || waiting.find((one) => one.id === customer)?.reply === null) && untold(now, customer).sort().join() === [...themes].sort().join() ? written(so, customer, text) : so), now);
+      const log = drafts.reduce((so, { id: customer, themes, reply, text }) => (waiting.get(customer) === reply && untold(now, customer).sort().join() === [...themes].sort().join() ? written(so, customer, text) : so), now);
       return { log, result: {} };
     });
     return {};

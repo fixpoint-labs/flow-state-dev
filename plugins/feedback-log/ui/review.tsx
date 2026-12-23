@@ -54,7 +54,7 @@ export function Review() {
               </header>
               <ul>
                 {loose.map((one) => (
-                  <Quote key={one.id} one={one} extra={<ThemePicker label="Pick a theme" onPick={(theme, title) => void act({ do: "move", requests: [one.id], theme, title }, "Accepted.")} />} />
+                  <Quote key={one.id} one={one} extra={<ThemePicker label="Pick a theme" action="Accept" onPick={(theme, title) => void act({ do: "move", requests: [one.id], theme, title }, "Accepted.")} />} />
                 ))}
               </ul>
             </section>
@@ -70,6 +70,7 @@ function Group({ group: { theme, now, then, requests } }: { group: ReviewGroup }
   const { act, busy } = useLog();
   const [title, setTitle] = useState<string>();
   const [moving, setMoving] = useState(false);
+  const [room, setRoom] = useState(20);
   const ids = requests.map((one) => one.id);
   const fresh = theme.state === "proposed";
   return (
@@ -112,6 +113,11 @@ function Group({ group: { theme, now, then, requests } }: { group: ReviewGroup }
           <Button look="quiet" aria-expanded={moving} onClick={() => setMoving(!moving)}>
             Move
           </Button>
+          {requests.length === 1 ? null : (
+            <Button look="quiet" disabled={busy} aria-label={`Leave out all ${requests.length} for ${theme.title}`} onClick={() => void act({ do: "skip", requests: ids }, `Left ${many(ids.length, "request")} out of the log.`)}>
+              Leave all out
+            </Button>
+          )}
           <Button disabled={busy} aria-label={`Accept ${requests.length} for ${theme.title}`} onClick={() => void act({ do: "accept", requests: ids }, `Accepted ${many(ids.length, "request")} for ${theme.title}.`)}>
             Accept{requests.length > 1 ? ` ${requests.length}` : ""}
           </Button>
@@ -120,16 +126,18 @@ function Group({ group: { theme, now, then, requests } }: { group: ReviewGroup }
       {moving ? (
         <div className="fl-change">
           <ThemePicker label={requests.length === 1 ? "Move it to a theme" : `Move all ${requests.length} to a theme`} but={theme.id} onPick={(to, name) => void act({ do: "move", requests: ids, theme: to, title: name }, `Moved ${many(ids.length, "request")}.`)} />
-          <Button look="danger" disabled={busy} onClick={() => void act({ do: "skip", requests: ids }, `Left ${many(ids.length, "request")} out of the log.`)}>
-            {requests.length === 1 ? "Leave it out" : `Leave all ${requests.length} out`}
-          </Button>
         </div>
       ) : null}
       <ul>
-        {requests.map((one) => (
+        {requests.slice(0, room).map((one) => (
           <Quote key={one.id} one={one} />
         ))}
       </ul>
+      {requests.length > room ? (
+        <Button look="quiet" onClick={() => setRoom(Infinity)}>
+          Show all {requests.length}
+        </Button>
+      ) : null}
     </section>
   );
 }

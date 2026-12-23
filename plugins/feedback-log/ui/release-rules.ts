@@ -1,5 +1,5 @@
 /** What a release answered, and who hears of it, as pure rules. A model proposes; the line it points at has to stand in the notes. */
-import { byDate, clip, customerRoots, dayAt, find, type Finding, groupBy, LONGEST, type Log, MOST, oneLine, peopleOf, type Proof, proofOf, Refused, type Release, SHORTEST_QUOTE, type Theme, themeRoots } from "./rules";
+import { askedOf, byDate, clip, customerRoots, dayAt, find, type Finding, groupBy, LONGEST, type Log, MOST, oneLine, peopleOf, type Proof, proofOf, Refused, type Release, SHORTEST_QUOTE, type Theme, themeRoots, toldOf } from "./rules";
 
 const BULLET = /^\s*(?:[-*•+]|\d+[.)])\s+/;
 const bare = (line: string): string => oneLine(line.replace(/^\s*#+\s*/, "").replace(BULLET, "").replace(/[*_`]{2,}/g, ""));
@@ -21,16 +21,31 @@ export function lineOf(notes: string, words: string): { proof: string; under: st
     const start = Math.max(...[". ", "! ", "? "].map((end) => before.lastIndexOf(end)));
     proof = `${start === -1 ? before : before.slice(start + 2)}${notes.slice(place.start, place.end)}${/^.*?[.!?](?=\s|$)/s.exec(after)?.[0] ?? after}`;
   }
-  let under = "";
-  const listed = BULLET.test(line);
-  for (const above of notes.slice(0, from).split("\n").reverse()) {
-    if (above.trim() === "") continue;
-    if (/^\s*#/.test(above) || /:\s*$/.test(above) || (listed && !BULLET.test(above) && !/^\s/.test(above))) {
-      under = clip(bare(above).replace(/:$/, ""), LONGEST.title);
-      break;
+  return { proof: clip(bare(proof), LONGEST.proof), under: clip(headingsOver(notes.slice(0, from), BULLET.test(line)).join(" › "), LONGEST.proof / 2) };
+}
+/** The headings over what follows `above`, the outermost first: "Coming next" counts for everything in it. */
+function headingsOver(above: string, listed: boolean): string[] {
+  const lines = above.split("\n");
+  const out: string[] = [];
+  let level = Infinity;
+  for (let i = lines.length - 1; i >= 0 && level > 1; i -= 1) {
+    let line = lines[i]!;
+    let its = /^\s*(#+)\s/.exec(line)?.[1]!.length;
+    const ruled = /^\s*(=|-){3,}\s*$/.exec(line);
+    if (ruled !== null) {
+      // A line drawn under a heading, or only a line.
+      if (i === 0 || lines[i - 1]!.trim() === "") continue;
+      line = lines[(i -= 1)]!;
+      its = ruled[1] === "=" ? 1 : 2;
     }
+    if (line.trim() === "") continue;
+    const plain = level === Infinity && !BULLET.test(line) && (/:\s*$/.test(line) || (listed ? !/^\s/.test(line) : line.trim().length <= 60 && !/[.!?,;]\s*$/.test(line)));
+    if (its === undefined ? !plain : its >= level) continue;
+    // Under a plain one, any marked heading still counts.
+    level = its ?? 7;
+    out.unshift(bare(line).replace(/:$/, ""));
   }
-  return { proof: clip(bare(proof), LONGEST.proof), under };
+  return out;
 }
 
 /** The themes a release is held against: open ones somebody asked for. */
@@ -49,7 +64,7 @@ export function checkable(log: Log, release: Pick<Release, "id" | "on">, now: nu
   return themes;
 }
 /** Keep a check: what a model says, where the notes have the words. */
-export function checked(log: Log, release: Pick<Release, "id" | "title" | "on" | "against">, notes: string, claims: readonly Pick<Finding, "theme" | "says" | "proof">[], now: number): Log {
+export function checked(log: Log, release: Pick<Release, "id" | "title" | "on" | "against">, notes: string, claims: readonly Pick<Finding, "theme" | "says" | "proof">[]): Log {
   if (log.releases.some((one) => one.id === release.id)) return log;
   const findings = release.against.flatMap((theme): Finding[] => {
     const real = claims.filter((one) => one.theme === theme).flatMap((one) => {
@@ -59,7 +74,7 @@ export function checked(log: Log, release: Pick<Release, "id" | "title" | "on" |
     const best = real.find((one) => one.says === "answered") ?? real[0];
     return best === undefined ? [] : [best];
   });
-  return { ...log, releases: [{ ...release, title: clip(release.title, LONGEST.title) || "Release", at: now, findings }, ...log.releases].slice(0, MOST.releases) };
+  return { ...log, releases: [{ ...release, title: clip(release.title, LONGEST.title) || "Release", findings }, ...log.releases].slice(0, MOST.releases) };
 }
 
 export interface FoundTheme {
@@ -109,7 +124,6 @@ export interface Letter {
   readonly people: readonly { readonly name: string; readonly email: string }[];
   readonly about: readonly {
     readonly theme: { readonly id: string; readonly title: string };
-    readonly shippedOn: string | null;
     readonly quote: string;
     readonly date: string | null;
     /** What they said about it after it shipped, which may be a fault in it. */
@@ -122,16 +136,15 @@ export interface Letter {
 }
 export function letters(log: Log): Letter[] {
   const [root, customer] = [themeRoots(log), customerRoots(log)];
+  const told = toldOf(log);
   const out = new Map<string, { id: string; name: string; people: Letter["people"]; about: Letter["about"][number][] }>();
   const asked = groupBy(log.requests.filter((one) => one.state === "counted" && one.customer !== null), (one) => customer(one.customer!)!.id);
   for (const [id, requests] of asked) {
     for (const [its, list] of groupBy([...requests].sort(byDate), (one) => (one.theme === null ? undefined : root(one.theme)?.id))) {
       const theme = root(its)!;
-      if (theme.state !== "shipped" || theme.told.some((one) => customer(one)?.id === id)) continue;
-      const late = list.filter((one) => one.date !== null && theme.shippedOn !== null && one.date > theme.shippedOn);
-      const first = list.find((one) => !late.includes(one)) ?? list[0]!;
+      if (theme.state !== "shipped" || told(theme).has(id)) continue;
       if (!out.has(id)) out.set(id, { id, name: customer(id)!.name, people: peopleOf(requests), about: [] });
-      out.get(id)!.about.push({ theme: { id: theme.id, title: theme.title }, shippedOn: theme.shippedOn, quote: first.quote, date: first.date, since: late[0]?.quote ?? null, proof: proofOf(log, theme) });
+      out.get(id)!.about.push({ theme: { id: theme.id, title: theme.title }, ...askedOf(theme, list), proof: proofOf(log, theme) });
     }
   }
   return [...out.values()]

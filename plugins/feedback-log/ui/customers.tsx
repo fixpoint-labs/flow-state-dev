@@ -1,7 +1,7 @@
 /** The customers: who asked, for what, and which of them may be one and the same. */
 import { useState } from "react";
 import { copy, dayWords, many, useLog, usePage } from "./api";
-import { CustomerNames, Doubles, Quote } from "./quote";
+import { Choose, CustomerNames, Doubles, Quote } from "./quote";
 import type { CustomerPage } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -157,25 +157,20 @@ export function CustomerPageView({ id }: { id: string }) {
       {open === "same" ? (
         <div className="fl-panel">
           <p>{page.name} is then counted as that customer. You can split it off again.</p>
-          <select
-            className="fl-select"
-            aria-label="Same as"
-            disabled={busy}
-            value=""
-            onChange={(event) => {
-              const into = others.find((one) => one.id === event.target.value)!;
+          <Choose
+            label="Pick a customer"
+            action="Merge"
+            onPick={(value) => {
+              const into = others.find((one) => one.id === value)!;
               void act({ do: "mergeCustomer", id: page.id, into: into.id }, `${page.name} now counts as ${into.name}.`).then((held) => held && setOpen(undefined));
             }}
           >
-            <option value="" disabled>
-              Pick a customer
-            </option>
             {[...others].sort((a, b) => a.name.localeCompare(b.name)).map((one) => (
               <option key={one.id} value={one.id}>
                 {one.name}
               </option>
             ))}
-          </select>
+          </Choose>
         </div>
       ) : null}
     </article>

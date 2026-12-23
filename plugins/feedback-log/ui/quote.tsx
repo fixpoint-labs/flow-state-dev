@@ -5,9 +5,33 @@ import type { RequestLine } from "./rules";
 import { newId } from "./shared/page";
 import { Button } from "./shared/parts";
 
+/** Pick one from a list, then press: the arrow keys alone change nothing. */
+export function Choose({ label, action, children, onPick }: { label: string; action: string; children: ReactNode; onPick: (value: string) => void }) {
+  const { busy } = useLog();
+  const [value, setValue] = useState("");
+  return (
+    <form
+      className="fl-inline"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onPick(value);
+      }}
+    >
+      <select className="fl-select" aria-label={label} disabled={busy} value={value} onChange={(event) => setValue(event.target.value)}>
+        <option value="" disabled>
+          {label}
+        </option>
+        {children}
+      </select>
+      <Button type="submit" disabled={busy || value === ""}>
+        {action}
+      </Button>
+    </form>
+  );
+}
 const NEW = "new";
 /** Pick one of the themes, or name a new one. */
-export function ThemePicker({ label, but, onPick }: { label: string; but?: string; onPick: (theme: string, title?: string) => void }) {
+export function ThemePicker({ label, action = "Move", but, onPick }: { label: string; action?: string; but?: string; onPick: (theme: string, title?: string) => void }) {
   const { shown, busy } = useLog();
   const [naming, setNaming] = useState<string>();
   const proposed = shown.review.groups.filter((one) => one.theme.state === "proposed" && one.theme.id !== but);
@@ -30,10 +54,7 @@ export function ThemePicker({ label, but, onPick }: { label: string; but?: strin
       </form>
     );
   return (
-    <select className="fl-select" aria-label={label} disabled={busy} value="" onChange={(event) => (event.target.value === NEW ? setNaming("") : onPick(event.target.value))}>
-      <option value="" disabled>
-        {label}
-      </option>
+    <Choose label={label} action={action} onPick={(value) => (value === NEW ? setNaming("") : onPick(value))}>
       <option value={NEW}>New theme…</option>
       {shown.themes.length === 0 ? null : (
         <optgroup label="Your themes">
@@ -53,7 +74,7 @@ export function ThemePicker({ label, but, onPick }: { label: string; but?: strin
           ))}
         </optgroup>
       )}
-    </select>
+    </Choose>
   );
 }
 
@@ -84,6 +105,9 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
         <Button look="quiet" aria-expanded={open} aria-controls={id} aria-label={`Change: ${one.gist}`} onClick={() => setOpen(!open)}>
           Change
         </Button>
+        <Button look="quiet" disabled={busy} aria-label={`Leave out: ${one.gist}`} onClick={() => void act({ do: "skip", requests: [one.id] }, "Left out of the log.")}>
+          Leave out
+        </Button>
       </div>
       {open ? (
         <div className="fl-change" id={id}>
@@ -95,14 +119,12 @@ export function Quote({ one, heading = true, extra }: { one: RequestLine; headin
               void act({ do: "said", request: one.id, customer: name }, name.trim() === "" ? "Saved without a customer." : "Customer changed.").then((held) => held && setOpen(false));
             }}
           >
-            <input className="fl-field" aria-label="Customer" placeholder="Customer" value={name} maxLength={120} list="fl-customers" onChange={(event) => setName(event.target.value)} />
+            <label htmlFor={`${id}who`}>Customer</label>
+            <input id={`${id}who`} className="fl-field" value={name} maxLength={120} list="fl-customers" onChange={(event) => setName(event.target.value)} />
             <Button type="submit" disabled={busy || name.trim() === (one.customer?.name ?? "")}>
               Set customer
             </Button>
           </form>
-          <Button look="danger" disabled={busy} onClick={() => void act({ do: "skip", requests: [one.id] }, "Left out of the log.")}>
-            Leave out
-          </Button>
         </div>
       ) : null}
     </li>

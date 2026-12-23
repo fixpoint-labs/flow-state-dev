@@ -1,6 +1,7 @@
 /** The log as the screens read and change it, and what they need of Teammates. */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+export { many } from "./csv";
 import type { Edit, Entry, RequestLine, Shown, Source } from "./rules";
 import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -12,6 +13,7 @@ export function usePage<T extends { readonly version: number }>(view: "theme" | 
   const { value, failed, refresh } = useLive<{ page: T | null }>(FLOW, view, id === undefined ? {} : { id });
   const { shown } = useLog();
   const behind = value?.page != null && value.page.version < shown.version;
+  // A page and the lists are read apart: when the lists show a newer log, read the page again.
   useEffect(() => {
     if (behind) refresh();
   }, [behind, shown.version, refresh]);
@@ -170,7 +172,6 @@ export function save(name: string, text: string, type: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export const many = (count: number, one: string, more = `${one}s`): string => `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
 /** A day as people write it, with its year when that isn't this one. */
 export function dayWords(day: string | null): string {
   if (day === null) return "No date";

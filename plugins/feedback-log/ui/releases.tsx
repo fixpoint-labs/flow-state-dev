@@ -30,8 +30,9 @@ export function Releases() {
           Check a release
         </Button>
       </header>
+      {shown.toTell > 0 ? <Letters /> : null}
       {shown.releases.length === 0 ? null : (
-        <ul className="fl-lines">
+        <ul className="fl-lines" aria-label="Checked releases">
           {shown.releases.map((one) => (
             <li key={one.id}>
               <span>
@@ -42,12 +43,13 @@ export function Releases() {
               </span>
               <span className="fl-num">
                 Answers {one.answered} of {many(one.against, "theme")}
+                {one.toMark === 0 ? null : <span className="fl-chip" data-tone="new">{one.on === null ? "Not out yet" : `${one.toMark} to mark as shipped`}</span>}
               </span>
             </li>
           ))}
         </ul>
       )}
-      <Letters />
+      {shown.toTell > 0 ? null : <p className="fl-none">{shown.themes.some((one) => one.state === "shipped") ? "Everyone who asked for something you shipped has been told." : "Mark what a release answers as shipped, and the customers to tell are listed here."}</p>}
     </>
   );
 }
@@ -222,7 +224,6 @@ export function ReleasePageView({ id, onGone }: { id: string; onGone: () => void
 function Letters() {
   const { page, failed, refresh } = usePage<{ letters: readonly Letter[]; version: number }>("letters");
   const { draft } = useReleases();
-  const { shown } = useLog();
   const [writing, setWriting] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const [room, setRoom] = useState(PAGE);
@@ -241,7 +242,6 @@ function Letters() {
       setWriting(undefined);
     }
   };
-  if (letters.length === 0) return <p className="fl-none">{shown.themes.some((one) => one.state === "shipped") ? "Everyone who asked for something you shipped has been told." : "Mark what a release answers as shipped, and the customers to tell are listed here."}</p>;
   return (
     <section className="fl-letters" aria-label="Customers to tell">
       <header className="fl-review-head">
@@ -307,15 +307,27 @@ function LetterCard({ letter, writing, onWrite }: { letter: Letter; writing: boo
         </>
       )}
       <div className="fl-group-acts">
-        {letter.reply === null ? null : (
+        {letter.reply === null ? (
+          <Button disabled={writing} onClick={onWrite} aria-label={`Draft a reply to ${letter.name}`}>
+            Draft reply
+          </Button>
+        ) : (
           <>
+            {letter.people
+              .filter((who) => who.email !== "")
+              .slice(0, 3)
+              .map((who, _, { length }) => (
+                <a key={who.email} className="fl-btn" href={`mailto:${encodeURIComponent(who.email)}?body=${encodeURIComponent(text.replaceAll("\n", "\r\n"))}`}>
+                  {length === 1 ? "Open in email" : `Email ${who.name || who.email}`}
+                </a>
+              ))}
             <Button onClick={() => void copy(text).then((held) => notice(held ? `Copied the reply to ${letter.name}.` : "The browser didn’t allow copying."))}>Copy reply</Button>
             <Button look="quiet" disabled={writing} onClick={() => void Promise.resolve(saved.current).then(onWrite)}>
               Draft again
             </Button>
           </>
         )}
-        <Button aria-label={`Mark ${letter.name} as told`} onClick={() => void Promise.resolve(saved.current).then(() => act({ do: "tell", themes, customer: letter.id, told: true }, `${letter.name} is marked as told.`))}>
+        <Button look={letter.reply === null ? "quiet" : undefined} aria-label={`Mark ${letter.name} as told`} onClick={() => void Promise.resolve(saved.current).then(() => act({ do: "tell", themes, customer: letter.id, told: true }, `${letter.name} is marked as told.`))}>
           Mark as told
         </Button>
       </div>

@@ -94,7 +94,7 @@ function Paste({ busy, onSend }: { busy: boolean; onSend: Send }) {
           <input className="fl-field" value={customer} maxLength={120} list="fl-customers" onChange={(event) => setCustomer(event.target.value)} />
         </label>
         <label>
-          When was it said? <small>Empty if you don’t know</small>
+          When was it said? <small>Used where the text gives no day</small>
           <input className="fl-field" type="date" value={date} max={today()} onChange={(event) => setDate(event.target.value)} />
         </label>
       </div>

@@ -25,7 +25,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("removeRelease"), id }),
   z.object({ do: z.literal("tell"), themes: z.array(id).min(1).max(MOST.themes), customer: id, told: z.boolean() }),
   z.object({ do: z.literal("reply"), customer: id, text: z.string().max(LONGEST.reply) }),
-  z.object({ do: z.literal("renameCustomer"), id, name: words }),
+  z.object({ do: z.literal("renameCustomer"), id, name: words, before: z.object({ was: z.array(words), company: z.boolean() }).optional() }),
   z.object({ do: z.literal("mergeCustomer"), id, into: id }),
   z.object({ do: z.literal("splitCustomer"), id }),
   z.object({ do: z.literal("keepApart"), id, from: id }),
@@ -33,8 +33,9 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("removeSource"), id }),
   z.object({
     do: z.literal("restore"),
-    requests: z.array(z.object({ id, theme: id.nullable(), state: requestState, at: z.number().nullable() })).max(MOST.requests),
+    requests: z.array(z.object({ id, theme: id.nullable(), state: requestState })).max(MOST.requests),
     themes: z.array(themeSchema).max(MOST.themes),
+    made: id.optional(),
   }),
 ]);
 const outcome = z.object({ refused: z.string().optional(), undo: z.unknown().optional() });
@@ -74,7 +75,7 @@ const loadSample = handler({
   execute: async (_input, ctx) => {
     const { log, texts } = sample(Date.now());
     // Never over real feedback.
-    const loaded = await change(ctx, (now) => (now.sources.length > 0 ? { log: now, result: false } : { log: { ...log, version: now.version }, result: true }));
+    const loaded = await change(ctx, (now) => (now.sources.length > 0 || now.themes.length > 0 || now.releases.length > 0 ? { log: now, result: false } : { log: { ...log, version: now.version }, result: true }));
     if (!loaded) return { refused: "There is feedback here already." };
     for (const [source, entries] of Object.entries(texts)) await textsOf(ctx).create(source, { entries }, { replace: true });
     return {};

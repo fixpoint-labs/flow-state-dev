@@ -141,10 +141,11 @@ describe("feedback-log plugin", () => {
   });
 
   it("checks a release with proof, ships only what the user says, and writes one reply per customer", async () => {
-    const { resolver, calls } = readerModel([CSV, SSO]);
+    let typing: (() => Promise<void>) | undefined;
+    const { resolver, calls } = readerModel([[CSV[0], CSV[1], CSV[2], "", "Dana"], SSO], (kind) => (kind === "reply" ? typing?.() : undefined));
     const app = await openPlugin(SLUG, { model: resolver });
     const letters = async () => ((await app.client().view(viewRef(SLUG, "letters"), {} as never)).value as { page: { letters: Letter[] } }).page.letters;
-    await read(app, "first", entry("We need a CSV export. And let us sign in with Okta.", "Acme", { person: "Dana Reed" }), entry("We need a CSV export.", "Beta"));
+    await read(app, "first", entry("Dana here. We need a CSV export. And let us sign in with Okta.", "Acme"), entry("We need a CSV export.", "Beta"));
     await expect(run(app, "check", { id: "r1", title: "4.2", on: null, notes: "Export to CSV" })).rejects.toThrow("There is no open theme to check it against.");
     await acceptAll(app);
 
@@ -158,14 +159,19 @@ describe("feedback-log plugin", () => {
     const marked = await edit(app, { do: "release", id: "r1", themes: [answered[0]!.id], on: "2026-12-01", out: true });
     expect((await shown(app)).toTell).toBe(2);
     await run(app, "draft", {});
-    expect((await letters()).map((one) => [one.name, one.reply])).toEqual([["Acme", "Hi Dana Reed, New: Export to CSV from every list"], ["Beta", "Hi Name unknown, New: Export to CSV from every list"]]);
+    expect((await letters()).map((one) => [one.name, one.reply])).toEqual([["Acme", "Hi Dana, New: Export to CSV from every list"], ["Beta", "Hi Name unknown, New: Export to CSV from every list"]]);
 
     // The user's words stay when the rest is drafted, and a second theme joins the same letter.
     const acme = (await letters())[0]!;
     await edit(app, { do: "reply", customer: acme.id, text: "Dana, it is there." });
+    // Written again on request, but not over what they typed while it was being written.
+    typing = async () => void (await edit(app, { do: "reply", customer: acme.id, text: "Dana, it is there now." }));
+    await run(app, "draft", { customer: acme.id });
+    typing = undefined;
+    expect((await letters())[0]!.reply).toBe("Dana, it is there now.");
     await edit(app, { do: "ship", id: mentioned[0]!.id, on: "2026-12-02" });
     await expect(run(app, "draft", {})).rejects.toThrow("Nobody is waiting for a reply.");
-    expect((await letters())[0]).toMatchObject({ name: "Acme", reply: "Dana, it is there.", changed: true, about: [{}, {}] });
+    expect((await letters())[0]).toMatchObject({ name: "Acme", reply: "Dana, it is there now.", changed: true, about: [{}, {}] });
     expect((await shown(app)).toTell).toBe(2);
     await edit(app, { do: "tell", themes: acme.about.map((one) => one.theme.id).concat(mentioned[0]!.id), customer: acme.id, told: true });
     expect((await letters()).map((one) => one.name)).toEqual(["Beta"]);
@@ -185,6 +191,8 @@ describe("feedback-log plugin", () => {
     expect((await page())!.entries[0]!.requests).toHaveLength(1);
     await edit(app, { do: "removeSource", id: "first" });
     expect(await page()).toBeNull();
+    // The themes are the user's work: the sample doesn't take their place.
+    expect((await run<{ refused?: string }>(app, "loadSample", {})).refused).toBe("There is feedback here already.");
     expect((await shown(app)).total).toEqual({ requests: 0, customers: 0 });
   });
 

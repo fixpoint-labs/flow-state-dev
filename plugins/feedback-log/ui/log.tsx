@@ -48,6 +48,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
   useEffect(() => {
     if (notice !== undefined && document.activeElement === document.body) body.current?.focus({ preventScroll: true });
   }, [notice, shown]);
+  // `go` keeps one identity for every screen below, and reads the way here when it is pressed.
   const way = useRef(trail);
   useEffect(() => {
     way.current = trail;
@@ -80,13 +81,13 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
       </div>
     );
   const adding = "add" in place;
-  const empty = shown.sources.length === 0;
+  const empty = shown.sources.length === 0 && shown.themes.length === 0 && shown.releases.length === 0;
   const tab = tabOf(place);
   const before = placeOf(trail.at(-2) ?? open);
-  const parent =
-    ("theme" in before ? shown.themes.find((one) => one.id === before.theme)?.title : "customer" in before ? shown.customers.find((one) => one.id === before.customer)?.name : "source" in before ? shown.sources.find((one) => one.id === before.source)?.title : "release" in before ? shown.releases.find((one) => one.id === before.release)?.title : undefined) ??
-    TABS.find(([key]) => key === tabOf(before))?.[1] ??
-    "Back";
+  const nameOf = (one: Place): string =>
+    ("theme" in one ? shown.themes.find((each) => each.id === one.theme)?.title : "customer" in one ? shown.customers.find((each) => each.id === one.customer)?.name : "source" in one ? shown.sources.find((each) => each.id === one.source)?.title : "release" in one ? shown.releases.find((each) => each.id === one.release)?.title : undefined) ??
+    TABS.find(([key]) => key === tabOf(one))?.[1] ??
+    "Add feedback";
   return (
     <Log.Provider value={context}>
       <div className="fl-root fl-log">
@@ -105,7 +106,7 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
               </>
             }
           >
-            Paste call notes or load a CSV of tickets. Each request keeps the customer’s own words and joins a theme, and each customer counts once.
+            Paste call notes or load a CSV of tickets. Each request keeps the exact words of your notes and joins a theme, and each customer counts once.
           </Welcome>
         ) : (
           <>
@@ -116,17 +117,17 @@ export function FeedbackLog({ item, onOpen }: { item: string | undefined; onOpen
                   {TABS.map(([key, name]) => (
                     <button key={key} type="button" className="fl-tab" aria-current={tab === key ? "page" : undefined} onClick={() => go({ tab: key })}>
                       {name}
-                      {key === "review" && shown.review.count > 0 ? <span className="fl-badge">{shown.review.count}</span> : key === "releases" && shown.toTell > 0 ? <span className="fl-count" title="Customers to tell">{shown.toTell}</span> : null}
+                      {key === "review" && shown.review.count > 0 ? <span className="fl-badge">{shown.review.count}</span> : key === "releases" && shown.toTell > 0 ? <span className="fl-count" >{shown.toTell} to tell</span> : null}
                     </button>
                   ))}
                 </div>
                 <Button onClick={() => go({ add: true })}>Add feedback</Button>
               </nav>
             )}
-            <div ref={body} tabIndex={-1} className="fl-body">
+            <div ref={body} tabIndex={-1} className="fl-body" role="region" aria-label={nameOf(place)}>
               {"tab" in place ? null : (
                 <button type="button" className="fl-back" onClick={back}>
-                  <span aria-hidden="true">←</span> {adding ? "Cancel" : parent}
+                  <span aria-hidden="true">←</span> {adding ? "Cancel" : nameOf(before)}
                 </button>
               )}
               {adding ? (

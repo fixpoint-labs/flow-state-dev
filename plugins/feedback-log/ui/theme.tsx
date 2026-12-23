@@ -1,8 +1,8 @@
 /** One theme: who asked and in what words, its task, and who to tell once it ships. */
 import { useMemo, useState } from "react";
 import { copy, dayWords, many, today, useLog, usePage, useTeamTasks } from "./api";
-import { themeMarkdown, toCsv } from "./csv";
-import { CustomerNames, Doubles, Proof, Quote, ThemePicker } from "./quote";
+import { themeMarkdown, toTabs } from "./csv";
+import { Choose, CustomerNames, Doubles, Proof, Quote, ThemePicker } from "./quote";
 import type { Link, RequestLine, ThemePage } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
 
@@ -60,6 +60,32 @@ export function ThemePageView({ id, onGone }: { id: string; onGone: () => void }
         <aside className="fl-aside" aria-label="About this theme">
           <TaskLine theme={page.theme} onEdit={() => toggle("link")} open={open === "link"} />
           {open === "link" ? <LinkForm link={theme.link} onSave={(link) => void act({ do: "link", id: theme.id, link }, link === null ? "Link removed." : "Linked.").then((held) => held && setOpen(undefined))} /> : null}
+          <footer className="fl-manage">
+            <Button look="quiet" aria-expanded={open === "edit"} onClick={() => toggle("edit")}>
+              Edit
+            </Button>
+            <Button look="quiet" aria-expanded={open === "merge"} onClick={() => toggle("merge")}>
+              Merge
+            </Button>
+            <Button look="quiet" aria-expanded={open === "delete"} onClick={() => toggle("delete")}>
+              Delete
+            </Button>
+          </footer>
+          {open === "edit" ? <EditForm title={theme.title} about={theme.about} onSave={(title, about) => void act({ do: "editTheme", id: theme.id, title, about }, "Saved.").then((held) => held && setOpen(undefined))} /> : null}
+          {open === "merge" ? (
+            <div className="fl-panel">
+              <p>Its requests are counted in the other theme. You can split it off again.</p>
+              <MergePicker but={theme.id} onPick={(into, title) => void act({ do: "mergeTheme", id: theme.id, into }, `Merged into “${title}”.`).then((held) => held && onGone())} />
+            </div>
+          ) : null}
+          {open === "delete" ? (
+            <div className="fl-panel">
+              <p>{theme.requests === 0 ? "It holds no requests." : `Its ${many(theme.requests, "request")} ${theme.requests === 1 ? "goes" : "go"} back to Review. No quote is lost.`}</p>
+              <Button look="danger" disabled={busy} onClick={() => void act({ do: "removeTheme", id: theme.id }, `Deleted “${theme.title}”.`).then((held) => held && onGone())}>
+                Delete theme
+              </Button>
+            </div>
+          ) : null}
           <Doubles only={new Set(groups.map((one) => one.id))} />
           {page.merged.length === 0 ? null : (
             <section aria-label="Merged into this theme">
@@ -103,32 +129,6 @@ export function ThemePageView({ id, onGone }: { id: string; onGone: () => void }
               </div>
             ))}
           </section>
-          <footer className="fl-manage">
-            <Button look="quiet" aria-expanded={open === "edit"} onClick={() => toggle("edit")}>
-              Edit name
-            </Button>
-            <Button look="quiet" aria-expanded={open === "merge"} onClick={() => toggle("merge")}>
-              Merge
-            </Button>
-            <Button look="quiet" aria-expanded={open === "delete"} onClick={() => toggle("delete")}>
-              Delete
-            </Button>
-          </footer>
-          {open === "edit" ? <EditForm title={theme.title} about={theme.about} onSave={(title, about) => void act({ do: "editTheme", id: theme.id, title, about }, "Saved.").then((held) => held && setOpen(undefined))} /> : null}
-          {open === "merge" ? (
-            <div className="fl-panel">
-              <p>Its requests are counted in the other theme. You can split it off again.</p>
-              <MergePicker but={theme.id} onPick={(into, title) => void act({ do: "mergeTheme", id: theme.id, into }, `Merged into “${title}”.`).then((held) => held && onGone())} />
-            </div>
-          ) : null}
-          {open === "delete" ? (
-            <div className="fl-panel">
-              <p>{theme.requests === 0 ? "It holds no requests." : `Its ${many(theme.requests, "request")} ${theme.requests === 1 ? "goes" : "go"} back to Review. No quote is lost.`}</p>
-              <Button look="danger" disabled={busy} onClick={() => void act({ do: "removeTheme", id: theme.id }, `Deleted “${theme.title}”.`).then((held) => held && onGone())}>
-                Delete theme
-              </Button>
-            </div>
-          ) : null}
         </div>
       </div>
     </article>
@@ -146,20 +146,17 @@ function byCustomer(list: readonly RequestLine[]): { id: string; name: string | 
 }
 
 function MergePicker({ but, onPick }: { but: string; onPick: (id: string, title: string) => void }) {
-  const { shown, busy } = useLog();
+  const { shown } = useLog();
   const others = shown.themes.filter((one) => one.id !== but);
   if (others.length === 0) return <p className="fl-none">There is no other theme.</p>;
   return (
-    <select className="fl-select" aria-label="Merge into" disabled={busy} value="" onChange={(event) => onPick(event.target.value, others.find((one) => one.id === event.target.value)!.title)}>
-      <option value="" disabled>
-        Merge into
-      </option>
+    <Choose label="Pick a theme" action="Merge" onPick={(value) => onPick(value, others.find((one) => one.id === value)!.title)}>
       {[...others].sort((a, b) => a.title.localeCompare(b.title)).map((one) => (
         <option key={one.id} value={one.id}>
           {one.title}
         </option>
       ))}
-    </select>
+    </Choose>
   );
 }
 function EditForm({ title: was, about: had, onSave }: { title: string; about: string; onSave: (title: string, about: string) => void }) {
@@ -234,27 +231,20 @@ function LinkForm({ link, onSave }: { link: Link | null; onSave: (link: Link | n
   return (
     <div className="fl-panel fl-form">
       {tasks === undefined || tasks.length === 0 ? null : (
-        <label>
-          One of the team’s tasks
-          <select
-            className="fl-select"
-            disabled={busy}
-            value={link?.task?.taskId ?? ""}
-            onChange={(event) => {
-              const task = tasks.find((one) => one.id === event.target.value)!;
+          <Choose
+            label="Pick one of the team’s tasks"
+            action="Link"
+            onPick={(value) => {
+              const task = tasks.find((one) => one.id === value)!;
               onSave({ title: task.title, url: null, task: { sessionId: task.ownerSessionId, taskId: task.id } });
             }}
           >
-            <option value="" disabled>
-              Pick a task
-            </option>
             {tasks.slice(0, 200).map((one) => (
               <option key={one.id} value={one.id}>
                 {one.title}
               </option>
             ))}
-          </select>
-        </label>
+          </Choose>
       )}
       <form
         onSubmit={(event) => {
@@ -289,7 +279,7 @@ function LinkForm({ link, onSave }: { link: Link | null; onSave: (link: Link | n
 function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
   const { act, go, notice } = useLog();
   const left = tell.filter((one) => !one.told);
-  const list = () => toCsv([["Customer", "Person", "Email", "What they said", "Date", "Told"], ...tell.flatMap((one) => (one.people.length === 0 ? [{ name: "", email: "" }] : one.people).map((who) => [one.name, who.name, who.email, one.quote, one.date, one.told ? "yes" : "no"]))]);
+  const list = () => toTabs([["Customer", "Person", "Email", "What they said", "Said on", "Told"], ...tell.flatMap((one) => (one.people.length === 0 ? [{ name: "", email: "" }] : one.people).map((who) => [one.name, who.name, who.email, one.quote, one.date, one.told ? "yes" : "no"]))]);
   return (
     <section className="fl-tell" aria-label="People to tell">
       <header>
@@ -324,7 +314,10 @@ function PeopleToTell({ page: { theme, tell } }: { page: ThemePage }) {
                 ))}
               </span>
             </label>
-            <blockquote>{one.quote}</blockquote>
+            <div>
+              <blockquote>{one.quote}</blockquote>
+              {one.since === null ? null : <p className="fl-flag">Said after it shipped: “{one.since}”</p>}
+            </div>
           </li>
         ))}
       </ul>

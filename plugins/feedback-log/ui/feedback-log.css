@@ -169,7 +169,7 @@
   cursor: pointer;
 }
 .fl-switch button span {
-  color: var(--ink4);
+  color: var(--ink3);
   font-variant-numeric: tabular-nums;
 }
 .fl-switch button[aria-pressed="true"] {
@@ -529,8 +529,8 @@
   color: var(--ink2);
   font-size: 13px;
 }
-.fl-tell li[data-told] {
-  opacity: 0.6;
+.fl-tell li[data-told] strong {
+  color: var(--ink3);
 }
 .fl-tell input {
   width: 16px;
@@ -767,7 +767,39 @@
   text-align: center;
 }
 
+.fl-lines .fl-chip {
+  margin-left: var(--s2);
+}
+a.fl-btn {
+  text-decoration: none;
+}
+.fl-change .fl-inline label {
+  font-size: 13px;
+}
+.fl-group > .fl-btn {
+  margin: 0 var(--s2) var(--s2);
+}
+
+@container feedback-log (max-width: 330px) {
+  .fl-roomy {
+    display: none;
+  }
+}
 @container feedback-log (max-width: 520px) {
+  .fl-quote {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .fl-quote-acts {
+    justify-content: flex-start;
+    margin-left: calc(var(--s3) * -1);
+  }
+  .fl-lines .fl-chip {
+    display: table;
+    margin: 2px 0 0 auto;
+  }
+  .fl-tools .fl-field {
+    max-width: none;
+  }
   .fl-wide {
     display: none;
   }
@@ -817,7 +849,7 @@
 
 /* Releases, and the replies they call for */
 .fl-count {
-  color: var(--ink4);
+  color: var(--ink3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
