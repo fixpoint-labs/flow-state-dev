@@ -15,7 +15,7 @@ import { modelStallOf } from "../../src/errors/model-stall";
 import { createFallbackModel } from "../../src/models/fallbackModel";
 import type { GeneratorModel, GeneratorModelStreamChunk } from "../../src/types";
 
-type StallMode = "first" | "mid" | "no-headers";
+type StallMode = "first" | "mid" | "no-headers" | "late-headers";
 
 /** A language model that stalls in `mode`; records each call's abort signal. */
 function stallingModel(mode: StallMode) {
@@ -34,12 +34,20 @@ function stallingModel(mode: StallMode) {
     },
     doStream({ abortSignal }: { abortSignal?: AbortSignal }) {
       if (abortSignal) signals.push(abortSignal);
+      if (mode === "late-headers") {
+        // Answers the request after 600ms, then sends no output.
+        return new Promise((resolve) => setTimeout(() => resolve(streamFor("first", abortSignal)), 600));
+      }
       if (mode === "no-headers") {
         return new Promise((_, reject) => {
           abortSignal?.addEventListener("abort", () => reject(abortSignal.reason));
         });
       }
-      return Promise.resolve({
+      return Promise.resolve(streamFor(mode, abortSignal));
+    },
+  };
+  function streamFor(mode: StallMode, abortSignal: AbortSignal | undefined) {
+      return {
         stream: new ReadableStream({
           start(c) {
             c.enqueue({ type: "stream-start", warnings: [] });
@@ -56,9 +64,8 @@ function stallingModel(mode: StallMode) {
             });
           },
         }),
-      });
-    },
-  };
+      };
+  }
   return model;
 }
 
@@ -153,6 +160,19 @@ describe("model call limits: streamed calls", () => {
     expect(error?.message).toBe("The model sent nothing for 100ms (timeout.firstChunkMs).");
     expect(language.signals).toHaveLength(1);
     expect(language.signals[0]!.aborted).toBe(true);
+  });
+
+  it("counts the wait for headers against firstChunkMs, not only the wait after them", async () => {
+    // Headers at 600ms, then nothing: the limit of 1s runs from the request, so
+    // the call ends at about 1s, not at 600ms plus the SDK's own full second.
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const model = wrapAiSdkModel(stallingModel("late-headers"), "stall");
+    const started = Date.now();
+    const { error } = await drain(model.stream!({ messages, timeout: { firstChunkMs: 1000 } }));
+
+    expect(error?.message).toBe("The model sent nothing for 1s (timeout.firstChunkMs).");
+    expect(Date.now() - started).toBeLessThan(1400);
   });
 
   it("never fails a long answer that keeps streaming, whatever stepMs says", async () => {
