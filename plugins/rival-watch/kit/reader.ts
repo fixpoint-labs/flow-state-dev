@@ -47,10 +47,17 @@ export function changeInWords(watch: Watch, change: Change): string {
   ].join("\n\n");
 }
 
+const numbersIn = (text: string) => (text.match(/\d[\d.,]*/g) ?? []).map((found) => Number(found.replaceAll(",", "").replace(/\.$/, "")));
+/** Whether every number in `headline` stands in the change itself. A headline with a made-up price is worse than none. */
+function grounded(headline: string, change: Change): boolean {
+  const known = new Set(numbersIn([change.rival, ...change.edits.flatMap((edit) => [edit.above, ...edit.before, ...edit.after, edit.below])].join("\n")));
+  return numbersIn(headline).every((number) => known.has(number));
+}
+
 /** A model's answer cut to the space it is shown in. The response has no invisible characters: the user has to see all they send. */
-export const fitted = <T extends { headline: string; why: string; response: string }>(said: T): T => ({
+export const fitted = <T extends { headline: string; why: string; response: string }>(said: T, change: Change): T => ({
   ...said,
-  headline: fit(said.headline, LONGEST.headline).replace(/\.$/, ""),
+  headline: grounded(said.headline, change) ? fit(said.headline, LONGEST.headline).replace(/\.$/, "") : headlineOf({ ...change, reading: null }),
   why: fit(said.why, LONGEST.why),
   response: fit(said.response, LONGEST.response).replace(/\p{C}/gu, ""),
 });

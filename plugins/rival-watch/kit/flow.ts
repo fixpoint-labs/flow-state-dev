@@ -40,7 +40,8 @@ const keep = handler({
   resources,
   execute: async (said, ctx) => {
     const { id } = ctx.parent!.input;
-    const reading = said === null || said.headline.trim() === "" ? null : fitted(said);
+    const about = readWatch(ctx).changes.find((entry) => entry.id === id);
+    const reading = said === null || said.headline.trim() === "" || about === undefined ? null : fitted(said, about);
     const { refused } = await change(ctx, { do: "reading", id, reading });
     return { ok: reading !== null && refused === undefined };
   },

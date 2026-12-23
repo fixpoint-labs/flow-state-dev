@@ -1,31 +1,25 @@
-/** One change, told large: what they did, before and now, and what to do about it. */
+/** One change in full: why it matters, the page before and now, and a request for a draft. */
 import { useEffect, useId, useRef, useState } from "react";
-import { canHandOver, type Change, headlineOf, isNews, LONGEST, messageFor, pattern } from "./rules";
-import { focusOn, type Held, type Teammate, useKept } from "./api";
-import { Slips } from "./slips";
+import { canHandOver, type Change, isNews, LONGEST, messageFor, pattern } from "./rules";
+import { focusOn, type Held, type Teammate, useCopy, useKept } from "./api";
+import { Compare } from "./compare";
 import { Button } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { whenOf } from "./times";
 
 const BUSY_FOR = 60_000;
 
-export function News({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
+export function Details({ id, change, held, writer, sample, openTeammate }: { id: string; change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate?: Links["openTeammate"] }) {
   const adds = pattern(held.watch.changes, change);
-  const news = isNews(change);
   return (
-    <article className="rw-news" aria-labelledby="rw-headline">
-      <p className="rw-eyebrow">
-        {change.rival}, found {whenOf(change.at)}
-        {adds === undefined ? null : <span className="rw-adds">{adds}</span>}
-        {news ? null : <span className="rw-adds">Small change</span>}
-      </p>
-      <h2 id="rw-headline" tabIndex={-1}>
-        {headlineOf(change)}
-      </h2>
+    <div className="rw-details" id={id}>
       {change.reading === null ? <NotRead change={change} held={held} /> : <p className="rw-why">{change.reading.why}</p>}
-      <Slips key={change.id} change={change} />
-      {news ? <Answer key={`${change.id} answer`} change={change} held={held} writer={writer} sample={sample} openTeammate={openTeammate} /> : null}
-    </article>
+      <Compare change={change} />
+      <p className="rw-quiet">
+        {adds === undefined ? null : <span>{adds}.</span>}
+        {change.reading === null ? null : <span>Summary, type and suggested request by AI. The text above is copied from the page.</span>}
+      </p>
+      {isNews(change) ? <Answer change={change} held={held} writer={writer} sample={sample} openTeammate={openTeammate} /> : null}
+    </div>
   );
 }
 
@@ -33,17 +27,17 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
   const busy = held.busy === `again ${change.id}` || (change.tries === 0 && Date.now() - change.at < BUSY_FOR);
   return busy ? (
     <p className="rw-why" role="status">
-      Working out what it means…
+      Writing the summary…
     </p>
   ) : (
     <p className="rw-why rw-unread">
-      These are the page's own words. Nobody has worked out what they mean yet.
-      <Button onClick={() => (focusOn("#rw-headline"), void held.again(change.id))}>Try again</Button>
+      This change has no summary yet, so the title is the page's own text.
+      <Button onClick={() => (focusOn(".rw-entry[data-open] > button"), void held.again(change.id))}>Try again</Button>
     </p>
   );
 }
 
-function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
+function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate?: Links["openTeammate"] }) {
   const { handover } = change;
   const field = useId();
   const suggested = change.reading?.response ?? "";
@@ -76,7 +70,7 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
       </button>
     );
     return (
-      <section className="rw-do" aria-label="What to do" ref={said} tabIndex={-1}>
+      <section className="rw-do" aria-label="Response" ref={said} tabIndex={-1}>
         <p className="rw-asked">
           <strong>You asked {name}:</strong> {handover.request}
         </p>
@@ -84,15 +78,15 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
           <Draft text={handover.answer} name={handover.name} />
         ) : (
           <p className="rw-working" role="status">
-            {handover.name} is on it. You can close this.
+            {handover.name} is writing the draft. You can close this.
           </p>
         )}
       </section>
     );
   }
   return (
-    <section className="rw-do" aria-label="What to do">
-      <label htmlFor={field}>What to do about it</label>
+    <section className="rw-do" aria-label="Response">
+      <label htmlFor={field}>Request for Writer</label>
       <textarea
         id={field}
         aria-describedby={`${field}-from`}
@@ -118,12 +112,12 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
             setSending(false);
           }}
         >
-          Hand it to {writer?.name ?? "Writer"}
+          Ask {writer?.name ?? "Writer"} for a draft
         </Button>
       </div>
       {handover === null ? null : (
         <p className="rw-quiet">
-          {handover.requestId === "" ? `It isn't certain that ${handover.name} got this. Look in ${handover.name}'s conversation before you hand it over again.` : `${handover.name} didn't finish this the last time. You can hand it over again.`}
+          {handover.requestId === "" ? `It isn't certain that ${handover.name} got this. Look in ${handover.name}'s conversation before you ask again.` : `${handover.name} didn't finish this the last time. You can ask again.`}
         </p>
       )}
       <details className="rw-whole">
@@ -136,22 +130,13 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
 
 /** A teammate's answer. Copying is the one thing everybody does with it. */
 function Draft({ text, name }: { text: string; name: string }) {
-  const [copied, setCopied] = useState<string>();
-  const copy = async () => {
-    try {
-      // Missing on a page served over plain HTTP from another machine.
-      await navigator.clipboard.writeText(text);
-      setCopied("Copied");
-    } catch {
-      setCopied("Couldn't copy. Select the text instead.");
-    }
-  };
+  const [copied, copy] = useCopy();
   return (
     <div className="rw-draft">
       <header>
         <strong>{name}'s draft</strong>
         <span role="status">{copied}</span>
-        <Button onClick={() => void copy()}>Copy</Button>
+        <Button onClick={() => void copy(text)}>Copy</Button>
       </header>
       <div className="rw-draft-text">{text}</div>
     </div>

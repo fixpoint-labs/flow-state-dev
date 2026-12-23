@@ -3,7 +3,7 @@ import { useId, type CSSProperties } from "react";
 
 /** Every copy gets ids of its own, so one hidden copy can't blank another's fills. */
 const drawing = (id: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><clipPath id="${id}tile"><rect width="64" height="64" rx="14"/></clipPath></defs><g clip-path="url(#${id}tile)"><rect width="64" height="64" fill="#e8f551"/><path fill="#1b1a15" d="M3 32Q17 13 32 13t29 19Q47 51 32 51T3 32z"/><path fill="#fffdf8" d="M10 32q11-13 22-13t22 13Q43 45 32 45T10 32z"/><circle fill="#4358cf" cx="32" cy="32" r="11"/><circle fill="#1b1a15" cx="32" cy="32" r="5.5"/><circle fill="#fffdf8" cx="36" cy="28" r="2.5"/></g></svg>`;
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><clipPath id="${id}tile"><rect width="64" height="64" rx="14"/></clipPath></defs><g clip-path="url(#${id}tile)"><rect width="64" height="64" fill="#2f4a6d"/><rect x="14" y="12" width="36" height="40" rx="4" fill="#fffdf8"/><path stroke="#9aa3ae" stroke-width="3.5" stroke-linecap="round" d="M21 22h22M21 42h14"/><path stroke="#c2492f" stroke-width="3.5" stroke-linecap="round" d="M21 32h8"/><path stroke="#2f7d54" stroke-width="3.5" stroke-linecap="round" d="M35 32h8"/></g></svg>`;
 
 export function PluginIcon({ size, style }: { size: number; style?: CSSProperties }) {
   const id = useId().replace(/[^\w-]/g, "");

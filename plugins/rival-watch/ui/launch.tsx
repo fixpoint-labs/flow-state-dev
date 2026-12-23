@@ -5,7 +5,7 @@ import "./rival-watch.css";
 
 export default function LaunchEntry() {
   const row = useRow();
-  const line = row === undefined || row.pages + (row.newest === null ? 0 : 1) === 0 ? "See what rivals change" : (row.newest ?? (row.pages === 1 ? "Watching 1 page" : `Watching ${row.pages} pages`));
+  const line = row === undefined || row.pages + (row.newest === null ? 0 : 1) === 0 ? "Track competitors' pages" : (row.newest ?? (row.pages === 1 ? "Checking 1 page" : `Checking ${row.pages} pages`));
   return (
     <span className="rw-row">
       <Launch name="Rival Watch" line={line} />

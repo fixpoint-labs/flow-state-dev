@@ -235,7 +235,7 @@ function addressOf(typed) {
   const whole = /^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`;
   if (!URL.canParse(whole)) throw new Refused("That doesn't look like a web address. Copy it from your browser's address bar.");
   const url = new URL(whole);
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Refused("Only web pages can be watched, so the address starts with https://.");
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Refused("Only web pages can be checked, so the address starts with https://.");
   if (!url.hostname.includes(".") && !url.hostname.includes(":")) throw new Refused("That doesn't look like a web address. Copy it from your browser's address bar.");
   url.hash = "";
   return url.href;
@@ -250,14 +250,14 @@ function apply(watch, act2, now) {
   };
   switch (act2.do) {
     case "watch": {
-      if (watch.pages.some((one2) => one2.url === act2.page.url)) throw new Refused("You already watch that page.");
-      if (watch.pages.length >= MOST.pages) throw new Refused(`You can watch ${MOST.pages} pages. Stop one to add another.`);
+      if (watch.pages.some((one2) => one2.url === act2.page.url)) throw new Refused("That page is already on the list.");
+      if (watch.pages.length >= MOST.pages) throw new Refused(`${MOST.pages} pages is the most. Stop one to add another.`);
       return next({ pages: [...watch.pages, act2.page], timeZone: isTimeZone(act2.timeZone) ? act2.timeZone : watch.timeZone });
     }
     case "stop":
       return next({ pages: watch.pages.filter((one2) => one2.id !== act2.page) });
     case "forget": {
-      if (watch.pages.some((one2) => sameRival(one2.rival, act2.rival))) throw new Refused(`You still watch ${act2.rival}. Stop that first.`);
+      if (watch.pages.some((one2) => sameRival(one2.rival, act2.rival))) throw new Refused(`${act2.rival} still has a page here. Stop that first.`);
       return next({ changes: watch.changes.filter((one2) => !sameRival(one2.rival, act2.rival)), small: watch.small.filter((one2) => !sameRival(one2.rival, act2.rival)) });
     }
     case "settings": {
@@ -576,9 +576,14 @@ ${earlier.map((one2) => `- ${day(one2.at)}: ${plain(headlineOf(one2))}`).join("\
     "</page>"
   ].join("\n\n");
 }
-var fitted = (said) => ({
+var numbersIn2 = (text) => (text.match(/\d[\d.,]*/g) ?? []).map((found2) => Number(found2.replaceAll(",", "").replace(/\.$/, "")));
+function grounded(headline, change2) {
+  const known = new Set(numbersIn2([change2.rival, ...change2.edits.flatMap((edit) => [edit.above, ...edit.before, ...edit.after, edit.below])].join("\n")));
+  return numbersIn2(headline).every((number) => known.has(number));
+}
+var fitted = (said, change2) => ({
   ...said,
-  headline: fit(said.headline, LONGEST.headline).replace(/\.$/, ""),
+  headline: grounded(said.headline, change2) ? fit(said.headline, LONGEST.headline).replace(/\.$/, "") : headlineOf({ ...change2, reading: null }),
   why: fit(said.why, LONGEST.why),
   response: fit(said.response, LONGEST.response).replace(new RegExp("\\p{C}", "gu"), "")
 });
@@ -718,7 +723,8 @@ var keep = handler({
   resources,
   execute: async (said, ctx) => {
     const { id: id2 } = ctx.parent.input;
-    const reading = said === null || said.headline.trim() === "" ? null : fitted(said);
+    const about = readWatch(ctx).changes.find((entry) => entry.id === id2);
+    const reading = said === null || said.headline.trim() === "" || about === void 0 ? null : fitted(said, about);
     const { refused } = await change(ctx, { do: "reading", id: id2, reading });
     return { ok: reading !== null && refused === void 0 };
   }

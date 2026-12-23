@@ -1,8 +1,7 @@
-/** The pages being watched, the form that adds one, and the two settings. */
+/** The pages being checked and what they say now, the form that adds one, and the two settings. */
 import { type FormEvent, useId, useState } from "react";
-import { HOUR, LONGEST, MOST, type Page } from "./rules";
+import { HOUR, LONGEST, MOST, type Page, sameRival, type Watch } from "./rules";
 import { focusOn, type Held, useKept } from "./api";
-import { lanesOf } from "./history";
 import { Button } from "./shared/parts";
 import { inLine, stampOf } from "./times";
 
@@ -14,7 +13,7 @@ export function useTyped() {
 }
 type Typed = ReturnType<typeof useTyped>;
 
-/** The field for a rival's page. `first`: the one thing to do on the first screen. */
+/** The field for a competitor's page. `first`: the one thing to do on the first screen. */
 export function AddPage({ held, typed, first }: { held: Held; typed: Typed; first?: boolean }) {
   const { url, setUrl, rival, setRival } = typed;
   const [address, name] = [useId(), useId()];
@@ -30,15 +29,15 @@ export function AddPage({ held, typed, first }: { held: Held; typed: Typed; firs
   return (
     <form className="rw-add" data-first={first} noValidate onSubmit={(event) => void submit(event)}>
       <span>
-        <label htmlFor={address}>A rival's page</label>
-        <input id={address} className="rw-field" readOnly={busy} inputMode="url" autoComplete="off" spellCheck={false} placeholder="Address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <label htmlFor={address}>Competitor's page</label>
+        <input id={address} className="rw-field" readOnly={busy} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https:// address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
       </span>
       <span>
-        <label htmlFor={name}>Their name</label>
+        <label htmlFor={name}>Name</label>
         <input id={name} className="rw-field" readOnly={busy} autoComplete="off" maxLength={LONGEST.rival} placeholder="Optional" value={rival} onChange={(event) => setRival(event.target.value)} />
       </span>
       <Button type="submit" look={first ? "primary" : undefined} aria-disabled={busy}>
-        {busy ? "Reading the page…" : "Watch this page"}
+        {busy ? "Reading the page…" : "Add page"}
       </Button>
     </form>
   );
@@ -54,18 +53,19 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
           {page.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
         </a>
         <small>Read {inLine(stampOf(page.readAt))}</small>
+        {page.facts.length === 0 ? null : <span className="rw-facts">Says now: {page.facts.join(" · ")}</span>}
       </span>
-      <Button look="quiet" aria-label={`Stop watching ${page.rival}, ${page.url}`} onClick={async () => (await held.stop(page.id)) && focusOn("#rw-pages", ".rw-add input")}>
+      <Button look="quiet" aria-label={`Stop checking ${page.rival}, ${page.url}`} onClick={async () => (await held.stop(page.id)) && focusOn("#rw-pages", ".rw-add input")}>
         Stop
       </Button>
       {trouble === null ? null : (
         <p className="rw-trouble">
           <span>
-            {trouble.said} {trouble.kind === "failed" ? "It will be tried again." : "Nothing is counted as news until you say so."}
+            {trouble.said} {trouble.kind === "failed" ? "It will be tried again." : "Nothing is logged until you confirm."}
           </span>
           {trouble.kind === "gone" ? (
-            <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn("#rw-headline")}>
-              Yes, they cut it
+            <Button disabled={held.busy !== undefined} onClick={async () => (await held.accept(page.id)) && focusOn(".rw-entry[data-open] > button")}>
+              Yes, the page is that short now
             </Button>
           ) : null}
         </p>
@@ -74,7 +74,19 @@ function PageEntry({ page, held }: { page: Page; held: Held }) {
   );
 }
 
-/** The history of a rival no longer watched. Deleting it can't be undone, so it takes a second press. */
+/** Competitors in the log without a page left, and how many changes each has. */
+function withoutPage(watch: Watch): { rival: string; changes: number }[] {
+  const found: { rival: string; changes: number }[] = [];
+  for (const { rival } of watch.changes) {
+    if (watch.pages.some((page) => sameRival(page.rival, rival))) continue;
+    const known = found.find((one) => sameRival(one.rival, rival));
+    if (known === undefined) found.push({ rival, changes: 1 });
+    else known.changes += 1;
+  }
+  return found;
+}
+
+/** The history of a competitor no longer checked. Deleting it can't be undone, so it takes a second press. */
 function Unwatched({ rival, changes, held }: { rival: string; changes: number; held: Held }) {
   const [sure, setSure] = useState(false);
   return sure ? (
@@ -89,9 +101,9 @@ function Unwatched({ rival, changes, held }: { rival: string; changes: number; h
     </p>
   ) : (
     <p className="rw-quiet">
-      You no longer watch {rival}. Its history is still here.
+      {rival} is no longer checked. Its history is kept.
       <Button look="quiet" onClick={() => setSure(true)}>
-        Delete {rival}'s history
+        Delete its history
       </Button>
     </p>
   );
@@ -101,14 +113,13 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
   const { watch } = held;
   const about = useId();
   const [draft, setDraft] = useState<string>();
-  const old = lanesOf(watch).filter((lane) => !lane.watched);
   const save = async () => {
     if (draft === undefined) return;
     if (draft.trim() === watch.about || (await held.act({ do: "settings", about: draft }))) setDraft(undefined);
   };
   return (
     <section className="rw-section" aria-labelledby="rw-pages">
-      <h3 id="rw-pages" tabIndex={-1}>Pages you watch</h3>
+      <h3 id="rw-pages" tabIndex={-1}>Pages</h3>
       {watch.pages.length === 0 ? null : (
         <ul className="rw-pages">
           {watch.pages.map((page) => (
@@ -116,7 +127,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
           ))}
         </ul>
       )}
-      {watch.pages.length < MOST.pages ? <AddPage held={held} typed={typed} /> : <p className="rw-quiet">That is all {MOST.pages}. Stop one to watch another.</p>}
+      {watch.pages.length < MOST.pages ? <AddPage held={held} typed={typed} /> : <p className="rw-quiet">That is all {MOST.pages}. Stop one to add another.</p>}
       <div className="rw-settings">
         <label className="rw-switch">
           <input type="checkbox" checked={!watch.paused} onChange={(event) => void held.act({ do: "settings", paused: !event.target.checked, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })} />
@@ -127,7 +138,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
         </label>
         <label htmlFor={about}>
           What you sell
-          <small>So suggestions fit you.</small>
+          <small>Used to word the suggested requests.</small>
         </label>
         <input
           id={about}
@@ -140,8 +151,8 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
           onKeyDown={(event) => event.key === "Enter" && void save()}
         />
       </div>
-      {old.map((lane) => (
-        <Unwatched key={lane.rival} rival={lane.rival} changes={lane.changes.length} held={held} />
+      {withoutPage(watch).map(({ rival, changes }) => (
+        <Unwatched key={rival} rival={rival} changes={changes} held={held} />
       ))}
     </section>
   );

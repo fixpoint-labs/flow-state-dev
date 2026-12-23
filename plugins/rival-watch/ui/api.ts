@@ -246,6 +246,21 @@ export function useKept(key: string): [string | undefined, (value: string | unde
   return [value, set];
 }
 
+/** Copy a text, and what came of it in words. */
+export function useCopy(): [string | undefined, (text: string) => Promise<void>] {
+  const [said, setSaid] = useState<string>();
+  const copy = async (text: string) => {
+    try {
+      // Missing on a page served over plain HTTP from another machine.
+      await navigator.clipboard.writeText(text);
+      setSaid("Copied");
+    } catch {
+      setSaid("This browser didn't allow copying here.");
+    }
+  };
+  return [said, copy];
+}
+
 /** Put the keyboard on the first of `targets` that is there once the screen has caught up: what was pressed may be gone. */
 export function focusOn(...targets: string[]): void {
   setTimeout(() => {

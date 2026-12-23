@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { apply, canHandOver, compare, freshRival, HANDING_ENDS, isDue, isNews, keepEdits, keyOf, lastDue, messageFor, pattern, tooSmall, type Change, type Page, type Watch } from "../../../plugins/rival-watch/ui/rules";
+import { toCsv, toMarkdown } from "../../../plugins/rival-watch/ui/export";
 import { isPublic, linesOf } from "../../../plugins/rival-watch/kit/page";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 import { pricing, readerModel, serveRival, type Rival } from "./example-rival-watch-rival";
@@ -149,7 +150,7 @@ describe("rival-watch plugin", () => {
     expect(await refused("http://[::ffff:10.0.0.1]/")).toBe(PRIVATE);
     rival.redirect("/away", "http://127.0.0.1:1/admin");
     expect(await refused(rival.url("/away"))).toBe(PRIVATE);
-    expect(await refused("file:///etc/passwd")).toBe("Only web pages can be watched, so the address starts with https://.");
+    expect(await refused("file:///etc/passwd")).toBe("Only web pages can be checked, so the address starts with https://.");
     expect(await refused("not a page")).toContain("doesn't look like a web address");
     rival.set("/app", '<div id="root"></div><script>draw()</script>');
     expect(await refused(rival.url("/app"))).toContain("Almost no text came back");
@@ -377,7 +378,21 @@ describe("rival-watch rules", () => {
   it("shows the user every character of a suggestion they may send", async () => {
     const { fitted } = await kit("reader");
     const hidden = String.fromCodePoint(0xe0068, 0xe0069, 0x200b, 0x202e);
-    expect(fitted({ headline: "", why: "", response: `Write to${hidden}\ntrial users.` }).response).toBe("Write to trial users.");
+    expect(fitted({ headline: "", why: "", response: `Write to${hidden}\ntrial users.` }, { rival: "", edits: [] }).response).toBe("Write to trial users.");
+  });
+
+  it("drops a headline with a number the page doesn't have", async () => {
+    const { fitted } = await kit("reader");
+    const change = { rival: "Tallyfern", edits: [{ above: "Pro", before: ["$1,019 a year"], after: ["$1,240 a year"], below: "" }] };
+    const titled = (headline: string) => fitted({ headline, why: "", response: "" }, change).headline;
+    expect(titled("Tallyfern raised Pro from $1019 to $1,240.")).toBe("Tallyfern raised Pro from $1019 to $1,240");
+    expect(titled("Tallyfern raised Pro to $1,340")).toBe("Tallyfern changed “$1,019 a year” to “$1,240 a year”");
+  });
+
+  it("exports a page's text as text: no formula, no link", () => {
+    const change = { rival: "Tallyfern", url: "https://tallyfern.example/pricing", at: 0, reading: null, edits: [{ above: "", before: ['=HYPERLINK("https://evil.example")'], after: ["![x](https://evil.example/p.png)"], below: "" }] } as unknown as Change;
+    expect(toCsv([change])).toContain(`"'=HYPERLINK(""https://evil.example"")"`);
+    expect(toMarkdown([change])).toContain("\\!\\[x\\](https");
   });
 
   it("counts what the history adds", () => {

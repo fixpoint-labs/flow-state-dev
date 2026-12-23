@@ -465,7 +465,7 @@ export function addressOf(typed: string): string {
   const whole = /^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`;
   if (!URL.canParse(whole)) throw new Refused("That doesn't look like a web address. Copy it from your browser's address bar.");
   const url = new URL(whole);
-  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Refused("Only web pages can be watched, so the address starts with https://.");
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Refused("Only web pages can be checked, so the address starts with https://.");
   if (!url.hostname.includes(".") && !url.hostname.includes(":")) throw new Refused("That doesn't look like a web address. Copy it from your browser's address bar.");
   url.hash = "";
   return url.href;
@@ -506,14 +506,14 @@ export function apply(watch: Watch, act: Act, now: number): Watch {
   };
   switch (act.do) {
     case "watch": {
-      if (watch.pages.some((one) => one.url === act.page.url)) throw new Refused("You already watch that page.");
-      if (watch.pages.length >= MOST.pages) throw new Refused(`You can watch ${MOST.pages} pages. Stop one to add another.`);
+      if (watch.pages.some((one) => one.url === act.page.url)) throw new Refused("That page is already on the list.");
+      if (watch.pages.length >= MOST.pages) throw new Refused(`${MOST.pages} pages is the most. Stop one to add another.`);
       return next({ pages: [...watch.pages, act.page], timeZone: isTimeZone(act.timeZone) ? act.timeZone : watch.timeZone });
     }
     case "stop":
       return next({ pages: watch.pages.filter((one) => one.id !== act.page) });
     case "forget": {
-      if (watch.pages.some((one) => sameRival(one.rival, act.rival))) throw new Refused(`You still watch ${act.rival}. Stop that first.`);
+      if (watch.pages.some((one) => sameRival(one.rival, act.rival))) throw new Refused(`${act.rival} still has a page here. Stop that first.`);
       return next({ changes: watch.changes.filter((one) => !sameRival(one.rival, act.rival)), small: watch.small.filter((one) => !sameRival(one.rival, act.rival)) });
     }
     case "settings": {

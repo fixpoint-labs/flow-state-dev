@@ -35,21 +35,21 @@ async function open(model: Pick<ReturnType<typeof readerModel>, "resolver"> = re
 type Window = Awaited<ReturnType<typeof open>>["first"];
 const SLOW = { timeout: 8_000 };
 const press = (on: Window, name: string | RegExp) => fireEvent.click(on.getByRole("button", { name }));
-const headline = (on: Window) => on.queryByRole("article")?.querySelector("h2")?.textContent;
+const headline = (on: Window) => on.queryAllByRole("button", { expanded: true }).map((one) => one.querySelector(".rw-entry-what")?.textContent).find(Boolean);
 
 async function watchTallyfern(on: Window) {
-  fireEvent.change(await on.findByLabelText("A rival's page"), { target: { value: rival.url("/pricing") } });
-  fireEvent.change(on.getByLabelText("Their name"), { target: { value: "Tallyfern" } });
-  press(on, "Watch this page");
-  await on.findByText("Nothing has changed yet", {}, SLOW);
+  fireEvent.change(await on.findByLabelText("Competitor's page"), { target: { value: rival.url("/pricing") } });
+  fireEvent.change(on.getByLabelText("Name"), { target: { value: "Tallyfern" } });
+  press(on, "Add page");
+  await on.findByText(/^No changes yet/, {}, SLOW);
 }
 
 describe("rival-watch screens", () => {
-  it("tells the news, before and now, hands the response to Writer and shows the draft, in every window", async () => {
+  it("tells the news, before and now, gets a draft from Writer, in every window", async () => {
     const openTeammate = vi.fn();
     const { first, windowOf } = await open(readerModel(), { openTeammate });
     await watchTallyfern(first);
-    expect(first.getByLabelText<HTMLInputElement>("A rival's page").value).toBe("");
+    expect(first.getByLabelText<HTMLInputElement>("Competitor's page").value).toBe("");
     expect(first.queryByText("Sample.")).toBeNull();
     const second = within(windowOf().container);
 
@@ -57,11 +57,11 @@ describe("rival-watch screens", () => {
     press(first, "Check now");
     await waitFor(() => expect(headline(first)).toBe("Tallyfern dropped its free plan"), SLOW);
     expect(within(first.getByRole("region", { name: "Before" })).getByText("$0").tagName).toBe("DEL");
-    expect(within(first.getByRole("region", { name: "Now" })).getByText("Gone")).toBeTruthy();
+    expect(within(first.getByRole("region", { name: "Now" })).getByText("Removed")).toBeTruthy();
     expect(first.getAllByText("1 page changed.").length).toBeGreaterThan(0);
     await waitFor(() => expect(headline(second)).toBe("Tallyfern dropped its free plan"), SLOW);
 
-    const field = first.getByLabelText<HTMLTextAreaElement>("What to do about it");
+    const field = first.getByLabelText<HTMLTextAreaElement>("Request for Writer");
     expect(field.value).toBe("Write a short email to trial users saying our free plan stays.");
     // It came from the rival's page, and goes out as the user's words: the screen says both.
     expect(first.getByText("Suggested from Tallyfern's page. It goes out as your own words, so read it first.")).toBeTruthy();
@@ -71,13 +71,13 @@ describe("rival-watch screens", () => {
     fireEvent.change(field, { target: { value: "Write two lines for our bakers." } });
     expect(first.queryByText(/^Suggested from/)).toBeNull();
     // Nobody who can file tasks or change code is offered a request that began on a rival's page.
-    expect(first.queryByRole("combobox")).toBeNull();
+    expect(within(first.getByRole("region", { name: "Response" })).queryByRole("combobox")).toBeNull();
     // What will be sent can be read first.
     expect(first.getByText(/^Write two lines for our bakers\.\s+What this is about: our competitor Tallyfern changed its page/)).toBeTruthy();
-    press(first, "Hand it to Writer");
+    press(first, "Ask Writer for a draft");
     expect(await first.findByText("Hello bakers. Our free plan stays.", {}, SLOW)).toBeTruthy();
     expect(await second.findByText("Hello bakers. Our free plan stays.", {}, SLOW)).toBeTruthy();
-    expect(document.activeElement).toBe(first.getByRole("region", { name: "What to do" }));
+    expect(document.activeElement).toBe(first.getByRole("region", { name: "Response" }));
     press(first, "Writer");
     expect(openTeammate).toHaveBeenCalledWith("teammates.writer");
   }, 60_000);
@@ -87,15 +87,36 @@ describe("rival-watch screens", () => {
     const { first } = await open(model);
     expect(await first.findByText("Sample.")).toBeTruthy();
     expect(headline(first)).toBe("Tallyfern dropped its free plan");
-    press(first, /: Tallyfern raised Pro from \$15 to \$19$/);
+    press(first, /Tallyfern raised Pro from \$15 to \$19/);
     await waitFor(() => expect(headline(first)).toBe("Tallyfern raised Pro from $15 to $19"));
     expect(first.getByText(/^Second price change since/)).toBeTruthy();
-    press(first, "Hand it to Writer");
+    press(first, "Ask Writer for a draft");
     expect(await first.findByText(/Your free plan is staying free/, {}, SLOW)).toBeTruthy();
     expect(model.prompts).toEqual([]);
     press(first, "Remove sample");
-    expect(first.queryByRole("article")).toBeNull();
-    expect(first.getByRole("button", { name: "Show me a sample" })).toBeTruthy();
+    expect(headline(first)).toBeUndefined();
+    expect(first.getByRole("button", { name: "Show a sample" })).toBeTruthy();
+  }, 60_000);
+
+  it("finds changes by competitor and type, and copies only those", async () => {
+    const { first } = await open();
+    await first.findByText("Sample.");
+    const copied = vi.fn(async (_text: string) => undefined);
+    vi.spyOn(navigator.clipboard, "writeText").mockImplementation(copied);
+    try {
+      fireEvent.change(first.getByLabelText("Competitor"), { target: { value: "Tallyfern" } });
+      fireEvent.change(first.getByLabelText("Type"), { target: { value: "price" } });
+      press(first, "Copy as Markdown");
+      await waitFor(() => expect(copied).toHaveBeenCalled());
+      const text = copied.mock.calls[0]![0];
+      expect(text.match(/^- \*\*/gm)).toHaveLength(2);
+      expect(text).toContain("  - Before: $15 per user, billed monthly\n  - Now: $19 per user, billed monthly");
+      fireEvent.change(first.getByLabelText("Type"), { target: { value: "product" } });
+      expect(first.getByText("No changes match these filters.")).toBeTruthy();
+      expect(first.queryByRole("button", { name: "Export CSV" })).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
   }, 60_000);
 
   it("shows a change in the page's own words when no model could read it, and hands over only what the user wrote", async () => {
@@ -106,11 +127,11 @@ describe("rival-watch screens", () => {
     press(first, "Check now");
     await waitFor(() => expect(headline(first)).toContain("Tallyfern changed “$19 per user"), SLOW);
     expect(await first.findByRole("button", { name: "Try again" }, SLOW)).toBeTruthy();
-    const field = first.getByLabelText<HTMLTextAreaElement>("What to do about it");
+    const field = first.getByLabelText<HTMLTextAreaElement>("Request for Writer");
     expect(field.value).toBe("");
-    expect(first.getByRole<HTMLButtonElement>("button", { name: "Hand it to Writer" }).disabled).toBe(true);
+    expect(first.getByRole<HTMLButtonElement>("button", { name: "Ask Writer for a draft" }).disabled).toBe(true);
     fireEvent.change(field, { target: { value: "Tell our team that Pro went up." } });
-    press(first, "Hand it to Writer");
+    press(first, "Ask Writer for a draft");
     expect(await first.findByText("A short note.", {}, SLOW)).toBeTruthy();
     const [sent] = model.calls as ModelCall[];
     expect(sent!.prompt).toContain("Tell our team that Pro went up.");
@@ -133,7 +154,7 @@ describe("rival-watch screens", () => {
       for (const what of ["handed", "answered"] as const) if (body.includes(`"do":"${what}"`) && (lost[what] -= 1) >= 0) throw new Error("The line is down.");
       return real(...args);
     }) as typeof real;
-    press(first, "Hand it to Writer");
+    press(first, "Ask Writer for a draft");
     expect(await first.findByText("Hello bakers. Our free plan stays.", {}, { timeout: 20_000 })).toBeTruthy();
     expect(lost.handed).toBeLessThan(0);
     expect(lost.answered).toBeLessThan(0);
@@ -146,23 +167,23 @@ describe("rival-watch screens", () => {
     await watchTallyfern(first);
     rival.set("/pricing", pricing().replace("For trying it out", "For a first look around"));
     press(first, "Check now");
-    fireEvent.click(await first.findByRole("button", { name: "Tallyfern tidied its page" }, SLOW));
+    fireEvent.click(await first.findByRole("button", { name: /Tallyfern tidied its page/ }, SLOW));
     await waitFor(() => expect(headline(first)).toBe("Tallyfern tidied its page"));
   }, 60_000);
 
   it("says in place what is wrong with an address and with a page that lost its text", async () => {
     const { first } = await open();
-    fireEvent.change(await first.findByLabelText("A rival's page"), { target: { value: "http://10.0.0.1/" } });
-    press(first, "Watch this page");
+    fireEvent.change(await first.findByLabelText("Competitor's page"), { target: { value: "http://10.0.0.1/" } });
+    press(first, "Add page");
     expect((await first.findByRole("alert", {}, SLOW)).textContent).toContain("private network");
     await watchTallyfern(first);
     rival.set("/pricing", "<p>We will be back soon with something new, so please come and look again in a little while.</p>");
     press(first, "Check now");
     fireEvent.click(await first.findByRole("button", { name: "1 page needs a look" }, SLOW));
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Pages you watch"));
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Pages"));
     expect(await first.findByText(/Most of this page's text is gone/, {}, SLOW)).toBeTruthy();
     expect(headline(first)).toBeUndefined();
-    press(first, "Yes, they cut it");
+    press(first, "Yes, the page is that short now");
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
   }, 60_000);
 });

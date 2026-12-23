@@ -2,7 +2,7 @@
   "name": "rival-watch",
   "version": "1.0.0",
   "private": true,
-  "description": "Watches your rivals' pages. Tells you what changed, with before and after, and hands the answer to a teammate.",
+  "description": "Checks competitors' pages every morning and logs what changed, with the text before and after. Writer drafts the response.",
   "files": [
     "kit",
     "ui",
