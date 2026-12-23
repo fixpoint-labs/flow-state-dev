@@ -118,6 +118,21 @@ describe("a screen for a teammate's flow", () => {
     expect(await screen.findByText(`${WRITER} on from-lead`)).toBeTruthy();
   });
 
+  // An approval arrives in the conversation, so a screen in front of it must not hide that one waits.
+  it("leaves a dot on the conversation's tab while it waits on you out of sight, and none while it shows", async () => {
+    setUiFills([board({ worker: WRITER })]);
+    renderApp();
+    await pickTeammate("Writer");
+    const box = await screen.findByLabelText("Message Writer");
+    fireEvent.change(box, { target: { value: "Publish the draft." } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByText("Publish the draft to the team page?");
+    const dot = () => within(contentTabs("Writer")!).getByRole("tab", { name: /^Conversation/ }).querySelector("[data-needs-you]");
+    expect(dot()).toBeNull();
+    await pickTab("Board");
+    await waitFor(() => expect(dot()).toBeTruthy());
+  });
+
   it("gives way to the conversation when a task's follow-up hands it words", async () => {
     window.history.replaceState(null, "", `/?worker=${LEAD}&tab=board&session=conversation:${LEAD}&task=t1`);
     setUiFills([board({ worker: LEAD, first: true })]);
