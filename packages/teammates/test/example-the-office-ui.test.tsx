@@ -1,15 +1,19 @@
 /** The `the-office` example plugin's screens, built as the page builds them, over the real host. How it looks and what flies are tried in a browser. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
-import { callTool, closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host";
+import { LEAD } from "../../../plugins/the-office/ui/rules";
+import { callTool, closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "the-office";
 const RESEARCHER = "teammates.researcher";
 const WRITER = "teammates.writer";
+/** The name of the teammate who hands out work, as its own file gives it. */
+const CHIEF = /^name: (.+)$/m.exec(readFileSync(new URL(`../workforce/teams/teammates/workers/${LEAD.slice(LEAD.indexOf(".") + 1)}/WORKER.md`, import.meta.url), "utf8"))![1]!;
 const later = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => localStorage.clear());
@@ -78,7 +82,7 @@ describe("the-office screens", () => {
     await request("Launch week");
     await desk(/^Researcher\. At work: Size up rivals/);
     await desk(/^Writer\. At work: Draft the post/);
-    await desk(/^Chief of Staff\. Waiting for 2 others/);
+    await desk(new RegExp(`^${CHIEF}\\. Waiting for 2 others`));
     expect(screen.getByRole("heading", { name: "2 at work" })).toBeTruthy();
     // Nobody lights up who has nothing to do.
     expect(screen.getByLabelText(/^Plugin Builder\. Free/)).toBeTruthy();
@@ -90,7 +94,7 @@ describe("the-office screens", () => {
     post.open();
     await desk(/^Writer\. Just finished/);
     // It opens by itself, on the desk the request went to.
-    const chief = await screen.findByRole("region", { name: "Chief of Staff's desk" }, later);
+    const chief = await screen.findByRole("region", { name: `${CHIEF}'s desk` }, later);
     expect(await within(chief).findByText("Here’s your answer", {}, later)).toBeTruthy();
     expect(await within(chief).findByText("Launch week is ready.", {}, later)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your answer is ready" })).toBeTruthy();
@@ -141,7 +145,7 @@ describe("the-office screens", () => {
     show();
     await request("Publish");
     // Asked when it was filed, so it is on the desk that filed it. The writer hasn't started.
-    fireEvent.click(await desk(/^Chief of Staff\. Needs your OK/));
+    fireEvent.click(await desk(new RegExp(`^${CHIEF}\\. Needs your OK`)));
     await desk(/^Writer\. Task on hold/);
     fireEvent.click(await screen.findByRole("button", { name: "No, cancel the task" }));
     fireEvent.click(await desk(/^Writer\. Free/));
@@ -180,12 +184,12 @@ describe("the-office screens", () => {
     fireEvent.click(await screen.findByLabelText(/^Writer\. Last task failed/, {}, { timeout: 20_000 }));
     const panel = screen.getByRole("region", { name: "Writer's desk" });
     expect(within(panel).getByText("The sheet is locked.")).toBeTruthy();
-    fireEvent.click(within(panel).getByRole("button", { name: "Ask Chief of Staff to sort it out" }));
-    expect(await within(panel).findByText("Chief of Staff has it.", {}, later)).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: `Ask ${CHIEF} to sort it out` }));
+    expect(await within(panel).findByText(`${CHIEF} has it.`, {}, later)).toBeTruthy();
     await waitFor(() => expect(heard.some((last) => last.includes("“Count sign-ups” failed: The sheet is locked."))).toBe(true), later);
   }, 60_000);
 
-  it("says so when Chief of Staff can't answer", async () => {
+  it("says so when the teammate who hands out work can't answer", async () => {
     const { show } = await open(
       teamModel(() => {
         throw new Error("No key");
@@ -193,12 +197,13 @@ describe("the-office screens", () => {
     );
     show();
     await request("Launch week");
-    expect(await screen.findByText(/^Chief of Staff couldn’t answer\./, {}, later)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`^${CHIEF} couldn’t answer\\.`), {}, later)).toBeTruthy();
     expect(screen.queryByRole("heading", { name: /answer is ready/ })).toBeNull();
   }, 20_000);
 
   it("hands a request over once when the full window opens while it is on its way", async () => {
-    const { app, show } = await open(teamModel(() => say("Noted.")));
+    const { resolver, calls } = scriptedModel([say("Noted.")]);
+    const { app, show } = await open(resolver);
     const slow = gate();
     let sends = 0;
     show(async (input, init) => {
@@ -217,6 +222,8 @@ describe("the-office screens", () => {
     await waitFor(() => expect(field.value).toBe(""), later);
     expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
     expect(sends).toBe(1);
+    const toldOf = (call: ModelCall) => call.prompt.includes("Launch week");
+    expect(calls.filter(toldOf)).toHaveLength(1);
   }, 20_000);
 
   it("plays a labelled sample with an invented team, and one press brings yours back", async () => {
@@ -256,7 +263,7 @@ describe("the-office screens", () => {
     await desk(/^Researcher\. Free/);
     down = true;
     await request("Launch week");
-    expect(await screen.findByText(/^Chief of Staff didn’t get that/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(new RegExp(`^${CHIEF} didn’t get that`), {}, later)).toBeTruthy();
     expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toBe("Launch week");
     // A reload keeps it too.
     cleanup();

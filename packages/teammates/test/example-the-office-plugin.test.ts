@@ -28,7 +28,7 @@ describe("the-office plugin", () => {
 
 const NOW = 1_800_000_000_000;
 const mate = (id: string, name: string): Teammate => ({ id: `teammates.${id}`, name, face: "pip", color: "teal", about: "", talks: true });
-const CHIEF = mate("chief-of-staff", "Chief of Staff");
+const CHIEF = { ...mate("lead", "Lead"), id: LEAD };
 const ANN = mate("ann", "Ann");
 const BO = mate("bo", "Bo");
 const task = (over: Partial<Task> & { id: string }): Task => ({
@@ -88,7 +88,7 @@ describe("a desk", () => {
     expect(desk(ANN, [filed], { waiting: on("1") }).state).not.toBe("needs");
   });
 
-  it("puts a question from nobody on the team on Chief of Staff's desk, so none goes unseen", () => {
+  it("puts a question from nobody on the team on the first desk, so none goes unseen", () => {
     const stray = [{ task: null, holds: [question({ detail: { workerId: "teammates.gone" } })] }];
     expect(desk(CHIEF, [], { waiting: stray }).state).toBe("needs");
     const own = [{ task: null, holds: [question({ detail: { workerId: BO.id } })] }];
@@ -139,7 +139,7 @@ describe("the office", () => {
     expect(headline([desk(CHIEF, []), desk(ANN, [task({ id: "1" })])])).toEqual([{ text: "1 at work", desks: [ANN.id] }]);
   });
 
-  it("keeps Chief of Staff's desk first, and everyone else's where it was", () => {
-    expect(inOrder([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Chief of Staff", "Ann", "Bo"]);
+  it("keeps the desk of the one who hands out work first, and everyone else's where it was", () => {
+    expect(inOrder([ANN, CHIEF, BO]).map((one) => one.name)).toEqual(["Lead", "Ann", "Bo"]);
   });
 });
