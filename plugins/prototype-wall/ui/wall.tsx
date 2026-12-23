@@ -1,6 +1,6 @@
 /** One screen's wall: its versions, each running in place, with lines from the ones they were made from. */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { fixFor, type Held, takeDown, type Trouble, troubleIn, useTick } from "./api";
+import { fixFor, type Held, takeDown, type Trouble, troubleIn, useTick, worse } from "./api";
 import { Score } from "./decision";
 import { builderOf, called, type Idea, isLate, MOST, place, type Spot, type Version } from "./rules";
 import { Announce, Button } from "./shared/parts";
@@ -119,7 +119,7 @@ function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held
     <article className="pw-card" data-state={version.state} data-picked={version.picked || undefined} aria-label={`Version ${called(version)}`}>
       <div className="pw-paper">
         {version.state === "ready" ? (
-          <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={setTrouble} />
+          <Stage id={version.id} size={idea.size} label={`${called(version)}, by ${name}`} onTrouble={(next) => setTrouble((now) => worse(now, next))} />
         ) : version.state === "building" && !late ? (
           <Building name={name} seconds={Math.max(0, Math.floor((now - version.since) / 1000))} />
         ) : (
@@ -175,13 +175,14 @@ function Card({ held, idea, version, now, ticked, full, onTick, onOpen }: { held
   );
 }
 
-/** A version on its way: who is at it and for how long. It says no more than that. */
+/** A version on its way: who is at it, for how long, and how long it took in our runs. */
 const Building = ({ name, seconds }: { name: string; seconds: number }) => (
   <Blank>
     <p>{name} is building</p>
     <span className="pw-clock">
       {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </span>
+    <p className="pw-quiet">Usually about a minute</p>
   </Blank>
 );
 

@@ -84,7 +84,7 @@ async function conversationId(userId: string, orgId: string, flow: string, worke
   return `wks_${Array.from(digest.subarray(0, 20), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** Put `message` to teammate `worker` in its own conversation, as if the user typed it there. Resolves once it was taken, not once it is answered. */
+/** Put `message` to teammate `worker` in its own conversation, as if the user typed it there. Resolves once it was taken, not once it is answered. Throws when its turn fails at once. */
 export async function messageTeammate(client: Client, worker: string, message: string): Promise<void> {
   if (crypto.subtle === undefined) throw new Error("This needs Teammates opened on this machine or over HTTPS.");
   const [roster, { orgId }] = await Promise.all([client.view(viewRef(ROSTER, "roster")).then((read) => read.value as Listed[]), client.flow(ROSTER).identity()]);
@@ -97,5 +97,8 @@ export async function messageTeammate(client: Client, worker: string, message: s
     .catch((error: { status?: number }) => {
       if (error.status !== 409) throw error; // 409: the conversation is already there.
     });
-  await client.flow(found.flow).send("respond", { message }, { sessionId });
+  const sent = await client.flow(found.flow).send("respond", { message }, { sessionId });
+  // A teammate that can't answer at all fails within moments. Later, its conversation says so.
+  const early = await Promise.race([sent.result({ pollMs: 200 }), new Promise<undefined>((done) => setTimeout(done, 1_500))]);
+  if (early?.status === "failed") throw new Error(early.error?.message ?? "It couldn’t start.");
 }

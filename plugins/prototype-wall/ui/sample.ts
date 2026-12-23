@@ -49,10 +49,10 @@ el("f").innerHTML=ask&&t.length?'<input type="text" id="y" aria-label="Reason" p
 document.onclick=function(e){var s=e.target.dataset;if(s.k)by=+s.k;else if(s.v)on=+s.v;else if(s.t){T[s.t]=!T[s.t];on=+s.t}else if(s.o)sel().forEach(function(i){S[i]="ok"});else if(s.c)ask=false;else if(s.n){if(MIX&&!ask){ask=true;draw();return el("y").focus()}if(MIX&&!el("y").value.trim())return el("y").focus();var w=MIX?el("y").value:"";sel().forEach(function(i){S[i]="no";W[i]=w});ask=false}else if(e.target.id!=="oo")return;draw();var again=s.t?'[data-t="'+s.t+'"]':s.v?'[data-v="'+s.v+'"]':"";if(again&&document.querySelector(again))document.querySelector(again).focus()};draw()`,
   );
 
-const version = (number: number, by: Version["by"], title: string, note: string, marks: Version["marks"], more: Partial<Version> = {}): Version => ({ id: `sample-${number}`, idea: "sample", number, by, ask: "", from: [], conversation: "", state: "ready", title, note, why: "", since: 0, marks, picked: false, reason: "", handed: "", down: false, ...more });
+const version = (number: number, by: Version["by"], title: string, note: string, marks: Version["marks"], more: Partial<Version> = {}): Version => ({ id: `sample-${number}`, idea: "sample", number, by, ask: "", writer: "", error: "", from: [], conversation: "", state: "ready", title, note, why: "", since: 0, marks, picked: false, reason: "", handed: "", down: false, ...more });
 
 export const SAMPLE: Wall = {
-  ideas: [{ id: "sample", text: "A page where a manager approves expenses", needs: ["Show what is over the limit at a glance", "Approve several at once", "Give a reason when declining", "See the receipt before deciding"], details: "", size: "desktop" }],
+  ideas: [{ id: "sample", text: "A page where a manager approves expenses", needs: ["Show what is over the limit at a glance", "Approve several at once", "Give a reason when declining", "See the receipt before deciding"], details: "", size: "desktop", writer: "" }],
   versions: [
     version(1, "essential", "Exceptions first", "Approves everything within the limit in one press and lists only the rest.", ["yes", "yes", "yes", "no"]),
     version(2, "guided", "One at a time", "Shows each expense beside its receipt, with a review before sending.", ["yes", "no", "yes", "yes"]),

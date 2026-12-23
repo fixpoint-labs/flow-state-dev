@@ -461,6 +461,9 @@
   font-weight: 500;
   line-height: 20px;
 }
+.pw-card-acts > .pw-picked {
+  margin-left: 0;
+}
 .pw-words > .pw-broken {
   color: var(--red);
 }
@@ -823,4 +826,24 @@
   .pw-large:not([data-front]) {
     display: none;
   }
+}
+
+/* A text that is too long, and the box to confirm words a teammate wrote */
+.pw-long {
+  grid-column: 1 / -1;
+  color: var(--red);
+  font-size: 13px;
+}
+.pw-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.pw-confirm input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
 }

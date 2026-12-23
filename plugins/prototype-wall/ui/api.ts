@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
-import { apply, type BuilderId, builderOf, called, type Edit, type Idea, LONGEST, NO_WALL, Refused, type Version, type Wall } from "./rules";
+import { apply, type BuilderId, builderOf, called, type Edit, type Idea, NO_WALL, Refused, type Version, type Wall } from "./rules";
 
 export interface Undo {
   readonly said: string;
@@ -13,6 +13,8 @@ export interface Order {
   readonly by: BuilderId;
   readonly ask: string;
   readonly from: readonly string[];
+  /** The error the version it starts from shows. */
+  readonly error?: string;
 }
 export interface Held {
   readonly wall: Wall;
@@ -120,25 +122,29 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
   );
 
   const send = useCallback(
-    async (by: BuilderId, conversation: string, title: string, message: string) => {
+    async (job: Job) => {
+      const { by, conversation, title, message } = job;
       try {
         await putToWork(client, builderOf(by).worker, conversation, title, message);
       } catch (error) {
+        // A page that is being left aborts its requests, which says nothing about the builder. It never gets past this wait, so the next page still has the job.
+        await new Promise((done) => setTimeout(done, 500));
         void edit([{ do: "fail", conversation, why: `${builderOf(by).name} didn’t get this. ${errorText(error)}` }]);
       }
+      forget(job);
     },
     [client, edit],
   );
 
   const build = useCallback(
     (idea: Idea, orders: readonly Order[]) => {
-      const versions = orders.map((order) => ({ ...order, id: newId("v"), conversation: newId("prototype") }));
+      const versions = orders.map((order) => ({ by: order.by, ask: order.ask, from: order.from, error: order.error ?? "", writer: "" as const, id: newId("v"), conversation: newId("prototype") }));
       const before = shown.current;
+      const jobs = versions.map((one): Job => ({ by: one.by, conversation: one.conversation, title: `Prototype: ${one.ask || idea.text}`, message: wordsFor(one.id) }));
       const stored = edit([{ do: "start", idea, versions }]);
       if (shown.current === before) return undefined;
-      void stored.then((held) => {
-        if (held) for (const one of versions) void send(one.by, one.conversation, `Prototype: ${one.ask || idea.text}`, wordsFor(one.id));
-      });
+      jobs.forEach(remember);
+      void stored.then((held) => jobs.forEach((job) => (held ? void send(job) : forget(job))));
       return { ids: versions.map((one) => one.id), held: stored };
     },
     [edit, send],
@@ -147,10 +153,17 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
     (version: Version) => {
       const conversation = newId("prototype");
       const about = version.ask || (shown.current.ideas.find((one) => one.id === version.idea)?.text ?? called(version));
-      void edit([{ do: "retry", id: version.id, conversation }]).then((held) => (held ? send(version.by, conversation, `Prototype: ${about}`, wordsFor(version.id)) : undefined));
+      const job: Job = { by: version.by, conversation, title: `Prototype: ${about}`, message: wordsFor(version.id) };
+      remember(job);
+      void edit([{ do: "retry", id: version.id, conversation }]).then((held) => (held ? void send(job) : forget(job)));
     },
     [edit, send],
   );
+  // A reload can fall between storing a version and telling its builder. The page that comes back tells it.
+  useEffect(() => {
+    if (read === undefined) return;
+    for (const job of leftOver()) if (read.versions.some((one) => one.state === "building" && one.conversation === job.conversation)) void send(remember(job));
+  }, [read, send]);
   const takeBack = useCallback(() => undo !== undefined && void edit(undo.edits), [edit, undo]);
   return { wall, clock, edit, build, retry, undo, takeBack, problem, sample: false, loaded: base !== undefined, failed, refresh };
 }
@@ -158,14 +171,44 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
 // Names the version only. What it is for may be a model's words, and the builder reads that with a tool, never as the user's message.
 const wordsFor = (version: string) => `Build version ${version} for the prototype wall. Read it with readPrototype first, then pin it with pinPrototype.`;
 
+/** One builder to put to work. */
+interface Job {
+  readonly by: BuilderId;
+  readonly conversation: string;
+  readonly title: string;
+  readonly message: string;
+}
+/** The jobs not yet given out, kept through a reload of this tab. */
+const JOBS = "prototype-wall.job.";
+/** The ones this page is giving out itself. On the window, since each screen of a plugin may be a bundle of its own. */
+const giving = ((globalThis as { prototypeWallJobs?: Set<string> }).prototypeWallJobs ??= new Set<string>());
+const remember = (job: Job): Job => {
+  giving.add(job.conversation);
+  sessionStorage.setItem(JOBS + job.conversation, JSON.stringify(job));
+  return job;
+};
+const forget = (job: Job): void => sessionStorage.removeItem(JOBS + job.conversation);
+const leftOver = (): readonly Job[] =>
+  Object.keys(sessionStorage)
+    .filter((key) => key.startsWith(JOBS) && !giving.has(key.slice(JOBS.length)))
+    .map((key) => JSON.parse(sessionStorage.getItem(key)!) as Job);
+
 /** Give a builder one version to build, in a conversation of its own, so the code stays out of the one the user has with it. */
 async function putToWork(client: Client, worker: string, sessionId: string, title: string, message: string): Promise<void> {
   const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
   const found = roster.find((one) => one.id === worker);
   if (found === undefined) throw new Error("It isn’t on your team any more.");
-  await client.flow(found.flow).createSession({ sessionId, title: title.slice(0, 80), state: { workerId: worker } });
+  await client
+    .flow(found.flow)
+    .createSession({ sessionId, title: title.slice(0, 80), state: { workerId: worker } })
+    .catch((error: { status?: number }) => {
+      if (error.status !== 409) throw error; // 409: a page that was reloaded got this far.
+    });
   await client.flow(found.flow).send("respond", { message }, { sessionId });
 }
+
+/** Opens a teammate's conversation, where Teammates lets a page do so. */
+export const OpenTeammate = createContext<((worker: string) => void) | undefined>(undefined);
 
 /** Code the page already has, by version: the sample's. */
 export const KnownCode = createContext<Readonly<Record<string, string>>>({});
@@ -236,22 +279,24 @@ export function useTick(clock: () => number, on: boolean): number {
   return now;
 }
 
-/** Copy text. `said` is what the last try came to: "no" over plain HTTP from another machine, or when the browser refused. */
-export function useCopy(): { readonly said: "yes" | "no" | undefined; readonly copy: (text: string) => Promise<void> } {
-  const [said, setSaid] = useState<"yes" | "no">();
-  const copy = useCallback(async (text: string) => {
+/** Copy `text`. `said` is what the last try for these words came to: "no" over plain HTTP from another machine, or when the browser refused. */
+export function useCopy(text: string): { readonly said: "yes" | "no" | undefined; readonly copy: () => Promise<void> } {
+  const [last, setLast] = useState<{ said: "yes" | "no"; text: string }>();
+  const copy = useCallback(async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setSaid("yes");
+      setLast({ said: "yes", text });
     } catch {
-      setSaid("no");
+      setLast({ said: "no", text });
     }
-  }, []);
-  return { said, copy };
+  }, [text]);
+  return { said: last?.text === text ? last.said : undefined, copy };
 }
 
 /** What is wrong with a running prototype: an error it hit, or words and controls that don't fit. */
 export type Trouble = { readonly error: string } | { readonly cut: true };
-export const troubleIn = (trouble: Trouble): string => ("error" in trouble ? "It hit an error." : "Something is cut off.");
-/** What to ask for to put it right. */
-export const fixFor = (trouble: Trouble): string => ("error" in trouble ? `It shows an error: “${trouble.error}”. Fix it and keep the rest.` : "Some words or buttons are cut off. Make everything fit and keep the rest.").slice(0, LONGEST.ask);
+/** What to show when `next` comes after `now`: an error matters more than what doesn't fit. */
+export const worse = (now: Trouble | undefined, next: Trouble): Trouble => (now !== undefined && "error" in now && !("error" in next) ? now : next);
+export const troubleIn = (trouble: Trouble): string => ("error" in trouble ? `It hit an error: “${trouble.error}”` : "Not everything fits, so it scrolls.");
+/** What to ask for to put it right. The error's own words are the prototype's, so they reach the builder apart (`Version.error`), never as the user's. */
+export const fixFor = (trouble: Trouble): string => ("error" in trouble ? "It shows an error. Fix it and keep the rest." : "Some words or buttons are cut off. Make everything fit and keep the rest.");

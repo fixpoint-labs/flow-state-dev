@@ -1,20 +1,28 @@
 /** The Prototype Wall as a page (`teammates.pages`). Its address names what is open: a screen, or the versions of one side by side. */
-import { useEffect, useRef } from "react";
-import { type Held, KnownCode, useSampleWall, useStoredWall } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { type Held, KnownCode, OpenTeammate, useSampleWall, useStoredWall } from "./api";
 import { headline, type Idea, PAGE, standing, together, versionsOf } from "./rules";
 import { SAMPLE, SAMPLE_CODE } from "./sample";
 import { Button, Loading, Problem } from "./shared/parts";
-import { Large, useDrafts } from "./viewer";
+import { Large, useDrafts, Viewer } from "./viewer";
 import { Notice } from "./wall";
 import { First, NewIdea, OneWall } from "./walls";
 
-export default function WallPage({ item, openPage }: { item?: string; openPage: (key: string, item?: string) => void }) {
+interface Props {
+  item?: string;
+  openPage: (key: string, item?: string) => void;
+  openTeammate?: (worker: string) => void;
+}
+
+export default function WallPage({ item, openPage, openTeammate }: Props) {
   const stored = useStoredWall();
   const sample = useSampleWall(SAMPLE);
   const drafts = useDrafts();
   const root = useRef<HTMLDivElement>(null);
   const fresh = useRef<string>(undefined);
   const last = useRef(item);
+  // A desktop screen is wider than what the page has left beside the sidebar.
+  const [full, setFull] = useState(false);
   const go = (to?: string) => openPage(PAGE, to);
   // The page stays as it is scrolled and loses the focused button when another item opens in it.
   useEffect(() => {
@@ -30,8 +38,22 @@ export default function WallPage({ item, openPage }: { item?: string; openPage: 
   const held: Held = item?.startsWith("sample") ? sample : stored;
   const open = item?.split(".") ?? [];
   const idea = held.wall.ideas.find((one) => one.id === (held.wall.versions.find((version) => version.id === open[0])?.idea ?? item));
-  const large = idea !== undefined && item !== idea.id;
+  const large =
+    idea === undefined || item === idea.id
+      ? undefined
+      : {
+          held,
+          open,
+          drafts,
+          onOpen: (ids: readonly string[]) => go(ids.length > 0 ? together(ids) : held.sample ? undefined : idea.id),
+          onBuilt: (ids: readonly string[]) => {
+            fresh.current = ids[0];
+            setFull(false);
+            go(idea.id);
+          },
+        };
   return (
+    <OpenTeammate.Provider value={openTeammate}>
     <div ref={root} tabIndex={-1} className="pw-page">
       <div className="pw-root">
         {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.loaded ? "This may be out of date. Teammates isn’t answering." : "The wall didn’t load."}</Problem>}
@@ -51,24 +73,17 @@ export default function WallPage({ item, openPage }: { item?: string; openPage: 
               <Button look="quiet" onClick={() => go()}>
                 All screens
               </Button>
-              {large && !held.sample ? (
+              {large !== undefined && !held.sample ? (
                 <Button look="quiet" onClick={() => go(idea.id)}>
                   {idea.text}
                 </Button>
               ) : null}
             </nav>
-            {large ? (
-              <Large
-                held={held}
-                idea={idea}
-                open={open}
-                onOpen={(ids) => go(ids.length > 0 ? together(ids) : held.sample ? undefined : idea.id)}
-                drafts={drafts}
-                onBuilt={(ids) => {
-                  fresh.current = ids[0];
-                  go(idea.id);
-                }}
-              />
+            {large !== undefined ? (
+              <>
+                <Large {...large} idea={idea} onFull={() => setFull(true)} />
+                {full ? <Viewer {...large} onOpen={(ids) => (ids.length > 0 ? large.onOpen(ids) : setFull(false))} /> : null}
+              </>
             ) : (
               <>
                 {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
@@ -79,6 +94,7 @@ export default function WallPage({ item, openPage }: { item?: string; openPage: 
         )}
       </div>
     </div>
+    </OpenTeammate.Provider>
   );
 }
 const NONE = {};

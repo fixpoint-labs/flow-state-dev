@@ -7,7 +7,9 @@ import { apply, type Edit, NO_WALL, Refused, type Wall } from "../ui/rules";
 
 const id = z.string().regex(/^[\w-]{1,60}$/);
 const by = z.enum(["essential", "guided", "detailed"]);
-const brief = z.object({ id, text: z.string(), needs: z.array(z.string()), details: z.string(), size: z.enum(["desktop", "phone"]) });
+/** Who worded it from a conversation. Empty: the user. */
+const writer = z.enum(["essential", "guided", "detailed", ""]);
+const brief = z.object({ id, text: z.string(), needs: z.array(z.string()), details: z.string(), size: z.enum(["desktop", "phone"]), writer });
 const mark = z.enum(["yes", "no", ""]);
 const conversation = z.string().min(1).max(200);
 
@@ -21,6 +23,8 @@ export const wallSchema = z.object({
       number: z.number(),
       by,
       ask: z.string(),
+      writer,
+      error: z.string(),
       from: z.array(id),
       conversation: z.string(),
       state: z.enum(["building", "ready", "failed"]),
@@ -40,7 +44,7 @@ export const wallSchema = z.object({
 
 /** The edits a screen may send. Finishing a version is a builder's alone. */
 export const editSchema = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("start"), idea: brief, versions: z.array(z.object({ id, by, ask: z.string(), from: z.array(id).max(2), conversation })).min(1).max(3) }),
+  z.object({ do: z.literal("start"), idea: brief, versions: z.array(z.object({ id, by, ask: z.string(), writer, error: z.string(), from: z.array(id).max(2), conversation })).min(1).max(3) }),
   z.object({ do: z.literal("retry"), id, conversation }),
   z.object({ do: z.literal("fail"), conversation, why: z.string() }),
   z.object({ do: z.literal("mark"), id, need: z.number().int().min(0), as: mark }),

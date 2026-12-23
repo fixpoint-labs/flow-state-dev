@@ -2,9 +2,9 @@
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { type Held, useKept } from "./api";
 import { Decision } from "./decision";
-import { BUILDERS, type Idea, LONGEST, MOST, needsFrom, place, type Size, standing, versionsOf } from "./rules";
+import { BUILDERS, builderOf, type Idea, LONGEST, MOST, needsFrom, place, type Size, standing, versionsOf } from "./rules";
 import { newId } from "./shared/page";
-import { Announce, Button, Problem } from "./shared/parts";
+import { Announce, Button, Problem, TooLong } from "./shared/parts";
 import type { Drafts } from "./viewer";
 import { Notice, TakenDown, Ticked, WallGrid } from "./wall";
 import "./prototype-wall.css";
@@ -52,7 +52,7 @@ export function NewIdea({ held, onStarted, focused = false }: { held: Held; onSt
   const start = (event: FormEvent) => {
     event.preventDefault();
     if (text.trim() === "") return field.current?.focus();
-    const idea: Idea = { id: newId("i"), text, needs: needsFrom(needs), details, size: size as Size };
+    const idea: Idea = { id: newId("i"), text, needs: needsFrom(needs), details, size: size as Size, writer: "" };
     const built = held.build(idea, BUILDERS.map((one) => ({ by: one.id, ask: "", from: [] })));
     if (built === undefined) return;
     void built.held.then((stored) => {
@@ -64,7 +64,7 @@ export function NewIdea({ held, onStarted, focused = false }: { held: Held; onSt
     <form className="pw-new" onSubmit={start}>
       <label className="pw-wide">
         What screen do you need?
-        <input ref={field} className="pw-field" autoFocus={focused} autoComplete="off" placeholder="A page where a manager approves expenses" maxLength={LONGEST.idea} value={text} onChange={(event) => setText(event.target.value)} />
+        <input ref={field} className="pw-field" autoFocus={focused} autoComplete="off" placeholder="A page where a manager approves expenses" value={text} onChange={(event) => setText(event.target.value)} />
       </label>
       <label>
         What must it do?
@@ -72,8 +72,10 @@ export function NewIdea({ held, onStarted, focused = false }: { held: Held; onSt
       </label>
       <label>
         Anything else?
-        <textarea className="pw-field" rows={4} placeholder="Who uses it, the look to match, your real field names" maxLength={LONGEST.details} value={details} onChange={(event) => setDetails(event.target.value)} />
+        <textarea className="pw-field" rows={4} placeholder="Who uses it, the look to match, your real field names" value={details} onChange={(event) => setDetails(event.target.value)} />
       </label>
+      <TooLong what="The screen" text={text} most={LONGEST.idea} />
+      <TooLong what="Anything else" text={details} most={LONGEST.details} />
       <fieldset>
         <legend className="pw-hidden">What is it used on?</legend>
         {(["desktop", "phone"] as const).map((one) => (
@@ -101,6 +103,7 @@ const Brief = ({ idea }: { idea: Idea }) => (
       </ul>
     )}
     {idea.details === "" ? null : <p>{idea.details}</p>}
+    {idea.writer === "" ? null : <p className="pw-quiet">{builderOf(idea.writer).name} wrote this brief from your conversation.</p>}
   </div>
 );
 

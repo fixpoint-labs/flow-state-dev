@@ -27,6 +27,8 @@ export interface Idea {
   /** Anything else a builder should know: who uses it, the look to match. */
   readonly details: string;
   readonly size: Size;
+  /** The builder who wrote it down from a conversation. Empty when the user typed it. */
+  readonly writer: BuilderId | "";
 }
 /** Whether a version does what one of the brief's lines asks. Empty until the user says so; nobody else does. */
 export type Mark = "yes" | "no" | "";
@@ -38,6 +40,10 @@ export interface Version {
   readonly by: BuilderId;
   /** What was asked for. Empty for a first version: the idea says it. */
   readonly ask: string;
+  /** The builder who worded `ask` from a conversation. Empty when the user typed it. */
+  readonly writer: BuilderId | "";
+  /** The error the version it was made from showed, in that prototype's words. For its builder only. */
+  readonly error: string;
   /** The versions it was made from: none, one, or the two it mixes. */
   readonly from: readonly string[];
   /**
@@ -71,7 +77,7 @@ export interface Wall {
 export const NO_WALL: Wall = { ideas: [], versions: [], rev: 0 };
 
 /** The most characters each text may have. Longer is refused, never cut. The code's limit is what a builder writes in one answer. */
-export const LONGEST = { idea: 140, need: 100, details: 600, reason: 280, ask: 500, title: 28, note: 90, why: 160, code: 14_000 } as const;
+export const LONGEST = { idea: 140, need: 100, details: 3000, reason: 280, ask: 1000, error: 120, title: 28, note: 90, why: 160, code: 14_000 } as const;
 /** The most ideas on the wall, needs in a brief, versions of one idea, and versions side by side. */
 export const MOST = { ideas: 12, needs: 6, versions: 12, compared: 3 } as const;
 /** How long a build may take before the wall offers to try again. */
@@ -88,6 +94,8 @@ export interface Start {
   readonly by: BuilderId;
   readonly ask: string;
   readonly from: readonly string[];
+  readonly writer: BuilderId | "";
+  readonly error: string;
   readonly conversation: string;
 }
 export type Edit =
@@ -149,10 +157,10 @@ const find = (wall: Wall, id: string): Version => {
 };
 const swap = (wall: Wall, next: Version): Wall => ({ ...wall, versions: wall.versions.map((one) => (one.id === next.id ? next : one)) });
 
-function brief({ id, text, needs, details, size }: Idea): Idea {
+function brief({ id, text, needs, details, size, writer }: Idea): Idea {
   if (needs.length > MOST.needs) throw new Refused(`A brief takes ${MOST.needs} things it must do. This one has ${needs.length}.`);
   if (details.trim().length > LONGEST.details) throw new Refused(`The details can be ${LONGEST.details} characters at most. These have ${details.trim().length}.`);
-  return { id, text: capital(line(text, "The screen", LONGEST.idea)), needs: needs.map((one) => capital(line(one, "One thing it must do", LONGEST.need))), details: details.trim(), size };
+  return { id, text: capital(line(text, "The screen", LONGEST.idea)), needs: needs.map((one) => capital(line(one, `“${one.slice(0, 40)}…”`, LONGEST.need))), details: details.trim(), size, writer };
 }
 
 function start(wall: Wall, edit: Extract<Edit, { do: "start" }>, now: number): Wall {
@@ -172,7 +180,7 @@ function start(wall: Wall, edit: Extract<Edit, { do: "start" }>, now: number): W
     }
     if (known !== undefined && one.from.length === 0) throw new Refused("This idea has its first versions. Start from one of them.");
     const ask = one.from.length === 0 ? "" : line(one.ask, "What to change", LONGEST.ask);
-    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, from: one.from, conversation: one.conversation, state: "building", title: "", note: "", why: "", since: now, marks: (known ?? edit.idea).needs.map(() => ""), picked: false, reason: "", handed: "", down: false };
+    return { id: one.id, idea: edit.idea.id, number: last + at + 1, by: one.by, ask, writer: one.writer, error: one.error.slice(0, LONGEST.error), from: one.from, conversation: one.conversation, state: "building", title: "", note: "", why: "", since: now, marks: (known ?? edit.idea).needs.map(() => ""), picked: false, reason: "", handed: "", down: false };
   });
   const ideas = known === undefined ? [...wall.ideas, brief(edit.idea)] : wall.ideas;
   return { ...wall, ideas, versions: [...wall.versions, ...added] };
@@ -206,12 +214,13 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
     case "pick": {
       const version = find(wall, edit.id);
       if (edit.on && (version.state !== "ready" || version.down)) throw new Refused("Only a finished version on the wall can be picked.");
-      const reason = edit.on && edit.reason.trim() !== "" ? line(edit.reason, "The reason", LONGEST.reason) : "";
+      const reason = edit.reason.trim() === "" ? "" : line(edit.reason, "The reason", LONGEST.reason);
       return {
         ...wall,
         versions: wall.versions.map((other) => {
-          if (other.id === version.id) return { ...other, picked: edit.on, reason, handed: edit.on ? other.handed : "" };
-          return edit.on && other.idea === version.idea && other.picked ? { ...other, picked: false, reason: "", handed: "" } : other;
+          if (other.id === version.id) return { ...other, picked: edit.on, reason };
+          // Its reason and hand-over stay with it, for when the user changes back.
+          return edit.on && other.idea === version.idea && other.picked ? { ...other, picked: false } : other;
         }),
       };
     }
@@ -228,7 +237,7 @@ function one(wall: Wall, edit: Edit, now: number): Wall {
     case "down": {
       const version = find(wall, edit.id);
       if (!edit.on && standing(versionsOf(wall, version.idea)).length >= MOST.versions) throw new Refused(`A wall holds ${MOST.versions} versions. Take one down first.`);
-      return swap(wall, { ...version, down: edit.on, ...(edit.on ? { picked: false, reason: "", handed: "" } : {}) });
+      return swap(wall, { ...version, down: edit.on, ...(edit.on ? { picked: false } : {}) });
     }
     case "remove":
       return { ...wall, ideas: wall.ideas.filter((idea) => idea.id !== edit.idea), versions: wall.versions.filter((version) => version.idea !== edit.idea) };
@@ -316,21 +325,26 @@ export function decision(wall: Wall, idea: Idea): string {
   ].join("\n\n");
 }
 
+/** The builders who worded any of what `handOver` says, from a conversation. The user must confirm those words before they go as theirs. */
+export const writersOf = (wall: Wall, idea: Idea, version: Version): readonly BuilderId[] =>
+  BUILDERS.map((one) => one.id).filter((id) => idea.writer === id || lineage(versionsOf(wall, idea.id), version.id).some((one) => one.writer === id));
+
 /**
  * A first draft of the message that hands `version` over, for the user to read and change before it
- * goes. A teammate takes it as the user's own words, so nothing a builder wrote is in it: no title,
- * no note and no code.
+ * goes. A teammate takes it as the user's own words, so nothing a prototype holds is in it: no title,
+ * no note, no code and no error. A brief a builder worded is the exception (`writersOf`).
  */
 export function handOver(wall: Wall, idea: Idea, version: Version): string {
   const said = { yes: "", no: " (the prototype doesn't do this yet)", "": " (I haven't checked the prototype for this)" } as const;
+  const by = builderOf(version.by);
   const asks = lineage(versionsOf(wall, idea.id), version.id).filter((one) => one.ask !== "");
   return [
     `Please build this ${idea.size} screen for real: ${idea.text}`,
     ...(idea.needs.length === 0 ? [] : [`It must do this:\n${idea.needs.map((need, at) => `- ${need}${said[version.marks[at] ?? ""]}`).join("\n")}`]),
     ...(idea.details === "" ? [] : [idea.details]),
-    `I compared working prototypes on the Prototype Wall and chose version ${version.number}${version.reason === "" ? "." : `: ${version.reason}`}`,
+    `I compared working prototypes on the Prototype Wall and chose version ${version.number}${version.reason === "" ? "." : `: ${version.reason}`}\nIts approach: ${by.taste.toLowerCase()}.`,
     ...(asks.length === 0 ? [] : [`What I asked to change on the way there:\n${asks.map((one) => `- ${one.ask}`).join("\n")}`]),
-    "The prototype is a sketch with made-up data. Tell me your plan first, and ask me for its code if you need it.",
+    `The prototype is a sketch with made-up data. To see how it works, ask ${by.name} about version ${version.id}, or ask me for its code. Tell me your plan first.`,
   ].join("\n\n");
 }
 

@@ -106,6 +106,7 @@ function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html 
       const said = heard(event, frame.current);
       if (said === undefined) return;
       if ("error" in said) tell.current.onTrouble?.({ error: said.error });
+      else if ("cut" in said) tell.current.onTrouble?.({ cut: true });
       else if ("escape" in said) tell.current.onEscape?.();
       else if ("tight" in said) {
         // It also measures before its frame has the size it was given; that says nothing.
@@ -116,7 +117,6 @@ function Running({ id, size, label, tabbable = false, onTrouble, onEscape, html 
         // More space didn't help, so it goes back to its own size.
         setStep(0);
         setFitted(true);
-        if (said.tight === "cut") tell.current.onTrouble?.({ cut: true });
       }
       // Still answering a moment after it started: it doesn't hang by itself.
       else
