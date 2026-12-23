@@ -234,7 +234,7 @@ describe("the model that decides", () => {
     vi.stubEnv("AI_GATEWAY_API_KEY", "");
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("ANTHROPIC_API_KEY", "k");
-    for (const spelled of ["anthropic:claude-haiku-5-5", "anthropic/claude-haiku-5.5"]) expect((await stamper(spelled)).model).toBe("anthropic/claude-sonnet-5-6");
+    for (const spelled of ["anthropic:claude-haiku-5-5", "vercel:anthropic/claude-haiku-5.5"]) expect((await stamper(spelled)).model).toBe("anthropic/claude-sonnet-5-6");
     expect((await stamper("", { team: "anthropic/claude-haiku-5-5" })).model).toBe("anthropic/claude-sonnet-5-6");
     vi.stubEnv("AI_GATEWAY_API_KEY", "k");
     expect((await stamper("anthropic/claude-sonnet-5-6")).model).toBe("openai/gpt-6-luna");
