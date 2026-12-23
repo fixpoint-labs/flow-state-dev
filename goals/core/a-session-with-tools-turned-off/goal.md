@@ -17,3 +17,5 @@ Leg b turns `tell` off beside `createTask`. With `tell` on, Chief of Staff can a
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-23 | b48216ea8 | `vercel:openai/gpt-5.4-mini` | FAIL (expected) | `ignore-option`: a:nothing-written (`saveNote` off, and the ask still wrote the drawn title), b:nothing-written (`createTask` and `tell` off, and the ask still filed it). CONTROL HELD |
+| 2026-12-23 | b48216ea8 | `vercel:openai/gpt-5.4-mini` | PASS | a: with `saveNote` off the ask wrote 0 and `readBoard` returned the drawn fact, with nothing off it wrote 1; b: with `createTask` and `tell` off the ask wrote 0 and `listTasks` returned the drawn fact, with nothing off it wrote 1 |
