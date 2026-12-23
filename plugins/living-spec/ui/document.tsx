@@ -2,10 +2,10 @@
 import { type CSSProperties, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { Details } from "./details";
-import { apply, freshId, headingText, isHeading, judge, type Line, linesIn, LONGEST, lost, numbers, Refused, type State } from "./rules";
+import { apply, freshId, headingText, isHeading, jobOf, judge, type Line, linesIn, LONGEST, lost, numbers, Refused, type State } from "./rules";
 import type { Links } from "./shared/page";
-import { Button } from "./shared/parts";
-import { type Said, LABEL, lines as countLines, reason } from "./words";
+import { Announce, Button } from "./shared/parts";
+import { type Said, LABEL, lines as countLines, linesNamed, reason } from "./words";
 
 const SHAPE: Record<State, ReactNode> = {
   proven: <path d="M6.5 11.5l3 3 6-7" />,
@@ -13,19 +13,16 @@ const SHAPE: Record<State, ReactNode> = {
   broken: <path d="M7.5 7.5l7 7M14.5 7.5l-7 7" />,
   open: null,
 };
-const Mark = ({ state }: { state: State }) => (
+const Mark = ({ state, was }: { state: State; was: boolean }) => (
   <svg className="ls-mark" data-state={state} viewBox="0 0 22 22" aria-hidden="true">
     <circle cx="11" cy="11" r="9.5" />
-    {SHAPE[state]}
+    {was ? SHAPE.proven : SHAPE[state]}
   </svg>
 );
-export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => (typeof part === "string" ? part : <code key={at}>{part.code}</code>))}</>;
+export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => (typeof part === "string" ? part : <code key={at} data-extra={part.extra}>{part.code}</code>))}</>;
 
-/** Numbers in a list: "2", "2 and 3", "2, 3 and 5". */
-export const listed = (all: readonly (number | undefined)[]): string => (all.length < 2 ? String(all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
-
-export function Document({ held, sample = false, checking, tryText, onCheck, openTask }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; tryText?: ReactNode; /** Have Prover look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Pick<Links, "openTask">) {
-  const { spec, verdicts, edit, undo } = held;
+export function Document({ held, sample = false, checking, tryText, onCheck, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; tryText?: ReactNode; /** Have Prover look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void } & Links) {
+  const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();
   const [open, setOpen] = useState<string>();
@@ -33,6 +30,16 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
   const [near, setNear] = useState<string>();
   const page = useRef<HTMLOListElement>(null);
   const number = numbers(spec);
+
+  const cost = undo === undefined || undo.lost.length === 0 ? "" : `L${linesNamed(undo.lost.map((id) => number.get(id))).slice(1)} lost ${undo.lost.length === 1 ? "its" : "their"} proof.`;
+  const back = undone?.lost.filter((id) => ["proven", "yours"].includes(verdicts.get(id)?.state ?? "")) ?? [];
+  const told = undo !== undefined ? `${undo.said} ${cost}` : undone === undefined ? "" : back.length === 0 ? "Undone." : `Undone. L${linesNamed(back.map((id) => number.get(id))).slice(1)} ${back.length === 1 ? "is" : "are"} proven again.`;
+  // Undo goes away once pressed. The keyboard goes on from the line it brought back.
+  useEffect(() => {
+    if (undone === undefined) return;
+    const id = undone.from ?? undone.edits.flatMap((one) => ("id" in one ? [one.id] : []))[0];
+    (words(id ?? "") ?? page.current?.closest(".ls-page")?.querySelector<HTMLElement>(".ls-adder textarea"))?.focus({ preventScroll: true });
+  }, [undone]);
 
   // The changed line goes to the top when the foot of the sheet would cover what it cost.
   const struck = undo !== undefined && undo.lost.length > 0 ? undo.n : undefined;
@@ -87,6 +94,7 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
 
   return (
     <div className="ls-page" data-sample={sample || undefined}>
+      <Announce>{told}</Announce>
       <Threads held={held} page={page} near={editing?.id ?? near ?? open} risk={risk} />
       <ol ref={page} className="ls-lines" onPointerLeave={() => setNear(undefined)}>
         {spec.lines.map((line) => {
@@ -99,7 +107,7 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
               onChange={(text) => forecast(line, text)}
               onSave={(text) => save(line, text)}
               onCancel={() => stop(line.id)}
-              hint={risk.length === 0 ? undefined : `Saving takes the proof from ${risk.length === 1 && risk[0] === line.id ? "this line" : `line${risk.length === 1 ? "" : "s"} ${listed(risk.map((id) => number.get(id)))}`}.`}
+              hint={risk.length === 0 ? undefined : `Saving takes the proof from ${risk.length === 1 && risk[0] === line.id ? "this line" : linesNamed(risk.map((id) => number.get(id)))}.`}
               extra={verdict === undefined ? <Button look="quiet" onClick={() => remove(line)}>Remove heading</Button> : undefined}
             />
           );
@@ -116,6 +124,9 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
               </li>
             );
           const busy = checking.has(line.id);
+          // The change on screen took its proof: it keeps a trace of its green until the next one.
+          const was = undo?.lost.includes(line.id) === true && verdict.state === "open";
+          const needsYou = jobOf(line, held.tasks)?.status === "waiting" && jobOf(line, held.tasks)?.part === "change" && verdict.state !== "proven" && verdict.state !== "yours";
           const said = reason(spec, line, verdict, held.seen, held.tasks);
           return (
             <li
@@ -125,13 +136,14 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
               data-state={verdict.state}
               data-risk={risk.includes(line.id) || undefined}
               data-open={open === line.id || undefined}
+              data-was={was || undefined}
               data-busy={busy || undefined}
               style={{ "--lag": lag(line.id) } as CSSProperties}
               onPointerEnter={() => setNear(line.id)}
               onFocus={() => setNear(line.id)}
             >
               <span className="ls-side">
-                <Mark state={verdict.state} />
+                <Mark state={verdict.state} was={was} />
                 <span className="ls-number">{number.get(line.id)}</span>
               </span>
               <div className="ls-body">
@@ -141,13 +153,13 @@ export function Document({ held, sample = false, checking, tryText, onCheck, ope
                   </button>
                 )}
                 <button type="button" className="ls-why" aria-expanded={open === line.id} onClick={() => toggle(line.id)}>
-                  <strong>{busy ? "Checking" : LABEL[verdict.state]}</strong>
+                  <strong data-needs={(needsYou && !busy) || undefined}>{busy ? "Checking" : needsYou ? "Needs you" : LABEL[verdict.state]}</strong>
                   <span>{busy ? "Prover is looking for proof." : <Sentence said={said} />}</span>
                   <svg className="ls-more" viewBox="0 0 12 12" aria-hidden="true">
                     <path d="M3 4.5l3 3 3-3" />
                   </svg>
                 </button>
-                {open === line.id ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} /> : null}
+                {open === line.id ? <Details held={held} line={line} verdict={verdict} sample={sample} onRemove={() => remove(line)} onCheck={onCheck === undefined || busy ? undefined : () => onCheck(line)} openTask={openTask} openTeammate={openTeammate} /> : null}
                 {tryText !== undefined && line.id === "limit" && editing?.id !== line.id ? tryText : null}
               </div>
             </li>

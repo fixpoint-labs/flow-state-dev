@@ -1,4 +1,4 @@
-/** The `living-spec` example plugin's screens, built as the page builds them, over the real host. */
+/** The `living-spec` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -71,12 +71,16 @@ describe("living-spec screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Make it 50,000" }));
     expect(colors()).toEqual(["proven", "open", "open", "broken", "yours", "open"]);
     expect(screen.getByText("Lines 2 and 3 lost their proof.")).toBeTruthy();
-    expect(screen.getByText("Line 2 changed, and this leans on it.")).toBeTruthy();
+    expect(screen.getByText("Line 2 changed, and this was proven with its old words.")).toBeTruthy();
     expect(screen.getByText("Then check that line 3 still holds.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Start 2 tasks" }));
     expect(screen.getByText(/nothing was started/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(colors()).toEqual(["proven", "proven", "proven", "broken", "yours", "open"]);
+    expect(screen.getByText("Undone. Lines 2 and 3 are proven again.")).toBeTruthy();
+    expect(document.activeElement?.textContent).toBe("An export holds at most 10,000 rows.");
+    // Ready to be shown again.
+    expect(screen.getByRole("button", { name: "Make it 50,000" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Hide sample" }));
     expect(screen.queryByText("Sample.")).toBeNull();
@@ -92,7 +96,7 @@ describe("living-spec screens", () => {
     expect(colors()).toEqual(["open", "open"]);
 
     fireEvent.click(line(0).getByRole("button", { name: /Not proven/ }));
-    fireEvent.click(line(0).getByRole("button", { name: "Prove it yourself" }));
+    fireEvent.click(line(0).getByRole("button", { name: "Add proof" }));
     fireEvent.change(line(0).getByLabelText(/^The file/), { target: { value: "limits.ts" } });
     fireEvent.change(line(0).getByLabelText(/^The text in it/), { target: { value: "MAX = 1" } });
     fireEvent.click(line(0).getByRole("button", { name: "Save proof" }));
@@ -104,7 +108,7 @@ describe("living-spec screens", () => {
 
     // Your own word is another mark, and counted apart.
     fireEvent.click(line(1).getByRole("button", { name: /Not proven/ }));
-    fireEvent.click(line(1).getByRole("button", { name: "Prove it yourself" }));
+    fireEvent.click(line(1).getByRole("button", { name: "Add proof" }));
     fireEvent.click(line(1).getByRole("radio", { name: "I checked it myself" }));
     fireEvent.change(line(1).getByLabelText(/^What did you try/), { target: { value: "Opened one." } });
     fireEvent.click(line(1).getByRole("button", { name: "Save proof" }));
@@ -170,6 +174,23 @@ describe("living-spec screens", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   }, 20_000);
 
+  it("offers Undo again when taking a removal back couldn't be saved", async () => {
+    const { app, show } = await open();
+    await seed(app);
+    let down = false;
+    show((input, init) => (down && init?.method === "POST" ? Promise.reject(new Error("offline")) : app.fetcher(input, init)));
+    await waitFor(() => expect(colors()).toEqual(["proven", "proven"]), later);
+    fireEvent.click(line(1).getByRole("button", { name: /^Proven/ }));
+    fireEvent.click(line(1).getByRole("button", { name: "Remove line" }));
+    await waitFor(async () => expect((await stored(app)).lines).toHaveLength(1), later);
+    down = true;
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await screen.findByText(/didn’t confirm that change/, {}, later);
+    down = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }, later));
+    await waitFor(async () => expect((await stored(app)).lines).toHaveLength(2), later);
+  }, 20_000);
+
   it("starts a real task for Coder, and doesn't call the line proven for it", async () => {
     const { app, show } = await open();
     await seed(app);
@@ -184,6 +205,9 @@ describe("living-spec screens", () => {
     expect(tasks[0]!.goal).toContain("Holds 50,000 rows.");
     expect(tasks[0]!.goal).toContain("Takes 10 seconds.");
     expect(colors()).toEqual(["open", "open"]);
+    // Before the button is back, the line says that Coder has it, so nobody starts it twice.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Starting" })).toBeNull(), later);
+    expect(line(0).getByRole("button", { name: /Coder/ })).toBeTruthy();
   }, 30_000);
 
   it("shows Prover's answer, with a link to the conversation only where Teammates gives one", async () => {

@@ -22,7 +22,7 @@ export const specSchema = z.object({ title: z.string(), lines: z.array(line), re
 export const shownSchema = z.object({
   spec: specSchema,
   seen: z.object({
-    checks: z.record(z.object({ holds: z.boolean(), missing: z.enum(["file", "text"]).optional(), changed: z.number().optional() })),
+    checks: z.record(z.object({ holds: z.boolean(), missing: z.enum(["file", "text"]).optional(), changed: z.number().optional(), unread: z.boolean().optional() })),
     unreadable: z.string().optional(),
   }),
 });
@@ -32,14 +32,14 @@ export type Shown = { readonly spec: Spec; readonly seen: Seen };
 export const editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("start"), title: z.string(), lines: z.array(z.object({ id, text: z.string() })).max(200) }),
   z.object({ do: z.literal("clear") }),
-  z.object({ do: z.literal("retitle"), title: z.string() }),
+  z.object({ do: z.literal("retitle"), title: z.string(), from: z.string() }),
   z.object({ do: z.literal("add"), id, text: z.string(), after: z.string().max(40).optional() }),
   z.object({ do: z.literal("reword"), id, text: z.string(), from: z.string() }),
   z.object({ do: z.literal("remove"), id }),
   z.object({ do: z.literal("restore"), id }),
   z.object({ do: z.literal("lean"), id, on: id, is: z.boolean() }),
   z.object({ do: z.literal("check"), id, stamp: z.string(), says, note: z.string(), path: z.string(), quote: z.string() }),
-  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200) }),
+  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200), words: z.string() }),
 ]);
 
 export const resources = {

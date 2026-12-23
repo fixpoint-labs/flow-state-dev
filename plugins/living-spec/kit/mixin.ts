@@ -80,7 +80,7 @@ const record = (says: "yes" | "no" | "unsure") => (input: { line: string; path: 
   inWords(async () => {
     if (says === "yes" && input.path.trim() === "") throw new Refused("A proof needs a file in the project and the text in it.");
     const { spec, seen, refused } = await editSpec(ctx, PROVER, (now) => [
-      { do: "check", ...idIn(now, input.line), says, note: input.note, path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) },
+      { do: "check", ...idIn(now, input.line), says, note: input.note.replace(/`/g, ""), path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) },
     ]);
     if (refused !== undefined) return `Not done. ${refused}`;
     const line = spec.lines.find((one) => one.id === input.line.trim().split(".")[0]);
@@ -95,8 +95,8 @@ const proveSpecLine = handler({
   inputSchema: z.object({
     line: lineCode,
     path: z.string().describe("The file, from the project's top folder."),
-    text: z.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, at most 120 characters."),
-    note: z.string().describe("Why that text shows the line is true, one plain sentence, at most 110 characters."),
+    text: z.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. At most 120 characters."),
+    note: z.string().describe("Why that text shows the line is true, one short plain sentence for somebody who doesn't read code, at most 70 characters."),
     leansOn: z.array(z.string()).optional().describe("Codes of the other lines this proof took for granted: if their words changed, this one would have to be checked again. Usually none."),
   }),
   outputSchema: answer,

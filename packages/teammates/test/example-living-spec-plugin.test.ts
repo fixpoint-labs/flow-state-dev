@@ -1,5 +1,5 @@
 /**
- * The `living-spec` example plugin in the real Teammates host: what is packed, the rules that give a
+ * The `living-spec` plugin in the real Teammates host: what is packed, the rules that give a
  * line its color, the project files a proof rests on, and what Prover can and can't record. Its
  * screens: `example-living-spec-ui.test.tsx`.
  */
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, type Edit, judge, linesIn, lost, type Maker, MOST, NO_SPEC, NOTHING_SEEN, offers, Refused, type Seen, type Spec, stampOf, tally } from "../../../plugins/living-spec/ui/rules";
+import { apply, type Edit, jobOf, judge, linesIn, lost, type Maker, MOST, NO_SPEC, NOTHING_SEEN, offers, Refused, type Seen, type Spec, stampOf, tally } from "../../../plugins/living-spec/ui/rules";
 import { SAMPLE, TRY } from "../../../plugins/living-spec/ui/sample";
 import { flat, reason } from "../../../plugins/living-spec/ui/words";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -43,7 +43,7 @@ describe("why a line has its color", () => {
     const after = apply(SAMPLE.spec, [{ do: "reword", id: TRY.line, text: TRY.text, from: TRY.from }], me(SAMPLE.seen));
     const verdicts = judge(after, SAMPLE.seen);
     expect(lost(before, verdicts)).toEqual(["limit", "speed"]);
-    expect(flat(reason(after, lineIn(after, "speed"), verdicts.get("speed")!, SAMPLE.seen, SAMPLE.tasks))).toBe("Line 2 changed, and this leans on it.");
+    expect(flat(reason(after, lineIn(after, "speed"), verdicts.get("speed")!, SAMPLE.seen, SAMPLE.tasks))).toBe("Line 2 changed, and this was proven with its old words.");
     const offered = offers(after, verdicts, SAMPLE.tasks).filter((offer) => ["limit", "speed"].includes(offer.line.id));
     expect(offered).toMatchObject([{ part: "change", after: null }, { part: "check", after: "limit" }]);
 
@@ -66,8 +66,30 @@ describe("why a line has its color", () => {
     const denied = check(PROVEN, "a", { says: "no", path: "", quote: "", note: "Gone." }, without(PROVEN, "a"));
     expect(states(denied, without(PROVEN, "a")).a).toBe("broken/contradicted");
     expect(states(denied).a).toBe("proven/file");
+    // Unless what it found instead is still there too.
+    const found = check(PROVEN, "a", { says: "no", path: "a.ts", quote: "MAX = 5", note: "It is 5." }, without(PROVEN, "a"));
+    expect(states(found).a).toBe("broken/contradicted");
     // A no said while the text was there wins over it.
     expect(states(check(PROVEN, "a", { says: "no", path: "", quote: "", note: "Not enforced." })).a).toBe("broken/contradicted");
+  });
+
+  it("lets no line go green again by changing what it leans on, and lets it be checked again once a line it leaned on is gone", () => {
+    const gone = make(PROVEN, { do: "remove", id: "a" });
+    expect(states(make(gone, { do: "lean", id: "b", on: "c", is: true })).b).toBe("open/leaned");
+    expect(states(check(gone, "b")).b).toBe("proven/file");
+    // A lean added while the line was grey counts for its old proof too.
+    const away = make(PROVEN, { do: "reword", id: "a", text: "Holds rows.", from: "Holds 10,000 rows." }, { do: "lean", id: "b", on: "c", is: true });
+    const back = make(away, { do: "reword", id: "a", text: "Holds 10,000 rows.", from: "Holds rows." });
+    expect(states(back).b).toBe("proven/file");
+    const moved = check(make(back, { do: "reword", id: "c", text: "Opens in Numbers.", from: "Opens in Excel." }), "c", { path: "", quote: "", note: "Tried." });
+    expect(states(moved)).toMatchObject({ b: "open/leaned", c: "yours/word" });
+  });
+
+  it("doesn't call a line red because its file can't be read, or a task Coder's for words Coder never got", () => {
+    const id = lineIn(PROVEN, "a").checks[0]!.id;
+    expect(states(PROVEN, { checks: { [id]: { holds: true, unread: true } } }).a).toBe("open/unreadable");
+    const other = make(PROVEN, { do: "job", id: "a", part: "change", task: "t1", words: "Older words." });
+    expect(jobOf(lineIn(other, "a"), { t1: { status: "running" } })).toBeNull();
   });
 
   it("follows leans to the end of the chain, and doesn't loop when two lines lean on each other", () => {
@@ -79,7 +101,7 @@ describe("why a line has its color", () => {
   it("never calls a line red that was never proven, and never green because a task finished", () => {
     let spec = make(NO_SPEC, START);
     expect(states(check(spec, "a", { says: "no", path: "", quote: "", note: "Missing." })).a).toBe("open/denied");
-    spec = make(spec, { do: "job", id: "a", part: "change", task: "t1" });
+    spec = make(spec, { do: "job", id: "a", part: "change", task: "t1", words: "Holds 10,000 rows." });
     const verdict = judge(spec, NOTHING_SEEN).get("a")!;
     expect(verdict.state).toBe("open");
     const said = (status: string) => flat(reason(spec, lineIn(spec, "a"), verdict, NOTHING_SEEN, { t1: { status } }));
@@ -95,6 +117,7 @@ describe("why a line has its color", () => {
     const moved = make(PROVEN, { do: "reword", id: "a", text: "Holds 50,000 rows.", from: "Holds 10,000 rows." });
     expect(() => make(moved, { do: "check", id: "b", stamp, says: "yes", note: "x", path: "", quote: "" })).toThrow("Line 2 changed since it was read");
     expect(() => make(moved, { do: "reword", id: "a", text: "Mine", from: "Holds 10,000 rows." })).toThrow("It now says “Holds 50,000 rows.”");
+    expect(() => make(PROVEN, { do: "retitle", title: "Mine", from: "Older" })).toThrow("It now says “Export”");
     expect(() => make(PROVEN, START)).toThrow("There is already a spec");
     expect(() => make(PROVEN, { do: "remove", id: "a" }, { do: "remove", id: "a" })).toThrow(Refused);
   });
@@ -166,6 +189,11 @@ describe("living-spec plugin", () => {
     expect((await prove(app, "a", "src/limits.ts", "MAX_ROWS = 10_000")).refused).toBeUndefined();
     expect((await statesOf(app)).a).toBe("proven/file");
 
+    // One more digit is another number, not the same text and more.
+    for (const other of ["10_000_000", "10_0005", "10_000.5"]) {
+      write("src/limits.ts", `export const MAX_ROWS = ${other};\n`);
+      expect((await statesOf(app)).a).toBe("broken/gone");
+    }
     write("src/limits.ts", "export const MAX_ROWS = 500;\n");
     expect((await statesOf(app)).a).toBe("broken/gone");
     app = await app.restart();
@@ -190,7 +218,10 @@ describe("living-spec plugin", () => {
     expect(await refusal(`../${outside.split("/").at(-1)}/secret.txt`, "hello")).toContain("from the project's top folder");
     expect(await refusal(join(outside, "secret.txt"), "hello")).toContain("from the project's top folder");
     expect(await refusal("link.txt", "hello")).toContain("leads out of the project");
-    expect(await refusal(".env", "TOKEN")).toContain("may hold a secret");
+    for (const name of [".env", "prod.env", "id_ecdsa", ".git-credentials"]) {
+      write(name, "TOKEN=abc\n");
+      expect(await refusal(name, "TOKEN=abc")).toContain("may hold a secret");
+    }
     expect((await statesOf(app)).a).toBe("open/unchecked");
     rmSync(outside, { recursive: true, force: true });
   });
@@ -207,7 +238,7 @@ describe("living-spec plugin", () => {
       callTool("proveSpecLine", { line: code(spec, "b"), path: "bench.txt", text: "10,000 rows in 8.2 s", note: "The last timed run.", leansOn: [code(spec, "a")] }),
       callTool("disproveSpecLine", { line: code(spec, "c"), path: "", text: "", note: "Nothing here writes a file." }),
       callTool("proveSpecLine", { line: code(spec, "c"), path: "", text: "", note: "Trust me." }),
-      callTool("listSpecFiles", { folder: "" }),
+      callTool("searchSpecFiles", { text: "MAX_ROWS = 10_000", folder: "." }),
       callTool("readSpecFile", { path: ".env", from: 1 }),
       say("Two proven."),
       say("Hello."),
@@ -222,7 +253,7 @@ describe("living-spec plugin", () => {
     expect(calls[3]!.prompt).toContain("doesn't say that");
     expect(calls[4]!.prompt).toContain("Line 1 changed since you read it");
     expect(calls[8]!.prompt).toContain("A proof needs a file");
-    expect(calls[9]!.prompt).not.toContain(".env\\n");
+    expect(calls[9]!.prompt).toContain("src/limits.ts: says that over several lines");
     expect(calls[10]!.prompt).toContain("may hold a secret");
     expect(await statesOf(app)).toEqual({ a: "proven/file", b: "proven/file", c: "open/denied" });
     expect(lineIn((await shown(app)).spec, "a").checks[0]!.by).toBe("Prover");

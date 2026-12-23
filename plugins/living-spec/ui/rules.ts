@@ -53,7 +53,7 @@ export interface Spec {
 }
 /** What the project's files say now about each check that names one, by the check's id. */
 export interface Seen {
-  readonly checks: Readonly<Record<string, { readonly holds: boolean; readonly missing?: "file" | "text"; readonly changed?: number }>>;
+  readonly checks: Readonly<Record<string, { readonly holds: boolean; readonly missing?: "file" | "text"; readonly changed?: number; /** The file is there and can’t be read now, so it says nothing either way. */ readonly unread?: boolean }>>;
   /** Why the project can't be read at all, when it can't. */
   readonly unreadable?: string;
 }
@@ -66,7 +66,7 @@ export const NOTHING_SEEN: Seen = { checks: {} };
 export type Edit =
   | { readonly do: "start"; readonly title: string; readonly lines: readonly { readonly id: string; readonly text: string }[] }
   | { readonly do: "clear" }
-  | { readonly do: "retitle"; readonly title: string }
+  | { readonly do: "retitle"; readonly title: string; readonly from: string }
   /** `after`: the line it follows, at the end by default. */
   | { readonly do: "add"; readonly id: string; readonly text: string; readonly after?: string }
   /** `from`: the words that were on screen, so two windows never write over each other unseen. */
@@ -76,7 +76,8 @@ export type Edit =
   | { readonly do: "lean"; readonly id: string; readonly on: string; readonly is: boolean }
   /** `stamp`: what {@link stampOf} said of the line when it was read. */
   | { readonly do: "check"; readonly id: string; readonly stamp: string; readonly says: Check["says"]; readonly note: string; readonly path: string; readonly quote: string; readonly leans?: readonly string[] }
-  | { readonly do: "job"; readonly id: string; readonly part: Job["part"]; readonly task: string };
+  /** `words`: the line's words as the task was given them. */
+  | { readonly do: "job"; readonly id: string; readonly part: Job["part"]; readonly task: string; readonly words: string };
 
 /** Who makes an edit, when, and what the files say meanwhile. */
 export interface Maker {
@@ -151,8 +152,11 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
     return [...spec.lines.slice(0, at), line, ...spec.lines.slice(at)];
   };
   switch (edit.do) {
-    case "retitle":
-      return { ...spec, title: words(edit.title, LONGEST.title, "The title") };
+    case "retitle": {
+      const title = words(edit.title, LONGEST.title, "The title");
+      if (spec.title !== edit.from && spec.title !== title) throw new Refused(`The title changed meanwhile. It now says “${spec.title}”`);
+      return { ...spec, title };
+    }
     case "add":
       return spec.lines.some((line) => line.id === edit.id) ? spec : { ...spec, lines: place(newLine(edit.id, edit.text), edit.after) };
     case "reword": {
@@ -175,12 +179,11 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       const line = lineOf(spec, edit.id);
       const on = lineOf(spec, edit.on);
       if (on === line || isHeading(on.text) || isHeading(line.text)) throw new Refused("A line can only lean on another line.");
-      const others = line.leans.filter((id) => id !== on.id && spec.lines.some((one) => one.id === id));
-      if (!edit.is) return swap(line, { leans: others });
-      if (others.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
-      // A proof that counts today counts together with that line's words of today.
-      const checks = line.checks.map((check) => (fits(spec, line, check) ? { ...check, leaned: { ...check.leaned, [on.id]: on.text } } : check));
-      return swap(line, { leans: [...others, on.id], checks });
+      if (!edit.is) return swap(line, { leans: line.leans.filter((id) => id !== on.id) });
+      if (line.leans.includes(on.id)) return spec;
+      if (line.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
+      // What was found so far counts together with that line's words of today.
+      return swap(line, { leans: [...line.leans, on.id], checks: line.checks.map((check) => ({ ...check, leaned: { ...check.leaned, [on.id]: on.text } })) });
     }
     case "check": {
       const line = lineOf(spec, edit.id);
@@ -188,8 +191,10 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
       if (edit.stamp !== stampOf(spec, line)) throw new Refused(`Line ${numbers(spec).get(line.id)} changed since it was read. Read it again.`);
       const path = edit.path.trim() === "" ? "" : words(edit.path, LONGEST.path, "The file's path");
       const quote = path === "" ? "" : words(edit.quote, LONGEST.quote, "The text in the file");
-      const leans = [...new Set([...line.leans, ...(edit.leans ?? [])])];
-      for (const id of leans) if (id === line.id || !spec.lines.some((one) => one.id === id && !isHeading(one.text))) throw new Refused("A line can only lean on another line of the spec.");
+      const canLean = (id: string) => id !== line.id && spec.lines.some((one) => one.id === id && !isHeading(one.text));
+      if (edit.leans?.every(canLean) === false) throw new Refused("A line can only lean on another line of the spec.");
+      // A new check no longer leans on a line that was removed.
+      const leans = [...new Set([...line.leans.filter(canLean), ...(edit.leans ?? [])])];
       if (leans.length > MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
       const check: Check = {
         id: freshId("k"),
@@ -209,7 +214,7 @@ function changed(spec: Spec, edit: Edit, maker: Maker): Omit<Spec, "version"> {
     }
     case "job": {
       const line = lineOf(spec, edit.id);
-      return swap(line, { job: { task: edit.task, part: edit.part, words: line.text } });
+      return swap(line, { job: { task: edit.task, part: edit.part, words: edit.words } });
     }
   }
 }
@@ -224,7 +229,7 @@ export function apply(spec: Spec, edits: readonly Edit[], maker: Maker): Spec {
 
 /** Whether `check` was about today's words, of the line and of each line it leans on. */
 function fits(spec: Spec, line: Line, check: Check): boolean {
-  return same(check.words, line.text) && line.leans.every((id) => check.leaned[id] === undefined || same(check.leaned[id], spec.lines.find((one) => one.id === id)?.text));
+  return same(check.words, line.text) && line.leans.every((id) => same(check.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
 }
 
 /** `proven`: by the project's own files. `yours`: on the user's word. `broken`: it was proven, and isn't since. `open`: nothing proves it today. */
@@ -244,17 +249,17 @@ function alone(spec: Spec, seen: Seen, line: Line): Verdict {
   const fitting = line.checks.filter((check) => fits(spec, line, check));
   const proofs = fitting.filter((check) => check.says === "yes");
   const said = fitting.find((check) => check.says !== "unsure");
-  // A "no" said only because the proof's text was missing gives way once the text is back.
-  const newest = said?.whileGone === true ? (proofs.find((check) => holds(seen, check)) ?? said) : said;
+  // A "no" said only because the proof's text was missing gives way once the text is back, unless what it found is still there.
+  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) ? (proofs.find((check) => holds(seen, check)) ?? said) : said;
   if (newest === undefined) {
     if (fitting[0] !== undefined) return { state: "open", why: "unsure", check: fitting[0], blame: null };
     const lost = line.checks.find((check) => check.says === "yes");
     if (lost === undefined) return { state: "open", why: "unchecked", check: null, blame: null };
     if (!same(lost.words, line.text)) return { state: "open", why: "reworded", check: lost, blame: null };
-    const blame = line.leans.find((id) => lost.leaned[id] !== undefined && !same(lost.leaned[id]!, spec.lines.find((one) => one.id === id)?.text));
+    const blame = line.leans.find((id) => !same(lost.leaned[id] ?? "", spec.lines.find((one) => one.id === id)?.text));
     return { state: "open", why: "leaned", check: lost, blame: spec.lines.some((one) => one.id === blame) ? blame! : null };
   }
-  if (newest.path !== "" && seen.unreadable !== undefined) return { state: "open", why: "unreadable", check: newest, blame: null };
+  if (newest.path !== "" && (seen.unreadable !== undefined || seen.checks[newest.id]?.unread === true)) return { state: "open", why: "unreadable", check: newest, blame: null };
   if (newest.says === "yes") {
     if (newest.path === "") return { state: "yours", why: "word", check: newest, blame: null };
     return holds(seen, newest) ? { state: "proven", why: "file", check: newest, blame: null } : { state: "broken", why: "gone", check: newest, blame: null };

@@ -21,7 +21,7 @@ A spec where every line says whether it is still true. A line is green when text
 - You can give your own word where no file can show it. That mark is hollow, and it is counted apart.
 - **Prover** reads your project and records proof. **Coder** makes changes. A finished task never turns a line green on its own: Prover checks your folder afterwards.
 
-Prover reads the folder Teammates was started in, as it is on your disk, except for secrets such as `.env` files and keys. It can't run tests.
+Prover reads the project as it is on your disk: the folder Teammates is open on, or the whole repository around it. It skips `.env` files, keys and other files that usually hold secrets. It can't run tests.
 
 There is one spec, with up to 30 lines. Coder's tasks need coding to be on in Teammates.
 

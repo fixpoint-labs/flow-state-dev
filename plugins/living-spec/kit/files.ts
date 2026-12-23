@@ -4,6 +4,7 @@
  */
 import { type Dirent, existsSync } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { type Check, type Seen, Refused, type Spec } from "../ui/rules";
@@ -11,15 +12,17 @@ import { type Check, type Seen, Refused, type Spec } from "../ui/rules";
 const MOST_BYTES = 1_000_000;
 /** Folders nobody writes by hand, and what holds secrets or the app's own data. */
 const SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-const SECRET = /^\.env|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|ed25519)|^\.(?:npmrc|netrc)$/i;
+const SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+/** A file that isn't there, told apart from one that can't be read. */
+class Missing extends Refused {}
 
-/** The project: the folder Teammates is open on, or the repository that holds it. */
+/** The project: the folder Teammates is open on, or the repository that holds it. Never a whole home folder kept as a repository. */
 export function projectFolder(ctx: BlockContext): string {
   const data = ctx.dataRoot ?? process.cwd();
   const at = `${data}${sep}`.lastIndexOf(`${sep}.flow-state${sep}`);
   const opened = resolve(at === -1 ? data : data.slice(0, at) || sep);
   for (let folder = opened; ; folder = dirname(folder)) {
-    if (existsSync(join(folder, ".git"))) return folder;
+    if (existsSync(join(folder, ".git"))) return folder === homedir() ? opened : folder;
     if (dirname(folder) === folder) return opened;
   }
 }
@@ -29,8 +32,10 @@ async function placeOf(root: string, path: string): Promise<string> {
   const parts = path.replace(/^\.\//, "").split(/[\\/]/);
   if (path.startsWith("/") || parts.some((part) => part === ".." || /^[a-z]:$/i.test(part))) throw new Refused("Give the file's path from the project's top folder.");
   if (parts.some((part) => SKIPPED.test(part) || SECRET.test(part))) throw new Refused(`${path} can't be used: it isn't one of the project's own files, or it may hold a secret.`);
-  const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch(() => undefined)]);
-  if (real === undefined) throw new Refused(`There is no ${path} in the project.`);
+  const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") throw new Missing(`There is no ${path} in the project.`);
+    throw new Refused(`${path} can't be read.`);
+  })]);
   if (!real.startsWith(inside.endsWith(sep) ? inside : `${inside}${sep}`)) throw new Refused(`${path} leads out of the project.`);
   if (real.slice(inside.length).split(sep).some((part) => SKIPPED.test(part) || SECRET.test(part))) throw new Refused(`${path} can't be used: it may hold a secret.`);
   return real;
@@ -57,11 +62,23 @@ async function textOf(place: string, path: string): Promise<{ text: string; flat
   return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
 }
 
+/** Whether `flat` holds `quote` as it stands: `DAYS = 7` isn't in `DAYS = 70` or `DAYS = 7.5`, nor `10,000` in `10,000,000`. */
+export function says(flat: string, quote: string): boolean {
+  const [first, last] = [/^[\p{L}\p{N}_]/u.test(quote), /[\p{L}\p{N}_]$/u.test(quote)];
+  for (let at = flat.indexOf(quote); at !== -1; at = flat.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    const goesOn = last && /^(?:[\p{L}\p{N}_]|[.]\d|,\d{3}(?!\d))/u.test(flat.slice(end, end + 5));
+    const began = first && /(?:[\p{L}\p{N}_]|\d[.])$/u.test(flat.slice(Math.max(0, at - 2), at));
+    if (!goesOn && !began) return true;
+  }
+  return false;
+}
+
 /** Refuse a proof whose file doesn't hold its text. Spacing and line breaks make no difference. */
 export async function mustSay(root: string, path: string, quote: string): Promise<void> {
   const flat = squeezed(quote).trim();
   if (flat === "") throw new Refused("Give the text in the file that shows it.");
-  if (!(await textOf(await placeOf(root, path.trim()), path)).flat.includes(flat)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file.`);
+  if (!says((await textOf(await placeOf(root, path.trim()), path)).flat, flat)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file, with whole words and numbers.`);
 }
 
 /** What the files say now about every check of the spec that names one. */
@@ -76,9 +93,9 @@ export async function look(root: string, spec: Spec): Promise<Seen> {
   const one = async (check: Check): Promise<Seen["checks"][string]> => {
     try {
       const { flat, changed } = await textOf(await placeOf(root, check.path), check.path);
-      return flat.includes(squeezed(check.quote).trim()) ? { holds: true, changed } : { holds: false, missing: "text", changed };
-    } catch {
-      return { holds: false, missing: "file" };
+      return says(flat, squeezed(check.quote).trim()) ? { holds: true, changed } : { holds: false, missing: "text", changed };
+    } catch (error) {
+      return error instanceof Missing ? { holds: false, missing: "file" } : { holds: true, unread: true };
     }
   };
   return { checks: Object.fromEntries(await Promise.all(checks.map(async (check) => [check.id, await one(check)] as const))) };
@@ -87,7 +104,7 @@ export async function look(root: string, spec: Spec): Promise<Seen> {
 /** The project's own files, by path, shallowest first. */
 async function walk(root: string, under: string, most: number): Promise<{ paths: string[]; more: boolean }> {
   const paths: string[] = [];
-  let folders = [under.replace(/^\.?\/+|\/+$/g, "")];
+  let folders = [under.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "")];
   if (folders[0] !== "") await placeOf(root, folders[0]!);
   while (folders.length > 0) {
     const next: string[] = [];
@@ -122,9 +139,11 @@ export async function searchFiles(root: string, text: string, under: string): Pr
   for (const path of paths) {
     const file = await placeOf(root, path).then((place) => textOf(place, path)).catch(() => undefined);
     if (file === undefined || !file.flat.toLowerCase().includes(wanted)) continue;
+    const before = found.length;
     file.text.split("\n").forEach((line, at) => {
       if (squeezed(line).toLowerCase().includes(wanted) && found.length < 40) found.push(`${path}:${at + 1}: ${line.trim().slice(0, 200)}`);
     });
+    if (found.length === before) found.push(`${path}: says that over several lines.`);
     if (found.length >= 40) return `${found.join("\n")}\nThere may be more. Search one folder, or for longer text.`;
   }
   return found.length === 0 ? `Nothing says that${more ? " in the first 4,000 files. Search one folder" : ""}.` : found.join("\n");
@@ -134,7 +153,7 @@ export async function readLines(root: string, path: string, from: number): Promi
   const { text } = await textOf(await placeOf(root, path), path);
   const all = text.split("\n");
   let size = 0;
-  const shown = all.slice(from - 1, from + 249).filter((line) => (size += line.length + 1) <= 14_000);
+  const shown = all.slice(from - 1, from + 249).map((line) => (line.length > 2_000 ? `${line.slice(0, 2_000)}… (line cut)` : line)).filter((line) => (size += line.length + 1) <= 14_000);
   const last = from - 1 + shown.length;
   return `${path}, lines ${from} to ${last} of ${all.length}:\n${shown.join("\n")}`;
 }

@@ -26,6 +26,8 @@ export interface Work {
   readonly coder: Coder | undefined;
   /** Prover is at work, whoever set it going. */
   readonly busy: boolean;
+  /** Prover writes the first draft, set going by this window. */
+  readonly drafting: boolean;
   /** The lines this window gave Prover to check, until it answers. */
   readonly checking: ReadonlySet<string>;
   /** Tasks are being filed. */
@@ -39,12 +41,13 @@ export interface Work {
   readonly draft: () => void;
 }
 
-export function useWork(held: Held): Work {
+export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string[]) => Promise<void> }): Work {
   const client = usePageClient();
   const coder = useCoder();
   const { value: conversations } = useLive<{ running?: boolean }[]>("workforce-roster", "workerSessions", { worker: PROVER });
   const [checking, setChecking] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
+  const [drafting, setDrafting] = useState(false);
   const [starting, setStarting] = useState(false);
   const [answer, setAnswer] = useState<Work["answer"]>();
   const number = numbers(held.spec);
@@ -105,14 +108,16 @@ export function useWork(held: Held): Work {
         const task = await file(line, coder);
         filed.set(line.id, task);
         // A line that leans on this one is checked once it is done.
-        const jobs: Edit[] = [{ do: "job", id: line.id, part: "change", task }];
-        for (const offer of offers) if (offer.part === "check" && offer.after === line.id) jobs.push({ do: "job", id: offer.line.id, part: "check", task });
-        const refused = await held.send(jobs);
-        if (refused !== undefined) failed = refused;
+        const job = (one: Line, part: Offer["part"]): Edit => ({ do: "job", id: one.id, part, task, words: one.text });
+        failed = await held.send([job(line, "change")]);
+        // One by one: a line removed meanwhile doesn't take the others along.
+        for (const offer of offers) if (offer.part === "check" && offer.after === line.id) await held.send([job(offer.line, "check")]);
       } catch (error) {
         failed = `Coder didn’t get the task. ${errorText(error)}`;
       }
     }
+    // Until the task shows on the line, or the same button would start it twice.
+    await held.tasksSeen([...filed.values()]);
     setStarting(false);
     const now = offers.filter((offer) => offer.part === "check" && !(offer.after !== null && filed.has(offer.after))).map((offer) => offer.line);
     if (failed !== undefined) setAnswer({ failed });
@@ -122,13 +127,17 @@ export function useWork(held: Held): Work {
   return {
     coder,
     busy: sending || conversations?.some((one) => one.running === true) === true,
+    drafting,
     checking,
     starting,
     answer,
     dismiss: () => setAnswer(undefined),
     start: (offers) => void start(offers),
     check,
-    draft: () => void tell("There is no living spec yet. Look through this project, write a first draft of 5 to 8 lines with startLivingSpec, then check each line.", []),
+    draft: () => {
+      setDrafting(true);
+      void tell("There is no living spec yet. Look through this project, write a first draft of 5 to 8 lines with startLivingSpec, then check each line.", []).finally(() => setDrafting(false));
+    },
   };
 }
 

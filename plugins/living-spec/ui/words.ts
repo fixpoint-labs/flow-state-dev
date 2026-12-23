@@ -15,19 +15,24 @@ export function ago(at: number, now = Date.now()): string {
   return days < 30 ? `${days} days ago` : new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+const ended = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+/** Numbers in a list: "2", "2 and 3", "2, 3 and 5". */
+export const listed = (all: readonly (number | undefined)[]): string => (all.length < 2 ? String(all[0] ?? "") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`);
+export const linesNamed = (all: readonly (number | undefined)[]): string => `line${all.length === 1 ? "" : "s"} ${listed(all)}`;
+
 /** Why the line has its color, in one sentence after its label. `code` is drawn as text from a file. */
-export type Said = readonly (string | { readonly code: string })[];
+export type Said = readonly (string | { readonly code: string; /** The rest says it without this. */ readonly extra?: boolean })[];
 export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tasks: Tasks): Said {
   const job = jobOf(line, tasks);
   const check = verdict.check as Check;
   const blamed = verdict.blame === null ? undefined : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s task is waiting for you in Prover’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Prover’s conversation."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder’s change is waiting for you in Prover’s conversation." : "Prover checks it when Coder’s task is done. That is waiting for you in Prover’s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}…` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder’s task failed." : "";
   switch (verdict.why) {
     case "file":
-      return [{ code: check.path }, " says ", { code: quote }];
+      return check.note === "" ? [{ code: check.path }, " says ", { code: quote }] : [`${ended(check.note)} `, { code: `${check.path.split("/").at(-1)}: ${quote}`, extra: true }];
     case "word":
       return [`You said so ${ago(check.at)}: ${check.note}`];
     case "gone":
@@ -35,9 +40,11 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
     case "contradicted":
       return [`${check.by} found it isn’t true any more. ${check.note}`, undone];
     case "reworded":
-      return ["The words changed since it was proven.", undone];
+      return check.path !== "" && seen.checks[check.id]?.holds !== false && seen.checks[check.id]?.unread !== true && undone === ""
+        ? ["Its words changed. ", { code: check.path }, " still says ", { code: quote }]
+        : ["Its words changed since it was proven.", undone];
     case "leaned":
-      return [blamed === undefined ? "A line it leaned on was removed." : `Line ${blamed} changed, and this leans on it.`, undone];
+      return [blamed === undefined ? "A line it leaned on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
     case "rests":
       return [`It has its own proof, but leans on line ${blamed}, which isn’t proven.`];
     case "denied":
@@ -47,7 +54,7 @@ export function reason(spec: Spec, line: Line, verdict: Verdict, seen: Seen, tas
     case "doubtful":
       return ["What spoke against it is gone. Nobody has checked since.", undone];
     case "unreadable":
-      return ["The project’s files can’t be read right now."];
+      return seen.unreadable === undefined ? [{ code: check.path }, " can’t be read right now."] : ["The project’s files can’t be read right now."];
     case "unchecked":
       return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
   }

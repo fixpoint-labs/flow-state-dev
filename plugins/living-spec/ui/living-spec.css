@@ -168,6 +168,18 @@
 .ls-line[data-state="yours"] {
   border-color: var(--line);
 }
+.ls-line[data-state="open"] {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+/* It was green until the change on screen. */
+.ls-line[data-was] {
+  border-color: var(--line3);
+  box-shadow: inset 3px 0 0 var(--ls-green);
+}
+.ls-line[data-was] .ls-mark path {
+  stroke: var(--ls-green);
+  opacity: 0.45;
+}
 .ls-line[data-risk] {
   border: 1px dashed var(--ink3);
   background: transparent;
@@ -287,6 +299,12 @@
 [data-state="broken"] > .ls-body > .ls-why strong {
   color: var(--red);
 }
+.ls-why strong[data-needs] {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--hl);
+  color: var(--onhl);
+}
 .ls-more {
   flex: none;
   align-self: center;
@@ -374,10 +392,10 @@
 .ls-fact {
   display: grid;
   grid-template-columns: 128px minmax(0, 1fr);
+  align-items: baseline;
   gap: var(--s3);
 }
-.ls-fact > span,
-.ls-leans legend {
+.ls-fact > span {
   color: var(--ink3);
 }
 .ls-fact pre {
@@ -392,51 +410,37 @@
   color: var(--red);
   text-decoration: line-through;
 }
-.ls-leans {
+.ls-leans,
+.ls-fact ul {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
+  flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
   border: 0;
-}
-.ls-leans legend {
-  float: left;
-  width: 128px;
-  margin-right: var(--s1);
-  padding: 0;
+  list-style: none;
 }
 .ls-leans label {
-  display: inline-flex;
-  position: relative;
-}
-.ls-leans input {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  padding: 4px 0;
   cursor: pointer;
 }
-.ls-leans label > span:not(.ls-hidden) {
-  min-width: 30px;
-  padding: 4px 8px;
-  border: 1px solid var(--line3);
-  border-radius: var(--radius-md);
-  background: var(--bg);
+.ls-leans label span:first-of-type,
+.ls-fact li span {
+  flex: none;
+  min-width: 12px;
   font-family: var(--font-mono);
-  text-align: center;
+  font-size: 11.5px;
+  color: var(--ink3);
 }
-.ls-leans input:checked + span {
-  border-color: var(--ink2);
-  background: var(--ink2);
-  color: var(--bg);
+.ls-fact small {
+  display: block;
 }
-.ls-leans input:focus-visible + span {
-  outline: 2px solid var(--blue);
-  outline-offset: 2px;
-}
-.ls-leans > small {
-  flex-basis: 100%;
+/* A quiet button in line with the text over it. */
+.ls-root .ls-inline {
+  margin-left: calc(var(--s3) * -1);
 }
 .ls-vouch,
 .ls-write {
@@ -516,6 +520,34 @@
 .ls-last {
   margin-left: auto;
 }
+.ls-brief {
+  display: none;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.ls-drafting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ls-drafting h2 {
+  font-size: 22px;
+  font-weight: 600;
+}
+.ls-drafting p {
+  margin-bottom: var(--s3);
+  color: var(--ink2);
+}
+.ls-drafting .ls-line {
+  align-items: center;
+  margin-left: 0;
+  min-height: 60px;
+}
+.ls-drafting i {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line2);
+}
 .ls-busy {
   color: var(--ink2);
 }
@@ -540,6 +572,10 @@
   padding-top: var(--s5);
   border-top: 1px solid var(--line);
 }
+.ls-write[data-leads] {
+  padding-top: 0;
+  border-top: 0;
+}
 /* Too little height to keep it in view. */
 @media (max-height: 600px) {
   .ls-todo {
@@ -556,14 +592,29 @@
   .ls-start > h2 {
     font-size: 18px;
   }
-  .ls-more-ways {
+  .ls-todo:not([data-listing]) :is(ul, .ls-more-ways) {
     display: none;
   }
-  .ls-todo ul {
+  .ls-brief {
+    display: block;
+  }
+  /* Still there when the line is opened. */
+  .ls-why code[data-extra] {
     display: none;
+  }
+  /* No line reads on under it. */
+  .ls-todo::after {
+    content: "";
+    position: absolute;
+    inset: 100% -1px auto;
+    height: 90px;
+    background: var(--card);
   }
   .ls-last {
-    display: none;
+    margin-left: calc(var(--s3) * -1);
+  }
+  .ls-sum {
+    margin-top: 6px;
   }
   .ls-sample {
     align-items: flex-start;
@@ -583,18 +634,13 @@
     grid-template-columns: 1fr;
     gap: 2px;
   }
-  .ls-leans legend {
-    float: none;
-    width: 100%;
-  }
 }
 @media (pointer: coarse) {
   .ls-why {
     min-height: 40px;
     align-items: center;
   }
-  .ls-leans label > span:not(.ls-hidden) {
-    min-width: 40px;
-    padding: 10px;
+  .ls-leans label {
+    padding: 11px 0;
   }
 }

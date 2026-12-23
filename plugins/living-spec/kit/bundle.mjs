@@ -61,8 +61,11 @@ function changed(spec, edit2, maker) {
     return [...spec.lines.slice(0, at), line2, ...spec.lines.slice(at)];
   };
   switch (edit2.do) {
-    case "retitle":
-      return { ...spec, title: words(edit2.title, LONGEST.title, "The title") };
+    case "retitle": {
+      const title = words(edit2.title, LONGEST.title, "The title");
+      if (spec.title !== edit2.from && spec.title !== title) throw new Refused(`The title changed meanwhile. It now says \u201C${spec.title}\u201D`);
+      return { ...spec, title };
+    }
     case "add":
       return spec.lines.some((line2) => line2.id === edit2.id) ? spec : { ...spec, lines: place(newLine(edit2.id, edit2.text), edit2.after) };
     case "reword": {
@@ -85,11 +88,10 @@ function changed(spec, edit2, maker) {
       const line2 = lineOf(spec, edit2.id);
       const on = lineOf(spec, edit2.on);
       if (on === line2 || isHeading(on.text) || isHeading(line2.text)) throw new Refused("A line can only lean on another line.");
-      const others = line2.leans.filter((id2) => id2 !== on.id && spec.lines.some((one) => one.id === id2));
-      if (!edit2.is) return swap(line2, { leans: others });
-      if (others.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
-      const checks = line2.checks.map((check) => fits(spec, line2, check) ? { ...check, leaned: { ...check.leaned, [on.id]: on.text } } : check);
-      return swap(line2, { leans: [...others, on.id], checks });
+      if (!edit2.is) return swap(line2, { leans: line2.leans.filter((id2) => id2 !== on.id) });
+      if (line2.leans.includes(on.id)) return spec;
+      if (line2.leans.length >= MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
+      return swap(line2, { leans: [...line2.leans, on.id], checks: line2.checks.map((check) => ({ ...check, leaned: { ...check.leaned, [on.id]: on.text } })) });
     }
     case "check": {
       const line2 = lineOf(spec, edit2.id);
@@ -97,8 +99,9 @@ function changed(spec, edit2, maker) {
       if (edit2.stamp !== stampOf(spec, line2)) throw new Refused(`Line ${numbers(spec).get(line2.id)} changed since it was read. Read it again.`);
       const path = edit2.path.trim() === "" ? "" : words(edit2.path, LONGEST.path, "The file's path");
       const quote = path === "" ? "" : words(edit2.quote, LONGEST.quote, "The text in the file");
-      const leans = [.../* @__PURE__ */ new Set([...line2.leans, ...edit2.leans ?? []])];
-      for (const id2 of leans) if (id2 === line2.id || !spec.lines.some((one) => one.id === id2 && !isHeading(one.text))) throw new Refused("A line can only lean on another line of the spec.");
+      const canLean = (id2) => id2 !== line2.id && spec.lines.some((one) => one.id === id2 && !isHeading(one.text));
+      if (edit2.leans?.every(canLean) === false) throw new Refused("A line can only lean on another line of the spec.");
+      const leans = [.../* @__PURE__ */ new Set([...line2.leans.filter(canLean), ...edit2.leans ?? []])];
       if (leans.length > MOST.leans) throw new Refused(`A line can lean on ${MOST.leans} others.`);
       const check = {
         id: freshId("k"),
@@ -117,7 +120,7 @@ function changed(spec, edit2, maker) {
     }
     case "job": {
       const line2 = lineOf(spec, edit2.id);
-      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: line2.text } });
+      return swap(line2, { job: { task: edit2.task, part: edit2.part, words: edit2.words } });
     }
   }
 }
@@ -128,23 +131,23 @@ function apply(spec, edits, maker) {
   return next;
 }
 function fits(spec, line2, check) {
-  return same(check.words, line2.text) && line2.leans.every((id2) => check.leaned[id2] === void 0 || same(check.leaned[id2], spec.lines.find((one) => one.id === id2)?.text));
+  return same(check.words, line2.text) && line2.leans.every((id2) => same(check.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
 }
 var holds = (seen, check) => check.path === "" || seen.checks[check.id]?.holds !== false;
 function alone(spec, seen, line2) {
   const fitting = line2.checks.filter((check) => fits(spec, line2, check));
   const proofs = fitting.filter((check) => check.says === "yes");
   const said = fitting.find((check) => check.says !== "unsure");
-  const newest = said?.whileGone === true ? proofs.find((check) => holds(seen, check)) ?? said : said;
+  const newest = said?.whileGone === true && (said.path === "" || !holds(seen, said)) ? proofs.find((check) => holds(seen, check)) ?? said : said;
   if (newest === void 0) {
     if (fitting[0] !== void 0) return { state: "open", why: "unsure", check: fitting[0], blame: null };
     const lost = line2.checks.find((check) => check.says === "yes");
     if (lost === void 0) return { state: "open", why: "unchecked", check: null, blame: null };
     if (!same(lost.words, line2.text)) return { state: "open", why: "reworded", check: lost, blame: null };
-    const blame = line2.leans.find((id2) => lost.leaned[id2] !== void 0 && !same(lost.leaned[id2], spec.lines.find((one) => one.id === id2)?.text));
+    const blame = line2.leans.find((id2) => !same(lost.leaned[id2] ?? "", spec.lines.find((one) => one.id === id2)?.text));
     return { state: "open", why: "leaned", check: lost, blame: spec.lines.some((one) => one.id === blame) ? blame : null };
   }
-  if (newest.path !== "" && seen.unreadable !== void 0) return { state: "open", why: "unreadable", check: newest, blame: null };
+  if (newest.path !== "" && (seen.unreadable !== void 0 || seen.checks[newest.id]?.unread === true)) return { state: "open", why: "unreadable", check: newest, blame: null };
   if (newest.says === "yes") {
     if (newest.path === "") return { state: "yours", why: "word", check: newest, blame: null };
     return holds(seen, newest) ? { state: "proven", why: "file", check: newest, blame: null } : { state: "broken", why: "gone", check: newest, blame: null };
@@ -177,16 +180,19 @@ function jobOf(line2, tasks) {
 // ../../plugins/living-spec/kit/files.ts
 import { existsSync } from "node:fs";
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 var MOST_BYTES = 1e6;
 var SKIPPED = /^(?:\.git|\.flow-state|node_modules|dist|build|coverage|\.next|\.turbo|\.venv|__pycache__)$/;
-var SECRET = /^\.env|\.(?:pem|key|p12|pfx)$|^id_(?:rsa|ed25519)|^\.(?:npmrc|netrc)$/i;
+var SECRET = /^\.env|\.(?:env|pem|key|p12|pfx|keystore|jks)$|^id_(?:rsa|dsa|ecdsa|ed25519)|^\.(?:npmrc|netrc|pgpass|git-credentials|ssh|aws|gnupg|docker|kube)$|^(?:credentials|secrets?)(?:\.(?:json|ya?ml|toml|ini|txt))?$/i;
+var Missing = class extends Refused {
+};
 function projectFolder(ctx) {
   const data = ctx.dataRoot ?? process.cwd();
   const at = `${data}${sep}`.lastIndexOf(`${sep}.flow-state${sep}`);
   const opened = resolve(at === -1 ? data : data.slice(0, at) || sep);
   for (let folder = opened; ; folder = dirname(folder)) {
-    if (existsSync(join(folder, ".git"))) return folder;
+    if (existsSync(join(folder, ".git"))) return folder === homedir() ? opened : folder;
     if (dirname(folder) === folder) return opened;
   }
 }
@@ -194,8 +200,10 @@ async function placeOf(root, path) {
   const parts = path.replace(/^\.\//, "").split(/[\\/]/);
   if (path.startsWith("/") || parts.some((part2) => part2 === ".." || /^[a-z]:$/i.test(part2))) throw new Refused("Give the file's path from the project's top folder.");
   if (parts.some((part2) => SKIPPED.test(part2) || SECRET.test(part2))) throw new Refused(`${path} can't be used: it isn't one of the project's own files, or it may hold a secret.`);
-  const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch(() => void 0)]);
-  if (real === void 0) throw new Refused(`There is no ${path} in the project.`);
+  const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch((error) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") throw new Missing(`There is no ${path} in the project.`);
+    throw new Refused(`${path} can't be read.`);
+  })]);
   if (!real.startsWith(inside.endsWith(sep) ? inside : `${inside}${sep}`)) throw new Refused(`${path} leads out of the project.`);
   if (real.slice(inside.length).split(sep).some((part2) => SKIPPED.test(part2) || SECRET.test(part2))) throw new Refused(`${path} can't be used: it may hold a secret.`);
   return real;
@@ -218,10 +226,20 @@ async function textOf(place, path) {
   }
   return { text: kept.text, flat: kept.flat, changed: info.mtimeMs };
 }
+function says(flat2, quote) {
+  const [first, last] = [/^[\p{L}\p{N}_]/u.test(quote), /[\p{L}\p{N}_]$/u.test(quote)];
+  for (let at = flat2.indexOf(quote); at !== -1; at = flat2.indexOf(quote, at + 1)) {
+    const end = at + quote.length;
+    const goesOn = last && /^(?:[\p{L}\p{N}_]|[.]\d|,\d{3}(?!\d))/u.test(flat2.slice(end, end + 5));
+    const began = first && /(?:[\p{L}\p{N}_]|\d[.])$/u.test(flat2.slice(Math.max(0, at - 2), at));
+    if (!goesOn && !began) return true;
+  }
+  return false;
+}
 async function mustSay(root, path, quote) {
   const flat2 = squeezed(quote).trim();
   if (flat2 === "") throw new Refused("Give the text in the file that shows it.");
-  if (!(await textOf(await placeOf(root, path.trim()), path)).flat.includes(flat2)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file.`);
+  if (!says((await textOf(await placeOf(root, path.trim()), path)).flat, flat2)) throw new Refused(`${path} doesn't say that. Copy the text exactly as it is in the file, with whole words and numbers.`);
 }
 async function look(root, spec) {
   const checks = spec.lines.flatMap((line2) => line2.checks).filter((check) => check.path !== "");
@@ -234,16 +252,16 @@ async function look(root, spec) {
   const one = async (check) => {
     try {
       const { flat: flat2, changed: changed2 } = await textOf(await placeOf(root, check.path), check.path);
-      return flat2.includes(squeezed(check.quote).trim()) ? { holds: true, changed: changed2 } : { holds: false, missing: "text", changed: changed2 };
-    } catch {
-      return { holds: false, missing: "file" };
+      return says(flat2, squeezed(check.quote).trim()) ? { holds: true, changed: changed2 } : { holds: false, missing: "text", changed: changed2 };
+    } catch (error) {
+      return error instanceof Missing ? { holds: false, missing: "file" } : { holds: true, unread: true };
     }
   };
   return { checks: Object.fromEntries(await Promise.all(checks.map(async (check) => [check.id, await one(check)]))) };
 }
 async function walk(root, under2, most) {
   const paths = [];
-  let folders = [under2.replace(/^\.?\/+|\/+$/g, "")];
+  let folders = [under2.trim().replace(/^\.?\/+|\/+$/g, "").replace(/^\.$/, "")];
   if (folders[0] !== "") await placeOf(root, folders[0]);
   while (folders.length > 0) {
     const next = [];
@@ -275,9 +293,11 @@ async function searchFiles(root, text, under2) {
   for (const path of paths) {
     const file = await placeOf(root, path).then((place) => textOf(place, path)).catch(() => void 0);
     if (file === void 0 || !file.flat.toLowerCase().includes(wanted)) continue;
+    const before = found.length;
     file.text.split("\n").forEach((line2, at) => {
       if (squeezed(line2).toLowerCase().includes(wanted) && found.length < 40) found.push(`${path}:${at + 1}: ${line2.trim().slice(0, 200)}`);
     });
+    if (found.length === before) found.push(`${path}: says that over several lines.`);
     if (found.length >= 40) return `${found.join("\n")}
 There may be more. Search one folder, or for longer text.`;
   }
@@ -287,7 +307,7 @@ async function readLines(root, path, from) {
   const { text } = await textOf(await placeOf(root, path), path);
   const all = text.split("\n");
   let size = 0;
-  const shown = all.slice(from - 1, from + 249).filter((line2) => (size += line2.length + 1) <= 14e3);
+  const shown = all.slice(from - 1, from + 249).map((line2) => line2.length > 2e3 ? `${line2.slice(0, 2e3)}\u2026 (line cut)` : line2).filter((line2) => (size += line2.length + 1) <= 14e3);
   const last = from - 1 + shown.length;
   return `${path}, lines ${from} to ${last} of ${all.length}:
 ${shown.join("\n")}`;
@@ -296,33 +316,33 @@ ${shown.join("\n")}`;
 // ../../plugins/living-spec/kit/store.ts
 var id = z.string().min(1).max(40);
 var part = z.enum(["change", "check"]);
-var says = z.enum(["yes", "no", "unsure"]);
+var says2 = z.enum(["yes", "no", "unsure"]);
 var line = z.object({
   id,
   text: z.string(),
   leans: z.array(id),
-  checks: z.array(z.object({ id, says, by: z.string(), at: z.number(), note: z.string(), path: z.string(), quote: z.string(), words: z.string(), leaned: z.record(z.string()), whileGone: z.boolean() })),
+  checks: z.array(z.object({ id, says: says2, by: z.string(), at: z.number(), note: z.string(), path: z.string(), quote: z.string(), words: z.string(), leaned: z.record(z.string()), whileGone: z.boolean() })),
   job: z.object({ task: z.string(), part, words: z.string() }).nullable()
 });
 var specSchema = z.object({ title: z.string(), lines: z.array(line), removed: z.array(z.object({ line, after: z.string() })), version: z.number() });
 var shownSchema = z.object({
   spec: specSchema,
   seen: z.object({
-    checks: z.record(z.object({ holds: z.boolean(), missing: z.enum(["file", "text"]).optional(), changed: z.number().optional() })),
+    checks: z.record(z.object({ holds: z.boolean(), missing: z.enum(["file", "text"]).optional(), changed: z.number().optional(), unread: z.boolean().optional() })),
     unreadable: z.string().optional()
   })
 });
 var editSchema = z.discriminatedUnion("do", [
   z.object({ do: z.literal("start"), title: z.string(), lines: z.array(z.object({ id, text: z.string() })).max(200) }),
   z.object({ do: z.literal("clear") }),
-  z.object({ do: z.literal("retitle"), title: z.string() }),
+  z.object({ do: z.literal("retitle"), title: z.string(), from: z.string() }),
   z.object({ do: z.literal("add"), id, text: z.string(), after: z.string().max(40).optional() }),
   z.object({ do: z.literal("reword"), id, text: z.string(), from: z.string() }),
   z.object({ do: z.literal("remove"), id }),
   z.object({ do: z.literal("restore"), id }),
   z.object({ do: z.literal("lean"), id, on: id, is: z.boolean() }),
-  z.object({ do: z.literal("check"), id, stamp: z.string(), says, note: z.string(), path: z.string(), quote: z.string() }),
-  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200) })
+  z.object({ do: z.literal("check"), id, stamp: z.string(), says: says2, note: z.string(), path: z.string(), quote: z.string() }),
+  z.object({ do: z.literal("job"), id, part, task: z.string().min(1).max(200), words: z.string() })
 ]);
 var resources = {
   livingSpec: defineResource({ scope: "user", flowIsolation: false, stateSchema: specSchema, default: NO_SPEC })
@@ -382,17 +402,18 @@ function ago(at, now = Date.now()) {
   if (days === 1) return "yesterday";
   return days < 30 ? `${days} days ago` : new Date(at).toLocaleDateString(void 0, { day: "numeric", month: "short", year: "numeric" });
 }
+var ended = (text) => /[.!?…]$/.test(text) ? text : `${text}.`;
 function reason(spec, line2, verdict, seen, tasks) {
   const job = jobOf(line2, tasks);
   const check = verdict.check;
   const blamed = verdict.blame === null ? void 0 : numbers(spec).get(verdict.blame);
   if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Prover checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s task is waiting for you in Prover\u2019s conversation." : "Prover checks it when Coder\u2019s task is done. That is waiting for you in Prover\u2019s conversation."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Prover\u2019s conversation." : "Prover checks it when Coder\u2019s task is done. That is waiting for you in Prover\u2019s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}\u2026` : check.quote;
   const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder\u2019s task failed." : "";
   switch (verdict.why) {
     case "file":
-      return [{ code: check.path }, " says ", { code: quote }];
+      return check.note === "" ? [{ code: check.path }, " says ", { code: quote }] : [`${ended(check.note)} `, { code: `${check.path.split("/").at(-1)}: ${quote}`, extra: true }];
     case "word":
       return [`You said so ${ago(check.at)}: ${check.note}`];
     case "gone":
@@ -400,9 +421,9 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "contradicted":
       return [`${check.by} found it isn\u2019t true any more. ${check.note}`, undone];
     case "reworded":
-      return ["The words changed since it was proven.", undone];
+      return check.path !== "" && seen.checks[check.id]?.holds !== false && seen.checks[check.id]?.unread !== true && undone === "" ? ["Its words changed. ", { code: check.path }, " still says ", { code: quote }] : ["Its words changed since it was proven.", undone];
     case "leaned":
-      return [blamed === void 0 ? "A line it leaned on was removed." : `Line ${blamed} changed, and this leans on it.`, undone];
+      return [blamed === void 0 ? "A line it leaned on was removed." : `Line ${blamed} changed, and this was proven with its old words.`, undone];
     case "rests":
       return [`It has its own proof, but leans on line ${blamed}, which isn\u2019t proven.`];
     case "denied":
@@ -412,7 +433,7 @@ function reason(spec, line2, verdict, seen, tasks) {
     case "doubtful":
       return ["What spoke against it is gone. Nobody has checked since.", undone];
     case "unreadable":
-      return ["The project\u2019s files can\u2019t be read right now."];
+      return seen.unreadable === void 0 ? [{ code: check.path }, " can\u2019t be read right now."] : ["The project\u2019s files can\u2019t be read right now."];
     case "unchecked":
       return [undone === "" ? "Nobody has checked it yet." : undone.trim()];
   }
@@ -479,10 +500,10 @@ var startLivingSpec = handler2({
   })
 });
 var lineCode = z3.string().describe("The line's whole code, as readLivingSpec gives it.");
-var record = (says2) => (input, ctx) => inWords(async () => {
-  if (says2 === "yes" && input.path.trim() === "") throw new Refused("A proof needs a file in the project and the text in it.");
+var record = (says3) => (input, ctx) => inWords(async () => {
+  if (says3 === "yes" && input.path.trim() === "") throw new Refused("A proof needs a file in the project and the text in it.");
   const { spec, seen, refused } = await editSpec(ctx, PROVER, (now) => [
-    { do: "check", ...idIn(now, input.line), says: says2, note: input.note, path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) }
+    { do: "check", ...idIn(now, input.line), says: says3, note: input.note.replace(/`/g, ""), path: input.path.replace(/^\.\//, ""), quote: input.text, leans: (input.leansOn ?? []).map((code) => idIn(now, code).id) }
   ]);
   if (refused !== void 0) return `Not done. ${refused}`;
   const line2 = spec.lines.find((one) => one.id === input.line.trim().split(".")[0]);
@@ -496,8 +517,8 @@ var proveSpecLine = handler2({
   inputSchema: z3.object({
     line: lineCode,
     path: z3.string().describe("The file, from the project's top folder."),
-    text: z3.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, at most 120 characters."),
-    note: z3.string().describe("Why that text shows the line is true, one plain sentence, at most 110 characters."),
+    text: z3.string().describe("The text in the file that shows it, copied exactly. One statement, the shortest that would have to change if the line stopped being true, to its end, such as `MAX = 7;`. At most 120 characters."),
+    note: z3.string().describe("Why that text shows the line is true, one short plain sentence for somebody who doesn't read code, at most 70 characters."),
     leansOn: z3.array(z3.string()).optional().describe("Codes of the other lines this proof took for granted: if their words changed, this one would have to be checked again. Usually none.")
   }),
   outputSchema: answer,

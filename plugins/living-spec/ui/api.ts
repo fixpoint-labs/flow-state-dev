@@ -24,6 +24,8 @@ export interface Held {
   readonly send: (edits: readonly Edit[]) => Promise<string | undefined>;
   readonly undo: Undo | undefined;
   readonly takeBack: () => void;
+  /** The change just taken back, until the next one. */
+  readonly undone: Undo | undefined;
   /** Stop offering the way back. */
   readonly forget: () => void;
   readonly problem: string | undefined;
@@ -34,6 +36,9 @@ const maker = (seen: Seen) => ({ by: "You", at: Date.now(), seen });
 
 function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Held["send"], problem: string | undefined, setProblem: (said: string | undefined) => void): Held {
   const [undo, setUndo] = useState<Undo>();
+  const [undone, setUndone] = useState<Undo>();
+  const offered = useRef(undo);
+  offered.current = undo;
   const shown = useRef(spec);
   shown.current = spec;
   const turn = useRef(0);
@@ -45,9 +50,14 @@ function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Hel
         shown.current = after;
         setProblem(undefined);
         const next = back === undefined ? undefined : { said: back.said, edits: back.edits, from: back.from ?? null, lost: lost(judge(before, seen), judge(after, seen)), n: (turn.current += 1) };
-        // An edit that didn't hold has nothing to take back.
-        commit(edits, () => setUndo((now) => (now === next ? undefined : now)));
+        // An edit that didn't hold has nothing to take back. What it replaced is offered again, so a failed Undo can be tried once more.
+        const replaced = offered.current;
+        commit(edits, () => {
+          setUndo((now) => (now === next ? replaced : now));
+          setUndone(undefined);
+        });
         setUndo(next);
+        setUndone(undefined);
         return true;
       } catch (error) {
         if (!(error instanceof Refused)) throw error;
@@ -57,10 +67,12 @@ function useHeld(spec: Spec, seen: Seen, tasks: Tasks, commit: Commit, send: Hel
     },
     [commit, seen, setProblem],
   );
-  const takeBack = useCallback(() => void (undo !== undefined && edit(undo.edits)), [edit, undo]);
+  const takeBack = useCallback(() => {
+    if (undo !== undefined && edit(undo.edits)) setUndone(undo);
+  }, [edit, undo]);
   const forget = useCallback(() => setUndo(undefined), []);
   const verdicts = useMemo(() => judge(spec, seen), [spec, seen]);
-  return { spec, seen, tasks, verdicts, edit, send, undo, takeBack, forget, problem };
+  return { spec, seen, tasks, verdicts, edit, send, undo, takeBack, undone, forget, problem };
 }
 
 /** A spec that lives in this page only. */
@@ -85,9 +97,10 @@ const over = (spec: Spec, seen: Seen, waiting: readonly Waiting[]): Spec =>
     }
   }, spec);
 
-const useTasks = (): Tasks => {
-  const { value } = useLive<{ tasks: ({ id: string } & NonNullable<Tasks[string]>)[] }>("workforce-roster", "inbox", { done: true });
-  return useMemo(() => Object.fromEntries((value?.tasks ?? []).map((task) => [task.id, task])), [value]);
+const useTasks = () => {
+  const { value, failed, refresh } = useLive<{ tasks: ({ id: string } & NonNullable<Tasks[string]>)[] }>("workforce-roster", "inbox", { done: true });
+  const tasks = useMemo((): Tasks => Object.fromEntries((value?.tasks ?? []).map((task) => [task.id, task])), [value]);
+  return { tasks, known: value !== undefined || failed !== undefined, refresh };
 };
 
 /** The spec and what the files say about it. Teammates tells the page when the spec changes, but not when a file does, so this looks again every `everyMs` while the window is in view. */
@@ -102,9 +115,20 @@ export function useShown(everyMs: number) {
 }
 
 /** The user's stored spec. Edits are sent one after the other, in the order they were made. */
-export function useStoredSpec(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
+export function useStoredSpec(): Held & { readonly loaded: boolean; readonly failed: string | undefined; readonly refresh: () => void; /** Read the tasks again until `ids` are among them, for a moment at most. */ readonly tasksSeen: (ids: readonly string[]) => Promise<void> } {
   const { value, failed, refresh } = useShown(2_000);
-  const tasks = useTasks();
+  const { tasks, known, refresh: readTasks } = useTasks();
+  const latest = useRef(tasks);
+  latest.current = tasks;
+  const tasksSeen = useCallback(
+    async (ids: readonly string[]) => {
+      for (let tries = 0; tries < 12 && ids.some((id) => latest.current[id] === undefined); tries += 1) {
+        readTasks();
+        await new Promise((done) => setTimeout(done, 250));
+      }
+    },
+    [readTasks],
+  );
   const run = useRun("living-spec");
   const [answered, setAnswered] = useState<Shown>();
   const [waiting, setWaiting] = useState<readonly Waiting[]>([]);
@@ -140,7 +164,9 @@ export function useStoredSpec(): Held & { readonly loaded: boolean; readonly fai
       setWaiting((now) => [...now, entry]);
       void store(edits).then((refused) => {
         if (refused !== undefined) {
-          setProblem(refused);
+          // Words that were typed aren't lost with it.
+          const typed = edits.length === 1 && edits[0]!.do === "reword" ? ` You typed: “${edits[0]!.text}”` : "";
+          setProblem(`${refused}${typed}`);
           gone();
         }
         setWaiting((now) => now.filter((one) => one !== entry));
@@ -149,7 +175,7 @@ export function useStoredSpec(): Held & { readonly loaded: boolean; readonly fai
     [store],
   );
   const held = useHeld(spec, seen, tasks, commit, store, problem, setProblem);
-  return { ...held, loaded: base !== undefined, failed, refresh };
+  return { ...held, loaded: base !== undefined && known, failed, refresh, tasksSeen };
 }
 
 /** `value`, kept in this browser under `key`. */

@@ -5,17 +5,20 @@ import { isHeading, jobOf, type Line, LONGEST, numbers, stampOf, type Verdict } 
 import type { Links } from "./shared/page";
 import { Button } from "./shared/parts";
 import { ago } from "./words";
+import { PROVER } from "./work";
 
-export function Details({ held, line, verdict, sample, onRemove, onCheck, openTask }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void } & Pick<Links, "openTask">) {
+export function Details({ held, line, verdict, sample, onRemove, onCheck, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void } & Links) {
   const { spec, seen, edit } = held;
   const { check } = verdict;
   const [vouching, setVouching] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const number = numbers(spec);
   const fact = check === null ? undefined : seen.checks[check.id];
   const job = jobOf(line, held.tasks);
   const owner = job === null ? undefined : held.tasks[job.task]?.ownerSessionId;
   const others = spec.lines.filter((one) => one.id !== line.id && !isHeading(one.text));
+  const leaning = others.filter((one) => line.leans.includes(one.id));
   const rest = verdict.why === "reworded" || verdict.why === "leaned";
   const shut = () => {
     setVouching(false);
@@ -27,7 +30,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
         <p>A line turns green when text in one of the project’s files shows that it is true. A finished task alone doesn’t do it.</p>
       ) : (
         <>
-          <Fact name={rest ? "Its last proof" : check.says === "yes" ? "The proof" : "What was found"}>{check.note || "No note."}</Fact>
+          {check.note === "" ? null : <Fact name={rest ? "Its last proof" : check.says === "yes" ? "The proof" : "What was found"}>{check.note}</Fact>}
           {check.path === "" ? null : (
             <Fact name={fact?.holds === false ? "Was in the file" : "In the file"}>
               <code className="ls-path">{check.path}</code>
@@ -38,52 +41,74 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, openTa
           {verdict.why === "reworded" ? (
             <Fact name="Proven when it said">
               “{check.words}”{" "}
-              <Button look="quiet" onClick={() => edit([{ do: "reword", id: line.id, text: check.words, from: line.text }], { said: `Line ${number.get(line.id)} says what it said before.`, from: line.id, edits: [{ do: "reword", id: line.id, text: line.text, from: check.words }] })}>
+              <Button look="quiet" className="ls-inline" onClick={() => edit([{ do: "reword", id: line.id, text: check.words, from: line.text }], { said: `Line ${number.get(line.id)} says what it said before.`, from: line.id, edits: [{ do: "reword", id: line.id, text: line.text, from: check.words }] })}>
                 Put these words back
               </Button>
             </Fact>
           ) : null}
           <Fact name="Checked">
             By {check.by === "You" ? "you" : check.by}, {ago(check.at)}.{" "}
-            {check.by === "You" ? "" : check.path === "" ? "" : "The file is looked at all the time. Whether the text still means the line is true was judged then."}
+            {check.by === "You" ? "" : check.path === "" || verdict.state !== "proven" ? "" : `Living Spec keeps checking that the text is there. That it proves the line was ${check.by}’s call.`}
           </Fact>
         </>
       )}
       {job === null ? null : (
         <Fact name="Its task">
-          {{ going: "Coder is on it.", waiting: "Coder needs you to look over its change. You find it in Prover’s conversation.", done: "Coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
+          {{ going: "Coder is on it.", waiting: "Coder needs you to look over its change.", done: "Coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
           {openTask !== undefined && owner !== undefined ? (
             <Button look="quiet" onClick={() => openTask({ sessionId: owner, taskId: job.task })}>
               Open the task
             </Button>
-          ) : sample ? null : (
-            "It is in Prover’s conversation."
+          ) : sample ? null : openTeammate !== undefined ? (
+            <Button look="quiet" onClick={() => openTeammate(PROVER)}>
+              Open Prover’s conversation
+            </Button>
+          ) : (
+            "You find it in Prover’s conversation: close this and press Prover in the sidebar."
           )}
         </Fact>
       )}
-      <fieldset className="ls-leans">
-        <legend>Leans on</legend>
-        {others.length === 0 ? <small>No other lines yet.</small> : null}
-        {others.map((one) => (
-          <label key={one.id} title={one.text}>
-            <input type="checkbox" checked={line.leans.includes(one.id)} onChange={(event) => edit([{ do: "lean", id: line.id, on: one.id, is: event.target.checked }])} />
-            <span>{number.get(one.id)}</span>
-            <span className="ls-hidden">: {one.text}</span>
-          </label>
-        ))}
-        <small>If a line it leans on changes, this one has to be proven again.</small>
-      </fieldset>
+      <Fact name="Leans on">
+        {choosing ? (
+          <fieldset className="ls-leans">
+            <legend className="ls-hidden">The lines this one leans on</legend>
+            {others.map((one) => (
+              <label key={one.id}>
+                <input type="checkbox" checked={line.leans.includes(one.id)} onChange={(event) => edit([{ do: "lean", id: line.id, on: one.id, is: event.target.checked }])} />
+                <span>{number.get(one.id)}</span>
+                <span>{one.text}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : leaning.length === 0 ? (
+          "No other line. "
+        ) : (
+          <ul>
+            {leaning.map((one) => (
+              <li key={one.id}>
+                <span>{number.get(one.id)}</span> {one.text}
+              </li>
+            ))}
+          </ul>
+        )}
+        {others.length === 0 ? null : (
+          <Button look="quiet" className="ls-inline" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+            {choosing ? "Done" : "Change"}
+          </Button>
+        )}
+        {choosing || leaning.length > 0 ? <small>If a line it leans on changes, this one has to be proven again.</small> : null}
+      </Fact>
       {vouching ? (
         <Vouch held={held} line={line} onDone={shut} />
       ) : (
         <div className="ls-acts">
           {sample ? null : (
             <button ref={opener} type="button" className="ls-btn" onClick={() => setVouching(true)}>
-              Prove it yourself
+              Add proof
             </button>
           )}
           {onCheck === undefined ? null : <Button onClick={onCheck}>Have Prover check it</Button>}
-          <Button look="quiet" onClick={onRemove}>
+          <Button look="quiet" className={sample && onCheck === undefined ? "ls-inline" : undefined} onClick={onRemove}>
             Remove line
           </Button>
         </div>
