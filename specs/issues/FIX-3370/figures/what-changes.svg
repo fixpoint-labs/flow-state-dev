@@ -1,0 +1,91 @@
+<svg viewBox="0 0 940 236" role="img" aria-label="One agent, two sessions, today and after. Today both sessions have all four tools: createTask, hire, readFile and tell. After, a session opened with createTask and hire turned off has only readFile and tell, and the other session still has all four."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="236"/>
+  <text class="t-lbl" x="16" y="28">TODAY · ONE AGENT</text>
+  <text class="t-lbl" x="496" y="28">AFTER · THE SAME AGENT</text>
+  <g id="one-session-16">
+    <rect class="lost" style="stroke-dasharray:none" x="16" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="32" y="68">One session</text>
+    <text class="t-s" x="32" y="86">every tool</text>
+    <text class="mark plus" x="32" y="119">+</text>
+    <text class="t-b" x="54" y="118">createTask</text>
+    <text class="mark plus" x="32" y="145">+</text>
+    <text class="t-b" x="54" y="144">hire</text>
+    <text class="mark plus" x="32" y="171">+</text>
+    <text class="t-b" x="54" y="170">readFile</text>
+    <text class="mark plus" x="32" y="197">+</text>
+    <text class="t-b" x="54" y="196">tell</text>
+  </g>
+  <g id="another-session-240">
+    <rect class="lost" style="stroke-dasharray:none" x="240" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="256" y="68">Another session</text>
+    <text class="t-s" x="256" y="86">every tool</text>
+    <text class="mark plus" x="256" y="119">+</text>
+    <text class="t-b" x="278" y="118">createTask</text>
+    <text class="mark plus" x="256" y="145">+</text>
+    <text class="t-b" x="278" y="144">hire</text>
+    <text class="mark plus" x="256" y="171">+</text>
+    <text class="t-b" x="278" y="170">readFile</text>
+    <text class="mark plus" x="256" y="197">+</text>
+    <text class="t-b" x="278" y="196">tell</text>
+  </g>
+  <g id="one-session-496">
+    <rect class="lost" style="stroke-dasharray:none" x="496" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h " style="fill:var(--ink)" x="512" y="68">One session</text>
+    <text class="t-s" x="512" y="86">every tool</text>
+    <text class="mark plus" x="512" y="119">+</text>
+    <text class="t-b" x="534" y="118">createTask</text>
+    <text class="mark plus" x="512" y="145">+</text>
+    <text class="t-b" x="534" y="144">hire</text>
+    <text class="mark plus" x="512" y="171">+</text>
+    <text class="t-b" x="534" y="170">readFile</text>
+    <text class="mark plus" x="512" y="197">+</text>
+    <text class="t-b" x="534" y="196">tell</text>
+  </g>
+  <g id="another-session-720">
+    <rect class="chosen"  x="720" y="42" width="204" height="178" rx="6"/>
+    <text class="t-h c-code"  x="736" y="68">Another session</text>
+    <text class="t-s" x="736" y="86">opened with two off</text>
+    <text class="mark minus" x="736" y="119">−</text>
+    <text class="t-b" x="758" y="118">createTask</text>
+    <text class="t-s" x="848" y="118">off</text>
+    <text class="mark minus" x="736" y="145">−</text>
+    <text class="t-b" x="758" y="144">hire</text>
+    <text class="t-s" x="848" y="144">off</text>
+    <text class="mark plus" x="736" y="171">+</text>
+    <text class="t-b" x="758" y="170">readFile</text>
+    <text class="mark plus" x="736" y="197">+</text>
+    <text class="t-b" x="758" y="196">tell</text>
+  </g>
+</svg>
