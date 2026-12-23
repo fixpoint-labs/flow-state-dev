@@ -1,4 +1,4 @@
-<svg viewBox="0 0 940 414" role="img" aria-label="D1, what a session can change about its agent. Chosen: take tools away. Instead of: override its settings. Decides it: a browser may open the session, so it must never give an agent more. Price: a different prompt or model needs another way. The agent itself is unchanged either way. Locks in: disallowedTools as a public option. Flips if: a second real need to change instructions or model."
+<svg viewBox="0 0 940 414" role="img" aria-label="D1, where a session&#x27;s disabled tools live. Chosen: in the flow&#x27;s own state. Instead of: an option on every session. Decides it: a flow may have no generator, so an option on every session can mean nothing. Price: a flow that does not declare it ignores it. What the model sees is the same either way. Locks in: disabledTools as the name. Flips if: most flows declare the same field by hand."
      xmlns="http://www.w3.org/2000/svg">
   <style>
     :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
@@ -35,59 +35,60 @@
   <g id="the-call">
     <rect class="ask" x="16" y="14" width="908" height="48" rx="6"/>
     <text class="t-lbl" x="32" y="32">D1 · THE CALL</text>
-    <text class="t-q" x="32" y="52">What can a session change about its agent?</text>
+    <text class="t-q" x="32" y="52">Where does a session keep the tools it goes without?</text>
   </g>
   <g id="options">
     <rect class="chosen" x="212" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-code" x="228" y="93">CHOSEN</text>
-    <text class="t-h c-code" x="228" y="112">Take tools away</text>
+    <text class="t-h c-code" x="228" y="112">In the flow’s own state</text>
     <rect class="lost" x="576" y="76" width="348" height="46" rx="5"/>
     <text class="t-tag c-mute" x="592" y="93">INSTEAD OF</text>
-    <text class="t-h c-lost" x="592" y="112">Override any of its settings</text>
+    <text class="t-h c-lost" x="592" y="112">An option on every session</text>
   </g>
   <g id="row-1">
     <rect class="decide" x="16" y="134" width="908" height="62" rx="4"/>
     <rect class="bar" x="16" y="134" width="4" height="62"/>
-    <text class="t-lbl" x="32" y="156">A BROWSER</text>
-    <text class="t-lbl" x="32" y="169">OPENS IT</text>
+    <text class="t-lbl" x="32" y="156">A FLOW WITH</text>
+    <text class="t-lbl" x="32" y="169">NO GENERATOR</text>
     <text class="t-tag c-acc" x="32" y="186">▸ DECIDES IT</text>
     <text class="mark plus" x="228" y="162">+</text>
-    <text class="t-b" x="248" y="161">Safe from anyone</text>
-    <text class="t-s" x="248" y="179">it can only do less</text>
+    <text class="t-b" x="248" y="161">Doesn’t offer it</text>
+    <text class="t-s" x="248" y="179">the flow that has tools declares it</text>
     <text class="mark minus" x="592" y="162">−</text>
-    <text class="t-b" x="612" y="161">Needs rules on who may change what</text>
-    <text class="t-s" x="612" y="179">it could add a tool or replace instructions</text>
+    <text class="t-b" x="612" y="161">Accepts it, and it means nothing</text>
+    <text class="t-s" x="612" y="179">every session would carry it</text>
   </g>
   <g id="row-2">
-    <text class="t-lbl" x="32" y="218">A DIFFERENT PROMPT</text>
+    <text class="t-lbl" x="32" y="218">A FLOW THAT</text>
+    <text class="t-lbl" x="32" y="231">DOESN’T FOLLOW</text>
     <text class="mark minus" x="228" y="224">−</text>
-    <text class="t-b" x="248" y="223">Not covered</text>
-    <text class="t-s" x="248" y="241">the app adds context, as Threads does</text>
+    <text class="t-b" x="248" y="223">Ignores it, without an error</text>
+    <text class="t-s" x="248" y="241">as it does any state it doesn’t know</text>
     <text class="mark plus" x="592" y="224">+</text>
     <text class="t-b" x="612" y="223">Covered</text>
-    <text class="t-s" x="612" y="241">one option for everything</text>
+    <text class="t-s" x="612" y="241">core applies it to any generator</text>
     <line class="row" x1="16" y1="254" x2="924" y2="254"/>
   </g>
   <g id="row-3">
-    <text class="t-lbl" x="32" y="276">THE AGENT ITSELF</text>
+    <text class="t-lbl" x="32" y="276">WHAT THE MODEL SEES</text>
     <text class="mark tie" x="228" y="282">=</text>
-    <text class="t-b" x="248" y="281">Unchanged</text>
-    <text class="t-s" x="248" y="299">its other sessions keep every tool</text>
+    <text class="t-b" x="248" y="281">The other tools</text>
+    <text class="t-s" x="248" y="299">a call to one that’s off is refused</text>
     <text class="mark tie" x="592" y="282">=</text>
-    <text class="t-b" x="612" y="281">Unchanged</text>
+    <text class="t-b" x="612" y="281">The other tools</text>
     <text class="t-s" x="612" y="299">the same</text>
     <line class="row" x1="16" y1="312" x2="924" y2="312"/>
   </g>
   <g id="locks-in">
     <rect class="foot" x="16" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="345">LOCKS IN</text>
-    <text class="t-b" x="32" y="365">disallowedTools as a public option</text>
-    <text class="t-b" x="32" y="384">when a session opens</text>
+    <text class="t-b" x="32" y="365">disabledTools as the name, in worker</text>
+    <text class="t-b" x="32" y="384">sessions and on a generator</text>
   </g>
   <g id="flips-if">
     <rect class="foot" x="478" y="324" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="494" y="345">FLIPS IF</text>
-    <text class="t-b" x="494" y="365">A second real need to change a</text>
-    <text class="t-b" x="494" y="384">session’s instructions or model</text>
+    <text class="t-b" x="494" y="365">Most flows end up declaring the</text>
+    <text class="t-b" x="494" y="384">same field by hand</text>
   </g>
 </svg>

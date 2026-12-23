@@ -98,7 +98,7 @@ it("a session opened with tools turned off never offers them, refuses a call to 
   const host = await open([call("SIDE-LINE"), call("MAIN-LINE")]);
   const main = await host.workforce.ensureWorkerSession({ worker: LEAD });
   // The public client, as a plugin's screen has it: no Workforce import, no Workforce change.
-  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD }, tags: OFF.map((name) => `off:${name}`) });
+  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD, disabledTools: OFF } });
   await host.act(side as never, "respond", { message: "SIDE-LINE" });
   await settle(() => host.seen.length >= 2);
   await new Promise((r) => setTimeout(r, 500));
@@ -121,7 +121,7 @@ it("a session with createTask off asks its worker's main session, with tell, and
     { when: WORK, tool: "createTask", args: { title: "from the thread", goal: "Find it.", assignee: RESEARCHER } }
   ]);
   const main = await host.workforce.ensureWorkerSession({ worker: LEAD });
-  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD }, tags: ["off:createTask"] });
+  const side = await host.fsd.flow(main.flowKind).createSession({ state: { workerId: LEAD, disabledTools: ["createTask"] } });
   await host.act(side as never, "respond", { message: "SIDE-LINE" });
   await settle(async () => (await host.tasksIn(main.id)).length > 0);
   const thread = host.seen.find((turn) => turn.prompt.includes("SIDE-LINE"))!;
