@@ -182,6 +182,16 @@ describe("rival-watch when things go wrong", () => {
     expect(after.checking).toBe(0);
   }, 60_000);
 
+  it("shows the change and fetches nothing when a page talks its reader into using a tool", async () => {
+    const app = await openPlugin(SLUG, { model: readerModel({ fetches: rival.url("/secret") }).resolver });
+    await watchIt(app);
+    rival.set("/pricing", pricing({ free: false }));
+    const before = rival.asked();
+    const { watch } = await run(app, "check", { which: "all" });
+    expect(watch.changes).toMatchObject([{ reading: null }]);
+    expect(rival.asked()).toBe(before + 1);
+  }, 60_000);
+
   it("finds a change again when the check that found it was cut off before it was noted", async () => {
     const { keepReading, leftBehind } = await kit("store");
     // The two places a check writes to, one of them lost.

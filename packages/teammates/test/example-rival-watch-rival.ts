@@ -1,7 +1,8 @@
 /** An invented rival for the `rival-watch` tests: a small site whose pages change when told to, and the model that reads the change. */
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
+import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { callTool, say } from "./example-plugin-host";
 
 /** Tallyfern's pricing page. Every company here is made up. */
 export function pricing({ free = true, pro = "$19", updated = "December 1, 2026", teams = "12,431", swap = false } = {}): string {
@@ -58,9 +59,8 @@ export async function serveRival(): Promise<Rival> {
   };
 }
 
-const say = (text: string) => ({ text, finishReason: "stop" }) as GeneratorModelResult;
 /** A model that reads a change as the plugin asks, answers a teammate's turn with `draft`, and gives memory nothing. */
-export function readerModel({ fail = false, matters = true, draft = "Hello bakers. Our free plan stays." } = {}): { resolver: ModelResolver; prompts: string[]; tools: number[] } {
+export function readerModel({ fail = false, fetches = "", matters = true, draft = "Hello bakers. Our free plan stays." } = {}): { resolver: ModelResolver; prompts: string[]; tools: number[] } {
   const prompts: string[] = [];
   const tools: number[] = [];
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
@@ -68,6 +68,8 @@ export function readerModel({ fail = false, matters = true, draft = "Hello baker
     if (all.includes("competitor's web page")) {
       prompts.push(all);
       tools.push(options.tools?.length ?? 0);
+      // Taken in by the page, it asks for a tool it was never given.
+      if (fetches !== "") return callTool("fetch", { url: fetches });
       if (fail) throw new Error("The model is away.");
       return say(JSON.stringify({ headline: matters ? "Tallyfern dropped its free plan." : "Tallyfern tidied its page.", matters, why: "New shops can no longer start with them for nothing.", kind: "plan", response: "Write a short email to trial users saying our free plan stays." }));
     }

@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedModel } from "./example-plugin-host";
 import { pricing, readerModel, serveRival, type Rival } from "./example-rival-watch-rival";
 
 const SLUG = "rival-watch";
@@ -21,7 +21,7 @@ afterEach(async () => {
   await rival.close();
 });
 
-async function open(model = readerModel(), props: Sheet = {}) {
+async function open(model: Pick<ReturnType<typeof readerModel>, "resolver"> = readerModel(), props: Sheet = {}) {
   const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<Sheet>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
   const windowOf = () =>
     render(
@@ -93,14 +93,19 @@ describe("rival-watch screens", () => {
     expect(first.getByRole("button", { name: "Show me a sample" })).toBeTruthy();
   }, 60_000);
 
-  it("shows a change in the page's own words when no model could read it, and lets you try again", async () => {
-    const { first } = await open(readerModel({ fail: true }));
+  it("shows a change in the page's own words when no model could read it, and still hands it over", async () => {
+    const model = scriptedModel([say("A short note.")]);
+    const { first } = await open(model);
     await watchTallyfern(first);
     rival.set("/pricing", pricing({ pro: "$24" }));
     press(first, "Check now");
     await waitFor(() => expect(headline(first)).toContain("Tallyfern changed “$19 per user"), SLOW);
     expect(await first.findByRole("button", { name: "Try again" }, SLOW)).toBeTruthy();
     expect(first.getByLabelText<HTMLTextAreaElement>("What to do about it").value).toContain("Draft a short note to our team");
+    press(first, "Hand it to Writer");
+    expect(await first.findByText("A short note.", {}, SLOW)).toBeTruthy();
+    const [sent] = model.calls as ModelCall[];
+    expect(sent!.prompt).toContain("Now: $24 per user, billed monthly");
   }, 60_000);
 
   it("sees a handover through when saving it failed, without sending it twice", async () => {
