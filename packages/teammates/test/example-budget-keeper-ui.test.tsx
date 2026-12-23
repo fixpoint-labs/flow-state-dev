@@ -1,6 +1,7 @@
 /** The `budget-keeper` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
@@ -194,6 +195,43 @@ describe("budget-keeper screens", () => {
     await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
     fireEvent.click(await screen.findByRole("button", { name: "Done" }, later));
     expect(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }, later)).toBeTruthy();
+  });
+
+  it("on its page keeps the open comparison in the address, so a link opens it and an unknown one shows the costs", async () => {
+    team.models = [CHEAP, DEAR];
+    const [{ app }, Page] = await Promise.all([open(), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: DEAR } } as never, { sessionId: "set" })).result();
+    await work(app, WRITER);
+    const opened: (string | undefined)[] = [];
+    const Address = ({ from }: { from?: string }) => {
+      const [item, setItem] = useState(from);
+      return <Page item={item} openPage={(_key, next) => (opened.push(next), setItem(next))} />;
+    };
+    const visit = (from?: string) => render(<FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}><Address from={from} /></FlowProvider>);
+    visit();
+    fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
+    expect(opened).toEqual([WRITER]);
+    fireEvent.change(screen.getByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
+    await screen.findByRole("button", { name: "A is better" }, later);
+    const id = opened.at(-1)!;
+    expect(id).toMatch(/^try-/);
+    expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(1);
+    cleanup();
+
+    visit(id);
+    fireEvent.click(await screen.findByRole("button", { name: "No difference" }, later));
+    await screen.findByRole("heading", { name: /^You saw no difference/ }, later);
+    expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: /All costs/ }));
+    expect(opened.at(-1)).toBeUndefined();
+    // It stays in the list, and opens again from there.
+    fireEvent.click(await screen.findByRole("button", { name: "Write a note." }));
+    expect(opened.at(-1)).toBe(id);
+    cleanup();
+
+    visit("try-gone");
+    expect(await screen.findByRole("heading", { name: /this month$/ }, later)).toBeTruthy();
   });
 
   it("shows a comparison that didn't work until it is dismissed", async () => {

@@ -10,10 +10,12 @@ Use it once a week or before a bill arrives: read the total and where the month 
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Budget Keeper** in the sidebar. If your team has worked before, you see your own numbers. If not, a sample is open.
+3. Open **Budget Keeper**: a tab on the left rail where Teammates has pages, or a row in the sidebar where it doesn't yet. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 
 To compare cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
+
+Every comparison you judged stays under **Your comparisons**, up to the last 20. On the page, an open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick.
 
 ## Where the numbers come from
 

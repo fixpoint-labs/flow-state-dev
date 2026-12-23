@@ -6,34 +6,34 @@ import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";
 
-export function Blind({ books, trying, onClose }: { books: Books; trying: Trying; onClose: () => void }) {
-  const [id, setId] = useState(trying.id);
-  const [asked, setAsked] = useState(false);
+export function Blind({ books, trying, onTry, onClose }: { books: Books; trying: Trying; onTry: (trying: Trying) => void; onClose: () => void }) {
+  const { id } = trying;
+  // The comparison just asked for, until the record has it.
+  const [asked, setAsked] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const title = useRef<HTMLHeadingElement>(null);
   const one = books.shown.tries.find((each) => each.id === id);
-  const state = one === undefined ? (asked ? "running" : "setup") : stateOf(one, Date.now());
+  const state = one === undefined ? (id !== undefined && asked === id ? "running" : "setup") : stateOf(one, Date.now());
   const name = books.teamOf(trying.worker).name;
   const moved = one !== undefined && sameModel(books.modelOf(one.worker), one.to);
   // What was pressed goes away with each step, and with the switch.
   useEffect(() => {
     title.current?.focus();
-  }, [state, moved]);
+  }, [id, state, moved]);
 
   const start = (job: string, to: string) => {
     setProblem(undefined);
-    setAsked(true);
     const begun = books.start({ worker: trying.worker, name, job, from: books.modelOf(trying.worker), to });
-    setId(begun.id);
+    setAsked(begun.id);
+    onTry({ worker: trying.worker, to, id: begun.id, period: trying.period });
     void begun.done.then((why) => {
       setProblem(why);
-      if (why !== undefined) setAsked(false);
+      if (why !== undefined) setAsked(undefined);
     });
   };
   const again = () => {
     setProblem(undefined);
-    setAsked(false);
-    setId(undefined);
+    onTry({ worker: trying.worker, to: trying.to ?? one?.to, period: trying.period });
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
 

@@ -251,7 +251,7 @@ export function useSampleBooks(): Books {
     return {
       sample: true,
       user: "",
-      here: () => true,
+      here: (worker) => SAMPLE_TEAM.some((one) => one.id === worker),
       shown: shownOf(kept),
       prices: pricesOf(kept.own, LISTED),
       list: LISTED,

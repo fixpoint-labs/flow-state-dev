@@ -1,7 +1,7 @@
 /** Who costs what: the total, the budget, every teammate, the cheaper models each could run on, the costliest tasks and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type Books, type Period, startOf, type Task, type Trying } from "./api";
-import { cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, modelName, money, monthEnd, percent, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES } from "./rules";
+import { cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, modelName, money, monthEnd, percent, pickedSide, type ShownTry, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -106,6 +106,8 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       )}
       {moved.length === 0 ? null : <Moved books={books} moved={moved} nameOf={nameOf} undo={undo} busy={busy !== undefined} />}
 
+      <div className="bk-split">
+        <div className="bk-side">
       {spend.costs.length === 0 ? null : (
         <section>
           <h3>By teammate</h3>
@@ -128,8 +130,13 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       ) : (
         <Offers books={books} offers={offers} nameOf={nameOf} period={period} onTry={onTry} act={act} busy={busy !== undefined} lead={open === undefined} />
       )}
-      <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
-      <PriceList books={books} act={act} busy={busy} />
+        </div>
+        <div className="bk-side">
+          <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
+          <Judged books={books} nameOf={nameOf} onOpen={(one) => onTry({ worker: one.worker, id: one.id, period })} />
+          <PriceList books={books} act={act} busy={busy} />
+        </div>
+      </div>
     </div>
   );
 }
@@ -376,7 +383,36 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
           </li>
         ))}
       </ol>
-      <p className="bk-dim bk-small">Already counted above.{rows.some(({ cost }) => cost?.how === "up to") ? " A task that several models may have worked on shows the most it can have cost." : ""}</p>
+      <p className="bk-dim bk-small">Already counted in the total.{rows.some(({ cost }) => cost?.how === "up to") ? " A task that several models may have worked on shows the most it can have cost." : ""}</p>
+    </section>
+  );
+}
+
+/** The comparisons you have judged, newest first. Each opens again with both answers. */
+function Judged({ books, nameOf, onOpen }: { books: Books; nameOf: (worker: string) => string; onOpen: (one: ShownTry) => void }) {
+  const judged = books.shown.tries.filter((one) => one.pick !== null).reverse();
+  if (judged.length === 0) return null;
+  return (
+    <section>
+      <h3>Your comparisons</h3>
+      <ul className="bk-tasks">
+        {judged.map((one) => {
+          const picked = pickedSide(one);
+          return (
+            <li key={one.id}>
+              <span className="bk-who">
+                <button type="button" className="bk-link" onClick={() => onOpen(one)}>
+                  {one.job}
+                </button>
+                <span className="bk-dim">
+                  {nameOf(one.worker)}, {modelName(one.from)} and {modelName(one.to)}
+                </span>
+              </span>
+              <span className="bk-dim bk-small">{picked === "same" ? "No difference" : `Preferred ${modelName(one[picked])}`}</span>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

@@ -1,9 +1,9 @@
-/** Budget Keeper's flow: `show` and `prices` are what the screens read, `edit` changes the record, `try` puts one job to two models. */
+/** Budget Keeper's flow: `show`, `prices` and `waiting` are what the screens read, `edit` changes the record, `try` puts one job to two models. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { LISTED } from "../ui/listed";
-import { apply, begin, comparable, finish, LONGEST, plainId, Refused, type Tokens } from "../ui/rules";
+import { apply, begin, comparable, finish, LONGEST, plainId, Refused, stateOf, type Tokens } from "../ui/rules";
 import { fetchPrices } from "./prices";
 import { askedSchema, editSchema, keep, keepList, listSchema, priceResources, readList, readShown, resources, shownSchema } from "./store";
 
@@ -126,9 +126,15 @@ const prices = defineView({
   block: handler({ name: "budget-keeper-prices", inputSchema: z.object({}), outputSchema: z.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) as never }),
 });
 
+const waiting = defineView({
+  scope: "user",
+  description: "How many finished comparisons wait for the user's pick: the count on Budget Keeper's tab.",
+  block: handler({ name: "budget-keeper-waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => readShown(ctx).tries.filter((one) => stateOf(one, Date.now()) === "ready").length }),
+});
+
 export const createFlow = () =>
   defineFlow({
     kind: "budget-keeper",
     actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z.object({}), block: refresh }, try: { inputSchema: tryInput, block: tryBoth } },
-    views: { show, prices },
+    views: { show, prices, waiting },
   })({ id: "budget-keeper" });
