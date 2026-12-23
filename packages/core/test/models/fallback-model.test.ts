@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createFallbackModel, isRetryableError } from "../../src/models/fallbackModel";
 import type { FallbackModelEntry } from "../../src/models/fallbackModel";
+import { markNoRestart, setAttemptUsage } from "../../src/models/step-attempt";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -142,6 +143,56 @@ describe("isRetryableError", () => {
       });
       expect(nonRetryable.isRetryable).toBe(false);
       expect(isRetryableError(nonRetryable)).toBe(false);
+    });
+
+    // FIX-3375: the adapter wraps a stream's failure in a ModelStreamError,
+    // and the SDK's own retry wraps the last provider error in a RetryError.
+    // Read only at the wrapper, a 429 or an overloaded error mid-answer
+    // never counts, so neither the retry nor a fallback list moves on.
+    it("reads through a ModelStreamError to its cause", async () => {
+      const { APICallError } = await import("ai");
+      const overloaded = new APICallError({
+        message: "overloaded",
+        url: "https://api.example.com",
+        requestBodyValues: {},
+        statusCode: 503
+      });
+      const wrapped = new Error("AI SDK stream failed", { cause: overloaded });
+      wrapped.name = "ModelStreamError";
+      expect(isRetryableError(wrapped)).toBe(true);
+
+      const refused = new Error("AI SDK stream failed", {
+        cause: new APICallError({ message: "bad", url: "u", requestBodyValues: {}, statusCode: 400 })
+      });
+      refused.name = "ModelStreamError";
+      expect(isRetryableError(refused)).toBe(false);
+    });
+
+    it("reads through the SDK's RetryError to its lastError (a 429 that used up maxRetries)", async () => {
+      const { APICallError, RetryError } = await import("ai");
+      const rateLimited = new APICallError({
+        message: "rate limited",
+        url: "https://api.example.com",
+        requestBodyValues: {},
+        statusCode: 429
+      });
+      const exhausted = new RetryError({
+        message: "Failed after 3 attempts. Last error: rate limited",
+        reason: "maxRetriesExceeded",
+        errors: [rateLimited, rateLimited, rateLimited]
+      });
+      expect(isRetryableError(exhausted)).toBe(true);
+      const wrapped = new Error("AI SDK stream failed", { cause: exhausted });
+      wrapped.name = "ModelStreamError";
+      expect(isRetryableError(wrapped)).toBe(true);
+    });
+
+    it("treats a StreamProviderError the SDK built from an overloaded error part as retryable", async () => {
+      const { StreamProviderError } = await import("ai");
+      const fromPart = new StreamProviderError({ message: "server overloaded", code: "overloaded", isRetryable: true });
+      expect(isRetryableError(fromPart)).toBe(true);
+      const notRetryable = new StreamProviderError({ message: "invalid request", code: "invalid_request_error", isRetryable: false });
+      expect(isRetryableError(notRetryable)).toBe(false);
     });
   });
 });
@@ -396,6 +447,86 @@ describe("createFallbackModel", () => {
           // drain
         }
       }).rejects.toThrow("auth failed");
+    });
+  });
+
+  // FIX-3375 D3: a model that fails after it started its answer. On the step
+  // path the list clears the half answer (step_reset) and moves on; on the
+  // multi-step stream path a restart could run a tool twice, so it fails.
+  describe("a model that fails mid-answer", () => {
+    function midAnswerFailure(error: Error) {
+      return async function* (): AsyncGenerator<any> {
+        yield { type: "text_delta" as const, textDelta: "half" };
+        throw error;
+      };
+    }
+    async function* answering() {
+      yield { type: "text_delta" as const, textDelta: "answer" };
+      yield { type: "finish" as const, finishReason: "stop" };
+    }
+    async function drain(iterable: AsyncIterable<any>) {
+      const chunks: any[] = [];
+      let error: unknown;
+      try {
+        for await (const chunk of iterable) chunks.push(chunk);
+      } catch (err) {
+        error = err;
+      }
+      return { chunks, error };
+    }
+
+    it("on the step path, clears the half answer with step_reset and moves to the next model", async () => {
+      const failed = retryableError("overloaded");
+      setAttemptUsage(failed, { promptTokens: 4, completionTokens: 1, totalTokens: 5 });
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [
+          mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) }),
+          mockEntry("openai/gpt-6-luna", { streamStep: answering }),
+        ],
+        retryPolicy: FAST_RETRY,
+      });
+      const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
+      expect(error).toBeUndefined();
+      expect(chunks.map((c) => c.type)).toEqual(["text_delta", "step_reset", "text_delta", "finish"]);
+      expect(chunks[2]?.textDelta).toBe("answer");
+      // What the failed model spent rides on the reset, so it is counted.
+      expect(chunks[1]?.usage).toEqual({ promptTokens: 4, completionTokens: 1, totalTokens: 5 });
+    });
+
+    it("does not move on once something ran inside the failed call", async () => {
+      const failed = retryableError("overloaded");
+      markNoRestart(failed);
+      const next = vi.fn(answering);
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [
+          mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) }),
+          mockEntry("openai/gpt-6-luna", { streamStep: next }),
+        ],
+        retryPolicy: FAST_RETRY,
+      });
+      const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
+      expect(error).toBe(failed);
+      expect(next).not.toHaveBeenCalled();
+      expect(chunks.some((c) => c.type === "step_reset")).toBe(false);
+    });
+
+    it("on the multi-step stream path, fails instead of starting the next model after the half answer", async () => {
+      const failed = retryableError("overloaded");
+      const next = vi.fn(answering);
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [
+          mockEntry("anthropic/claude-haiku", { stream: midAnswerFailure(failed) }),
+          mockEntry("openai/gpt-6-luna", { stream: next }),
+        ],
+        retryPolicy: FAST_RETRY,
+      });
+      const { chunks, error } = await drain(model.stream!({ messages: [] }));
+      expect(error).toBe(failed);
+      expect(next).not.toHaveBeenCalled();
+      expect(chunks.map((c) => c.textDelta)).toEqual(["half"]);
     });
   });
 

@@ -830,20 +830,27 @@ describe("createAiSdkModelResolver — AI SDK 7 stream part mapping", () => {
     expect(finish.fullResult?.text).toBe("ok");
   });
 
-  it("surfaces mid-stream error parts as a finish chunk with finishReason 'error'", async () => {
+  it("ends the call with a ModelStreamError naming a mid-stream error part, not a normal finish", async () => {
     // A provider error part mid-stream does not stop the v7 stream: the SDK
     // marks the step's finishReason as "error" and the result promises
-    // resolve. The resolver logs the part and still emits a terminal finish
-    // chunk so the generator sees a completed (failed) turn.
+    // resolve with the half text. A normal finish would pass that half
+    // answer off as the reply (FIX-3375), so the call fails with the
+    // provider's error named and kept as the cause.
     const model = wrapAiSdkModel(streamingModel([
+      { type: "text-start", id: "t1" },
       { type: "text-delta", id: "t1", delta: "partial" },
       { type: "error", error: new Error("provider boom") }
     ]));
 
-    const chunks = await collect(model);
-    const finish = chunks[chunks.length - 1];
-    expect(finish.type).toBe("finish");
-    expect(finish.finishReason).toBe("error");
+    let caught: unknown;
+    try {
+      await collect(model);
+    } catch (err) {
+      caught = err;
+    }
+    expect((caught as Error)?.name).toBe("ModelStreamError");
+    expect((caught as Error).message).toMatch(/provider boom/);
+    expect(((caught as Error).cause as Error)?.message).toBe("provider boom");
   });
 
   it("wraps stream-stopping failures as ModelStreamError with a walkable cause", async () => {

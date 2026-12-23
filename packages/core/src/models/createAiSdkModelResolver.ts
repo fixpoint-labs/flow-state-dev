@@ -16,6 +16,8 @@ import type {
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
 import { asRecord } from "./as-record";
+import { isRetryableError } from "./fallbackModel";
+import { attemptUsageOf, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
@@ -966,6 +968,11 @@ function createGeneratorModelFromAiSdk(
       // only as this part, then rejects the settled-finish promises with a
       // generic NoOutputGeneratedError; the catch below puts this one back.
       let streamError: unknown;
+      // Whether the provider had started its answer when that error part
+      // came: a part already reached the caller. Before that, nothing shows,
+      // and the SDK's own `maxRetries` covers the call.
+      let sawOutput = false;
+      let errorAfterOutput = false;
 
       // Track tool names announced by `tool-input-start` so subsequent
       // `tool-input-delta` parts (which carry only `id`/`delta` on the wire)
@@ -1054,7 +1061,10 @@ function createGeneratorModelFromAiSdk(
           }
         } else if (partRecord.type === "error") {
           console.error("[ai-sdk-stream] error event:", partRecord.error);
-          streamError ??= partRecord.error;
+          if (streamError === undefined) {
+            streamError = partRecord.error;
+            errorAfterOutput = sawOutput;
+          }
         } else if (partRecord.type === "tool-error") {
           console.error("[ai-sdk-stream] tool-error event:", partRecord.toolName, partRecord.error);
         } else if (partRecord.type === "abort") {
@@ -1063,6 +1073,7 @@ function createGeneratorModelFromAiSdk(
 
         if (chunk !== undefined) {
           chunk.resolvedIdentity = resolvedIdentity;
+          sawOutput = true;
           yield chunk;
         }
       }
@@ -1121,6 +1132,7 @@ function createGeneratorModelFromAiSdk(
           { cause }
         );
         wrapped.name = "ModelStreamError";
+        if (providerError !== undefined && errorAfterOutput) midAnswerErrors.add(wrapped);
         throw wrapped;
       }
       // Refine identity with the provider-reported model id, when present.
@@ -1130,6 +1142,18 @@ function createGeneratorModelFromAiSdk(
         modelId
       );
       const finishChunk = normalizeFinishChunk(settledFinish, toolNameMap);
+      // An error part the step settled on (finish reason `error`) ends the
+      // call with that error named, instead of a normal finish that would
+      // pass the half answer off as the reply. The usage the attempt reported
+      // rides on the error, so it is still counted.
+      if (streamError !== undefined && finishChunk.finishReason === "error") {
+        const providerError = streamError instanceof Error ? streamError : new Error(String(streamError));
+        const wrapped = new Error(describeProviderError(providerError), { cause: providerError });
+        wrapped.name = "ModelStreamError";
+        setAttemptUsage(wrapped, finishChunk.usage);
+        if (errorAfterOutput) midAnswerErrors.add(wrapped);
+        throw wrapped;
+      }
       if (finishChunk.fullResult !== undefined) {
         finishChunk.fullResult.resolvedIdentity = resolvedIdentity;
       }
@@ -1163,9 +1187,84 @@ function createGeneratorModelFromAiSdk(
   // SDK's default `isStepCount(1)` then guarantees exactly one provider
   // model call per invocation. See `asStepOptions` for the no-execute guard.
   model.generateStep = (options) => model.generate(asStepOptions(options));
-  model.streamStep = (options) => model.stream!(asStepOptions(options));
+  model.streamStep = (options) => streamStepWithRetry(model, asStepOptions(options));
 
   return model;
+}
+
+/**
+ * The `ModelStreamError`s an error part ended after the provider had started
+ * its answer. Only these are retried mid-answer: an error before any output
+ * already had the SDK's `maxRetries`.
+ */
+const midAnswerErrors = new WeakSet<Error>();
+
+/** The wait before the mid-answer retry when the provider names none. */
+const MID_ANSWER_RETRY_DELAY_MS = 2_000;
+/** The longest provider-named wait the retry honours. */
+const MID_ANSWER_RETRY_MAX_DELAY_MS = 30_000;
+
+/**
+ * One model step, streamed, with one retry for a provider error mid-answer
+ * (FIX-3375). The attempt is read to its end; when it ended on a retryable
+ * error part (the shared {@link isRetryableError} rule), the first one this
+ * step, and nothing ran inside it, the step waits, yields `step_reset` (with
+ * the withdrawn attempt's usage) and makes the same call again. Once a
+ * `tool_result` has streamed, something ran inside the call (a provider-run
+ * tool, or a `providerTools` entry with its own `execute`): the error is
+ * marked so no fallback list restarts the step either, and it fails.
+ */
+async function* streamStepWithRetry(
+  model: GeneratorModel,
+  options: Parameters<GeneratorModel["generate"]>[0]
+): AsyncGenerator<GeneratorModelStreamChunk> {
+  let retried = false;
+  for (;;) {
+    let ranInside = false;
+    let lastIdentity: GeneratorModelStreamChunk["resolvedIdentity"];
+    try {
+      for await (const chunk of model.stream!(options)) {
+        if (chunk.type === "tool_result") ranInside = true;
+        lastIdentity = chunk.resolvedIdentity ?? lastIdentity;
+        yield chunk;
+      }
+      return;
+    } catch (err) {
+      if (ranInside && err instanceof Error) markNoRestart(err);
+      const retryable =
+        !retried && !ranInside && err instanceof Error && midAnswerErrors.has(err) && isRetryableError(err);
+      if (!retryable) throw err;
+      retried = true;
+      console.warn(`[ai-sdk-stream] retrying the step once after a mid-answer error: ${errorText(err)}`);
+      await waitBeforeRetry(retryDelayMs(err), options.signal);
+      yield { type: "step_reset", usage: attemptUsageOf(err), resolvedIdentity: lastIdentity };
+    }
+  }
+}
+
+/** The provider's retry-after when its error carries one (ms or seconds), else the default. */
+function retryDelayMs(error: Error): number {
+  const headers = (error.cause as { responseHeaders?: Record<string, string> } | undefined)?.responseHeaders;
+  const ms = Number(headers?.["retry-after-ms"]);
+  const seconds = Number(headers?.["retry-after"]);
+  const named = Number.isFinite(ms) && ms >= 0 ? ms : Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : undefined;
+  return named === undefined ? MID_ANSWER_RETRY_DELAY_MS : Math.min(named, MID_ANSWER_RETRY_MAX_DELAY_MS);
+}
+
+/** Waits `ms`, or rejects with the signal's reason the moment the request is cancelled. */
+function waitBeforeRetry(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 /** The AI SDK's generic "the stream produced no step" rejection. */

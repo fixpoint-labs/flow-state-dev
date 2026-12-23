@@ -186,7 +186,21 @@ export type GeneratorModelTool = {
 };
 
 export type GeneratorModelStreamChunk = {
-  type: "text_delta" | "tool_call_delta" | "tool_result" | "reasoning_delta" | "source_url" | "tool_input_start" | "finish";
+  type:
+    | "text_delta"
+    | "tool_call_delta"
+    | "tool_result"
+    | "reasoning_delta"
+    | "source_url"
+    | "tool_input_start"
+    | "finish"
+    /**
+     * This step is starting again (its model call is retried, or a fallback
+     * list moves to its next model): drop the text, open reasoning and
+     * citations it streamed so far. `usage`, when present, is what the
+     * withdrawn attempt spent.
+     */
+    | "step_reset";
   textDelta?: string;
   reasoningDelta?: string;
   toolCallDelta?: { toolCallId: string; toolName: string; argsDelta?: string };
