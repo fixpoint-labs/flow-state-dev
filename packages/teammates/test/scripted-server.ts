@@ -73,6 +73,8 @@ type StoredItem = Record<string, any> & { id: string; requestId: string };
 export interface ScriptedOptions {
   /** Multiplies every delay. 1 is real time; tests pass a small number. */
   speed?: number;
+  /** The teammates that hand work on, as the context view names them; Lead alone when absent. */
+  delegates?: Record<string, "all">;
   /** The clock, in ms. */
   now?: () => number;
   /** Turns past the window are summarized for the worker, not dropped. */
@@ -606,7 +608,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const } }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },

@@ -36,6 +36,8 @@ import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "../lib/plugin-fills";
+import { useFillLinks } from "./fill-links";
+import type { TeammatesSheetProps } from "./fill-props";
 import { RunningChanges } from "./RunningChanges";
 import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
@@ -175,12 +177,13 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, filer, workers = []
 /**
  * A plugin's sheet, drawn as a task's sheet is: over the conversation, which blurs behind it, and
  * docked beside the panel while the panel shows the `SheetItem` that opened it for `item`. The
- * fill is drawn with `{ item }` (`TeammatesSheetProps`).
+ * fill is drawn with `TeammatesSheetProps`.
  */
 function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | undefined; onClose: () => void }) {
   const { settled, fills } = useUiSlot(TEAMMATES_KIT, "sheets");
   const anchored = useSheetAnchored(sheet, item);
-  const props = useMemo(() => (item === undefined ? {} : { item }), [item]);
+  const links = useFillLinks();
+  const props = useMemo(() => ({ ...links, ...(item === undefined ? {} : { item }) }) satisfies TeammatesSheetProps, [links, item]);
   const fill = fills.find((f) => f.key === sheet);
   const title = fill?.title ?? sheet;
   return (
@@ -270,6 +273,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       ? detail.stale
         ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
+      : missing
+        ? "This task isn't here any more."
       : task?.run?.sessionId !== undefined && !work.loaded
         ? "Loading…"
         : harness !== undefined && coding
