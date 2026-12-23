@@ -6,6 +6,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { openHost, scratch } from "./scripted-host.ts";
 
@@ -61,6 +62,21 @@ describe("what a teammate is told of its coders", () => {
 
   it("says nothing to a teammate with no coder on its list", async () => {
     expect(await told(await coding().host, "teammates.writer")).toBeUndefined();
+  });
+
+  it("leaves out a coder hired before one had to name its coding agent", async () => {
+    const { s, host: opening } = coding();
+    const host = await opening;
+    await host.workforce.hire({ id: "handy", flow: "coder", settings: { name: "Handy", harness: "cursor" } });
+    expect(await told(host, LEAD)).toContain("handy");
+    const db = new DatabaseSync(join(s.root, "teammates.sqlite"));
+    // The entry as an earlier version saved it: a hire can't write one now.
+    expect(db.prepare(`UPDATE resource_state SET state = json_remove(state, '$.settings.harness') WHERE state LIKE '%Handy%'`).run().changes).toBe(1);
+    db.close();
+    const said = await told(host, LEAD);
+    expect(said).toContain("teammates.cursor");
+    expect(said).not.toContain("handy");
+    expect(said).not.toContain("undefined");
   });
 
   it("tells a teammate whose saved list names the old coder which ones there are now", async () => {

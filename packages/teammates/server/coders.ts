@@ -23,7 +23,8 @@ export function codersMixin(installation: () => WorkerInstallation | undefined) 
     if (on === undefined) return {};
     const listed = new Set((await turnDelegates(on, ctx)).map((record) => record.worker));
     const roster = await readRosterEntries(ctx as never, on);
-    const mine = roster.filter((worker) => worker.flow === CODER_FLOW && listed.has(worker.id));
+    // A coder saved before one had to name its coding agent runs nothing, so it is not offered.
+    const mine = roster.filter((worker) => worker.flow === CODER_FLOW && listed.has(worker.id) && typeof worker.settings.harness === "string");
     const gone = listed.has(OLD_CODER) && !roster.some((worker) => worker.id === OLD_CODER);
     const lines = [
       ...(gone ? [`${OLD_CODER} is gone from the roster: file nothing for it. Each coding agent is its own coder now: ${BUILT_IN_CODERS.join(", ")}. The user ticks the ones you may use in Edit teammate.`] : []),
