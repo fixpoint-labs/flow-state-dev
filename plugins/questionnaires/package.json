@@ -1,0 +1,11 @@
+{
+  "name": "questionnaires",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Answer security questionnaires, tenders and grant forms from answers you have already approved.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

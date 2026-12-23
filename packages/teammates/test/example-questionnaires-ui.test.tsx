@@ -1,0 +1,106 @@
+/** The `questionnaires` plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import type { One } from "../../../plugins/questionnaires/ui/api";
+import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { answer, lookingModel, POLICY, read, run, SLUG } from "./example-questionnaires-host";
+
+beforeAll(() => provideHostLibraries({}));
+beforeEach(() => sessionStorage.clear());
+afterEach(async () => {
+  cleanup();
+  await closePlugins();
+});
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
+
+describe("questionnaires screens", () => {
+  it("starts with one thing to do, shows a labelled sample, and removes it in one press", async () => {
+    const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Launch />
+        <Sheet />
+      </FlowProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }));
+    expect(await screen.findByText("Sample.")).toBeTruthy();
+    expect(screen.getByText("Changed after you sent it")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Vendor security review/ }));
+    // The planted draft claims more than its quote does.
+    fireEvent.click(await screen.findByRole("button", { name: /^How often do you test your backups/ }));
+    expect(screen.getByText(/Not in the quoted words/).textContent).toContain("all");
+    press("Remove sample");
+    expect(await screen.findByRole("button", { name: "Load a questionnaire" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByText("Nothing loaded yet")).toBeTruthy(), { timeout: 6_000 });
+  });
+
+  it("goes from pasted cells to approved answers, and gives back only those", async () => {
+    const { resolver } = lookingModel(({ question, passage }) =>
+      question.startsWith("How often") ? { answer: "We test restoring from a backup twice a year.", quotes: [{ passage: passage("Backups."), words: "We test restoring from a backup twice a year." }] } : { missing: "The insurer and the limit." },
+    );
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx")]);
+    const client = app.client();
+    await run(client, "putDocument", { id: "policy", name: "Policy.md", text: POLICY });
+    await run(client, "saveAnswer", answer("rest", "Is customer data encrypted at rest?", "With AES-256.", { choice: "Yes" }));
+    const copied = vi.fn(async (_text: string) => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Sheet />
+      </FlowProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Load a questionnaire" }));
+    fireEvent.change(screen.getByLabelText(/^Paste cells/), { target: { value: "Question\tYes/No\tComment\nIs customer data encrypted at rest?\t\t\nHow often do you test your backups?\t\t\nDo you hold cyber insurance?\t\t" } });
+    press("Continue");
+    fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Vendor review" } });
+    press(/3 questions/);
+    // The look starts on its own, and the page follows it.
+    expect(await screen.findByText("1 of 3 approved", {}, { timeout: 8_000 })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /^How often do you test/ }, { timeout: 8_000 }));
+    const open = await screen.findByRole("region", { name: "Its answer" });
+    expect(within(open).getByText("We test restoring from a backup twice a year.", { selector: "mark" })).toBeTruthy();
+    fireEvent.keyDown(within(open).getByLabelText("Answer"), { key: "Enter", ctrlKey: true });
+    expect(await screen.findByText("2 of 3 approved", {}, { timeout: 8_000 })).toBeTruthy();
+    // On to the next that waits, which says what to find out.
+    expect(await screen.findByText(/To find out: The insurer and the limit\./)).toBeTruthy();
+
+    press("Give it back");
+    expect(screen.getByText("2 of 3 answers are approved")).toBeTruthy();
+    press("Copy both columns");
+    await waitFor(() => expect(copied).toHaveBeenCalled());
+    expect(copied.mock.calls[0]![0].split("\n")).toEqual(["Yes\tWith AES-256.", "\tWe test restoring from a backup twice a year.", "\t"]);
+    press("Mark as sent");
+    expect(await screen.findByText("Sent with 2 of 3 answers.", {}, { timeout: 8_000 })).toBeTruthy();
+  }, 30_000);
+
+  it("offers the nearest answer where nothing was found, and keeps words typed and left", async () => {
+    const { resolver } = lookingModel(({ question, entry }) => (question.startsWith("Do you hold") ? { nearest: entry("Are you SOC 2 certified?"), missing: "Whether there is a report." } : {}));
+    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx")]);
+    const client = app.client();
+    await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Type II, every year."));
+    const questions = ["Do you hold a SOC 2 report?", "Who is your auditor?"];
+    const rows = [["Question", "Answer"], ...questions.map((one) => [one, ""])];
+    await run(client, "load", { id: "f1", name: "Audit", customer: "", due: null, tabs: [{ name: "One", columns: { question: 0, choice: null, answer: 1 }, rows, questions: questions.map((question, at) => ({ row: at + 1, section: "", question, before: questions[at - 1] ?? null })) }] });
+    await run(client, "look", { questionnaire: "f1" });
+    const page = render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Sheet {...({ item: "form.f1" } as object)} />
+      </FlowProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /^Do you hold/ }));
+    expect(screen.getByText("Nearest in your library")).toBeTruthy();
+    press("Use this answer");
+    expect(await screen.findByRole("button", { name: "Same question, use it" }, { timeout: 8_000 })).toBeTruthy();
+    const items = async () => (await read<One>(client, "one", { id: "f1" })).questionnaire!.items;
+    // Taken up, and still the user's to approve.
+    expect((await items())[0]).toMatchObject({ status: "match", from: { id: "soc" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Who is your auditor/ }));
+    fireEvent.change(screen.getByLabelText("Answer"), { target: { value: "Half a thought" } });
+    page.unmount();
+    await waitFor(async () => expect((await items())[1]).toMatchObject({ status: "draft", by: "user", answer: "Half a thought" }), { timeout: 8_000 });
+  }, 30_000);
+});

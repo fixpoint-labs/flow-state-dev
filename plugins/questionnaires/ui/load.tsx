@@ -1,0 +1,242 @@
+/** Bring in a questionnaire to answer, or a finished one whose answers belong in the library. */
+import { useId, useMemo, useState } from "react";
+import { type Home, useAct } from "./api";
+import { Field, plural, useDoing } from "./bits";
+import { readWorkbook } from "./files";
+import type { Go } from "./places";
+import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
+import { Button } from "./shared/parts";
+import { newId } from "./shared/page";
+import { findColumns, parseCsv, parsePasted, questionsOf, type Read, type Rows, TALLEST } from "./table";
+
+interface Sheet extends Read {
+  readonly columns: Columns;
+  readonly on: boolean;
+}
+const letter = (column: number): string => (column < 26 ? "" : String.fromCharCode(64 + Math.floor(column / 26))) + String.fromCharCode(65 + (column % 26));
+/** A sheet is taken when it seems to hold questions; the user can take the others. */
+const toSheets = (read: readonly Read[]): Sheet[] =>
+  read.flatMap((one) => {
+    const rows = one.rows.slice(0, TALLEST);
+    const columns = findColumns(rows);
+    if (columns === undefined) return [];
+    const asked = questionsOf(rows, columns);
+    return [{ ...one, rows, columns, on: asked.length > 0 && (read.length === 1 || asked.some((question) => question.question.includes("?")) || columns.choice !== null || columns.answer !== null) }];
+  });
+
+export function Load({ into, home, refresh, go }: { into: "form" | "library"; home: Home; refresh: () => void; go: Go }) {
+  const act = useAct();
+  const { doing, run, setProblem, said } = useDoing();
+  const [text, setText] = useState("");
+  const [sheets, setSheets] = useState<Sheet[]>();
+  const [name, setName] = useState("");
+  const [customer, setCustomer] = useState("");
+  const [due, setDue] = useState("");
+  const [owner, setOwner] = useState(home.library.owner);
+  const [reviewBy, setReviewBy] = useState(later(home.today, home.library.months));
+  const [over, setOver] = useState(false);
+  const file = useId();
+
+  const take = (read: readonly Read[], from: string) => {
+    const next = toSheets(read);
+    if (next.length === 0) return setProblem("There is no text in this.");
+    if (!next.some((one) => one.on)) next[0] = { ...next[0]!, on: true };
+    setSheets(next);
+    setName((was) => was || from);
+    return undefined;
+  };
+  const open = (chosen: File | undefined) => {
+    if (chosen === undefined) return;
+    void run("read", async () => {
+      const bare = chosen.name.replace(/\.\w+$/, "").slice(0, LONGEST.name);
+      if (/\.xlsx$|\.xlsm$/i.test(chosen.name)) take(await readWorkbook(new Uint8Array(await chosen.arrayBuffer())), bare);
+      else if (/\.(csv|tsv|txt|md)$/i.test(chosen.name)) {
+        const words = await chosen.text();
+        take([{ name: bare, rows: /\.csv$/i.test(chosen.name) ? parseCsv(words) : parsePasted(words) }], bare);
+      } else throw new Error("Choose an .xlsx or .csv file. From Word or a web page, copy the questions and paste them.");
+    });
+  };
+
+  const asked = useMemo(() => (sheets ?? []).map((sheet) => ({ sheet, questions: sheet.on ? questionsOf(sheet.rows, sheet.columns) : [] })), [sheets]);
+  const answered = asked.flatMap(({ questions }) => questions.filter((one) => one.answer !== "" || one.choice !== null));
+  const count = into === "form" ? asked.reduce((sum, one) => sum + one.questions.length, 0) : answered.length;
+  const tooLong = asked.some(({ questions }) => questions.some((one) => one.question.length > LONGEST.question || (into === "library" && one.answer.length > LONGEST.answer)));
+
+  const finish = () =>
+    void run("load", async () => {
+      if (into === "library") {
+        const told = await act<{ added: number; there: number; differ: string[] }>("learn", {
+          answers: answered.map((one) => ({ id: newId("a"), question: one.question, before: one.before, choice: one.choice, answer: one.answer })),
+          owner,
+          source: name,
+          reviewBy,
+        });
+        refresh();
+        if (told.differ.length === 0) return go({ at: "library" });
+        setSheets(undefined);
+        setText("");
+        return setProblem(`Added ${told.added}. ${plural(told.differ.length, "question")} already had a different answer in the library, which was kept: ${told.differ.slice(0, 5).map((one) => `“${one}”`).join(", ")}${told.differ.length > 5 ? " and more" : ""}.`);
+      }
+      const id = newId("f");
+      await act("load", {
+        id,
+        name: name.trim() || "Questionnaire",
+        customer,
+        due: isDay(due) ? due : null,
+        tabs: asked.filter((one) => one.questions.length > 0).map(({ sheet, questions }) => ({ name: sheet.name.slice(0, LONGEST.name), columns: sheet.columns, rows: sheet.rows, questions: questions.map(({ row, section, question, before }) => ({ row, section: section.slice(0, 300), question, before })) })),
+      });
+      refresh();
+      // With nothing to look in, the look would only say so once per question.
+      if (!home.library.sample && home.library.answers.length + home.library.documents.length > 0) void act("look", { questionnaire: id }).catch(() => undefined);
+      return go({ at: "form", id });
+    });
+
+  const title = into === "form" ? "Load a questionnaire" : "Load finished answers";
+  if (sheets === undefined)
+    return (
+      <>
+        <div className="qn-head">
+          <h2>{title}</h2>
+        </div>
+        {into === "library" ? <p className="qn-quiet">Bring in a questionnaire you already answered. Its answers go into the library as approved, and fill the next one.</p> : null}
+        {said}
+        <div
+          className="qn-drop"
+          data-over={over ? "" : undefined}
+          onDragOver={(event) => {
+            event.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setOver(false);
+            open(event.dataTransfer.files[0]);
+          }}
+        >
+          <label htmlFor={`${file}-text`}>{into === "form" ? "Paste cells from a spreadsheet, or one question a line" : "Paste the question and answer columns from a spreadsheet"}</label>
+          <textarea id={`${file}-text`} className="qn-field qn-paste" rows={8} value={text} onChange={(event) => setText(event.target.value)} />
+          <div className="qn-actions">
+            <Button look="primary" disabled={text.trim() === "" || doing !== undefined} onClick={() => take([{ name: "Pasted", rows: parsePasted(text) }], "")}>
+              Continue
+            </Button>
+            <label className="qn-btn qn-file">
+              {doing === "read" ? "Reading" : "Choose a file"}
+              <input
+                type="file"
+                accept=".xlsx,.xlsm,.csv,.tsv,.txt"
+                onChange={(event) => {
+                  open(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            <small>Excel or CSV. You can drop a file here too.</small>
+          </div>
+        </div>
+      </>
+    );
+
+  const set = (at: number, change: Partial<Sheet>) => setSheets(sheets.map((one, index) => (index === at ? { ...one, ...change } : one)));
+  const sample = asked.flatMap((one) => one.questions).slice(0, 4);
+  return (
+    <>
+      <div className="qn-head">
+        <h2>{title}</h2>
+      </div>
+      {said}
+      <div className="qn-grid">
+        <Field label={into === "form" ? "Name" : "Where the answers come from"}>{(id) => <input id={id} className="qn-field" value={name} maxLength={LONGEST.name} placeholder={into === "form" ? "Vendor security review" : "Northwind review, March"} onChange={(event) => setName(event.target.value)} />}</Field>
+        {into === "form" ? (
+          <>
+            <Field label="Customer">{(id) => <input id={id} className="qn-field" value={customer} maxLength={LONGEST.name} onChange={(event) => setCustomer(event.target.value)} />}</Field>
+            <Field label="Due">{(id) => <input id={id} type="date" className="qn-field" value={due} onChange={(event) => setDue(event.target.value)} />}</Field>
+          </>
+        ) : (
+          <>
+            <Field label="Who owns them">{(id) => <input id={id} className="qn-field" value={owner} maxLength={LONGEST.name} placeholder="Priya, Security" onChange={(event) => setOwner(event.target.value)} />}</Field>
+            <Field label="Review by">{(id) => <input id={id} type="date" className="qn-field" value={reviewBy} onChange={(event) => setReviewBy(event.target.value)} />}</Field>
+          </>
+        )}
+      </div>
+      <section className="qn-card" aria-label="Where the questions are">
+        {sheets.map((sheet, at) => (
+          <SheetLine key={at} sheet={sheet} many={sheets.length > 1} count={asked[at]!.questions.length} onChange={(change) => set(at, change)} />
+        ))}
+      </section>
+      {sample.length === 0 ? null : (
+        <section aria-label="The first of them">
+          <h3 className="qn-label">The first of them</h3>
+          <ol className="qn-plain qn-first">
+            {sample.map((one, at) => (
+              <li key={at}>
+                <span>{one.question}</span>
+                {into === "library" ? <span className="qn-quiet">{[one.choice, one.answer].filter(Boolean).join(". ") || "No answer, left out"}</span> : null}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+      {tooLong ? <p className="qn-warn">One of these cells is too long for a question or an answer. Check the columns.</p> : count > MOST.items ? <p className="qn-warn">One load can hold {MOST.items}. Take fewer sheets at a time.</p> : null}
+      {into === "form" && home.library.documents.length > 0 && !home.library.sample ? <p className="qn-quiet">What your library can’t answer goes to {home.model}, with your documents, for a draft.</p> : null}
+      <div className="qn-actions">
+        <Button look="primary" disabled={count === 0 || count > MOST.items || tooLong || doing !== undefined || (into === "library" && !isDay(reviewBy))} onClick={finish}>
+          {doing === "load" ? "Loading" : into === "form" ? `Load ${plural(count, "question")}` : `Approve and add ${plural(count, "answer")}`}
+        </Button>
+        <Button look="quiet" onClick={() => setSheets(undefined)}>
+          Back
+        </Button>
+      </div>
+    </>
+  );
+}
+
+function SheetLine({ sheet, many, count, onChange }: { sheet: Sheet; many: boolean; count: number; onChange: (change: Partial<Sheet>) => void }) {
+  const options = useMemo(() => columnNames(sheet.rows, sheet.columns), [sheet.rows, sheet.columns]);
+  const pick = (label: string, key: keyof Columns) => (
+    <Field label={label}>
+      {(id) => (
+        <select id={id} className="qn-field" disabled={!sheet.on} value={sheet.columns[key] ?? ""} onChange={(event) => onChange({ columns: { ...sheet.columns, [key]: event.target.value === "" ? null : Number(event.target.value) } })}>
+          {key === "question" ? null : <option value="">None</option>}
+          {options.map((name, column) => (
+            <option key={column} value={column}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+  const words = !sheet.on ? "Left out" : count === 0 ? "No questions in this column" : plural(count, "question");
+  return (
+    <div className="qn-sheet">
+      <div className="qn-sheet-name">
+        {many ? (
+          <label>
+            <input type="checkbox" checked={sheet.on} onChange={(event) => onChange({ on: event.target.checked })} /> {sheet.name}
+          </label>
+        ) : (
+          <strong>Found</strong>
+        )}
+        <span>{words}</span>
+      </div>
+      {options.length < 2 || !sheet.on ? null : (
+        <div className="qn-grid">
+          {pick("Questions", "question")}
+          {pick("Yes/No", "choice")}
+          {pick("Answers", "answer")}
+        </div>
+      )}
+    </div>
+  );
+}
+/** Each column by its letter and its first words. */
+function columnNames(rows: Rows, columns: Columns): string[] {
+  const first = questionsOf(rows, columns)[0]?.row ?? 1;
+  const heading = rows.slice(0, first).findLast((row) => row.filter((cell) => cell !== "").length > 1);
+  const width = Math.max(...rows.map((row) => row.length));
+  return Array.from({ length: width }, (_, column) => {
+    const words = heading?.[column] || rows.find((row) => (row[column] ?? "") !== "")?.[column] || "empty";
+    return `${letter(column)}: ${words.length > 40 ? `${words.slice(0, 39)}…` : words}`;
+  });
+}
