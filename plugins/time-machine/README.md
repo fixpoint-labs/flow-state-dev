@@ -13,8 +13,8 @@ See what your team decided, finished and failed since any day, find when somethi
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/time-machine --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/time-machine-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Time Machine** in the sidebar, or its tab on the left rail where Teammates gives plugins a page of their own. A sample month is open, with the last seven days listed. Press **Go to that day** under the failed task and land on the day the backup was skipped, eight days before the customer list was lost.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/time-machine-1.1.0.fsd-plugin`, approve it and restart.
+3. Press **Time Machine** on the left rail, where the tabs with icons are. A sample month is open, with the last seven days listed. Press **Go to that day** under the failed task and land on the day the backup was skipped, eight days before the customer list was lost.
 4. Search for `region`, or drag the handle to any day. **Remove sample** takes the sample away, and your own history replaces it once a teammate has work.
 
 ## Where the past comes from
