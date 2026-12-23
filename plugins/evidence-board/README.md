@@ -6,7 +6,7 @@ A detective's string board for a messy question. Pin theories and clues, tie the
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../examples/plugins/evidence-board --out /tmp`
+1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/evidence-board --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/evidence-board-1.0.0.fsd-plugin`, approve it and restart.
 3. Press **Evidence Board** in the sidebar. A sample is open. Cut the frayed string and watch the leader fall. **Undo** ties it again.
 4. Type your own question and press **Start a board**.

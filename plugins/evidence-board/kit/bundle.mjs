@@ -1,18 +1,18 @@
-// ../../examples/plugins/evidence-board/kit/index.ts
+// ../../plugins/evidence-board/kit/index.ts
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 
-// ../../examples/plugins/evidence-board/kit/flow.ts
+// ../../plugins/evidence-board/kit/flow.ts
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../examples/plugins/evidence-board/kit/store.ts
+// ../../plugins/evidence-board/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { updateStateWith } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 
-// ../../examples/plugins/evidence-board/ui/rules.ts
+// ../../plugins/evidence-board/ui/rules.ts
 var WIDE = 1e3;
 var TALL = 640;
 var SIZE = { theory: { w: 216, h: 124 }, clue: { w: 208, h: 124 } };
@@ -162,7 +162,7 @@ function sum(board, standing) {
 }
 var signed = (value) => value < 0 ? `\u2212${-value}` : String(value);
 
-// ../../examples/plugins/evidence-board/kit/store.ts
+// ../../plugins/evidence-board/kit/store.ts
 var weight = z.enum(["solid", "shaky"]);
 var side = z.enum(["for", "against"]);
 var id = z.string().min(1).max(40);
@@ -216,7 +216,7 @@ async function editBoard(ctx, plan) {
   });
 }
 
-// ../../examples/plugins/evidence-board/kit/flow.ts
+// ../../plugins/evidence-board/kit/flow.ts
 var editInput = z2.object({ edits: z2.array(editSchema).min(1).max(60) });
 var edit = handler({
   name: "edit",
@@ -233,7 +233,7 @@ var show = defineView({
 });
 var createFlow = () => defineFlow({ kind: "evidence-board", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show } })({ id: "evidence-board" });
 
-// ../../examples/plugins/evidence-board/kit/mixin.ts
+// ../../plugins/evidence-board/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
 var answer = z3.object({ said: z3.string() });
@@ -341,7 +341,7 @@ var mixin = defineMixin({
   }
 });
 
-// ../../examples/plugins/evidence-board/kit/index.ts
+// ../../plugins/evidence-board/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { sectionItems: "teammates.sectionItems", sheets: "teammates.sheets" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);

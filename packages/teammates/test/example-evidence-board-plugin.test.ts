@@ -6,8 +6,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../examples/plugins/evidence-board/ui/rules";
-import { SAMPLE } from "../../../examples/plugins/evidence-board/ui/sample";
+import { apply, before, type Board, COUNTS, type Edit, forecast, freeSpot, LONGEST, MOST, NO_BOARD, Refused, SIZE, standings, strengthOf, sum, TALL, verdict, WIDE } from "../../../plugins/evidence-board/ui/rules";
+import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "evidence-board";

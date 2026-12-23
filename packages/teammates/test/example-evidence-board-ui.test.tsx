@@ -5,7 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { viewRef } from "@flow-state-dev/client";
-import { type Board, type Edit, MOST } from "../../../examples/plugins/evidence-board/ui/rules";
+import { type Board, type Edit, MOST } from "../../../plugins/evidence-board/ui/rules";
 import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "evidence-board";
