@@ -1,7 +1,7 @@
 /** One finding: what state it is in and why, the one next step, its evidence, and its history. */
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
-import { appAddress, checkOf, type Finding, groupOf, guardOf, type Is, liveFor, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
+import { appAddress, checkOf, type Finding, groupOf, guardOf, type Is, liveFor, LOOKS_FIXED_NOTE, MOST, Refused, requestFor, SEVERITIES, type Severity, soundsRisky, STATE_WORDS, taskFor } from "./rules";
 import { Copy } from "./copy";
 import { Said } from "./said";
 import { Announce, Button } from "./shared/parts";
@@ -23,8 +23,9 @@ export function FindingPage({ held, finding, links, onBack, onOpen }: { held: He
   const open = state === "confirmed" || state === "unconfirmed" || state === "looksFixed";
   const live = liveFor(finding) !== null && (open || state === "fixed");
   // Exactly one filled button: what moves this finding on.
-  const sent = finding.log.some((entry) => entry.do === "tested" && entry.sent !== null);
-  const next = state === "looksFixed" && again === null ? "mark" : (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (finding.probe !== null || sent) && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
+  const last = finding.log.findLast((entry) => entry.do === "tested" && entry.sent !== null);
+  const sent = last !== undefined;
+  const next = state === "unconfirmed" && again === null && last?.do === "tested" && last.sent?.result === "yes" ? "real" : state === "looksFixed" && again === null ? "mark" : (again !== null && !(live && sent)) || (state === "looksFixed" && !live) ? "test" : live && (finding.probe !== null || sent) && (again !== null || state === "unconfirmed" || state === "looksFixed") ? "live" : state === "confirmed" ? "fix" : null;
   const guard = guardOf(finding);
   const alike = held.register.findings.filter((one) => one.id !== finding.id && one.check === finding.check && ["open", "again"].includes(groupOf(held.standing.get(one.id)!)));
   const gone = seen !== undefined && seen.line === null;
@@ -44,6 +45,7 @@ export function FindingPage({ held, finding, links, onBack, onOpen }: { held: He
           <span className="sr-state" data-state={state}>
             {again !== null && state === "fixed" ? "Was fixed" : again !== null && state === "looksFixed" ? "Looked fixed" : STATE_WORDS[state]}
           </span>
+          {state === "looksFixed" && again === null ? <span className="sr-quiet">{LOOKS_FIXED_NOTE}</span> : null}
           <label className="sr-pick">
             <span className="sr-hidden">Severity</span>
             <select value={finding.severity} onChange={(event) => void held.edit({ do: "severity", id: finding.id, severity: event.target.value as Severity })}>
@@ -227,7 +229,7 @@ function Steps({ held, finding, next, onDone }: { held: Held; finding: Finding; 
           {finding.quote === "" ? "Look for the file again" : testing ? "Reading the code…" : "Read the code again"}
         </Button>
       )}
-      {state === "unconfirmed" || state === "aside" ? <Button onClick={() => void decide("real")}>It’s real</Button> : null}
+      {state === "unconfirmed" || state === "aside" ? <Button look={next === "real" ? "primary" : undefined} onClick={() => void decide("real")}>It’s real</Button> : null}
       {state === "looksFixed" || ((state === "confirmed" || state === "unconfirmed") && held.seen[finding.id]?.hash !== finding.hash) ? <Button look={next === "mark" ? "primary" : undefined} onClick={() => void decide("fixed")}>Mark fixed</Button> : null}
       {state === "unconfirmed" || state === "confirmed" || state === "aside" ? (
         <Button look="quiet" onClick={() => setSaying("not")}>

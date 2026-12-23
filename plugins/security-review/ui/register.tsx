@@ -4,7 +4,7 @@ import { type Held, useKept, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
 import { ReportPage } from "./report-page";
-import { type Finding, GROUPS, groupOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
+import { type Finding, GROUPS, groupOf, LOOKS_FIXED_NOTE, SEVERITIES, sorted, STATE_WORDS } from "./rules";
 import { SAMPLE, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
@@ -434,6 +434,7 @@ function Item({ finding, held, current, short, onOpen }: { finding: Finding; hel
             {line ? `:${line}` : ""}
           </span>
           {state === "unconfirmed" && finding.second?.says === "unsure" ? <span className="sr-item-note">The second model couldn’t tell</span> : null}
+          {state === "looksFixed" && again === null ? <span className="sr-item-note">{LOOKS_FIXED_NOTE}</span> : null}
         </span>
         <span className="sr-state" data-state={state}>
           {again !== null && state === "fixed" ? "Was fixed" : again !== null && state === "looksFixed" ? "Looked fixed" : checking ? "Being checked" : back ? `${STATE_WORDS[state]}, came back` : STATE_WORDS[state]}

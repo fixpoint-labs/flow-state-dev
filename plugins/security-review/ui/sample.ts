@@ -20,7 +20,7 @@ const FINDINGS: Finding[] = [
     quote: 'app.get("/api/invoices", async (req, res) => {\n  res.json(await db.invoices.all());\n});',
     second: holds("Every other route calls requireUser. This one doesn’t, and nothing in server.ts adds it."),
     probe: { path: "/api/invoices", param: "" },
-    log: [{ do: "tested", at: AT + 3_600_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/api/invoices, then GET http://localhost:3000/security-review-nothing-is-here", answer: "200, a list of 48 with id, customer, total, paid", result: "yes", says: "It answered 200 with content and no sign-in." }, read: null }],
+    log: [{ do: "tested", at: AT + 3_600_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/api/invoices, then GET http://localhost:3000/security-review-nothing-is-here", answer: "200, a list of 48 with id, customer, total, paid", result: "yes", says: "It answered 200 with content and no sign-in.", chosen: false }, read: null }, { do: "decided", at: AT + 3_660_000, is: "real", why: "", hash: "a" }],
   }),
   make(2, {
     check: "unescaped",
@@ -34,8 +34,8 @@ const FINDINGS: Finding[] = [
     second: holds("page() joins the text as it is. escapeHtml exists in html.ts and isn’t used here."),
     probe: { path: "/search", param: "q" },
     log: [
-      { do: "tested", at: AT + 3_700_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,204 characters", result: "yes", says: "The made-up tag came back in the page as it was sent." }, read: null },
-      { do: "tested", at: AT + 2 * DAY, hash: "b", changed: true, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,210 characters", result: "no", says: "The made-up tag came back escaped, so a browser shows it as text." }, read: { result: "fixed", says: "The query now goes through escapeHtml.", guard: { path: "server/pages/search.ts", quote: "escapeHtml(req.query.q)" } } },
+      { do: "tested", at: AT + 3_700_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,204 characters", result: "yes", says: "The made-up tag came back in the page as it was sent.", chosen: false }, read: null },
+      { do: "tested", at: AT + 2 * DAY, hash: "b", changed: true, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,210 characters", result: "no", says: "The made-up tag came back escaped, so a browser shows it as text.", chosen: false }, read: { result: "fixed", says: "The query now goes through escapeHtml.", guard: { path: "server/pages/search.ts", quote: "escapeHtml(req.query.q)" } } },
       { do: "decided", at: AT + 2 * DAY + 60_000, is: "fixed", why: "", hash: "b" },
     ],
   }),

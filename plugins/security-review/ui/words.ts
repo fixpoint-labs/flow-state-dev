@@ -28,7 +28,7 @@ export function entryWords(entry: Entry): { what: string; more: string } {
     case "handed":
       return { what: "You gave it to Coder", more: "" };
     case "tested":
-      if (entry.sent !== null) return { what: { yes: "The request showed the hole", no: "The request didn’t show the hole", unclear: "The request showed nothing either way" }[entry.sent.result], more: `${entry.sent.request} → ${entry.sent.answer}. ${entry.sent.says}` };
+      if (entry.sent !== null) return { what: { yes: entry.sent.chosen === false ? "The request got through" : "A request to an address you chose got through", no: "The request didn’t get through", unclear: "The request showed nothing either way" }[entry.sent.result], more: `${entry.sent.request} → ${entry.sent.answer}. ${entry.sent.says}` };
       return { what: { open: "Read again: still there", fixed: "Read again: looks fixed", unsure: "Read again: can’t tell" }[entry.read?.result ?? "unsure"], more: entry.read?.says ?? "" };
   }
 }

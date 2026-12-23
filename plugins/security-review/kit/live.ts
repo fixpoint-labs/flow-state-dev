@@ -18,7 +18,7 @@ function fetchOnce(url: URL, origin: string | null): Promise<Answer> {
           const finish = () => {
             clearTimeout(limit);
             const header = (name: string) => String(response.headers[name] ?? "");
-            done({ status: response.statusCode ?? 0, type: header("content-type"), location: header("location"), allowOrigin: header("access-control-allow-origin"), allowCredentials: header("access-control-allow-credentials"), body: Buffer.concat(parts).toString("utf8") });
+            done({ status: response.statusCode ?? 0, type: header("content-type"), location: header("location"), allowOrigin: header("access-control-allow-origin"), allowCredentials: header("access-control-allow-credentials"), disposition: header("content-disposition"), body: Buffer.concat(parts).toString("utf8") });
           };
           response.on("data", (part: Buffer) => {
             size += part.length;

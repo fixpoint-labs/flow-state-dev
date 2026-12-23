@@ -132,7 +132,11 @@ describe("security-review plugin", () => {
     const url = `${web.origin}/api/invoices`;
     await it.run("edit", { do: "app", app: web.origin });
     now = await it.test("sr-1", url);
-    expect(only(now)).toMatchObject({ state: "confirmed" });
+    // It answers without a sign-in. Whether it should, only the user knows.
+    expect(only(now)).toMatchObject({ state: "unconfirmed" });
+    expect(only(now).because).toContain("Only you know whether that should be private");
+    await it.run("edit", { do: "decide", id: "sr-1", is: "real", why: "", hash: "" });
+    expect(only(await it.show())).toMatchObject({ state: "confirmed" });
     // What came back is described, never kept.
     expect(JSON.stringify(now)).toContain("a list of 1 with id, customer");
     expect(JSON.stringify(now)).not.toContain("Secret Ltd");
@@ -294,6 +298,7 @@ describe("security-review plugin", () => {
     await it.review();
     await it.run("edit", { do: "app", app: web.origin });
     const shown = await it.test("sr-1", `${web.origin}/api/invoices`);
+    await it.run("edit", { do: "decide", id: "sr-1", is: "real", why: "", hash: "" });
     // The second address it asks for is on screen and on record.
     expect(web.hits.map((hit) => hit.url)).toEqual(["/api/invoices", "/security-review-nothing-is-here"]);
     expect(JSON.stringify(shown.register.findings[0]!.log)).toContain(`, then GET ${web.origin}/security-review-nothing-is-here`);
@@ -310,7 +315,8 @@ describe("security-review plugin", () => {
     expect(only(await it.show()).again).toContain("changed");
     write("src/invoices.ts", `// back\n${OPEN}`);
     await it.review();
-    expect(only(await it.show())).toMatchObject({ state: "confirmed", back: true });
+    // A model found it again. That is no proof.
+    expect(only(await it.show())).toMatchObject({ state: "unconfirmed", back: true });
   });
 
   it("doesn't say a redirect looks fixed while another spelling of the address gets through", async () => {
@@ -356,11 +362,18 @@ describe("security-review plugin", () => {
     expect(typed.because).toContain("an address you chose");
     // The address the review read in the code is the finding's own.
     await it.run("edit", { do: "probe", id: "sr-1", probe: { path: "/api/invoices", param: "" } });
+    await it.test("sr-1", `${web.origin}/api/invoices`);
+    await it.run("edit", { do: "decide", id: "sr-1", is: "real", why: "", hash: "" });
     expect(only(await it.test("sr-1", `${web.origin}/api/invoices`)).state).toBe("confirmed");
     write("src/invoices.ts", GUARDED);
     expect(only(await it.test("sr-1")).state).toBe("confirmed");
     up = false;
     expect(only(await it.test("sr-1", `${web.origin}/api/invoices`)).state).toBe("confirmed");
+    // Nor does one confirm it of the changed code because the old code was shown.
+    up = true;
+    await it.run("edit", { do: "probe", id: "sr-1", probe: { path: "/pricing", param: "" } });
+    write("src/invoices.ts", `// a note\n${GUARDED}`);
+    expect(only(await it.test("sr-1", `${web.origin}/pricing`)).state).toBe("unconfirmed");
   });
 
   it("says what a refused request doesn't show, whatever a reading of the code says", async () => {
@@ -519,7 +532,7 @@ describe("security-review plugin", () => {
 
 describe("security-review rules", () => {
   const app = "http://localhost:3000";
-  const answer = (over: Partial<Answer>): Answer => ({ status: 200, type: "text/html", location: "", allowOrigin: "", allowCredentials: "", body: "hello", ...over });
+  const answer = (over: Partial<Answer>): Answer => ({ status: 200, type: "text/html", location: "", allowOrigin: "", allowCredentials: "", disposition: "", body: "hello", ...over });
 
   it("takes only this computer's own addresses", () => {
     expect([appAddress("3000"), appAddress("localhost:3000/x"), appAddress("http://[::1]:80")]).toEqual(["http://localhost:3000", "http://localhost:3000", "http://[::1]"]);
@@ -552,13 +565,15 @@ describe("security-review rules", () => {
     expect([result("signin", {}), result("signin", { status: 401 }), result("signin", { status: 302, location: "/login" }), result("signin", { body: '<input type="password">' })]).toEqual(["yes", "no", "no", "no"]);
     expect([result("signin", { status: 404 }), result("signin", { status: 500 }), result("signin", { status: 429 }), result("signin", {}, {}), result("signin", {}, null), result("signin", { status: 302, location: "/home" })]).toEqual(["unclear", "unclear", "unclear", "unclear", "unclear", "unclear"]);
     expect([result("unescaped", { body: "<h1>sr<sr-check></h1>" }), result("unescaped", { body: "sr&lt;sr-check&gt;" }), result("unescaped", { type: "application/json", body: '"<sr-check>"' }), result("unescaped", {})]).toEqual(["yes", "no", "unclear", "unclear"]);
+    // Where a browser doesn't read it as a tag.
+    expect([result("unescaped", { body: "sr<sr-check>", disposition: 'attachment; filename="a.html"' }), result("unescaped", { body: '<script type="application/json">"sr<sr-check>"</script>' }), result("unescaped", { body: "<textarea>sr<sr-check></textarea><p>sr<sr-check></p>" })]).toEqual(["unclear", "unclear", "yes"]);
     const away = "https://security-review.invalid/";
     expect([result("redirect", { status: 302, location: away }), result("redirect", { status: 302, location: "/" }), result("redirect", { status: 302, location: `/x?next=${away}` }), result("redirect", {})]).toEqual(["yes", "no", "no", "unclear"]);
     expect([result("origin", { allowOrigin: away.slice(0, -1), allowCredentials: "true" }), result("origin", { allowOrigin: "*" }), result("origin", {})]).toEqual(["yes", "unclear", "no"]);
   });
 
   const finding: Finding = { ...SAMPLE.register.findings[2]!, log: [] };
-  const sent = (result: "yes" | "no") => ({ request: "GET x", answer: "200", result, says: "" });
+  const sent = (result: "yes" | "no") => ({ request: "GET x", answer: "200", result, says: "", chosen: false });
   it("doesn't call a hole fixed on a request that never showed it, or while the file is as it was", () => {
     const test = (result: "yes" | "no", changed: boolean) => ({ do: "tested", at: 1, hash: "b", changed, sent: sent(result), read: null }) as const;
     expect(stand({ ...finding, log: [test("no", true)] }).state).toBe("unconfirmed");
@@ -566,10 +581,35 @@ describe("security-review rules", () => {
     expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
     // A reading alone, or with an app that doesn't answer, doesn't outweigh the request that showed it.
     for (const none of [null, { ...sent("no"), result: "unclear" as const }]) expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), sent: none, read: { result: "fixed", says: "", guard: null } }] }).state).toBe("confirmed");
-    // The code still being open outweighs an answer that changed for another reason.
-    expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "open", says: "", guard: null } }] }).state).toBe("confirmed");
+    // The code still reading as open keeps it open, but the request no longer shows it.
+    expect(stand({ ...finding, log: [test("yes", false), { ...test("no", true), read: { result: "open", says: "", guard: null } }] }).state).toBe("unconfirmed");
     // A reading alone is never proof.
     expect(stand({ ...finding, log: [{ ...test("yes", true), sent: null, read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
+  });
+
+  it("doesn't bring back an old proof once something closed the hole", () => {
+    const test = (result: "yes" | "no", more: object = {}) => ({ do: "tested", at: 1, hash: result === "yes" ? "b" : "c", changed: result === "no", sent: { ...sent(result), ...more }, read: null }) as const;
+    const decide = (is: "real" | "fixed" | "not" | "accepted" | "open") => ({ do: "decided", at: 2, is, why: "", hash: "c" }) as const;
+    const typed = test("yes", { request: "GET /pricing", chosen: true });
+    const state = (...log: Finding["log"]) => stand({ ...finding, log }).state;
+    // A request to an address the user typed in, at each point after a fix.
+    expect([state(test("yes"), test("no"), typed), state(test("yes"), test("no"), decide("fixed"), typed), state(test("yes"), { ...typed, hash: "c" })]).toEqual(["unconfirmed", "unconfirmed", "unconfirmed"]);
+    // Opening it again.
+    expect([state(test("yes"), test("no"), decide("fixed"), decide("open")), state(test("yes"), decide("not"), decide("open")), state(test("yes"), decide("accepted"), decide("open"))]).toEqual(["unconfirmed", "unconfirmed", "confirmed"]);
+    // The finding's own request still can.
+    expect(state(test("yes"), test("no"), decide("fixed"), test("yes"))).toBe("confirmed");
+    // Once the user stands by a typed address, it counts as the finding's own.
+    expect(state(typed, decide("real"), { ...typed, sent: { ...typed.sent, result: "no" } })).toBe("looksFixed");
+    // A record that doesn't say whose address it was proves nothing.
+    expect(state(test("yes", { chosen: undefined }))).toBe("unconfirmed");
+  });
+
+  it("leaves whether an answer is private to the user, for the kinds where only they know", () => {
+    const shown = { do: "tested", at: 1, hash: "b", changed: false, sent: sent("yes"), read: null } as const;
+    const state = (check: string, quote: string, ...log: Finding["log"]) => stand({ ...finding, check, quote, log }).state;
+    expect([state("signin", "x", shown), state("origin", "cors()", shown), state("redirect", "x", shown), state("unescaped", "x", shown)]).toEqual(["unconfirmed", "unconfirmed", "confirmed", "confirmed"]);
+    const [real, fixed] = (["real", "fixed"] as const).map((is) => ({ do: "decided", at: 2, is, why: "", hash: "b" }) as const);
+    expect(state("signin", "x", shown, real!, fixed!, shown)).toBe("confirmed");
   });
 
   it("takes a reading of a later version for a reading, not for the proof it had before", () => {
@@ -582,6 +622,7 @@ describe("security-review rules", () => {
   it("takes no other app's word for a fix", () => {
     const at = (port: number, result: "yes" | "no", changed: boolean) => ({ do: "tested", at: 1, hash: "b", changed, sent: { ...sent(result), request: `GET http://localhost:${port}/api/invoices` }, read: null }) as const;
     expect(stand({ ...finding, log: [at(3000, "yes", false), at(4000, "no", true)] }).state).toBe("confirmed");
+    expect(stand({ ...finding, log: [at(3000, "yes", false)] }).because).toContain("localhost:3000/api/invoices");
     expect(stand({ ...finding, log: [at(3000, "yes", false), { ...at(3000, "no", true), read: { result: "fixed", says: "", guard: null } }] }).state).toBe("looksFixed");
   });
 
@@ -631,6 +672,17 @@ describe("security-review rules", () => {
       expect(text, line).not.toMatch(/prod|hunter2|Tr0ub|horse|123456/);
     }
     for (const line of ["const password = req.body.password;", "if (token === undefined) return next();", 'const hash = await scrypt(password, salt);', "const url = `/reset?token=${token}`;"]) expect(hideKeys(line).text).toBe(line);
+  });
+
+  it("reports a key only when it could be one, and hides no code after a mention of one", () => {
+    const names = (text: string) => hideKeys(text).keys.map((key) => key.name);
+    const body = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj";
+    for (const none of ['if (text.includes("-----BEGIN PRIVATE KEY-----")) fail();', "-----BEGIN PRIVATE KEY-----\nREPLACE_ME\n-----END PRIVATE KEY-----", `"AKIA${"X".repeat(16)}"`, `"AKIA${"ABCDEFGHIJKLMNOP"}"`, `"AIzaSy${"X".repeat(33)}"`, `"sk_live_${"your_key_goes_here_0"}"`]) expect(names(none), none).toEqual([]);
+    for (const [name, real] of [["Private key", `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`], ["Private key", `"-----BEGIN RSA PRIVATE KEY-----\\n${body}\\n"`], ["AWS access key ID", `"AKIA${"Q7RT4NB2XKLM5VZD"}"`]] as const) {
+      expect(names(real), real).toEqual([name]);
+      expect(hideKeys(real).text).not.toMatch(/MIIEv|Q7RT/);
+    }
+    expect(hideKeys('text.startsWith("-----BEGIN PRIVATE KEY-----");\nconst next = 1;').text).toContain("const next = 1;");
   });
 
   it("writes a report that words from the code can't break out of", () => {

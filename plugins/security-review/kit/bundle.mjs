@@ -41,15 +41,20 @@ var guardOf = (finding3) => finding3.log.reduce(
   finding3.second?.says === "wrong" ? finding3.second.guard : null
 );
 var asked = (sent2) => sent2.request.split(", then ")[0];
+var placeOf = (sent2) => asked(sent2).replace(/^GET (?:https?:\/\/)?/, "").split("?")[0];
+var PROVES = /* @__PURE__ */ new Set(["unescaped", "redirect"]);
 function stand(finding3, seen) {
   const byName = finding3.quote === "";
   const exact = finding3.by === "" && !byName;
   let state = exact ? "confirmed" : finding3.second?.says === "wrong" ? "aside" : "unconfirmed";
   let because = exact ? "The key is written in the file." : byName ? "Told by its name. The file wasn\u2019t opened, so only you can say whether it\u2019s a real key." : finding3.second === null ? "Found by one model. Not checked yet." : finding3.second.says === "holds" ? finding3.second.by === finding3.by ? "The model that found it also tried to knock it down, and couldn\u2019t. Nothing has shown it yet." : "Two models agree. Nothing has shown it yet." : finding3.second.says === "wrong" ? `A second model says this isn\u2019t a hole: ${finding3.second.why}` : "A second model couldn\u2019t tell.";
+  const proves = PROVES.has(liveFor(finding3));
   let shown3 = exact;
   let back = false;
   let hash = finding3.hash;
   const showed = /* @__PURE__ */ new Set();
+  let typed;
+  let real = false;
   const reopen = (words2) => {
     back ||= state === "fixed";
     state = shown3 ? "confirmed" : "unconfirmed";
@@ -60,35 +65,49 @@ function stand(finding3, seen) {
       if (entry2.hash !== "") hash = entry2.hash;
       if (entry2.is === "open") reopen("You opened it again.");
       else if (entry2.is === "real") {
-        shown3 = true;
+        shown3 = real = true;
+        if (typed !== void 0) showed.add(typed);
         [state, because] = ["confirmed", "You confirmed it."];
-      } else [state, because] = [entry2.is === "fixed" ? "fixed" : entry2.is, entry2.is === "fixed" ? state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed." : entry2.why === "" ? "You decided." : `You said: ${entry2.why}`];
+      } else {
+        if (entry2.is === "not") real = false;
+        [state, because] = [entry2.is, entry2.is === "fixed" ? state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed." : entry2.why === "" ? "You decided." : `You said: ${entry2.why}`];
+      }
     } else if (entry2.do === "again") {
       hash = entry2.hash;
+      shown3 ||= exact;
       reopen("A later review found it again.");
     } else if (entry2.do === "tested") {
       const { sent: sent2, read: read2 } = entry2;
-      const told = sent2?.result === "yes" || sent2?.result === "no" && showed.has(asked(sent2)) || read2?.result === "open" || read2?.result === "fixed";
+      const known = sent2 !== null && showed.has(asked(sent2));
+      const told = sent2?.result === "yes" || sent2?.result === "no" && known || read2?.result === "open" || read2?.result === "fixed";
       const same3 = entry2.hash === "" || entry2.hash === hash;
       const settled = state === "fixed" && same3;
       if (entry2.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry2.hash;
       if (sent2?.result === "yes") {
-        showed.add(asked(sent2));
-        if (sent2.chosen === true && !shown3) reopen(`A request to an address you chose showed something: ${sent2.says} If that is the place this finding means, say it\u2019s real.`);
-        else {
-          shown3 = true;
-          back ||= state === "fixed";
-          [state, because] = ["confirmed", `A live request showed it. ${sent2.says}`];
+        if (sent2.chosen !== false && !known) {
+          typed = asked(sent2);
+          if (!same3) shown3 = false;
+          if (!shown3) reopen(`A request to an address you chose, ${placeOf(sent2)}, got through. ${sent2.says} If that is the place this finding means, say it\u2019s real.`);
+        } else {
+          showed.add(asked(sent2));
+          typed = void 0;
+          shown3 ||= proves || real;
+          reopen(
+            shown3 ? `A live request to ${placeOf(sent2)} showed it. ${sent2.says}${entry2.changed ? " The file has changed since this was last shown, so restart your app if it still runs the older code." : ""}` : `A live request to ${placeOf(sent2)} got through. ${sent2.says} Only you know whether that should be private. If it should, say it\u2019s real.`
+          );
         }
-      } else if (read2?.result === "open") reopen(sent2?.result === "no" ? `The request doesn\u2019t show it, but the code still reads as open. ${read2.says}` : read2.says);
-      else if (sent2?.result === "no" && showed.has(asked(sent2))) {
-        if (!settled) [state, because] = ["looksFixed", entry2.changed ? `The request that showed it no longer does. ${sent2.says} One request can\u2019t try every way around a fix, so look at the change before you mark it fixed.` : `The request doesn\u2019t show it, but this file hasn\u2019t changed. ${sent2.says}`];
+      } else if (read2?.result === "open") {
+        shown3 = exact || shown3 && !(sent2?.result === "no" && known);
+        reopen(sent2?.result === "no" ? `The request doesn\u2019t show it, but the code still reads as open. ${read2.says}` : read2.says);
+      } else if (sent2?.result === "no" && known) {
+        if (!settled) [state, because] = ["looksFixed", entry2.changed ? `The request that got through no longer does. ${sent2.says} Look at the change before you mark it fixed.` : `The request no longer gets through, but this file hasn\u2019t changed. The fix may be in another file, or your app may answer differently for another reason. ${sent2.says}`];
       } else if (read2?.result === "fixed") {
-        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request showed this hole. Send that request again to see.";
+        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request got through before. Send that request again to see.";
         else if (!settled) [state, because] = ["looksFixed", read2.says];
       } else if (sent2?.result === "no") because = `This request never showed it, so it can\u2019t show that it\u2019s closed. ${sent2.says}`;
       else because = sent2?.says ?? read2?.says ?? because;
     }
+    if (state === "fixed" || state === "looksFixed" || state === "not") shown3 = false;
   }
   let again = null;
   if (seen !== void 0) {
@@ -140,10 +159,10 @@ function requestFor(kind, app, probe2) {
     }) : [],
     then: kind === "signin" ? new URL("/security-review-nothing-is-here", app).href : null,
     expects: {
-      signin: "It carries no sign-in. If this address should be private and it answers with content, the hole is real.",
+      signin: "It carries no sign-in. If it answers with content, you say whether that should be private.",
       unescaped: `It puts a harmless made-up tag, ${TAG}, in the input. If the page returns it as it is, the hole is real.`,
       redirect: "It gives an address that doesn\u2019t exist as the place to go next. If your app sends the browser there, the hole is real.",
-      origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, the hole is real."
+      origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, you say whether they are private."
     }[kind]
   };
 }
@@ -168,6 +187,7 @@ function describeAnswer({ status, type, location, body }) {
   }
   return `${status}${location === "" ? "" : `, sends the browser to ${location.replace(/[?#].*$/s, "").slice(0, 120)}`}, ${what}`;
 }
+var INERT = /<(script|style|textarea|title|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
 var EXCUSES = /* @__PURE__ */ new Set(["error", "errors", "message", "code", "status", "statusCode", "ok", "success", "detail", "title", "type"]);
 function onlyExcuses(body) {
   try {
@@ -213,7 +233,11 @@ function judgeAnswer(kind, app, answer, missing) {
     return say("unclear", `The app answered ${status}.`);
   }
   if (kind === "unescaped") {
-    if (body.includes(TAG)) return /html/i.test(type) ? say("yes", "The made-up tag came back in the page as it was sent.") : say("unclear", "The input came back, but not as a web page, so a browser wouldn\u2019t run it.");
+    if (body.includes(TAG)) {
+      if (!/html/i.test(type) || /attachment/i.test(answer.disposition)) return say("unclear", "The input came back, but not as a web page, so a browser wouldn\u2019t run it.");
+      if (!body.replace(INERT, "").includes(TAG)) return say("unclear", "The input came back inside a script or a text box, where this tag does nothing. Another input might get out of it. Look at it yourself.");
+      return say("yes", "The made-up tag came back in the page as it was sent.");
+    }
     if (/&lt;sr-check|&#0*60;sr-check|&#x0*3c;sr-check/i.test(body)) return say("no", "The made-up tag came back escaped, so a browser shows it as text.");
     if (status === 400 || status === 422) return say("no", `Your app refused the input (${status}).`);
     return say("unclear", "The input isn\u2019t in the answer. Check the path and the parameter.");
@@ -307,16 +331,30 @@ import { join, resolve, sep } from "node:path";
 // ../../plugins/security-review/kit/keys.ts
 import { createHash } from "node:crypto";
 var KEY_ID = "AWS access key ID";
+var PRIVATE = "Private key";
 var KNOWN = [
+  // First, so that no line another rule tells of is hidden after it. One that is cut off ends where its letters do.
+  { name: PRIVATE, pattern: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----(?:[\s\S]{0,20000}?-----END (?:[A-Z]+ )?PRIVATE KEY-----|[A-Za-z0-9+/=\s\\]*)/g },
   { name: KEY_ID, pattern: /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g },
   { name: "GitHub token", pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b/g },
   { name: "Slack token", pattern: /\bxox[abprs]-[A-Za-z0-9-]{20,}/g },
   { name: "Stripe live key", pattern: /\b[sr]k_live_[A-Za-z0-9]{16,}\b/g },
   { name: "Google API key", pattern: /\bAIza[A-Za-z0-9_-]{35}/g },
   { name: "Anthropic key", pattern: /\bsk-ant-[A-Za-z0-9_-]{24,}/g },
-  { name: "OpenAI key", pattern: /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/g },
-  { name: "Private key", pattern: /-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )?PRIVATE KEY-----|$)/g }
+  { name: "OpenAI key", pattern: /\bsk-(?:proj-)?[A-Za-z0-9_-]{32,}/g }
 ];
+function standsIn(name, found) {
+  if (name === PRIVATE) return !/[A-Za-z0-9+/]{60}/.test(found.replace(/\\[nr]|\s|["'`+,]/g, "").replace(/-----[A-Z]*-----/g, "-"));
+  let run = 1;
+  let climb = 1;
+  for (let at = 1; at < found.length; at += 1) {
+    const step2 = found.charCodeAt(at) - found.charCodeAt(at - 1);
+    run = step2 === 0 ? run + 1 : 1;
+    climb = step2 === 1 ? climb + 1 : 1;
+    if (run >= 5 || climb >= 6) return true;
+  }
+  return /EXAMPLE|PLACEHOLDER|REPLACE|CHANGE_?ME|DUMMY|YOUR[_-]/i.test(found);
+}
 var IN_ADDRESS = /(\b[a-z][a-z0-9+]*:\/\/[^\s:/@"'`]+:)([^\s@"'`$<{]+)(?=@)/gi;
 var NAME = "(?:pass(?:word|wd|phrase)?|secret|token|api[_-]?key|private[_-]?key|credential)[\\w-]*";
 var NAMED = new RegExp(
@@ -333,7 +371,7 @@ function hideKeys(text) {
   for (const { name, pattern } of KNOWN) {
     hidden = hidden.replace(pattern, (found, ...rest) => {
       const at = rest.find((one2) => typeof one2 === "number");
-      if (!/EXAMPLE/.test(found)) keys.push({ name, mark: createHash("sha256").update(found).digest("hex").slice(0, 12), line: lineAt(hidden, at) });
+      if (!standsIn(name, found)) keys.push({ name, mark: createHash("sha256").update(found).digest("hex").slice(0, 12), line: lineAt(hidden, at) });
       return `${HIDDEN}${"\n".repeat(found.split("\n").length - 1)}`;
     });
   }
@@ -357,7 +395,7 @@ function projectFolder(ctx) {
   if (data === void 0 || at === -1) throw new Refused("Teammates isn\u2019t open on a folder, so there is no code to review.");
   return resolve(data.slice(0, at) || sep);
 }
-async function placeOf(root, path) {
+async function placeOf2(root, path) {
   const parts = path.split("/");
   if (parts.some((part) => part === "" || part === ".." || part === "." || SKIPPED.test(part)) || SECRET.test(parts.at(-1)) || !SOURCE.test(path)) throw new Refused(`${path} isn\u2019t one of the project\u2019s source files.`);
   const [inside, real] = await Promise.all([realpath(root), realpath(join(root, ...parts)).catch(() => void 0)]);
@@ -370,7 +408,7 @@ var held = /* @__PURE__ */ new Map();
 async function sourceOf(root, path) {
   const known = held.get(join(root, path));
   if (known !== void 0 && await lstat(join(root, path)).then(stampOf, () => "") === known.stamp) return known;
-  const place = await placeOf(root, path);
+  const place = await placeOf2(root, path);
   const file = await open(place, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
   try {
     const info = await file.stat();
@@ -534,7 +572,7 @@ function fetchOnce(url, origin) {
         const finish2 = () => {
           clearTimeout(limit);
           const header = (name) => String(response.headers[name] ?? "");
-          done({ status: response.statusCode ?? 0, type: header("content-type"), location: header("location"), allowOrigin: header("access-control-allow-origin"), allowCredentials: header("access-control-allow-credentials"), body: Buffer.concat(parts).toString("utf8") });
+          done({ status: response.statusCode ?? 0, type: header("content-type"), location: header("location"), allowOrigin: header("access-control-allow-origin"), allowCredentials: header("access-control-allow-credentials"), disposition: header("content-disposition"), body: Buffer.concat(parts).toString("utf8") });
         };
         response.on("data", (part) => {
           size += part.length;

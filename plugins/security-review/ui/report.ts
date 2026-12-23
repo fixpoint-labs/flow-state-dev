@@ -65,7 +65,7 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
     ...part("Confirmed", "", confirmed),
     ...part("Unconfirmed", "Found by a model. Nothing has shown yet that these are real.", unconfirmed),
     ...part("Closed, to test again", "These were fixed, looked fixed or were set aside, and the code that decided it has changed since. Count them as open until they are looked at again.", reopened),
-    ...part("Look fixed", "A request or a reading of the code no longer shows these. Nobody has confirmed that they are closed.", looks),
+    ...part("Look fixed", "A request or a reading of the code no longer shows these. A test can miss other ways in, and nobody has confirmed that they are closed.", looks),
     ...part("Accepted risks", "", accepted),
     ...part("Fixed", "Marked fixed by the person who runs this review. What that rests on is with each one.", fixed),
     ...(dismissed.length === 0

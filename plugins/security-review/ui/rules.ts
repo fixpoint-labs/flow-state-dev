@@ -52,7 +52,7 @@ export interface Sent {
   /** Whether it shows the hole. */
   readonly result: Result;
   readonly says: string;
-  /** It went to an address the user typed in, not one the review read in the code. */
+  /** It went to an address the user typed in, not one the review read in the code. Only a plain `false` lets it confirm anything. */
   readonly chosen?: boolean;
 }
 /** Code quoted word for word, checked by the server. */
@@ -164,6 +164,8 @@ export const MOST = { findings: 150, log: 60, files: 120, why: 400 } as const;
 
 export type State = "unconfirmed" | "confirmed" | "looksFixed" | "fixed" | "aside" | "not" | "accepted";
 export const STATE_WORDS: Record<State, string> = { unconfirmed: "Unconfirmed", confirmed: "Confirmed", looksFixed: "Looks fixed", fixed: "Fixed", aside: "Set aside", not: "Not a problem", accepted: "Risk accepted" };
+/** Shown wherever a finding says "Looks fixed": a half fix often gets that far. */
+export const LOOKS_FIXED_NOTE = "A test can miss other ways in";
 export interface Standing {
   readonly state: State;
   /** What the state rests on, in words. */
@@ -188,6 +190,10 @@ export const guardOf = (finding: Finding): Quote | null =>
   );
 /** What a request asked, and of which app: another one on this computer can't speak for it. */
 const asked = (sent: Sent): string => sent.request.split(", then ")[0]!;
+/** Where it went, short enough for a sentence. */
+const placeOf = (sent: Sent): string => asked(sent).replace(/^GET (?:https?:\/\/)?/, "").split("?")[0]!;
+/** Kinds whose answer is the harm itself. For the others, only the user knows whether what came back is private. */
+const PROVES: ReadonlySet<Kind | null> = new Set<Kind>(["unescaped", "redirect"]);
 
 /** A finding's state, worked out from its history each time and never stored. */
 export function stand(finding: Finding, seen?: Seen): Standing {
@@ -207,11 +213,17 @@ export function stand(finding: Finding, seen?: Seen): Standing {
         : finding.second.says === "wrong"
           ? `A second model says this isn’t a hole: ${finding.second.why}`
           : "A second model couldn’t tell.";
+  const proves = PROVES.has(liveFor(finding));
+  // Something other than a model has shown it, and nothing has closed it since.
   let shown = exact;
   let back = false;
   let hash = finding.hash;
-  // The requests that showed the hole.
+  // The requests that got through: to the finding's own address, or to one the user stood by.
   const showed = new Set<string>();
+  // The last one that got through at an address the user typed in.
+  let typed: string | undefined;
+  // The user said it's real, so what the address answers is private.
+  let real = false;
   const reopen = (words: string) => {
     back ||= state === "fixed";
     state = shown ? "confirmed" : "unconfirmed";
@@ -222,38 +234,56 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       if (entry.hash !== "") hash = entry.hash;
       if (entry.is === "open") reopen("You opened it again.");
       else if (entry.is === "real") {
-        shown = true;
+        shown = real = true;
+        if (typed !== undefined) showed.add(typed);
         [state, because] = ["confirmed", "You confirmed it."];
-      } else [state, because] = [entry.is === "fixed" ? "fixed" : entry.is, entry.is === "fixed" ? (state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed.") : entry.why === "" ? "You decided." : `You said: ${entry.why}`];
+      } else {
+        if (entry.is === "not") real = false;
+        [state, because] = [entry.is, entry.is === "fixed" ? (state === "looksFixed" ? "You marked it fixed, after a test no longer showed it." : "You marked it fixed.") : entry.why === "" ? "You decided." : `You said: ${entry.why}`];
+      }
     } else if (entry.do === "again") {
       hash = entry.hash;
+      shown ||= exact;
       reopen("A later review found it again.");
     } else if (entry.do === "tested") {
       const { sent, read } = entry;
-      const told = sent?.result === "yes" || (sent?.result === "no" && showed.has(asked(sent))) || read?.result === "open" || read?.result === "fixed";
+      const known = sent !== null && showed.has(asked(sent));
+      const told = sent?.result === "yes" || (sent?.result === "no" && known) || read?.result === "open" || read?.result === "fixed";
       const same = entry.hash === "" || entry.hash === hash;
       const settled = state === "fixed" && same;
       // A test that couldn't tell leaves a closed finding waiting for one that can.
       if (entry.hash !== "" && (told || state === "confirmed" || state === "unconfirmed")) hash = entry.hash;
       // No test says "fixed": it tries one way in, or takes a model's word. The user has the last one.
       if (sent?.result === "yes") {
-        showed.add(asked(sent));
-        if (sent.chosen === true && !shown) reopen(`A request to an address you chose showed something: ${sent.says} If that is the place this finding means, say it’s real.`);
-        else {
-          shown = true;
-          back ||= state === "fixed";
-          [state, because] = ["confirmed", `A live request showed it. ${sent.says}`];
+        if (sent.chosen !== false && !known) {
+          typed = asked(sent);
+          // What was shown before was shown of the older code.
+          if (!same) shown = false;
+          if (!shown) reopen(`A request to an address you chose, ${placeOf(sent)}, got through. ${sent.says} If that is the place this finding means, say it’s real.`);
+        } else {
+          showed.add(asked(sent));
+          typed = undefined;
+          shown ||= proves || real;
+          reopen(
+            shown
+              ? `A live request to ${placeOf(sent)} showed it. ${sent.says}${entry.changed ? " The file has changed since this was last shown, so restart your app if it still runs the older code." : ""}`
+              : `A live request to ${placeOf(sent)} got through. ${sent.says} Only you know whether that should be private. If it should, say it’s real.`,
+          );
         }
-      } else if (read?.result === "open") reopen(sent?.result === "no" ? `The request doesn’t show it, but the code still reads as open. ${read.says}` : read.says);
-      else if (sent?.result === "no" && showed.has(asked(sent))) {
-        if (!settled) [state, because] = ["looksFixed", entry.changed ? `The request that showed it no longer does. ${sent.says} One request can’t try every way around a fix, so look at the change before you mark it fixed.` : `The request doesn’t show it, but this file hasn’t changed. ${sent.says}`];
+      } else if (read?.result === "open") {
+        shown = exact || (shown && !(sent?.result === "no" && known));
+        reopen(sent?.result === "no" ? `The request doesn’t show it, but the code still reads as open. ${read.says}` : read.says);
+      } else if (sent?.result === "no" && known) {
+        if (!settled) [state, because] = ["looksFixed", entry.changed ? `The request that got through no longer does. ${sent.says} Look at the change before you mark it fixed.` : `The request no longer gets through, but this file hasn’t changed. The fix may be in another file, or your app may answer differently for another reason. ${sent.says}`];
       } else if (read?.result === "fixed") {
-        // A reading doesn't outweigh a request that showed the hole.
-        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request showed this hole. Send that request again to see.";
+        // A reading doesn't outweigh a request that got through.
+        if (showed.size > 0 && (state === "confirmed" || state === "unconfirmed")) because = "The code reads as closed, but a live request got through before. Send that request again to see.";
         else if (!settled) [state, because] = ["looksFixed", read.says];
       } else if (sent?.result === "no") because = `This request never showed it, so it can’t show that it’s closed. ${sent.says}`;
       else because = sent?.says ?? read?.says ?? because;
     }
+    // Whatever showed it before says nothing about it now.
+    if (state === "fixed" || state === "looksFixed" || state === "not") shown = false;
   }
   let again: string | null = null;
   if (seen !== undefined) {
@@ -346,10 +376,10 @@ export function requestFor(kind: Kind, app: string, probe: Probe): Request {
         : [],
     then: kind === "signin" ? new URL("/security-review-nothing-is-here", app).href : null,
     expects: {
-      signin: "It carries no sign-in. If this address should be private and it answers with content, the hole is real.",
+      signin: "It carries no sign-in. If it answers with content, you say whether that should be private.",
       unescaped: `It puts a harmless made-up tag, ${TAG}, in the input. If the page returns it as it is, the hole is real.`,
       redirect: "It gives an address that doesn’t exist as the place to go next. If your app sends the browser there, the hole is real.",
-      origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, the hole is real.",
+      origin: "It says it comes from another site. If your app lets that site read answers as the signed-in user, you say whether they are private.",
     }[kind],
   };
 }
@@ -369,6 +399,7 @@ export interface Answer {
   readonly location: string;
   readonly allowOrigin: string;
   readonly allowCredentials: string;
+  readonly disposition: string;
   readonly body: string;
 }
 const SIGNED_IN = "What someone who is signed in can reach wasn’t tested.";
@@ -388,6 +419,8 @@ export function describeAnswer({ status, type, location, body }: Answer): string
   }
   return `${status}${location === "" ? "" : `, sends the browser to ${location.replace(/[?#].*$/s, "").slice(0, 120)}`}, ${what}`;
 }
+/** Parts of a page where a tag is only text. */
+const INERT = /<(script|style|textarea|title|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>|<!--[\s\S]*?-->/gi;
 const EXCUSES = new Set(["error", "errors", "message", "code", "status", "statusCode", "ok", "success", "detail", "title", "type"]);
 /** An answer that says no in its words, whatever its number says. */
 function onlyExcuses(body: string): boolean {
@@ -437,7 +470,11 @@ export function judgeAnswer(kind: Kind, app: string, answer: Answer, missing: An
     return say("unclear", `The app answered ${status}.`);
   }
   if (kind === "unescaped") {
-    if (body.includes(TAG)) return /html/i.test(type) ? say("yes", "The made-up tag came back in the page as it was sent.") : say("unclear", "The input came back, but not as a web page, so a browser wouldn’t run it.");
+    if (body.includes(TAG)) {
+      if (!/html/i.test(type) || /attachment/i.test(answer.disposition)) return say("unclear", "The input came back, but not as a web page, so a browser wouldn’t run it.");
+      if (!body.replace(INERT, "").includes(TAG)) return say("unclear", "The input came back inside a script or a text box, where this tag does nothing. Another input might get out of it. Look at it yourself.");
+      return say("yes", "The made-up tag came back in the page as it was sent.");
+    }
     if (/&lt;sr-check|&#0*60;sr-check|&#x0*3c;sr-check/i.test(body)) return say("no", "The made-up tag came back escaped, so a browser shows it as text.");
     if (status === 400 || status === 422) return say("no", `Your app refused the input (${status}).`);
     return say("unclear", "The input isn’t in the answer. Check the path and the parameter.");

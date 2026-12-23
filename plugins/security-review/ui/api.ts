@@ -1,7 +1,7 @@
 /** The register as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, type Edit, ELSEWHERE, NO_REGISTER, type Project, Refused, type Register, type Seen, stand, type Standing } from "./rules";
+import { apply, chosen, type Edit, ELSEWHERE, NO_REGISTER, type Project, Refused, type Register, type Seen, stand, type Standing } from "./rules";
 
 type Shown = { readonly register: Register; readonly seen: Readonly<Record<string, Seen>>; readonly running: boolean };
 type Answered = Shown & { readonly refused?: string };
@@ -156,7 +156,7 @@ export function useSample(first: Shown, project: Project): Held & { readonly sta
     if (url === null || finding === undefined) return;
     const sent = finding.log.findLast((entry) => entry.do === "tested" && entry.sent !== null);
     const answer = sent?.do === "tested" && sent.sent !== null ? { ...sent.sent, request: `GET ${url}` } : { request: `GET ${url}`, answer: `302, sends the browser to ${ELSEWHERE}/, nothing in it`, result: "yes" as const, says: "Your app sent the browser to the address in the request." };
-    setRegister(apply(register, { do: "tested", id, hash: first.seen[id]?.hash ?? "", changed: true, sent: answer, read: null }, Date.now()));
+    setRegister(apply(register, { do: "tested", id, hash: first.seen[id]?.hash ?? "", changed: true, sent: { ...answer, chosen: chosen(finding) }, read: null }, Date.now()));
   };
   return {
     ...shown,
