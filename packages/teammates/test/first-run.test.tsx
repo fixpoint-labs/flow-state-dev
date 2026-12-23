@@ -23,7 +23,7 @@ afterEach(() => {
 
 const row = (id: string, name: string, extra: Partial<RosterEntry> = {}): RosterEntry => rosterEntry({ id, name, ...extra });
 const coder = { flow: CODER_FLOW };
-const context = (delegates: Record<string, "all" | string[]>) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates });
+const context = (delegates: Record<string, "all" | string[]>, plugins: Record<string, string> = {}) => ({ folder: "/x", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "m", models: [], setup: null, checks: [], delegates, plugins });
 
 describe("the first run's lines", () => {
   it("names the delegates the roster and the declared list give, so two rosters read differently", () => {
@@ -35,6 +35,14 @@ describe("the first run's lines", () => {
     expect(a).toBe("Lead runs the work with you: it asks Scout and starts coding tasks on Forge. This is your one conversation with it.");
     expect(b).toContain("asks Scribe and starts coding tasks on Anvil");
     expect(starterLines(lead, delegatesOf(lead, two, context({ "t.lead": "all" })))).toContain("Ask Scribe to look into something for me");
+  });
+
+  it("suggests one of the user's own team before one a plugin added, wherever the roster lists it", () => {
+    const lead = row("t.lead", "Lead");
+    const roster = [row("artifacts-maker", "Maker"), lead, row("t.scout", "Scout")];
+    const from = (delegates: "all" | string[]) => starterLines(lead, delegatesOf(lead, roster, context({ "t.lead": delegates }, { "artifacts-maker": "artifacts" })));
+    expect(from("all")).toContain("Ask Scout to look into something for me");
+    expect(from(["artifacts-maker"])).toContain("Ask Maker to look into something for me");
   });
 
   it("names only the listed delegates, and none for a worker that declares none", () => {
@@ -55,6 +63,14 @@ describe("the sidebar's groups", () => {
     // Other is in no lead's list: it still hands nothing on, so it is a delegate, not a lead.
     expect(ids(sidebarGroups(roster, context({ "t.lead": ["t.scout"] })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
     expect(ids(sidebarGroups(roster, context({ "t.lead": "all" })))).toEqual({ delegates: ["t.scout", "t.other"], team: ["t.lead"] });
+  });
+
+  it("puts a plugin's workers under that plugin, whatever they hand on, and nowhere else", () => {
+    const from = { "t.scout": "field-crew", "t.lead": "newsroom", "t.gone": "old-plugin" };
+    const groups = sidebarGroups([...roster, row("t.boss", "Boss")], context({ "t.lead": "all", "t.boss": "all" }, from));
+    expect(ids(groups)).toEqual({ delegates: ["t.other"], team: ["t.boss"] });
+    // A plugin with nobody on the roster has no group.
+    expect(groups.plugins.map(({ title, workers }) => [title, workers.map((w) => w.id)])).toEqual([["Field Crew", ["t.scout"]], ["Newsroom", ["t.lead"]]]);
   });
 
   it("moves nobody until some worker declares delegates, or before the context is read", () => {

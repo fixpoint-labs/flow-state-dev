@@ -81,6 +81,13 @@ identity dedupe strips, or a same-name different instance that
 `assertUniqueToolNames` rejects. Dropping says the same thing without turning
 that second case into a throw.
 
+**`disabledTools` takes tools away by name, controls included.** The fence
+decides what a block may hold; a generator's `disabledTools: (input, ctx) =>
+string[]` then drops the named tools from the merged list, whoever brought them:
+the block, a mixin's catalog tools or controls, `providerTools`, `search`. It is
+read once per run, never adds a tool, and warns about a name that matches none.
+Test: `packages/core/test/generator-disabled-tools.test.ts`.
+
 Canonical test: `packages/core/test/generator-tools-fence.test.ts`, which
 observes the list the *model* receives rather than an intermediate resolver
 result — the fence's whole claim is about what the model can call.

@@ -1264,10 +1264,10 @@ export const ENTRIES = [
     retires: [],
   },
   {
-    term: "Sidebar and section (Teammates)",
+    term: "Sidebar, section and page (Teammates)",
     means:
-      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. Neither is a tab; tabs are the right panel's.",
-    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias",
+      "A sidebar is a whole list panel picked on Teammates' left rail: the default one (the team) or a plugin's own, a fill of `teammates.slots.sidebars`. A page is a plugin's screen in the main area, where a conversation is, a fill of `teammates.slots.pages`. Each has a tab on the left rail; a sidebar that `opens` a page shares one with it. A content tab is a plugin's screen beside one teammate's conversation, in the main area, a fill of `teammates.slots.contentTabs`; the conversation is always one of the tabs. A section is a part of the default sidebar under its own header and fold, a fill of `teammates.slots.sections`, with its items in `teammates.slots.sectionItems`. The tab is the button that picks a sidebar or a page, never the thing itself; the right panel's tabs are its own.",
+    decision: "Owner, 2026-12-16 (FIX-3272 D2): the unreleased `tabs` and `tabItems` slots renamed, no alias. Page added by FIX-3345, content tab by FIX-3278",
     retires: [{ name: "tabItems" }, { name: "BUILT_IN_TABS" }, { name: "TeammatesTabProps" }],
   },
 ];

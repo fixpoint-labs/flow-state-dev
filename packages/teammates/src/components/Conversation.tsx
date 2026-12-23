@@ -222,8 +222,6 @@ export function Conversation({
     [workerName, names, talkKey, onOpen, worker.id, sessionId, running, calls, runningLine, backgroundRunning, onViewTasks],
   );
 
-  /** Opens a plugin's sheet from one of its buttons under a reply. */
-  const openSheet = useCallback((sheet: string, item?: string) => onOpen({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }), [onOpen]);
   const markAt = mark ? lines.findIndex((line) => line.id === mark.firstVerbatimLineId) : -1;
   // What the conversation's tasks wait on you for, each a card where it was asked; one you answered here keeps its line.
   const tasks = useTasks(sessionId).value;
@@ -368,7 +366,7 @@ export function Conversation({
       <FlowProvider flowKind={flow} sessionId={sessionId} renderers={teammatesRenderers}>
         <LineContext.Provider value={screenOfLines}>
         <PullRequestStatesProvider tasks={tasks}>
-        <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId} openSheet={openSheet}>
+        <ReplyButtonsProvider workerId={worker.id} sessionId={sessionId}>
         <ToolCallsOf lines={lines}>
         <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
