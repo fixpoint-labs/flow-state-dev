@@ -258,6 +258,27 @@ describe("office-plant screens", () => {
     expect([field.value, field.readOnly]).toEqual(["The short one", false]);
   });
 
+  it("names the conversation for a question it can't answer, and links to it when Teammates can open one", { timeout: 40_000 }, async () => {
+    const { app, show } = await open([{ kind: "question", prompt: HEADLINE }]);
+    await tell(app, "PLEASE START");
+    // As Teammates marks one that needs more than words.
+    const elsewhere: typeof app.fetcher = async (input, init) => {
+      const response = await app.fetcher(input, init);
+      if (!/\/inbox/.test(String(input))) return response;
+      return new Response((await response.text()).replaceAll('"answerable":true', '"answerable":false'), { status: response.status, headers: response.headers });
+    };
+    const plain = show(elsewhere);
+    await title("A question waits on you");
+    expect(await screen.findByText("This one needs more than words. Answer it in your conversation with Chief of Staff.", {}, later)).toBeTruthy();
+    expect([screen.queryByRole("textbox"), screen.queryByRole("button", { name: "Open conversation" })]).toEqual([null, null]);
+    plain.unmount();
+
+    const openTeammate = vi.fn();
+    show(elsewhere, { openTeammate });
+    fireEvent.click(await screen.findByRole("button", { name: "Open conversation" }, later));
+    expect(openTeammate).toHaveBeenCalledWith("teammates.chief-of-staff");
+  });
+
   it("reads the finished tasks every few seconds at most, however often it hears of a change", { timeout: 40_000 }, async () => {
     // This host pushes nothing, so the live read's own timer stands in for a busy team: a change heard every 50 ms.
     const createClient = (options: never) => {

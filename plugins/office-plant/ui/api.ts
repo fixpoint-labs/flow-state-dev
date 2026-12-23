@@ -16,6 +16,7 @@ function useNow(): number {
   return now;
 }
 
+/** What the row and the sheet draw. */
 export interface Plant {
   /** Undefined until the first read. After a failed one it is the last that was read. */
   readonly look: Look | undefined;
@@ -90,6 +91,7 @@ export function useNames(): (id: string | null) => string | null {
   return useCallback((id) => (id === null ? null : (value?.find((one) => one.id === id)?.name ?? null)), [value]);
 }
 
+/** An answer: words, or a yes or no to an approval. */
 export type Given = { readonly text: string } | { readonly yes: boolean };
 
 /** An error's words: the server's own when it gave some, without the code in front. */
@@ -134,6 +136,11 @@ async function send(client: Client, { id, route }: Question, given: Given): Prom
   if (output?.ok !== true) throw new Unconfirmed();
 }
 
+/**
+ * Sends an answer to a question. The promise resolves once Teammates took it, and the row and the
+ * sheet drop the question. It rejects with `Unconfirmed` when no reply says either way within
+ * `PATIENCE`, and with an error in Teammates' own words when it refused.
+ */
 export function useAnswer(): (question: Question, given: Given) => Promise<void> {
   const client = usePageClient();
   return useCallback(

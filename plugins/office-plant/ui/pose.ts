@@ -13,6 +13,7 @@ const FLOWER = LEAF + 3 * MOST_LEAVES;
 /** How far the stem bends for no, one, two, and three or more questions. The first one has to show. */
 const DROOP = [0, 0.4, 0.8, 1.25] as const;
 
+/** The pose a plant that looks like `look` rests in. */
 export function poseOf(look: Pick<Look, "leaves" | "curled" | "flowers" | "questions">): Pose {
   const { leaves, curled } = look;
   const pose = [20 + 5.6 * leaves, DROOP[Math.min(3, look.questions)]!];
@@ -53,6 +54,7 @@ const smooth = (points: readonly Point[]) =>
     .join("");
 const line = (points: readonly Point[]) => `M${round(points[0]![0])} ${round(points[0]![1])}${smooth(points)}`;
 
+/** One leaf's paths. `curl` is 0 for open and 1 for curled. */
 export interface LeafShape {
   readonly blade: string;
   /** The half in shade, and the rib between. */
@@ -61,6 +63,7 @@ export interface LeafShape {
   /** 0 open and green, 1 curled and dull. */
   readonly curl: number;
 }
+/** Every path of one drawing. */
 export interface Shapes {
   readonly stem: string;
   readonly leaves: readonly LeafShape[];
@@ -99,6 +102,7 @@ function leafShape(from: Point, tangent: number, side: 1 | -1, place: number, op
   return { blade: join(left, right), shade: join(side === 1 ? right : left, rib.slice(1)), rib: line(rib.slice(1, -1)), curl: clamp(curl, 0, 1) };
 }
 
+/** The paths that draw `pose`, inside `BOX`. */
 export function shapesOf(pose: Pose): Shapes {
   const [length, droop] = [pose[0]!, pose[1]!];
   const stem: Point[] = [[BASE.x, BASE.y]];

@@ -28,6 +28,7 @@ export interface Question {
 type Source = { kind: "task" | "suspension"; flowId: string | null; sessionId: string | null; action?: string | null; taskId?: string; requestId?: string; suspensionId?: string };
 type Hold = { id: string; source: Source; ask: { kind: string; prompt: string }; openedAt: number; answerable: boolean; detail?: { shape?: string; workerId?: string | null } };
 type Task = { id: string; boardRef: string; owner: string; status: string; completedAt: number | null; holds: readonly { id: string; ask: { onReject?: string } }[] };
+/** What the plant reads of Teammates' `inbox` view. */
 export interface Inbox {
   readonly items: readonly { task: { board: string; taskId: string; title: string; assignee: string | null } | null; holds: readonly Hold[] }[];
   readonly tasks: readonly Task[];
@@ -76,6 +77,7 @@ export function questionsOf(inbox: Inbox): Question[] {
 /** A sprout's leaves, and how many finished tasks bring each one after. */
 export const SPROUT = 3;
 export const GROWS_AT = [1, 4, 10, 25, 60, 150] as const;
+/** The most the drawing has room for. */
 export const MOST_LEAVES = SPROUT + GROWS_AT.length;
 export const MOST_FLOWERS = 5;
 
@@ -92,6 +94,7 @@ export interface Look {
   readonly flowers: number;
 }
 
+/** The plant for the `questions` that wait, `finished` tasks in all and `today` of them since midnight. */
 export function lookOf(questions: readonly Pick<Question, "since">[], finished: number, today: number): Look {
   const leaves = SPROUT + GROWS_AT.filter((count) => finished >= count).length;
   return {
