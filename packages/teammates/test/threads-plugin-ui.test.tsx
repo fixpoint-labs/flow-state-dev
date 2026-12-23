@@ -18,6 +18,7 @@ import type { FlowInstance } from "@flow-state-dev/core/types";
 import { createFlowState, createInProcessFetch, inMemoryStores } from "@flow-state-dev/engine";
 import { FlowProvider } from "@flow-state-dev/react";
 import * as zod from "zod";
+import { teammatesRenderers } from "../src/components/lines";
 
 const { defineFlow, defineView, handler } = core;
 const { z } = zod;
@@ -57,8 +58,13 @@ async function boot() {
     name: "respond",
     inputSchema: z.object({ message: z.string() }),
     outputSchema: z.null(),
-    execute: ({ message }) => {
+    execute: ({ message }, ctx) => {
       sent.push(message);
+      if (message.includes("Draft it")) {
+        ctx.emit.data("workforce:sent", { to: { session: "main" }, text: "Draft the one-pager.", messageId: "msg_1" });
+        ctx.emit.data("workforce:received", { id: "msg_2", from: LEAD, text: "On it.", inReplyTo: "msg_1" });
+        ctx.emit.data("workforce:received", { id: "msg_3", from: "teammates.writer", text: "Here you go.", inReplyTo: "msg_0" });
+      }
       return null;
     },
   });
@@ -70,7 +76,7 @@ async function boot() {
       defineFlow({
         kind: "workforce-roster",
         actions: {},
-        views: { roster: view("roster", [{ id: LEAD, flow: "agent" }, { id: "teammates.plugin-manager", flow: "plugin-manager" }]), sessionTurns: view("sessionTurns", []) },
+        views: { roster: view("roster", [{ id: LEAD, name: "The lead", flow: "agent" }, { id: "teammates.writer", name: "Writer", flow: "agent" }, { id: "teammates.plugin-manager", flow: "plugin-manager" }]), sessionTurns: view("sessionTurns", []) },
       })({ id: "workforce-roster" }),
     ] as never,
     stores: { default: { primary: inMemoryStores() } },
@@ -105,7 +111,7 @@ async function boot() {
       </section>
     );
     return (
-      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
+      <FlowProvider userId="alice" baseUrl="" fetcher={fetcher} renderers={teammatesRenderers}>
         {reply("older", LEAD)}
         {reply("newer", LEAD)}
         {reply("manager", "teammates.plugin-manager")}
@@ -223,4 +229,17 @@ it("starts a thread on a page served over plain HTTP, where the browser has no c
   fireEvent.change(box, { target: { value: "Why not two plans?" } });
   fireEvent.keyDown(box, { key: "Enter" });
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 4_000 });
+}, 20_000);
+
+it("names the main conversation and other teammates in what a thread passes on, never their ids", async () => {
+  await boot();
+  fireEvent.click(await within(screen.getByRole("region", { name: "older" })).findByRole("button", { name: "Start thread" }));
+  const box = await screen.findByRole("textbox", { name: "Message in this thread" });
+  fireEvent.change(box, { target: { value: "Draft it" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  const sheet = within(screen.getByRole("dialog"));
+  await sheet.findByText("Messaged your main conversation:", {}, { timeout: 4_000 });
+  expect(await sheet.findByRole("region", { name: "Reply from Your main conversation" })).toBeTruthy();
+  expect(await sheet.findByRole("region", { name: "Reply from Writer" }, { timeout: 4_000 })).toBeTruthy();
+  expect(screen.getByRole("dialog").textContent).not.toMatch(/conversation main|teammates\./);
 }, 20_000);

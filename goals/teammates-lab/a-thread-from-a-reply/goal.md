@@ -16,9 +16,10 @@
 - `d:private`: a second user asking about the thread, its reply or the list gets the same answers as for ids that never existed.
 - `e:gone`: with the plugin removed, replies have only *Copy*, there is no tab, and nothing in Teammates' code names Threads.
 - `h:handover`: in 5 of 5 tries on a real model, work asked for in a thread becomes one task on the main conversation's board and none on the thread's.
+- `i:talk`: in 5 of 5 tries on a real model, a plain question or a request for more words, asked of Researcher in a thread, is answered there and nothing is passed on.
 **Anti-game:** Graded on the model's input, the task boards, the stored conversations and the drawn page, never on the plugin's own records alone. The reply's words are drawn per run and are in no message until a thread quotes them.
-**Model:** scripted for legs a to e; real for leg h: the lab's default (needs `AI_GATEWAY_API_KEY`).
-**Model-free run:** `GOAL_LEGS=a,b,c,d,e pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts`. It says nothing about `h:handover`.
+**Model:** scripted for legs a to e; real for legs h and i: the lab's default (needs `AI_GATEWAY_API_KEY`).
+**Model-free run:** `GOAL_LEGS=a,b,c,d,e pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts`. It says nothing about `h:handover` or `i:talk`.
 **Run:** `pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts`
 **Controls:** `GOAL_CONTROL=<name>`. Each edits the plugin's copy before it is packed, and prints the edit.
 - `browser-list`: the list shows only what this browser started. Must FAIL `c:kept`.
@@ -26,6 +27,7 @@
 - `newest-only`: the button no longer finds its reply's thread. Must FAIL `a:label`.
 - `any-sender`: the main brief goes on every message told. Must FAIL `d:trusted`.
 - `no-handover`: neither brief is given. Must FAIL `h:handover` (real model).
+- `all-is-work`: a thread isn't told to answer talk itself. Must FAIL `i:talk` (real model).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |

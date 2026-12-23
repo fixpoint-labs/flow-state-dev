@@ -2,7 +2,7 @@
  * One thread, in the plugin's sheet: the reply it is about, folded at the top, the conversation, and
  * its own composer. Its session is made with the first message, so closing an unsent one leaves nothing.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { createClient, viewRef } from "@flow-state-dev/client";
 import {
   ApprovalRenderer,
@@ -20,9 +20,10 @@ import {
   useSessionFeed,
   useView,
   type ItemLine,
+  type RendererRegistry,
 } from "@flow-state-dev/react";
 import "./threads.css";
-import { readItem, useReply, useThreadAction, useThreads, WORKER_FLOW, type Reply, type Thread } from "./api";
+import { readItem, useNames, useReply, useThreadAction, useThreads, WORKER_FLOW, type Reply, type Thread } from "./api";
 import { NotYet, ThreadsIcon } from "./parts";
 import { withoutQuote, withQuote } from "./quote";
 
@@ -33,6 +34,25 @@ const CARDS = { approval: ApprovalRenderer, question: QuestionRenderer, selectio
 function Waiting(props: Parameters<typeof ApprovalRenderer>[0]) {
   const Card = CARDS[suspensionShape(props.item) as keyof typeof CARDS] as typeof ApprovalRenderer;
   return <Card {...props} />;
+}
+
+type Told = { value: { to?: unknown; from?: string; inReplyTo?: string } };
+type Drawn = ComponentType<{ item: Told }>;
+/** Teammates' lines for a message sent and one received, with the main conversation and teammates named: it knows them only by id here. */
+function namedLines(drawn: RendererRegistry["data"], thread: { mainId: string; workerId: string } | undefined, names: Record<string, string>) {
+  const as = (type: string, change: (value: Told["value"]) => Told["value"]) => {
+    const Line = (drawn as Record<string, Drawn> | undefined)?.[type];
+    return Line === undefined ? {} : { [type]: ({ item, ...rest }: { item: Told }) => <Line {...rest} item={{ ...item, value: change(item.value) }} /> };
+  };
+  const named = (id: string) => names[id] ?? id;
+  return {
+    ...as("workforce:sent", (value) => {
+      if (typeof value.to === "string") return { ...value, to: named(value.to) };
+      return (value.to as { session?: string } | undefined)?.session === thread?.mainId ? { ...value, to: "your main conversation" } : value;
+    }),
+    // The teammate's reply to itself is its main conversation's.
+    ...as("workforce:received", (value) => ({ ...value, from: value.from === thread?.workerId && value.inReplyTo !== undefined ? "Your main conversation" : named(value.from ?? "") })),
+  };
 }
 
 /** "createTask" as "Create task". */
@@ -79,7 +99,12 @@ function Talk({ replyId, reply, thread, refresh }: { replyId: string; reply?: Re
   const draft = useDraftSend("threads", replyId);
   const [problem, setProblem] = useState<string>();
 
-  const renderers = useMemo(() => ({ ...page.renderers, suspension: Waiting }), [page.renderers]);
+  const names = useNames();
+  const { mainId, workerId } = thread ?? {};
+  const renderers = useMemo(() => {
+    const told = namedLines(page.renderers?.data, mainId === undefined ? undefined : { mainId, workerId: workerId! }, JSON.parse(names));
+    return { ...page.renderers, suspension: Waiting, data: { ...page.renderers?.data, ...told } } as RendererRegistry;
+  }, [page.renderers, mainId, workerId, names]);
   const lines = useMemo(
     () =>
       conversationLines(feed?.items ?? [], turns as never, { renderers }).map((line): ItemLine =>

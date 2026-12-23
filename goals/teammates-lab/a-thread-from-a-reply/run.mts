@@ -4,7 +4,7 @@
  *
  * `plugins/threads` is packed and added through the real `pack` and `add`, and Teammates serves its
  * own pages, built once from a copy of its source. Legs a to e run a scripted model
- * (`fixtures/lab.config.mts`); leg h runs the lab's own model. Headless Chromium presses, types and
+ * (`fixtures/lab.config.mts`); legs h and i run the lab's own model. Headless Chromium presses, types and
  * reads. A control edits the plugin's copy before it is packed, and prints the edit.
  *
  *   PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/teammates-lab/a-thread-from-a-reply/run.mts
@@ -14,6 +14,7 @@
  *   GOAL_CONTROL=newest-only …    no reply finds its thread: must FAIL a:label
  *   GOAL_CONTROL=any-sender …     the main brief goes on every message told: must FAIL d:trusted
  *   GOAL_CONTROL=no-handover …    neither brief is given: must FAIL h:handover
+ *   GOAL_CONTROL=all-is-work …    a thread isn't told to answer talk itself: must FAIL i:talk
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomInt, randomUUID } from "node:crypto";
@@ -46,6 +47,10 @@ const PATCHES: Record<string, { file: string; from: string; to: string }[]> = {
     { file: "kit/brief.ts", from: "return said.length === 0 ? undefined : fromThread(said);", to: "return fromThread(said);" },
   ],
   "no-handover": [{ file: "kit/brief.ts", from: "if (thread !== undefined) return inThread(thread.mainId);", to: "if (here !== '') return undefined;" }],
+  "all-is-work": [
+    { file: "kit/brief.ts", from: "Answer what the user says yourself, in this turn, from the quoted reply and what you know. Questions, opinions, saying more, explaining, rewording, comparing and new ideas are talk, not work: just answer, however short, and call no tool to pass them on.", to: "" },
+    { file: "kit/brief.ts", from: "Only when the user asks for work you would otherwise file as a task, give a teammate or hire for, pass it on: don't file, message a teammate or hire, but call", to: "When the user wants something done, don't file a task, message a teammate or hire: call" },
+  ],
 };
 
 const sheetOf = (page: Page) => page.getByRole("dialog", { name: "Thread" });
@@ -84,6 +89,7 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
   .control("newest-only", { mustFail: ["a:label"], legs: ["a"] })
   .control("any-sender", { mustFail: ["d:trusted"], legs: ["a", "d"] })
   .control("no-handover", { mustFail: ["h:handover"], legs: ["h"] })
+  .control("all-is-work", { mustFail: ["i:talk"], legs: ["i"] })
   .setup(async ({ scratch, control, say: tell, defer }) => {
     const pages = buildTeammatesPages(scratch);
     const plugin = join(scratch, "plugin");
@@ -370,5 +376,34 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
       await closeSheet(page);
     }
     evidence(`handover: ${held} of 5`);
+  })
+  .leg("i", "a real model answers talk in the thread, five times in five", async ({ folder, visit, until, fail, check, evidence, say: tell }) => {
+    if ((process.env.AI_GATEWAY_API_KEY ?? "") === "") return fail("talk", "blocked: AI_GATEWAY_API_KEY is not set, so the real model can't run here");
+    const { origin } = await folder("talk", undefined);
+    const mine = createClient({ userId: USER, baseUrl: origin });
+    const { page } = await visit(origin);
+    await page.locator('nav[aria-label="Workers"] button[data-worker="Researcher"]').click();
+    const threads = viewRef("threads", "list");
+    const asks = ["Say more about the first one, in one line", "Which of the two would you pick, and why?", "Make the second one shorter", "What do you mean by the first one?", "Give me a third idea"];
+    let held = 0;
+    for (const [n, ask] of asks.entries()) {
+      await main(page).getByRole("textbox").fill(`Give me two short ideas for a tea newsletter, issue ${randomInt(100, 1_000)}. Just your own thoughts.`);
+      await page.keyboard.press("Enter");
+      await until(() => labels(page), (all) => all.length === n + 1 && all.at(-1) === START, { ms: 120_000 });
+      await press(page, n, "Start thread");
+      await say(page, ask);
+      await until(async () => ((await mine.view(threads, {} as never)).value as unknown[]).length, (count) => count === n + 1, { ms: 30_000 });
+      const thread = ((await mine.view(threads, {} as never)).value as { sessionId: string }[]).at(-1)!.sessionId;
+      const turns = () => mine.sessions.requests(thread, { limit: 50 });
+      await until(turns, (all) => all.length > 0 && all.every((turn) => turn.status !== "in_progress"), { ms: 120_000 });
+      const items = await itemsOf(mine, thread);
+      const passed = items.filter((item) => (item as { dataType?: string }).dataType === "workforce:sent").length;
+      const answer = items.filter((item) => item.type === "message" && item.role === "assistant").map((item) => (item.content ?? []).map((part) => part.text ?? "").join("")).join(" / ");
+      const ok = check("talk", passed === 0 && answer !== "", `"${ask}": passed on ${passed} time(s); said: ${answer.slice(0, 200)}`);
+      tell(`"${ask}": ${ok ? "answered here" : "passed on or unanswered"}: ${answer.slice(0, 120)}`);
+      if (ok) held += 1;
+      await closeSheet(page);
+    }
+    evidence(`talk: ${held} of 5`);
   })
   .run();
