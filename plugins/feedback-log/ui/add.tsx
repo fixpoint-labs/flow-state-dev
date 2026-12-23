@@ -1,6 +1,6 @@
 /** Adding feedback: pasted text, or a CSV file with its columns named. */
 import { type DragEvent, useMemo, useRef, useState } from "react";
-import { many, today, useAdd } from "./api";
+import { dayWords, many, today, useAdd, useLog } from "./api";
 import { type Columns, type Field, FIELDS, guessColumns, parseCsv, toEntries } from "./csv";
 import { clip, dayOf, MOST } from "./rules";
 import { errorText, newId } from "./shared/page";
@@ -68,6 +68,7 @@ export function AddFeedback({ onDone }: { onDone: () => void }) {
 type Send = (source: { title: string; kind: "paste" | "csv" }, entries: ReturnType<typeof toEntries>) => Promise<void>;
 
 function Paste({ busy, onSend }: { busy: boolean; onSend: Send }) {
+  const { shown } = useLog();
   const [text, setText] = useState(() => localStorage.getItem(DRAFT) ?? "");
   const [customer, setCustomer] = useState("");
   const [date, setDate] = useState(today);
@@ -80,8 +81,10 @@ function Paste({ busy, onSend }: { busy: boolean; onSend: Send }) {
       className="fl-form"
       onSubmit={(event) => {
         event.preventDefault();
-        const first = text.split("\n").find((line) => line.trim() !== "") ?? "";
-        void onSend({ title: customer.trim() === "" ? clip(first.replace(/^[#*\s-]+/, ""), 60) : customer.trim(), kind: "paste" }, [{ text, customer, person: "", email: "", date: dayOf(date) }]);
+        // One paste can hold several notes, so the first one's words would name the others wrongly.
+        const name = `Pasted ${dayWords(today())}`;
+        const before = shown.sources.filter((one) => one.title.startsWith(name)).length;
+        void onSend({ title: customer.trim() || (before === 0 ? name : `${name} (${before + 1})`), kind: "paste" }, [{ text, customer, person: "", email: "", date: dayOf(date) }]);
       }}
     >
       <label>

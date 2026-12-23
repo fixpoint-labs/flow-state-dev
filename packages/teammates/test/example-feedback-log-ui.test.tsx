@@ -72,6 +72,14 @@ describe("feedback-log screens", () => {
     await press("Export to CSV");
     const asked = await screen.findByRole("region", { name: "Who asked" }, later);
     expect(within(asked).getAllByRole("heading", { level: 4 }).map((one) => one.textContent).sort()).toEqual(["Acme", "Beta"]);
+
+    // Several notes in one paste: the source isn't named after the first of them, and two can be told apart.
+    for (const [i, text] of ["Call with Dana: thanks!\n\nCall with Sven: all fine.", "Call with Mia: all good."].entries()) {
+      await paste(text, "");
+      await press(/^Sources/);
+      const name = i === 0 ? /^Pasted \d+ \w+$/ : /^Pasted \d+ \w+ \(2\)$/;
+      expect(await screen.findByRole("button", { name }, later)).toBeTruthy();
+    }
   }, 40_000);
 
   it("reads a CSV file with its columns named, and skips it the second time", async () => {

@@ -61,9 +61,9 @@ const pull = generator({
   model: (input: { model: string }) => input.model,
   prompt: [
     "You read customer feedback for a product team and pull out every request in it: something a customer wants added, changed or fixed, or a problem that keeps them from doing what they want.",
-    "- One entry can hold several requests, from several customers. Give each its own item. Give one wish once, with its clearest words, even when the same customer repeats it.",
+    "- One entry can hold several requests, from several customers. Give each its own item. Within one call, email or ticket, give one wish once, with its clearest words. Asked again in another one, it is another item, also when the customer is the same.",
     "- Read every entry to its end. Most entries of a support export hold at least one request; praise, thanks, scheduling and small talk hold none.",
-    "- Leave out what isn't a customer's wish: a question or an idea of the interviewer or the support agent, a wish the customer turns down (\"we don't need SSO\"), something they say already works, and a question that only asks how to do something that exists.",
+    "- Leave out what isn't a customer's wish: a question or an idea of the interviewer or the support agent, a wish the customer turns down (\"we don't need SSO\"), something they say already works, and a question that only asks how or where to do something ordinary. \"Is there a way to\", \"can we\" and \"any news on\" ask for something, so they are wishes.",
     "- `quote` is copied letter for letter from the entry, so that it can be found there. Never join pieces, tidy up or translate. When notes are written about the customer instead of by them, quote the note.",
     "- `gist` names the thing wanted, in the language of the entry, without the customer's name.",
     "- `company` is the customer, never the team's own company. When the entry's tag names the customer or the person, use that.",
