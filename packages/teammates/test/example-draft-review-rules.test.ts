@@ -185,6 +185,23 @@ describe("a second round", () => {
     expect(seen(review)).toContain(change.id);
     expect(textOf(latest(apply(review, [{ do: "undo", changes: [change.id], on: true }], 8)).blocks[1]!)).toContain("Friday");
   });
+  it("still shows a change whose comment you answered with another one", () => {
+    let review = round(["$20 a month"], { answers: answered("changed"), changes: [{ action: "replace", paragraph: 2, text: P2.replace("$20", "$25"), comments: [1] }] });
+    review = apply(review, [{ do: "reply", id: "c1", text: "Why $25?" }], 5);
+    review = landed(sending(review, { round: "two", request: "", since: 6 }), "two", { answers: answered("unchanged"), changes: [] }, 7);
+    expect(seen(review)).toContain(by(review, "$25").id);
+    expect(documentOf(latest(apply(review, [{ do: "undo", changes: [by(review, "$25").id], on: true }], 8)).blocks)).toBe(DOC);
+  });
+  it("gives back the exact text when an insertion is undone a round later", () => {
+    const text = "Alpha.\n\n\n\nBeta.";
+    let review = begin({ id: "r", text }, 1);
+    for (const [n, changes] of [[1, [{ action: "insert_after" as const, paragraph: 1, text: "Between.", comments: [] }]], [2, []]] as const) {
+      review = apply(review, [{ do: "comment", id: `c${n}`, version: n, span: null, text: "Look" }], n);
+      review = landed(sending(review, { round: `q${n}`, request: "", since: n }), `q${n}`, { answers: answered("unchanged"), changes: [...changes] }, n);
+    }
+    expect(latest(review).n).toBe(3);
+    expect(documentOf(latest(apply(review, [{ do: "undo", changes: changesOf(latest(review)).map((one) => one.id), on: true }], 9)).blocks)).toBe(text);
+  });
   it("takes what you kept as the text", () => {
     const review = second((one) => apply(one, changesOf(latest(one)).filter(isUnasked).map((change) => ({ do: "keep" as const, change: change.id, on: true })), 5), []);
     expect(changesOf(latest(review)).some((one) => one.after.includes("Monday"))).toBe(false);

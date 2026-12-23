@@ -219,14 +219,15 @@ var read = (part) => isChange(part) ? part.out ? part.before : part.after : part
 var textOf = (block2) => block2.parts.map(read).join("");
 var baseOf = (block2) => block2.parts.map((part) => isChange(part) ? part.before : part).join("");
 var hasText = (block2) => textOf(block2).trim() !== "";
+function holds(a, gap, b) {
+  if (/\n[ \t]*\n/.test(gap)) return true;
+  const cuts = cut(a + gap + b);
+  return cuts.length === 2 && cuts[0].text === a;
+}
 function joint(one, two) {
   const [a, b] = [textOf(one), textOf(two)];
-  const holds = (gap) => {
-    const cuts = cut(a + gap + b);
-    return cuts.length === 2 && cuts[0].text === a;
-  };
-  if (one.next === two.id && (/\n[ \t]*\n/.test(one.gap) || baseOf(one) === a && baseOf(two) === b || holds(one.gap))) return one.gap;
-  return parse(a).kind === "item" && parse(b).kind === "item" && holds("\n") ? "\n" : "\n\n";
+  if (one.next === two.id && (baseOf(one) === a && baseOf(two) === b || holds(a, one.gap, b))) return one.gap;
+  return parse(a).kind === "item" && parse(b).kind === "item" && holds(a, "\n", b) ? "\n" : "\n\n";
 }
 function documentOf(blocks) {
   const there = blocks.filter(hasText);
@@ -239,7 +240,7 @@ var isUnasked = (change2) => !change2.yours && (change2.mixed || change2.on.leng
 var isLocked = (review) => review.approved?.n === latest(review).n;
 var isWhole = (comment2) => comment2.span === null && comment2.quote === "";
 var linked = (review, change2) => review.comments.filter((one) => change2.on.includes(one.id) || change2.says.includes(one.id));
-var isOpen = (review, change2) => !change2.out && !change2.kept && (isUnasked(change2) || linked(review, change2).some((one) => one.state === "answered"));
+var isOpen = (review, change2) => !change2.out && !change2.kept && (isUnasked(change2) || linked(review, change2).some((one) => one.state !== "accepted"));
 function openOf(review) {
   return {
     drafts: review.comments.filter((one) => one.state === "draft").length,
@@ -487,11 +488,14 @@ var carried = (review, block2) => {
   return { ...block2, parts };
 };
 function startFrom(review, open2) {
-  const { blocks } = latest(review);
+  const before = latest(review).blocks;
+  const blocks = before.map((block2) => open2 ? carried(review, block2) : { ...block2, parts: [textOf(block2)] });
   return blocks.map((block2, at) => {
-    const next = open2 ? carried(review, block2) : { ...block2, parts: [textOf(block2)] };
     const after = blocks[at + 1];
-    return after === void 0 || !hasText(block2) || !hasText(after) || next.parts.some(isChange) ? next : { ...next, gap: joint(block2, after), next: after.id };
+    if (after === void 0 || !hasText(block2) || !hasText(after)) return block2;
+    if (![...block2.parts, ...after.parts].some(isChange)) return { ...block2, gap: joint(before[at], before[at + 1]), next: after.id };
+    const same = baseOf(block2) === baseOf(before[at]) && baseOf(after) === baseOf(before[at + 1]);
+    return same || block2.next !== after.id || holds(baseOf(block2), block2.gap, baseOf(after)) ? block2 : { ...block2, gap: "\n\n" };
   }).filter((block2) => hasText(block2) || block2.parts.some(isChange));
 }
 var fresh = (cuts, make) => {

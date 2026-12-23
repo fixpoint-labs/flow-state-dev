@@ -106,18 +106,20 @@ export const textOf = (block: Block): string => block.parts.map(read).join("");
 /** A paragraph's source before this version's changes. */
 const baseOf = (block: Block): string => block.parts.map((part) => (isChange(part) ? part.before : part)).join("");
 const hasText = (block: Block): boolean => textOf(block).trim() !== "";
+/** Whether `gap` keeps `a` and `b` two paragraphs. */
+function holds(a: string, gap: string, b: string): boolean {
+  if (/\n[ \t]*\n/.test(gap)) return true;
+  const cuts = cut(a + gap + b);
+  return cuts.length === 2 && cuts[0]!.text === a;
+}
 /**
  * What stands between two paragraphs that follow each other: what always did, or, once something was
  * added, removed or became another kind between them, the least that keeps them apart in Markdown.
  */
 function joint(one: Block, two: Block): string {
   const [a, b] = [textOf(one), textOf(two)];
-  const holds = (gap: string) => {
-    const cuts = cut(a + gap + b);
-    return cuts.length === 2 && cuts[0]!.text === a;
-  };
-  if (one.next === two.id && (/\n[ \t]*\n/.test(one.gap) || (baseOf(one) === a && baseOf(two) === b) || holds(one.gap))) return one.gap;
-  return parse(a).kind === "item" && parse(b).kind === "item" && holds("\n") ? "\n" : "\n\n";
+  if (one.next === two.id && ((baseOf(one) === a && baseOf(two) === b) || holds(a, one.gap, b))) return one.gap;
+  return parse(a).kind === "item" && parse(b).kind === "item" && holds(a, "\n", b) ? "\n" : "\n\n";
 }
 /** The whole document, as Markdown. */
 export function documentOf(blocks: readonly Block[]): string {
@@ -135,7 +137,7 @@ export const wordsOf = (comment: Comment): string => comment.talk.filter((one) =
 export const isWhole = (comment: Comment): boolean => comment.span === null && comment.quote === "";
 const linked = (review: Review, change: Change) => review.comments.filter((one) => change.on.includes(one.id) || change.says.includes(one.id));
 /** The user hasn't dealt with it yet, so no later version may take it for granted. */
-export const isOpen = (review: Review, change: Change): boolean => !change.out && !change.kept && (isUnasked(change) || linked(review, change).some((one) => one.state === "answered"));
+export const isOpen = (review: Review, change: Change): boolean => !change.out && !change.kept && (isUnasked(change) || linked(review, change).some((one) => one.state !== "accepted"));
 /** The user said yes to it. */
 export const isSettled = (review: Review, change: Change): boolean => change.kept || (!isUnasked(change) && !change.yours && linked(review, change).every((one) => one.state === "accepted"));
 
@@ -450,12 +452,16 @@ const carried = (review: Review, block: Block): Block => {
 };
 /** The paragraphs the next version starts from. */
 function startFrom(review: Review, open: boolean): Block[] {
-  const { blocks } = latest(review);
+  const before = latest(review).blocks;
+  const blocks = before.map((block) => (open ? carried(review, block) : { ...block, parts: [textOf(block)] }));
   return blocks
     .map((block, at): Block => {
-      const next = open ? carried(review, block) : { ...block, parts: [textOf(block)] };
       const after = blocks[at + 1];
-      return after === undefined || !hasText(block) || !hasText(after) || next.parts.some(isChange) ? next : { ...next, gap: joint(block, after), next: after.id };
+      if (after === undefined || !hasText(block) || !hasText(after)) return block;
+      if (![...block.parts, ...after.parts].some(isChange)) return { ...block, gap: joint(before[at]!, before[at + 1]!), next: after.id };
+      // Beside a change that can still be undone, what stood there before it is kept, unless words that are settled now need more.
+      const same = baseOf(block) === baseOf(before[at]!) && baseOf(after) === baseOf(before[at + 1]!);
+      return same || block.next !== after.id || holds(baseOf(block), block.gap, baseOf(after)) ? block : { ...block, gap: "\n\n" };
     })
     .filter((block) => hasText(block) || block.parts.some(isChange));
 }
