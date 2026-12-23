@@ -39,6 +39,7 @@
  * Every refusal is a `WorkspaceRefusedError` whose message says what
  * happened and, where there is one, what clears it. A git read that fails
  * while the landing is judged is raised as git's own error, and nothing lands.
+ * One that fails after git finished the merge undoes nothing, and says so.
  */
 import { appendGitConfigEnv, GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
@@ -818,6 +819,13 @@ async function merge(
             `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
     );
   }
+  if (merged.kind === "unconfirmed") {
+    throw new WorkspaceRefusedError(
+      "merge-failed",
+      `Git finished merging "${from}" into "${base}" in ${checkout}, but couldn't be asked whether it took: ${firstLine(merged.error) ?? "git gave no reason"}. ` +
+        `Nothing was undone in that checkout. Land again: a merge that took is found, not made twice.`,
+    );
+  }
   return { kind: "merge", branch: base, commit: merged.commit, checkout, from };
 }
 
@@ -862,8 +870,10 @@ export async function operationsInProgress(git: Git, checkout: string): Promise<
 export type CheckoutMerge =
   | { kind: "merged"; commit: string }
   | { kind: "conflict"; files: string[] }
-  /** `error` is what git raised, in the merge or in the check after it, or `null` when the merge exited 0 and the branch is still not in HEAD. */
-  | { kind: "failed"; error: unknown };
+  /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
+  | { kind: "failed"; error: unknown }
+  /** Git finished the merge, then `error` stopped the check that it took. Nothing is undone: a reset could take what the person staged since. */
+  | { kind: "unconfirmed"; error: unknown };
 
 /** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
 async function conflictedPaths(git: Git, checkout: string, fromCommit: string): Promise<string[]> {
@@ -946,16 +956,15 @@ export async function mergeInCheckout(
       return { kind: "failed", error };
     }
   }
-  // Success means `from`'s commit is in HEAD now, whatever git printed. Not knowing is undone too.
-  let unread: unknown = null;
+  // Success means `from`'s commit is in HEAD now, whatever git printed.
   try {
     const commit = await git(checkout, ["rev-parse", "HEAD"]);
     if (await isAncestor(git, checkout, fromCommit, commit)) return { kind: "merged", commit };
   } catch (error) {
-    unread = error;
+    return { kind: "unconfirmed", error };
   }
-  if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, unread);
-  return { kind: "failed", error: unread };
+  if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
+  return { kind: "failed", error: null };
 }
 
 /**

@@ -1580,44 +1580,39 @@ describe("a git probe that fails while a landing is judged", () => {
     expect(found).not.toHaveProperty("tip");
   });
 
-  it("puts back the checkout and the run's branch when it can't tell whether the merge took, says why, and lands on a retry", async () => {
+  it("undoes nothing when it can't tell whether a finished merge took, says so, and finds it on a retry", async () => {
     const { h, target, tip } = await runOnItsOwnBranch();
-    const before = { refs: refs(), path: process.env.PATH };
+    const path = process.env.PATH;
     // The merge fast-forwards `main` to the run's commit, so this is the check after it, and none before.
     failGitAt(`merge-base --is-ancestor ${tip} ${tip}`);
 
     await expect(h.land!(target, { kind: "merge" })).rejects.toMatchObject({
       reason: "merge-failed",
-      message: expect.stringMatching(/failed: fatal: unable to read tree\. Nothing changed in that checkout/),
+      message: expect.stringMatching(/finished merging .* couldn't be asked whether it took: fatal: unable to read tree\. Nothing was undone/),
     });
-    expect(refs()).toBe(before.refs);
-    expect(git(repo, "status", "--porcelain")).toBe("");
-    expect(existsSync(join(repo, "change.txt"))).toBe(false);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(tip);
+    expect(existsSync(join(repo, "change.txt"))).toBe(true);
 
-    vi.stubEnv("PATH", before.path);
+    vi.stubEnv("PATH", path);
     expect(await h.land!(target, { kind: "merge" })).toMatchObject({ kind: "merge", commit: tip });
   });
 
-  it.each(["merge-base --is-ancestor", "rev-parse HEAD"])("undoes a finished merge when `git %s` fails after it, keeping the person's own uncommitted change", async (probe) => {
+  it.each(["merge-base --is-ancestor", "rev-parse HEAD"])("keeps what the person staged after a finished merge when `git %s` fails", async (probe) => {
     await runWithCommit();
     const real = hostGitText(() => 30_000);
     const error = Object.assign(new Error(FAILED), { code: 128 });
     const failing = async (cwd: string, args: string[]) => {
-      if (args.join(" ").startsWith(probe)) throw error;
-      return await real(cwd, args);
+      if (!args.join(" ").startsWith(probe)) return await real(cwd, args);
+      // The merge is done; the person stages an edit to a file it didn't touch before git answers.
+      writeFileSync(join(repo, "marker.txt"), "the person's staged edit\n");
+      git(repo, "add", "marker.txt");
+      throw error;
     };
-    const before = refs();
-    writeFileSync(join(repo, "marker.txt"), "the person's uncommitted change\n");
-    const notRestored = (at: string, raised: unknown) => Object.assign(new Error("not restored"), { at, raised });
 
-    expect(await mergeInCheckout(failing, real, repo, "fsd/run-1", { notRestored })).toEqual({ kind: "failed", error });
-    expect(refs()).toBe(before);
-    expect(existsSync(join(repo, "change.txt"))).toBe(false);
-    expect(readFileSync(join(repo, "marker.txt"), "utf8")).toBe("the person's uncommitted change\n");
-    expect(git(repo, "status", "--porcelain")).toBe("M marker.txt");
+    const merged = await mergeInCheckout(failing, real, repo, "fsd/run-1", { notRestored: () => new Error("not restored") });
 
-    // A checkout that can't be put back either is raised, with what went wrong first.
-    const stuck = async () => Promise.reject(new Error("no git at all"));
-    await expect(mergeInCheckout(failing, stuck, repo, "fsd/run-1", { notRestored })).rejects.toMatchObject({ message: "not restored", raised: error });
+    expect(merged).toEqual({ kind: "unconfirmed", error });
+    expect(readFileSync(join(repo, "marker.txt"), "utf8")).toBe("the person's staged edit\n");
+    expect(git(repo, "status", "--porcelain")).toBe("M  marker.txt");
   });
 });
