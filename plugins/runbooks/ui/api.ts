@@ -29,7 +29,7 @@ export interface Hand {
   readonly does: string;
 }
 /**
- * Who can take a step. Not Chief of Staff, who can set any other teammate going, nor Coder, whose work stops for a
+ * Who can take a step. Not Chief of Staff, who can set any other teammate going, nor a coder, whose work stops for a
  * review of its own, nor the two that only build plugins: earlier results reach a step's teammate.
  */
 const NOT = new Set([CLERK, "teammates.chief-of-staff"]);

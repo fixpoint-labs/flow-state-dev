@@ -28,7 +28,7 @@ Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate
 - If Teammates goes down while a teammate is on a step, the step starts again by itself. That can take two minutes.
 - Nothing is sent when a step gets late. You see it when you look at Teammates.
 - Write what changes every time in curly braces, like `{client}`. You fill it in at the start of each run.
-- Chief of Staff and Coder can't be given a step.
+- Chief of Staff, the coders (Claude Code, Codex, Cursor) and the teammates who build plugins can't be given a step.
 - You can take back an approval until you have done or decided something in the next step.
 - You can keep 50 runbooks, and have 50 runs under way. The 20 latest finished runs of each runbook are kept.
 
