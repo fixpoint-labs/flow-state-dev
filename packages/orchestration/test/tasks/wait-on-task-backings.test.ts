@@ -42,7 +42,7 @@ const BACKINGS: Record<string, () => Promise<TaskCollectionRef>> = {
       collection: store as ResourceCollectionRef<JsonObject>
     });
   },
-  // A board kept in state stamps no filer: the wait reads its ledger's own filer rule.
+  // A board kept in state stamps no filer: each task it reads names this session here.
   state: async () => {
     const board = await getOrCreateTaskCollection({
       ctx: boardCtx(),
@@ -50,7 +50,12 @@ const BACKINGS: Record<string, () => Promise<TaskCollectionRef>> = {
       state: createFakeSequencerState<Record<string, unknown>>({ tasks: {} }),
       collectionId: "waits"
     });
-    return Object.assign(Object.create(Object.getPrototypeOf(board)), board, { filerOf: () => SESSION }) as TaskCollectionRef;
+    return Object.assign(Object.create(Object.getPrototypeOf(board)), board, {
+      get: (id: string) => {
+        const task = board.get(id);
+        return task && { ...task, filer: { sessionId: SESSION } };
+      }
+    }) as TaskCollectionRef;
   }
 };
 

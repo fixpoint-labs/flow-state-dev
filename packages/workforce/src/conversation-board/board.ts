@@ -102,7 +102,6 @@ import {
   nextHoldDue,
   NOTICE_DUE_MS,
   noticeDueAt,
-  taskFiler,
   resendNowPatch,
 } from "@flow-state-dev/orchestration/internal";
 import { taskToolActions, currentWorkerClaim, taskBoard } from "@flow-state-dev/orchestration/task-board";
@@ -1678,9 +1677,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const delivery = conversationDelivery();
   const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
-      noticeEntry: delivery.noticeEntry!,
       onUndeliverable: delivery.onUndeliverable!,
-      filerOf: taskFiler,
       resend
     });
     const rows = ref.list();
