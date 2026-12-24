@@ -18,14 +18,35 @@ the id a panel tab's `worker` and another teammate's `delegates:` name.
 
 ## Which team
 
-- **Its own team**, by default. Name it for the plugin's work (`game-design`, not `teammates`), and
-  write its `TEAM.md`. Its own team keeps its ids apart from every other plugin's.
-- **Another plugin's team**, when the plugin is made to extend that plugin: its workers go under
-  that team's folder, with no `TEAM.md`. The two plugins' worker ids must not overlap.
-- **An existing team**, when the plugin is made for a team the user already has, `teammates`
-  included: its workers go under that team, with no `TEAM.md`. Only when the user asks for it.
+- **Its own team**, by default, with its `TEAM.md`. Name it after the plugin or its work
+  (`game-design`, never `teammates`), then check the name is free: `listInstalledPlugins` and
+  `listInstalledPluginFiles` show the `workforce/teams/` folders installed plugins use. An id
+  carries the team, not the plugin, so two plugins on one team name collide.
+- **Another team**, only when the plan says so: a plugin made to extend another plugin's team, or
+  made for a team the user already has, `teammates` included. Its workers go under that team's
+  folder with no `TEAM.md`, and their ids must not be ones the team already has: read its files to
+  see them. That team's `TEAM.md` doesn't reach them, since it reaches only the workers of the
+  plugin that wrote it: put what they need from it in their own `WORKER.md`.
 
 Never write a `TEAM.md` for a team the plugin doesn't own: Teammates refuses one for `teammates`.
+
+## TEAM.md
+
+```markdown
+---
+name: Game Design
+description: Develops game concepts and the prototypes that test them.
+---
+
+Game Designer leads. It hands a review to the mechanics or narrative specialist and records
+what they say on the concept. A specialist answers with risks and open questions, and never
+changes a concept itself.
+```
+
+`name` is what the user reads, `description` one line on what the team does. The body is
+instructions every teammate this plugin puts on the team reads: who leads, and how work moves
+between them. Keep it short, and put one teammate's job in its own `WORKER.md`. A lead that hands
+work to the others names them in its `delegates:`, by id.
 
 ## WORKER.md
 
@@ -72,18 +93,3 @@ The body is the teammate's instructions, written to it as "you". Make them do th
 A skill is knowhow the teammate loads when a task needs it: frontmatter with `name` (the folder's
 name) and a `description` that says **when to load it**, then the steps or reference. One skill per
 job; a skill it always needs belongs in `WORKER.md` instead.
-
-## TEAM.md
-
-```markdown
----
-name: Game Design
-description: Develops game concepts and the prototypes that test them.
----
-
-Who is on the team, who leads, and how work moves between them.
-```
-
-`name` is what the user reads, `description` one line on what the team does. The body is
-instructions every teammate on it reads: keep it short, and put one teammate's job in its own
-`WORKER.md`. A lead that hands work to the others names them in its `delegates:`, by id.

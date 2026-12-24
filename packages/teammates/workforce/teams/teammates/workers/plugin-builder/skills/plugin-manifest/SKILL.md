@@ -13,7 +13,7 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
   README.md              what it adds, for the user reading the card
   icon.svg               its picture, when package.json names it
   workforce/             teammates and their skills, as files
-    teams/<team>/TEAM.md                           the plugin's own team
+    teams/<team>/TEAM.md                           when the team is the plugin's own
     teams/<team>/workers/<id>/WORKER.md
     teams/<team>/workers/<id>/skills/<skill>/SKILL.md
   kit/index.ts           only when it needs code: a tool, a hook, a sidebar, section or panel tab (load plugin-kit)
