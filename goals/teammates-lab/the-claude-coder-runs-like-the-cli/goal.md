@@ -10,8 +10,8 @@ which instructions and skills it loaded and which skill it used.
 project skill under a new name (`zebra-<hex>`), and two server keys with new names and values, one
 named in `TEAMMATES_PASS`. Held-out: another code word, skill name or key must pass too.
 
-**Signal:** `teammates start` over that repository, `TEAMMATES_HARNESS=claude-code`, one task filed
-straight on the coder's board through the public client; one real Claude Code run. The run's feed
+**Signal:** `teammates start` over that repository, one task filed for
+`teammates.claude-code` on a conversation's board through the public client; one real Claude Code run. The run's feed
 (its run session's items) is read through the public client, as the task popup reads it.
 
 - `effort`: the run's shell prints `CLAUDE_EFFORT` as `high`, and the feed's first line

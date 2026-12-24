@@ -1,0 +1,7 @@
+{
+  "name": "loud-icon",
+  "version": "1.0.0",
+  "description": "Its icon tries to run a script and load a picture.",
+  "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
+  "flowState": { "icon": "icon.svg" }
+}

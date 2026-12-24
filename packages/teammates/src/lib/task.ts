@@ -11,7 +11,8 @@ import { leaseLapsed } from "@flow-state-dev/orchestration/tasks";
 import type { ReviewAnswer } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { durationText } from "@flow-state-dev/ui/components/spend.tsx";
 import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/components/task-signals.tsx";
-import { harnessName, modelLabel } from "./harness";
+import { modelLabel } from "./harness";
+import { harnessName } from "./harness-name";
 
 /** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {
@@ -178,14 +179,13 @@ export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "s
 /**
  * What a re-run sets over the task it copies: its brief (read whole,
  * `context`) with one line added naming the task it re-runs, by title, so the
- * old brief is kept and the link shows. It goes to the same worker; the coder
- * it runs on is the conversation's *Code with* pick, which the server fills.
+ * old brief is kept and the link shows, and the `coder` it goes to.
  */
-export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness">, context: string | undefined): RefileOverrides {
+export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness">, context: string | undefined, coder: string): RefileOverrides {
   const ended = task.status === "cancelled" ? "was cancelled" : "failed";
   const on = harnessOf(task);
   const line = `This re-runs the task "${task.title}", which ${ended}${on === undefined ? "" : ` on ${on}`}.`;
-  return { context: context === undefined || context === "" ? line : `${context}\n\n${line}` };
+  return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}` };
 }
 
 /**

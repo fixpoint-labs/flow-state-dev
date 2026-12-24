@@ -5,8 +5,9 @@
  *
  * The workers are the user's roster: the coordinator and the specialists the
  * app's files declare, which everyone has, and any worker the user hired or
- * forked, each with the flow it runs on. "Talk" opens the user's
- * conversation with that worker, or starts one, through Workforce's client.
+ * forked, each with the flow it runs on. "Talk", on every worker but one
+ * whose `userSession` is `none`, opens the user's conversation with that
+ * worker, or starts one, through Workforce's client.
  * Opening one may create a session, so every "Talk" is held until it settles:
  * a slow create can't be clicked into two.
  *
@@ -60,19 +61,21 @@ function WorkerRoster({ workforce, onTalk }: { workforce: WorkforceClient; onTal
           <div className="flex items-baseline justify-between gap-2">
             <span className="font-medium">{worker.id}</span>
             <span className="text-muted-foreground">{worker.flow}</span>
-            <button
-              type="button"
-              className="underline disabled:opacity-50"
-              data-testid="roster-talk"
-              disabled={talk.busy}
-              aria-busy={talk.busy && clicked === worker.id}
-              onClick={() => {
-                setClicked(worker.id);
-                void talk.submit(undefined, worker);
-              }}
-            >
-              {talk.busy && clicked === worker.id ? "Opening…" : "Talk"}
-            </button>
+            {worker.userSession !== "none" && (
+              <button
+                type="button"
+                className="underline disabled:opacity-50"
+                data-testid="roster-talk"
+                disabled={talk.busy}
+                aria-busy={talk.busy && clicked === worker.id}
+                onClick={() => {
+                  setClicked(worker.id);
+                  void talk.submit(undefined, worker);
+                }}
+              >
+                {talk.busy && clicked === worker.id ? "Opening…" : "Talk"}
+              </button>
+            )}
           </div>
           {worker.description !== null && <p className="text-muted-foreground">{worker.description}</p>}
           {talk.error !== undefined && clicked === worker.id && (

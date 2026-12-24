@@ -28,7 +28,8 @@ export const mem = system({
 
 ```ts title="src/flows/support/flow.ts"
 import { z } from "zod";
-import { defineFlow, generator } from "@flow-state-dev/core";
+import { defineFlow, generator, sequencer } from "@flow-state-dev/core";
+import { answerCompleted } from "@flow-state-dev/core/hooks";
 import { mem } from "./memory";
 
 const draftReply = generator({
@@ -37,17 +38,26 @@ const draftReply = generator({
   prompt: "You answer customer support messages. Be brief and specific.",
   inputSchema: z.string(),
   user: (input) => input,
-  uses: [mem.mixin],
+  uses: [mem.mixin.with({ capture: false })],
+  itemVisibility: { client: true, history: true },
 });
+
+const reply = sequencer({
+  name: "reply",
+  inputSchema: z.string(),
+  uses: [mem.mixin.with({ digest: false, working: false, recall: false })],
+})
+  .step(draftReply)
+  .sideChain(answerCompleted.block);
 
 export default defineFlow({
   kind: "support",
   resources: { ...mem.sessionResources, ...mem.userResources },
-  actions: { reply: draftReply },
+  actions: { reply: { block: reply, userMessage: (input: string) => input } },
 });
 ```
 
-`working: true` takes every default for a tier. `draftReply` installs the memory with `uses: [mem.mixin]`.
+`working: true` takes every default for a tier. `draftReply` reads memory, and the `reply` sequencer around it records each answer (see [Recording each answer](#recording-each-answer)).
 
 ## Quick answers
 
@@ -71,7 +81,24 @@ export default defineFlow({
 | `createMemoryMixin(options)` | A mixin plus `sessionResources`, `userResources`, `tiers`, `recallToolBlock`, and `connectToolBlock` when relations is on | Only through the `ctx.fns` helpers (for example `workingMemory.add`, `episodicMemory.encode`, `semanticMemory.addFact`). It has no capture, consolidation, prune or janitor pipeline. |
 | `system(config)` | A `MemorySystem`: everything above as `mem.mixin`, plus capture, consolidation, prune, the janitor and digest regeneration | Yes |
 
-`system()` builds `createMemoryMixin` itself, so `mem.mixin` is the object the factory returns.
+`mem.mixin` is the factory's mixin plus one preset, `capture`, which records answers.
+
+### Recording each answer
+
+`capture` is on by default. It fills `answerCompleted`, a [hook](./hooks.md) core defines for "the agent has answered", with `mem.captureFromItems`. A block that lists `mem.mixin` with `capture` on has to place that hook.
+
+| Where memory is listed | What to write |
+|---|---|
+| Workforce's agent | `uses: [mem.mixin]`. The agent flow places the hook. |
+| A generator | `mem.mixin.with({ capture: false })`. A generator places no hook blocks, so `defineFlow` refuses it otherwise, naming `memory` and `answerCompleted`. |
+| The sequencer that places the hook | `mem.mixin.with({ digest: false, working: false, recall: false })`, plus `connect: false` with relations on. A sequencer refuses context and tools. Then `.sideChain(answerCompleted.block)` after the answering step. |
+| A flow that must not record | `mem.mixin.with({ capture: false })` |
+
+A flow can also keep `capture` off everywhere and run `mem.captureFromItems` or `mem.capture` as its own step.
+
+Capture reads the session's `message` items. Declare `userMessage` on the action so the user's text is one, and set `itemVisibility` on the generator so the reply is one.
+
+A Workforce worker file cannot name `capture`: the app turns it on or off where it lists the mixin.
 
 ### `createMemoryMixin` options
 
@@ -113,7 +140,7 @@ Both entry points check tier dependencies when they are built.
 |---|---|---|
 | `mixin` | always | The composed mixin, for `uses`. |
 | `capture` | always | Sequencer: observe, reflect, tick, plus consolidate and prune as side chains when `semantic` is set. It reads the session's unread `message` items. A string input is used only when there are none. |
-| `captureFromItems` | always | `capture`, reading its input from session items: the last user message, up to 3 earlier user messages as context, and the assistant reply. A message with no text is left out, and assistant text past 500 characters is cut and ends ` [truncated]`. Run it after the generator with `.sideChain()`. |
+| `captureFromItems` | always | `capture` that needs no input passed to it: it takes what it reads from the session. The `capture` preset runs it. As a step of your own, run it after the generator with `.sideChain()`. |
 | `consolidate`, `prune` | `semantic` set | Standalone sequencers. |
 | `janitor`, `janitorResource` | `hygiene` not `false`, and `semantic` or `episodic` set | See [The janitor](#the-janitor). |
 | `regenerateDigest` | `digest` set | Digest regeneration, with `force: true`. |
@@ -387,7 +414,7 @@ It returns the recall envelope with `strategy: 'graph'`, each edge a result with
 
 ## Presets and mixins
 
-Presets on the composed mixin. `MEMORY_MIXIN_PRESETS` exports `digest`, `working`, `semantic`, `episodic` and `recall`; `connect` is a sixth preset that is not in it.
+Presets on the composed mixin. `MEMORY_MIXIN_PRESETS` exports `digest`, `working`, `semantic`, `episodic` and `recall`. `connect` and `capture` are not in it.
 
 | Preset | Default | What it does |
 |---|---|---|
@@ -397,8 +424,9 @@ Presets on the composed mixin. `MEMORY_MIXIN_PRESETS` exports `digest`, `working
 | `semantic` | off | Adds `<memory><semantic>`: the top 10 facts by reinforcement count, as `- (category) [subject=x] content`. Empty without the tier. |
 | `episodic` | off | Adds `<memory><episodic>`: the 5 most recent episodes by `occurredAtTurn`, as `- (category, turn n) content`. Empty without the tier. |
 | `connect` | on with relations | Installs `memory/connect`. A no-op without relations. |
+| `capture` | on | `system()` only. Records each answer (see [Recording each answer](#recording-each-answer)). |
 
-Switch them with `mem.mixin.with({ recall: false })`. Presets change only what one block's prompt and tools contain (see [Mixins](./mixins.md)). The capture pipeline runs for every configured tier whatever the presets say, and the `ctx.fns` helpers and resources are installed regardless.
+Switch them with `mem.mixin.with({ recall: false })`. Apart from `capture`, presets change only what one block's prompt and tools contain (see [Mixins](./mixins.md)). Capture writes every configured tier whatever the other presets say, and the `ctx.fns` helpers and resources are installed regardless.
 
 For another `topN` or `limit`, call `createMemoryContextFormatter({ digest?, working?, semantic?: boolean | { topN? }, episodic?: boolean | { limit? } })` and register the result under `context: { memory: ... }`. It returns `undefined` when every section is empty, so no `<memory>` block is rendered. `DEFAULT_SEMANTIC_TOP_N` (`10`) and `DEFAULT_EPISODIC_LIMIT` (`5`) are exported, with `createDigestEntry`, `createWorkingEntry`, `createSemanticEntry` and `createEpisodicEntry`.
 

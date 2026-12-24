@@ -70,9 +70,12 @@ const TITLE_ID = /\b([A-Z]{2,6})-(\d+)[a-z]?\b/g;
 /** A frontmatter line naming a package and a bump — `"@scope/pkg": patch`. */
 const PACKAGE_BUMP = /^\s*['"][^'"]+['"]\s*:\s*(patch|minor|major)\s*$/m;
 
-const BASE = process.env.GITHUB_BASE_REF
-  ? `origin/${process.env.GITHUB_BASE_REF}`
-  : "origin/main";
+/**
+ * What this PR is compared with. CI passes `HEAD^1`, the base side of the PR's merge commit, which
+ * already holds every PR below it in a GitHub stack. `GITHUB_BASE_REF` names the bottom of the stack,
+ * so a comparison with it blames this PR for the lower ones' fragments.
+ */
+const BASE = process.argv[2] ?? "origin/main";
 
 function git(args) {
   return execFileSync("git", args, {

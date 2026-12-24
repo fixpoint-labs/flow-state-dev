@@ -32,7 +32,7 @@
     "@flow-state-dev/teammates#test": {
       "dependsOn": ["^build"],
       "env": ["CI", "REDIS_URL", "FSD_TEST_POSTGRES_URL", "INVENTORY_BASE"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/labs/test-support/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/labs/test-support/**", "$TURBO_ROOT$/plugins/**"]
     },
     "@flow-state-dev/shift-manager#test": {
       "dependsOn": ["^build"],

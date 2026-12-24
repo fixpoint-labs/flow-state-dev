@@ -230,3 +230,11 @@ export const TASK_FLOW_STATE_KEY = "taskFlow";
  * a criteria key, so the user's list of conversations leaves the session out.
  */
 export const MESSAGE_BOARD_STATE_KEY = "messageBoardId";
+
+/**
+ * The session-state field that lists the tools a session's model goes without,
+ * by name. Readonly: whoever opens the session sets it, and it never changes.
+ * The agent and coordinator flows hand it to their answering generator's
+ * `disabledTools`; a worker flow that doesn't ignores it.
+ */
+export const DISABLED_TOOLS_STATE_KEY = "disabledTools";

@@ -122,13 +122,14 @@ answer on it shows in full below.
 
 A code change is a coding task, not a teammate's job. Coding runs in the background, the way a
 coding agent's job does: you watch it, you don't talk to it. Ask Lead for a code change
-and Lead starts a coding task in the working folder, on one of three coding agents:
-Claude Code, Codex or Cursor. **Code with**, under the message box, picks which, and one of its
-models when you want one; the conversation keeps the pick, and every coding task it files runs
-there. Pick none and Cursor does, with no question first. Naming an agent in words ("have Codex do
-it") picks nothing: the task still runs on the conversation's pick. Cursor runs with its sandbox
-off: a run on an untrusted repository can read your files and act as you. One worker, Coder, off
-the list and never messaged, runs them all; its `WORKER.md` names no harness, and the rest of that
+and Lead starts a coding task in the working folder, on one of three coders, one per coding agent:
+Claude Code, Codex and Cursor. Name one ("have Codex do it") and it goes there. Name none and it goes
+to Lead's **Preferred coder**, set in *Edit teammate*; with none set, to the only one ready, and with
+several ready Lead asks which. A coder that can't run here is never swapped: Lead says what to run.
+**Can hand coding to**, in the same form, ticks the coders a teammate may use, and the server refuses
+the others. Ask for a model or an effort in words and Lead sets it on the task. Cursor runs with its
+sandbox off: a run on an untrusted repository can read your files and act as you. The coders are off
+the list and never messaged; each one's `WORKER.md` names its agent (`harness:`), and the rest of that
 file is its instructions: every run is told them before the task. A line in Lead's conversation and a
 row in Lead's panel show the task, tagged with the agent it runs on (and the model, once the
 run reports one), and open its run in a popup. Once the run reports what it spent, the line adds its
@@ -141,10 +142,9 @@ or use the task's buttons.
 A task's popup has its buttons, which act on the task with no turn of Lead's in
 between. While the task runs: **Cancel**, which asks once, and a **Steer** line whose words reach
 the run. Once it failed or was cancelled: **Retry**, which runs it again as the same task, and, for
-a coding task, one **Re-run on …** per other coding agent. A re-run moves the conversation's
-**Code with** to that agent, then files a new task, its brief the old one plus a line naming the
-task it re-runs; the old task stays as it was, the conversation's next coding tasks run on that
-agent too, and the result lands in Lead's conversation like any other. When the board refuses a
+a coding task, one **Re-run on …** per coder Lead can use. A re-run files a new task
+for that coder, its brief the old one plus a line naming the task it re-runs; the old task stays as it was,
+and the result lands in Lead's conversation like any other. When the board refuses a
 press (the same work is already open, say), its words show in place. A failed task's reason
 shows as an error at the top of its popup.
 
@@ -272,7 +272,6 @@ only from where the server was started (never from a key file), are read over th
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
 | `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
-| `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
 | `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -338,9 +337,8 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
   reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:`, `color:`
   and `suggestions:` lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
-- **Coder** is the one coding worker, on the harness kit's coding worker flow (`coder`): it takes
-  the tasks a teammate files and runs each through the harness the server filled on it (the
-  conversation's *Code with* pick, else the default), in a worktree of the working folder. Before a task starts, the harness's
+- **Claude Code**, **Codex** and **Cursor** are the coding workers, on the harness kit's coding worker
+  flow (`coder`): each takes the tasks a teammate files for it and runs them on the harness its file names, in a worktree of the working folder. Before a task starts, the harness's
   readiness is checked; one this machine isn't set up for fails the task with a sentence that names
   it and says what to run. A run that committed waits for your review, and the working folder's
   checks pass first. A shutdown waits for a coding run still going, its checks included.

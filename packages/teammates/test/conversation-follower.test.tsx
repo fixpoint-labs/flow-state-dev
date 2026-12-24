@@ -9,12 +9,14 @@
  * workforce's `stopTurns`) are pinned in their own packages; these pin how the
  * lab puts them together.
  */
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createClient, type ClientFetch } from "@flow-state-dev/client";
 import { AppProvider, ConversationFollower, useConversation, useConversationCalls } from "../src/app";
 import type { ConversationView } from "../src/lib/conversation";
+import { FillLinksProvider } from "../src/components/fill-links";
+import type { TeammatesCardProps, TeammatesLinks } from "../src/components/fill-props";
 import { Line, PluginCards, useLineRenderers } from "../src/components/lines";
 import { listedFills, setUiFills } from "./ui-fills";
 
@@ -282,7 +284,7 @@ describe("a plugin's card in the conversation", () => {
   const StageCard = ({ item }: { item: { value: { title: string } } }) => createElement("article", { "data-stage-card": "" }, item.value.title);
 
   /** Conversation `s1` followed and drawn under Teammates' `PluginCards`, as the page draws it. */
-  function drawFollowed(h: ReturnType<typeof host>) {
+  function drawFollowed(h: ReturnType<typeof host>, links?: TeammatesLinks) {
     /** The follower as the page renders it: its lines decided with the registry `PluginCards` holds. */
     function Follower() {
       return createElement(ConversationFollower, { sessionId: "s1", renderers: useLineRenderers() });
@@ -292,7 +294,7 @@ describe("a plugin's card in the conversation", () => {
       return createElement("div", null, ...(read?.view?.lines ?? []).map((one) => createElement(Line, { key: one.id, line: one })));
     }
     // The fills view is read on the page's connection, as the page reads it.
-    render(createElement(AppProvider, { client: h.client, connection: { basePath: "", fetcher: h.fetcher }, pollIntervalMs: 50 }, createElement(PluginCards, null, createElement(Follower), createElement(Drawn))));
+    render(createElement(AppProvider, { client: h.client, connection: { basePath: "", fetcher: h.fetcher }, pollIntervalMs: 50 }, createElement(PluginCards, null, createElement(Follower), links === undefined ? createElement(Drawn) : createElement(FillLinksProvider, { value: links }, createElement(Drawn)))));
   }
 
   it("draws a plugin's data item with the plugin's renderer fill, beside Teammates' own message line", async () => {
@@ -303,6 +305,19 @@ describe("a plugin's card in the conversation", () => {
     drawFollowed(h);
     await waitFor(() => expect(document.querySelector("[data-stage-card]")?.textContent).toBe("Playtest 3"));
     expect(screen.getByText("Here is the playtest.")).toBeTruthy();
+  });
+
+  it("hands a plugin's card what opens things, so a card leads to the record it shows", async () => {
+    const opened: unknown[] = [];
+    const links: TeammatesLinks = { openPage: (...at) => void opened.push(at), openSheet: () => undefined, openTeammate: () => undefined, openTask: () => undefined };
+    const LinkedCard = ({ item, openPage }: TeammatesCardProps<{ title: string }>) => createElement("button", { onClick: () => openPage("stages", item.value.title) }, "Open the stage");
+    setUiFills([{ slot: "renderers", key: "data:stage-cards:stage", component: LinkedCard }]);
+    const h = host();
+    h.items([line("u1", "r1", 1), card("c1", "r1", 2)]);
+    h.turns([turn("r1", "completed", 1)]);
+    drawFollowed(h, links);
+    fireEvent.click(await screen.findByRole("button", { name: "Open the stage" }));
+    expect(opened).toEqual([["stages", "Playtest 3"]]);
   });
 
   it("leaves a plugin's data item a record, not a line, while no fill draws its type", async () => {

@@ -17,7 +17,7 @@ const box = useSandbox();
 const registry = useLibraryRegistry();
 /** A second host npm can reach, which no card names. */
 const elsewhere = useLibraryRegistry();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 /** A postinstall that leaves a marker beside the library: present only when its install script ran. */
 const MARKER_SCRIPT = { postinstall: `node -e "require('fs').writeFileSync('installed.txt','ran')"` };
 
