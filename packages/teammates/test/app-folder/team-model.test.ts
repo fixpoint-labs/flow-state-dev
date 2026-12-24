@@ -15,12 +15,14 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { teammates } from "../../kit.mts";
 import { teammatesApp } from "../../server/app.ts";
 
+const KINDS = ["chat", "utility", "plan", "synthesize", "code", "reason"] as const;
+
 /** A plugin's kit whose flow makes one model call per action, on the model string the action is named for. */
 const plugin = defineKit({
   name: "own-calls",
   install: () => {
     const call = (name: string, model: string) => ({ block: generator({ name, model, itemVisibility: { client: false, history: false }, inputSchema: z.object({}), prompt: "Answer.", user: () => "Hello." }) });
-    return { flows: [defineFlow({ kind: "own-calls", actions: { chat: call("chat", "intent/chat"), utility: call("utility", "intent/utility") } } as never)() as never] };
+    return { flows: [defineFlow({ kind: "own-calls", actions: Object.fromEntries(KINDS.map((kind) => [kind, call(kind, `intent/${kind}`)])) } as never)() as never] };
   },
 });
 
@@ -53,7 +55,7 @@ async function openTeam(settings: Record<string, unknown>) {
   const state = await teammatesApp(opened, { moreKits: [plugin()] });
   cleanups.push(() => state.dispose().catch(() => {}));
   const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
-  return async (action: "chat" | "utility") => (await client.flow("own-calls").send(action, {}, { sessionId: "s1" })).result();
+  return async (action: (typeof KINDS)[number]) => (await client.flow("own-calls").send(action, {}, { sessionId: "s1" })).result();
 }
 
 describe("a plugin's own model call", () => {
@@ -77,6 +79,20 @@ describe("a plugin's own model call", () => {
     await call("chat");
     await call("utility"); // the helper model needs an OpenAI key, so the team's stands in
     expect(asked).toEqual(["gemini-3-flash", "gemini-3-flash"]);
+  }, 60_000);
+
+  it("runs each kind of work on the model Settings chooses for it, and the rest on the team's", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/team", utilityModel: "openai/small", planModel: "openai/planner", synthesizeModel: "openai/combiner", codeModel: "openai/coder" });
+    for (const kind of KINDS) await call(kind);
+    expect(asked).toEqual(["team", "small", "planner", "combiner", "coder", "team"]);
+  }, 60_000);
+
+  it("runs on the team's model when no key reaches the one chosen for the kind of work", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/team", reasonModel: "anthropic/claude-opus-5-5" });
+    await call("reason");
+    expect(asked).toEqual(["team"]);
   }, 60_000);
 
   it("fails naming the provider and its key when no key reaches the team's model", async () => {

@@ -9,6 +9,7 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
+import { WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 
 /** The model a new folder answers on. */
@@ -60,6 +61,8 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
+  /** The model chosen for each kind of work, by kind (`intent/<kind>`); a kind nobody chose is absent. */
+  readonly workModels: Readonly<Record<string, string>>;
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
   readonly setup: string | undefined;
@@ -110,6 +113,12 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
+    workModels: Object.fromEntries(
+      Object.entries(WORK_MODELS).flatMap(([setting, kind]) => {
+        const chosen = s[setting as WorkModelSetting];
+        return chosen === undefined ? [] : [[kind, chosen]];
+      }),
+    ),
     coding: s.coding ?? true,
     setup: s.setup,
     checks: s.checks ?? [],
