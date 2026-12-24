@@ -1,4 +1,4 @@
-/** One line in the sidebar's team, only while a job waits for the user (`teammates.sectionItems`). Where Teammates has pages; elsewhere `launch.tsx` says it. */
+/** One line in the sidebar's team, only while a job waits for the user (`teammates.sectionItems`). */
 import { Launch } from "./shared/parts";
 import "./night-shift.css";
 import { useListRead, useSeen } from "./api";

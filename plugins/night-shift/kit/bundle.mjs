@@ -144,7 +144,7 @@ import { z } from "zod";
 var id = z.string().min(1).max(80);
 var ending = z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable();
 var signed = z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable();
-var job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80), codeWith: z.string().max(80).nullable() });
+var job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80) });
 var listSchema = z.object({
   startedAt: z.number().nullable(),
   jobs: z.array(
@@ -242,43 +242,6 @@ var hearEnding = handler2({
   }
 });
 
-// ../../plugins/night-shift/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/night-shift/kit/mixin.ts
 import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
 import { z as z4 } from "zod";
@@ -324,25 +287,19 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/night-shift/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sectionItems: "teammates.sectionItems" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "night-shift",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: (input) => fills(
-    { [WORKFORCE.slots.uses]: [mixin], [WORKFORCE.slots.taskSettled]: [hearEnding] },
-    mainScreen(input, {
-      slug: "night-shift",
-      title: "Job List",
-      icon: "clock",
-      waiting: "night-shift/waiting",
-      page: ui("list-page.tsx"),
-      fallback: { sheet: ui("list-sheet.tsx"), row: ui("launch.tsx") }
-    }),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [WORKFORCE.slots.taskSettled]: [hearEnding],
+    [TEAMMATES.slots.pages]: { "night-shift": { title: "Job List", icon: "clock", waiting: "night-shift/waiting", entry: ui("list-page.tsx") } },
     // The page's count is kept on the server, which doesn't hear a question a teammate puts midway. This line is drawn only while one waits.
-    hasPages(input) ? { [MAIN_SCREEN_SLOTS.sectionItems]: { "workers/night-shift": { entry: ui("waits.tsx") } } } : {}
-  ),
+    [TEAMMATES.slots.sectionItems]: { "workers/night-shift": { entry: ui("waits.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

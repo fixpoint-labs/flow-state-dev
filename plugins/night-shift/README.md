@@ -1,6 +1,6 @@
 # Night Shift: a job list for your teammates
 
-Hand over several jobs at once, leave them running, and come back to one list: done, blocked, or needs you. It works for ten minutes in a meeting or for a whole night. In the app it is called **Job List**. It has a page of its own on the left rail, or a row in the sidebar in a version of Teammates without pages.
+Hand over several jobs at once, leave them running, and come back to one list: done, blocked, or needs you. It works for ten minutes in a meeting or for a whole night. In the app it is called **Job List**. It has a page of its own on the left rail.
 
 ![A sample list: one job waits for an answer, one is blocked, one is done, each with the words that show it](screenshot.png)
 
@@ -9,14 +9,14 @@ Hand over several jobs at once, leave them running, and come back to one list: d
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/night-shift --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/night-shift-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/night-shift-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Job List** from the left of the window. A sample shows what a finished list looks like.
 4. Add three jobs. Make one that can't be done ("Read the file notes/missing.md and sum it up") and one that needs you ("Write a birthday note to my sister. Ask me her name first.").
 5. Press **Start 3 jobs**. The list fills in as each one ends. Answer the question there and that job goes on.
 
 ## How it works
 
-- Pick who does each job: Researcher, Writer, Chief of Staff, or anyone you hired. Coder is offered once for each coding tool that is ready on this computer. When Coder changes files it stops for your review, which you open from its row.
+- Pick who does each job: Researcher, Writer, Chief of Staff, or anyone you hired. A coder (Claude Code, Codex or Cursor) is offered when its coding agent is ready on this computer. When it changes files it stops for your review, which you open from its row.
 - Jobs start when you press the button, side by side. A job you add after that starts at once. If you close the page before every job has started, the rest start when you open it again. Until then the tab shows how many wait. There is no start time.
 - **Job Checker** is a teammate that reads each result against what you asked for. A teammate that answers "I couldn't get at the file" finished its task, but not your job, so the list says blocked.
 - Under each result are the words of the answer it rests on. The app checks that those words really are in the answer, and refuses a result whose words aren't.

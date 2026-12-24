@@ -8,7 +8,7 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`ns-btn ${rest.className ?? ""}`} />;
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
+/** The sidebar line's words: the icon, the plugin's name and one live line. */
 export function Launch({ name, line }: { name: string; line: ReactNode }) {
   return (
     <span className="ns-launch">

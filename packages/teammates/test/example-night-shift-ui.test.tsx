@@ -26,12 +26,12 @@ afterEach(async () => {
   await closePlugins();
 });
 
-const tasksOf = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { goal: string; status: string }[] }).tasks;
+const tasksOf = async (app: OpenedPlugin) => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { goal: string; status: string; assignee: string }[] }).tasks;
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
-/** The page, with the line that stands in the sidebar while a job waits; `old`: the row and the sheet of a Teammates without pages. */
-async function open(model = jobsModel(), old = false) {
-  const [app, Side, Main] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, old ? "launch.tsx" : "waits.tsx"), loadScreen<PageProps>(SLUG, old ? "list-sheet.tsx" : "list-page.tsx")]);
+/** The page, with the line that stands in the sidebar while a job waits */
+async function open(model = jobsModel()) {
+  const [app, Side, Main] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "waits.tsx"), loadScreen<PageProps>(SLUG, "list-page.tsx")]);
   const show = (on: OpenedPlugin = app) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={on.fetcher}>
@@ -66,9 +66,7 @@ describe("night-shift screens", () => {
     const names = [...pick.options].map((one) => one.text);
     expect(names).toContain("Writer");
     expect(names.join()).not.toMatch(/Checker|Plugin/);
-    // Coder can't start without a coding tool, so each one that is ready is a choice of its own.
-    expect(names).not.toContain("Coder");
-    expect(names).toContain("Coder, with Codex");
+    expect(names).toContain("Codex");
   });
 
   it("runs three jobs and says of each: done, blocked, or needs you", async () => {
@@ -230,15 +228,15 @@ describe("night-shift screens", () => {
     expect(await screen.findByText(/didn't allow copying/)).toBeTruthy();
   }, 30_000);
 
-  it("does the same from the row and the sheet of a Teammates without pages", async () => {
-    const { show } = await open(jobsModel(), true);
+  it("hands a coding job to the coder that was picked", async () => {
+    const { app, show } = await open();
     show();
-    expect(await screen.findByText("No jobs", undefined, SOON)).toBeTruthy();
-    await drop(JOBS.done);
+    await drop("Add a line to the README", "Codex");
     startJobs();
-    await headline("1 done");
-    expect(await screen.findByText("All done", undefined, SOON)).toBeTruthy();
-  }, 30_000);
+    // The test's working folder has no commit to start a change from, so the coder takes the task and says why it stopped.
+    await headline("1 blocked");
+    expect((await tasksOf(app)).map((task) => task.assignee)).toEqual(["teammates.codex"]);
+  }, 60_000);
 
   it("gives the checker nothing to act with when an answer tells it to", async () => {
     const model = jobsModel();
@@ -256,9 +254,9 @@ describe("night-shift screens", () => {
     const { app, show } = await open();
     const client = app.client();
     const edit = async (one: Record<string, unknown>) => ((await (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "earlier" })).result({ pollMs: 50 })).output as { list: JobList }).list;
-    await edit({ do: "add", job: { id: "job-old", text: JOBS.blocked, to: "teammates.researcher", toName: "Researcher", codeWith: null } });
+    await edit({ do: "add", job: { id: "job-old", text: JOBS.blocked, to: "teammates.researcher", toName: "Researcher" } });
     const job = (await edit({ do: "start" })).jobs[0]!;
-    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "teammates.job-checker" });
+    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "night-shift.checker" });
     const sent = await client.flow(checker.flowId ?? checker.flowKind).send("createTask_tasks", { goal: job.text, assignee: job.to, labels: [`${job.id}:${job.next}`], metadata: { nightShift: { job: job.id, key: job.next } } }, { sessionId: checker.id });
     const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
     await edit({ do: "filed", id: job.id, turn: 1, taskId });
@@ -267,6 +265,26 @@ describe("night-shift screens", () => {
     fireEvent.click(entry(JOBS.blocked).getByRole("button", { name: "Try again" }));
     await headline("1 done");
   }, 30_000);
+
+  it("takes off a waiting job that nobody can answer any more, as the teammate that filed it left the team", async () => {
+    const { app, show } = await open();
+    const client = app.client();
+    const edit = async (one: Record<string, unknown>) => ((await (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "earlier" })).result({ pollMs: 50 })).output as { list: JobList }).list;
+    await edit({ do: "add", job: { id: "job-old", text: JOBS.needs, to: "teammates.writer", toName: "Writer" } });
+    const job = (await edit({ do: "start" })).jobs[0]!;
+    const team = createWorkforceClient(client);
+    const { id } = await team.hire({ id: "filer", settings: { delegates: ["teammates.writer"] } });
+    const filer = await team.ensureWorkerSession({ worker: id });
+    const sent = await client.flow(filer.flowId ?? filer.flowKind).send("createTask_tasks", { goal: job.text, assignee: job.to, labels: [`${job.id}:${job.next}`], metadata: { nightShift: { job: job.id, key: job.next } } }, { sessionId: filer.id });
+    const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
+    await edit({ do: "filed", id: job.id, turn: 1, taskId });
+    show();
+    await headline("1 needs you");
+    await team.fire(id);
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Call off" }));
+    fireEvent.click(entry(JOBS.needs).getByRole("button", { name: "Stop it" }));
+    await headline("Hand over several jobs at once");
+  }, 60_000);
 
   it("fills a page with the list and the open job beside it, and leaves which one is open to the address", async () => {
     // The test DOM measures nothing: a page as wide as a laptop gives it.
@@ -317,7 +335,7 @@ describe("night-shift screens", () => {
     const client = app.client();
     const edit = async (one: Record<string, unknown>) => ((await (await client.flow(SLUG).send("edit", { edit: one }, { sessionId: "other-window" })).result({ pollMs: 50 })).output as { list: JobList }).list;
     const job = (await edit({ do: "start" })).jobs[0]!;
-    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "teammates.job-checker" });
+    const checker = await createWorkforceClient(client).ensureWorkerSession({ worker: "night-shift.checker" });
     const sent = await client.flow(checker.flowId ?? checker.flowKind).send("createTask_tasks", { goal: job.text, assignee: job.to, labels: [`${job.id}:${job.next}`] }, { sessionId: checker.id });
     const { taskId } = (await sent.result({ pollMs: 50 })).output as { taskId: string };
     await edit({ do: "filed", id: job.id, turn: 1, taskId });
@@ -352,7 +370,7 @@ describe("night-shift screens", () => {
   it("starts the jobs that a closed page left behind", async () => {
     const { app, show } = await open();
     const edit = async (one: Record<string, unknown>) => (await app.client().flow(SLUG).send("edit", { edit: one }, { sessionId: "closed-window" })).result({ pollMs: 50 });
-    for (const text of [JOBS.done, JOBS.blocked]) await edit({ do: "add", job: { id: text.slice(0, 7).trim(), text, to: "teammates.writer", toName: "Writer", codeWith: null } });
+    for (const text of [JOBS.done, JOBS.blocked]) await edit({ do: "add", job: { id: text.slice(0, 7).trim(), text, to: "teammates.writer", toName: "Writer" } });
     await edit({ do: "start" });
     const early = show();
     await headline("Handing out the jobs");
@@ -402,7 +420,7 @@ describe("night-shift screens", () => {
     startJobs();
     await headline("1 needs you");
     const edit = async (one: Record<string, unknown>) => (await app.client().flow(SLUG).send("edit", { edit: one }, { sessionId: "setup" })).result({ pollMs: 50 });
-    for (let n = 1; n <= 6; n++) await edit({ do: "add", job: { id: `more-${n}`, text: `More ${n}`, to: "teammates.writer", toName: "Writer", codeWith: null } });
+    for (let n = 1; n <= 6; n++) await edit({ do: "add", job: { id: `more-${n}`, text: `More ${n}`, to: "teammates.writer", toName: "Writer" } });
     await screen.findByRole("heading", { name: "More 6" }, SOON);
     const box = screen.getByLabelText("What needs doing?") as HTMLTextAreaElement;
     box.focus();

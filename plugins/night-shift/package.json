@@ -1,11 +1,11 @@
 {
   "name": "night-shift",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "A job list for your teammates. Hand over several jobs at once and come back to checked results: done, blocked, or needs you.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": {}
+  "flowState": { "icon": "icon.svg" }
 }

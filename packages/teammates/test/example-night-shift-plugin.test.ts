@@ -7,9 +7,9 @@ import { asCsv, asMarkdown } from "../../../plugins/night-shift/ui/export";
 import { closePlugins, openPlugin, packExample, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "night-shift";
-const CHECKER = "teammates.job-checker";
+const CHECKER = "night-shift.checker";
 const T = 1_000_000;
-const newJob = (id: string, text = `Job ${id}`) => ({ id, text, to: "teammates.writer", toName: "Writer", codeWith: null });
+const newJob = (id: string, text = `Job ${id}`) => ({ id, text, to: "teammates.writer", toName: "Writer" });
 /** The key of a job's hand-over `turn`, as the server would have made it. */
 const keyOf = (id: string, turn: number) => `key-${id}-${turn}`;
 const apply = (list: JobList, edit: Edit | Heard) => {

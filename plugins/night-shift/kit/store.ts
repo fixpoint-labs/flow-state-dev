@@ -9,7 +9,7 @@ import { apply, type Edit, type Heard, type JobList, NO_JOBS, Refused } from "..
 const id = z.string().min(1).max(80);
 const ending = z.object({ how: z.enum(["completed", "errored", "cancelled"]), said: z.string(), at: z.number() }).nullable();
 const signed = z.object({ as: z.enum(["done", "blocked", "needs"]), line: z.string(), quote: z.string().nullable() }).nullable();
-const job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80), codeWith: z.string().max(80).nullable() });
+const job = z.object({ id, text: z.string(), to: id, toName: z.string().max(80) });
 export const listSchema = z.object({
   startedAt: z.number().nullable(),
   jobs: z.array(

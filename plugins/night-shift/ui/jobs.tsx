@@ -1,4 +1,4 @@
-/** The job list: add jobs and start them, answer what they ask, and take the checked results away. One screen, drawn by the page and by the sheet. */
+/** The job list: add jobs and start them, answer what they ask, and take the checked results away. */
 import { type FocusEvent, type FormEvent, type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { type Held, putAside, takeAside, useHands, useJobs, useKept, useSeen } from "./api";
 import { Entry, Line, Sure } from "./entry";
@@ -24,16 +24,16 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
   useEffect(() => {
     if (focus > 0) field.current?.focus();
   }, [focus]);
-  const hand = hands?.find((one) => one.key === picked) ?? hands?.[0];
+  const hand = hands?.find((one) => one.to === picked) ?? hands?.[0];
   const full = held.list.jobs.length >= MOST_JOBS;
   const add = async () => {
     if (hand === undefined || full || text.trim() === "") return;
-    const { to, toName, codeWith } = hand;
+    const { to, toName } = hand;
     const sent = text;
     // The next one can be typed, and sent, while this one is on its way.
     setText("");
     field.current?.focus();
-    const added = await held.add({ text: sent, to, toName, codeWith });
+    const added = await held.add({ text: sent, to, toName });
     if (!added) putAside(sent);
     if (holds.current === "") setText(takeAside() ?? "");
   };
@@ -53,10 +53,10 @@ function Composer({ held, primary, started, focus }: { held: Held; primary: bool
       <div className="ns-composer-foot">
         <label>
           For{" "}
-          <select className="ns-field" aria-label="Who does it" value={hand?.key ?? ""} disabled={hands === undefined} onChange={(event) => setPicked(event.target.value)}>
+          <select className="ns-field" aria-label="Who does it" value={hand?.to ?? ""} disabled={hands === undefined} onChange={(event) => setPicked(event.target.value)}>
             {hands?.map((one) => (
-              <option key={one.key} value={one.key}>
-                {one.label}
+              <option key={one.to} value={one.to}>
+                {one.toName}
               </option>
             ))}
           </select>
@@ -146,7 +146,7 @@ function wordsOf({ list, busy }: Held, seen: readonly Seen[]): [string, string] 
   return [tally(seen), "Send back anything that isn't what you asked for."];
 }
 
-/** Teammates leaves the keyboard on the sidebar when a sheet opens. Bring it in, to the box for a job or to the list; keep it there; give it back at the end. */
+/** Teammates leaves the keyboard on the rail when a page opens. Bring it in, to the box for a job or to the list; keep it there; give it back at the end. */
 function useKeyboardIn(root: RefObject<HTMLDivElement | null>, headline: RefObject<HTMLElement | null>, ready: boolean) {
   useEffect(() => {
     if (!ready || root.current === null || root.current.contains(document.activeElement)) return;
@@ -171,24 +171,24 @@ function useKeyboardIn(root: RefObject<HTMLDivElement | null>, headline: RefObje
 }
 
 /** Whether `node` has space for a job beside the list. */
-function useWide(node: HTMLElement | null, on: boolean): boolean {
+function useWide(node: HTMLElement | null): boolean {
   const [wide, setWide] = useState(false);
   useEffect(() => {
-    if (node === null || !on) return;
+    if (node === null) return;
     const measure = () => setWide(node.clientWidth >= 860);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [node, on]);
-  return wide && on;
+  }, [node]);
+  return wide;
 }
 
 export interface JobsProps {
   readonly links: Links;
-  /** The job that is open beside the list, and how to open another. Without it every job is drawn whole, in the list. */
+  /** The job that is open beside the list, and how to open another. Where there is no space for that, every job is drawn whole, in the list. */
   readonly item?: string;
-  readonly onOpen?: (id: string) => void;
+  readonly onOpen: (id: string) => void;
 }
 export function Jobs({ links, item, onOpen }: JobsProps) {
   const held = useJobs();
@@ -202,7 +202,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     root.current = now;
     setNode(now);
   }, []);
-  const wide = useWide(node, onOpen !== undefined);
+  const wide = useWide(node);
   /** The job that is open while the user hasn't picked one: it stays, whatever moves up the list meanwhile. */
   const stays = useRef<string>(undefined);
   const [hidden, setHidden] = useKept("night-shift.sample-hidden", "");
@@ -272,7 +272,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
     const half = localStorage.getItem("night-shift.draft") ?? "";
     if (half.trim() !== "") putAside(half);
     localStorage.setItem("night-shift.draft", job.text);
-    localStorage.setItem("night-shift.to", job.codeWith === null ? job.to : `${job.to} ${job.codeWith}`);
+    localStorage.setItem("night-shift.to", job.to);
     setFocus((n) => n + 1);
   };
   const entry = (one: Seen, beside: boolean) => <Entry key={one.job.id} one={one} held={held} primary={beside ? one.is === "needs" : one === firstNeed} beside={beside} links={links} onEdit={(job) => void edit(job)} />;
@@ -298,7 +298,7 @@ export function Jobs({ links, item, onOpen }: JobsProps) {
         <Composer key={`composer ${focus}`} held={held} primary={list.jobs.length === 0} started={started} focus={focus} />
         {list.jobs.length === 0 ? null : (
           <section className="ns-card" aria-label="Your jobs">
-            <ul className="ns-entries">{shown.map((one) => (wide ? <Line key={one.job.id} one={one} open={one === open} onOpen={() => onOpen!(one.job.id)} /> : entry(one, false)))}</ul>
+            <ul className="ns-entries">{shown.map((one) => (wide ? <Line key={one.job.id} one={one} open={one === open} onOpen={() => onOpen(one.job.id)} /> : entry(one, false)))}</ul>
             <div className="ns-foot">
               {started ? (
                 <>

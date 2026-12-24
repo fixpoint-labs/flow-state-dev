@@ -15,8 +15,6 @@ export interface Job {
   /** The teammate it is for, by id, and the name shown. */
   readonly to: string;
   readonly toName: string;
-  /** The coding tool Coder uses for it; `null` for anyone else. */
-  readonly codeWith: string | null;
   /** How many times it was handed over: 1 at the start, one more for each answer or new try. */
   readonly turn: number;
   /**
@@ -59,7 +57,7 @@ export const CHECK_MS = 3 * 60_000;
 /** How long a window may take to hand a job over before it is offered again. */
 export const HAND_OVER_MS = 60_000;
 
-export type NewJob = Pick<Job, "id" | "text" | "to" | "toName" | "codeWith">;
+export type NewJob = Pick<Job, "id" | "text" | "to" | "toName">;
 /** What a screen may do. */
 export type Edit =
   | { readonly do: "add"; readonly job: NewJob; readonly at: number }

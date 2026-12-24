@@ -4,7 +4,7 @@ import { type Client, viewRef } from "@flow-state-dev/client";
 import { conversationWith, errorText, newId, type OwnConversation, teammateOf, useLive, usePageClient, useRun } from "./shared/page";
 import { caughtUp, type Edit, firstLine, goOn, type Job, labelOf, type Live, type NewJob, type JobList, BRIEF, NO_JOBS, see, type Seen, type Wait } from "./rules";
 
-export const CHECKER = "teammates.job-checker";
+export const CHECKER = "night-shift.checker";
 /**
  * Where the jobs are filed, and where the checker hears them end: a conversation of the list's own, beside the one the user
  * can have with it. An answer read there may hold anything, so all the checker can do there is read and sign off. The screens
@@ -16,29 +16,21 @@ export const JOBS: OwnConversation = {
 };
 const ROSTER = "workforce-roster";
 
-/** Somebody a job can go to. Coder is listed once for each coding tool that is ready. */
+/** Somebody a job can go to. */
 export interface Hand {
-  readonly key: string;
   readonly to: string;
   readonly toName: string;
-  readonly codeWith: string | null;
-  readonly label: string;
 }
 
-type ListedTeammate = { id: string; flow: string; name: string | null };
-type CodingTool = { harness: string; label: string; ready: boolean };
-/** Who takes jobs: everyone on the team but the checker, who files them, and the two that only work on plugins. */
+type ListedTeammate = { id: string; flow: string; name: string | null; settings: { harness?: unknown } };
+type CodingTool = { harness: string; ready: boolean };
+/** Who takes jobs: everyone on the team but the checker, who files them, the two that only work on plugins, and a coder whose coding agent isn't ready on this computer. */
 export function useHands(): readonly Hand[] | undefined {
   const { value: team } = useLive<ListedTeammate[]>(ROSTER, "roster");
   const { value: tools } = useLive<CodingTool[]>("harnesses", "readiness");
   return useMemo(() => {
-    const hands = team
-      ?.filter((one) => one.id !== CHECKER && one.flow !== "plugins")
-      .flatMap((one): Hand[] => {
-        const toName = one.name ?? one.id;
-        if (one.flow !== "coder") return [{ key: one.id, to: one.id, toName, codeWith: null, label: toName }];
-        return (tools ?? []).filter((tool) => tool.ready).map((tool) => ({ key: `${one.id} ${tool.harness}`, to: one.id, toName: `${toName} (${tool.label})`, codeWith: tool.harness, label: `${toName}, with ${tool.label}` }));
-      });
+    const canStart = (one: ListedTeammate) => one.flow !== "coder" || (tools ?? []).some((tool) => tool.ready && tool.harness === one.settings.harness);
+    const hands = team?.filter((one) => one.id !== CHECKER && one.flow !== "plugins" && canStart(one)).map((one): Hand => ({ to: one.id, toName: one.name ?? one.id }));
     // Whoever finds things out comes first: that is the commonest job.
     return hands?.sort((a, b) => Number(b.to === "teammates.researcher") - Number(a.to === "teammates.researcher"));
   }, [team, tools]);
@@ -99,15 +91,13 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const tasksNow = async (client: Client): Promise<readonly BoardTask[]> => ((await client.view(viewRef(ROSTER, "inbox"), { done: true } as never)).value as Inbox).tasks;
 
 /**
- * Hand-overs go one by one across this browser's windows: Coder's coding tool is set on the checker's conversation just before
- * its task is filed. Needs what a teammate's conversation needs already: HTTPS, or the computer Teammates runs on.
+ * Hand-overs go one by one across this browser's windows, so each sees the tasks the one before it filed. Needs what a teammate's conversation needs already: HTTPS, or the computer Teammates runs on.
  */
 const inTurn = async <T,>(work: () => Promise<T>): Promise<T> => navigator.locks.request("night-shift", work);
 
 /** Hand `job` to its teammate: a task on the checker's board. Answers its id. */
 async function handOver(client: Client, job: Job, words: string | undefined): Promise<string> {
   const { flow, sessionId } = await conversationWith(client, CHECKER, JOBS);
-  if (job.codeWith !== null) await onBoard(client, "setSessionFields", { fields: { codeWith: { harness: job.codeWith } } });
   // An earlier hand-over may have gone through with only its answer lost. Never the same one twice.
   const label = labelOf(job);
   const tasks = await tasksNow(client);
@@ -130,9 +120,10 @@ async function handOver(client: Client, job: Job, words: string | undefined): Pr
 
 /**
  * Call off one task. The run it has going is stopped first, as cancelling the task alone would let it work on to its
- * end: when that fails the task is still open, and calling it off again tries again.
+ * end: when that fails the task is still open, and calling it off again tries again. Answers `false` when nobody can call it
+ * off any more: the teammate whose board it is on has left the team.
  */
-async function stop(client: Client, task: Pick<BoardTask, "id" | "ownerSessionId" | "run">, worker: string): Promise<void> {
+async function stop(client: Client, task: Pick<BoardTask, "id" | "ownerSessionId" | "run">, worker: string): Promise<boolean> {
   if (task.run != null) {
     const { flow } = await teammateOf(client, worker);
     await client.flow(flow).request(task.run.requestId).abort().catch((error: unknown) => {
@@ -140,15 +131,20 @@ async function stop(client: Client, task: Pick<BoardTask, "id" | "ownerSessionId
       if (!/terminal state/.test(JSON.stringify((error as { body?: unknown }).body ?? ""))) throw error;
     });
   }
-  await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }, task.ownerSessionId).catch((error: unknown) => {
+  try {
+    await onBoard(client, "updateTask_tasks", { id: task.id, status: "cancelled" }, task.ownerSessionId);
+  } catch (error) {
+    if (/was fired/.test(errorText(error))) return false;
     if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error; // Ended in the meantime, or with its run.
-  });
+  }
+  return true;
 }
-/** Call off whatever of `job` is still going, whether or not this window has heard of it. Answers whether it has any task at all. */
+/** Call off whatever of `job` is still going, whether or not this window has heard of it. Answers whether it has any task that can still be heard from. */
 async function stopJob(client: Client, job: Job): Promise<boolean> {
   const its = (await tasksNow(client)).filter((task) => task.labels.some((label) => label.startsWith(`${job.id}:`)));
-  for (const task of its) if (!["done", "failed", "cancelled"].includes(task.status)) await stop(client, task, job.to);
-  return its.length > 0;
+  let known = false;
+  for (const task of its) known = ["done", "failed", "cancelled"].includes(task.status) || (await stop(client, task, job.to)) || known;
+  return known;
 }
 
 /** An edit as a screen sends it: the server says when. */
@@ -277,7 +273,7 @@ export function useJobs(): Held {
       during(job.id, async () => {
         const known = await stopJob(client, job);
         refresh();
-        // Its task is gone from Teammates, so there is nothing left to stop or to hear from.
+        // Its task is gone from Teammates, or the teammate that held it is, so there is nothing left to stop or to hear from.
         return known || (await edit({ do: "drop", id: job.id })) !== undefined;
       }),
     start: async () => {
@@ -285,8 +281,7 @@ export function useJobs(): Held {
         const next = await edit({ do: "start" });
         if (next === undefined) return false;
         setBusy((now) => new Set([...now, ...next.jobs.map((job) => job.id)]));
-        // Coder's first: setting its tool waits for the checker, who is free only until the first job ends.
-        for (const job of [...next.jobs].sort((a, b) => Number(b.codeWith !== null) - Number(a.codeWith !== null))) await during(job.id, () => hand(job));
+        for (const job of next.jobs) await during(job.id, () => hand(job));
         return true;
       });
     },
