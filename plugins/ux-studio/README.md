@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.0.1.fsd-plugin`, approve it and restart.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
