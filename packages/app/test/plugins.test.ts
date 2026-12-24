@@ -39,7 +39,7 @@ const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
 
 /** The version of the `@flow-state-dev/<name>` this host has installed: what a range is judged against, so a release never dates these tests. */
-const installed = (name: string): string => (JSON.parse(readFileSync(join(APP, "node_modules/@flow-state-dev", name, "package.json"), "utf8")) as { version: string }).version;
+const installedVersion = (name: string): string => (JSON.parse(readFileSync(join(APP, "node_modules/@flow-state-dev", name, "package.json"), "utf8")) as { version: string }).version;
 
 /** A plugin folder, as its author lays it out, under the working root: `pkg` overrides its `package.json`'s top-level keys. */
 function plugin(files: Record<string, string> = {}, pkg: Record<string, unknown> = {}): string {
@@ -76,7 +76,7 @@ const allow = () => true;
 
 describe("package.json, as the walk's gate asks about it", () => {
   it("fills for a range that holds this FSD, and hands back what flowState requires", async () => {
-    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": `>=${installed("core")} <9.0.0` }, flowState: { required: ["notes/hello.md"] } });
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": `>=${installedVersion("core")} <9.0.0` }, flowState: { required: ["notes/hello.md"] } });
     expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [] });
   });
 
@@ -84,26 +84,26 @@ describe("package.json, as the walk's gate asks about it", () => {
     const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } });
     const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
     expect(answer.fills).toBe(false);
-    expect(answer.reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev >=9.0.0, and this is ${installed("core")}`);
+    expect(answer.reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev >=9.0.0, and this is ${installedVersion("core")}`);
   });
 
   // FIX-3337 "Host kits": a peer on another @flow-state-dev/* package is the host's, checked against the version installed.
   it("checks a peer on another @flow-state-dev/* package against the host's installed version, and refuses one the host doesn't ship", async () => {
     const core = { "@flow-state-dev/core": ">=0.0.0" };
-    const holds = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": `>=${installed("engine")} <9.0.0` } });
+    const holds = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": `>=${installedVersion("engine")} <9.0.0` } });
     expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
     const outside = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": ">=9.0.0" } });
-    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" needs @flow-state-dev/engine >=9.0.0, and this host has ${installed("engine")}`);
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" needs @flow-state-dev/engine >=9.0.0, and this host has ${installedVersion("engine")}`);
     const absent = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/not-shipped": "*" } });
     expect((await checkPlugin({ name: "release-notes", path: absent, scope: "folder" })).reason).toMatch(/plugin "release-notes" needs @flow-state-dev\/not-shipped, which this host doesn't ship/);
   });
 
   // FIX-3337 "Version choice": the host range is npm's grammar, as an author writes any peer range.
   it("reads the host range as npm does: a caret range holds this FSD, and a caret on another minor doesn't", async () => {
-    const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": `^${installed("core")} || ^9.0.0` } });
+    const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": `^${installedVersion("core")} || ^9.0.0` } });
     expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
     const outside = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.6.0" } });
-    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev ^0.6.0, and this is ${installed("core")}`);
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev ^0.6.0, and this is ${installedVersion("core")}`);
   });
 
   it("reads package.json as npm's own file: its other keys and peer dependencies are the author's", async () => {
@@ -511,7 +511,7 @@ describe("add", () => {
 
   it("refuses a plugin for another FSD version, naming both", async () => {
     const { file } = await packPlugin(plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } }), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(`runs on flow-state-dev >=9.0.0, and this is ${installed("core")}`);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(`runs on flow-state-dev >=9.0.0, and this is ${installedVersion("core")}`);
   });
 
   it("refuses a kit/ with no bundle: add never builds", async () => {
