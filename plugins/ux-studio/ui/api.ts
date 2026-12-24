@@ -104,6 +104,11 @@ async function flowOf(client: Client, worker: string): Promise<string> {
 
 /** File a coding task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
 async function file(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
+  const work = () => fileNow(client, one, name, coder, task);
+  // One window at a time looks for the task and files it, so two that try again together get one. A page over plain HTTP has no locks.
+  return navigator.locks === undefined ? work() : navigator.locks.request(`ux-studio ${name}`, work);
+}
+async function fileNow(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
   const there = taskOf(await inboxNow(client), name);
   if (there !== undefined && !ENDED.includes(there.status)) return { sessionId: there.sessionId, taskId: there.taskId };
   const flow = await flowOf(client, DESIGNER);
