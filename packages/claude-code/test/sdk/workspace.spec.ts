@@ -197,7 +197,7 @@ describe("createClaudeCodeWorkspaceMixin", () => {
       actions: {
         chat: {
           inputSchema: z.object({}),
-          block: generator({ name: "chat", inputSchema: z.object({}), uses: [createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" })], model: "preset/fast", prompt: "hi" }),
+          block: generator({ name: "chat", inputSchema: z.object({}), uses: [createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" })], model: "demo-model", prompt: "hi" }),
         },
       },
     });
