@@ -52,7 +52,7 @@ On the right, each key sits under the job it does, with what it has used. The or
 ```diff
   // .flow-state/settings.json
   { "teammates": {
--   "model": "anthropic/claude-sonnet-5.6",
+-   "model": "anthropic/claude-sonnet-5-6",
 -   "models": ["openrouter:openai/gpt-6.1-sol"]
 +   "model": "claude-sonnet-5.6",
 +   "backupModels": ["gpt-6.1-sol"],
