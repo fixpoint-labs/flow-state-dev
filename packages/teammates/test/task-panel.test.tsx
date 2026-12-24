@@ -37,6 +37,18 @@ const MIN = 60_000;
 const task = (id: string, over: Partial<CodingBoardTask>, times: { createdAt?: number; startedAt?: number; completedAt?: number } = {}): CodingBoardTask =>
   codingTask({ id, assignee: "researcher", title: `Task ${id}`, status: "running", ...over, ...times });
 
+/** The board's own hold on a task parked on work it filed. */
+const CHILDREN = { id: "board:children", actor: "system", openedAt: NOW - MIN, source: { kind: "board" }, ask: { kind: "children", prompt: "Waits on work it filed." } } as NonNullable<CodingBoardTask["holds"]>[number];
+
+/** A run's wait on its pull request, as a row parked before the board read it into `pullRequests` holds it. */
+const EXTERNAL_PR = {
+  id: "wait-pr",
+  actor: "system",
+  openedAt: NOW - MIN,
+  source: { kind: "task", closedBy: [{ by: "event", event: "pull-request", key: "github.com/acme/repo/6606" }] },
+  ask: { kind: "external", prompt: "Waiting for pull request #6606 to merge or close.", title: "Waiting on its pull request" },
+} as NonNullable<CodingBoardTask["holds"]>[number];
+
 /** A run holds it now: its lease runs an hour past the test's start. */
 const LIVE: Partial<CodingBoardTask> = { leaseUntil: NOW + 60 * MIN };
 
@@ -133,6 +145,56 @@ describe("a teammate's tasks in its panel", () => {
     expect(within(panel).getByRole("tab", { name: "Tasks 3" })).toBeTruthy();
   });
 
+  it("lists a task parked on work it filed under Running while that work runs, saying what the work is doing, not its own stopped turn", async () => {
+    const panel = await renderPanel([
+      task(
+        "parent",
+        { status: "waiting", holds: [CHILDREN], statusNote: "Reading SKILL.md", filedWork: { leaseUntil: NOW + 60 * MIN, statusNote: "Reading ui/topics-harness.ts" } },
+        { startedAt: NOW - 10 * MIN },
+      ),
+    ]);
+    const running = within(panel).getByRole("list", { name: "Running" });
+    expect(rows(running)).toEqual(["Asked researcher to task parent"]);
+    expect(within(panel).queryByRole("list", { name: "Idle" })).toBeNull();
+    expect(within(running).getAllByRole("button")[0]!.querySelector("[data-now]")?.textContent).toBe("Reading ui/topics-harness.ts");
+  });
+
+  it("lists a task parked on work that is only queued or held under Idle: nothing works on it, so its card shows what it waits on and no clock or old note", async () => {
+    const panel = await renderPanel([
+      // The board names no running work under it: its filed task is queued, held or stuck.
+      task("parent", { status: "waiting", holds: [CHILDREN], statusNote: "Reading SKILL.md", filedWork: null }, { startedAt: NOW - 6 * 24 * 60 * MIN }),
+    ]);
+    expect(within(panel).queryByRole("list", { name: "Running" })).toBeNull();
+    const card = within(within(panel).getByRole("list", { name: "Idle" })).getAllByRole("button")[0]!;
+    expect(card.querySelector("[data-waits-on]")?.textContent).toBe("Waiting on work it filed");
+    expect(card.textContent).not.toContain("Reading SKILL.md");
+    expect(card.querySelector("[data-elapsed]")).toBeNull();
+    expect(card.querySelector("[data-long-running]")).toBeNull();
+  });
+
+  it("reads rows stored under the board's older words by what they meant, with no write: completed is Done, errored Failed, in_progress with nothing running Idle with no stale note", async () => {
+    const panel = await renderPanel([
+      task("old-done", { status: "completed", statusNote: "Checking the work…" }, { startedAt: NOW - 6 * 24 * 60 * MIN }),
+      task("old-failed", { status: "errored", statusNote: "Checking the work…" }, { startedAt: NOW - 6 * 24 * 60 * MIN }),
+      task("old-open", { status: "in_progress", statusNote: "Checking the work…" }, { startedAt: NOW - 6 * 24 * 60 * MIN }),
+      task("old-pr", { status: "in_progress", statusNote: "Checking the work…", holds: [EXTERNAL_PR] }, { startedAt: NOW - 6 * 24 * 60 * MIN }),
+    ]);
+    expect(sections(panel)).toEqual([
+      ["Idle2", "true"],
+      ["Failed1", "false"],
+      ["Done1", "false"],
+    ]);
+    const idle = within(panel).getByRole("list", { name: "Idle" });
+    expect(idle.textContent).not.toContain("Checking the work");
+    expect(idle.querySelector("[data-elapsed]")).toBeNull();
+    expect(idle.querySelector("[data-long-running]")).toBeNull();
+    const line = (id: string) => within(idle).getByRole("button", { name: `Asked researcher to task ${id}` }).querySelector("[data-waits-on]")?.textContent ?? null;
+    // With nothing named, an idle card says nothing; a wait outside the board says what it waits on by its own title.
+    expect(line("old-open")).toBeNull();
+    expect(line("old-pr")).toBe("Waiting on its pull request");
+    expect(within(panel).getByRole("tab", { name: "Tasks 2" })).toBeTruthy();
+  });
+
   it("keeps a held task under Waiting on You whether or not a run holds it", async () => {
     const panel = await renderPanel([
       task("held-live", { ...LIVE, asks: [hold("question", "Ship it?")] }, { startedAt: NOW - MIN }),
@@ -141,17 +203,17 @@ describe("a teammate's tasks in its panel", () => {
     expect(sections(panel).map(([text]) => text)).toEqual(["Waiting on You2"]);
   });
 
-  it("keeps a task waiting on its pull request out of Running: Idle lists it on one slim line, with no clock counting up or Long-running", async () => {
+  it("keeps a task waiting on its pull request out of Running: Idle lists it on one slim line saying what it waits on, with no clock or Long-running", async () => {
     const panel = await renderPanel();
     expect(rows(within(panel).getByRole("list", { name: "Running" }))).not.toContain("Asked researcher to task i-pr");
     const idle = within(panel).getByRole("list", { name: "Idle" });
     expect(rows(idle)).toEqual(["Asked researcher to task i-pr"]);
     const card = within(idle).getAllByRole("button")[0]!;
-    // Its section says it is idle: the card carries no status line of its own.
+    // Its section says it is idle: the card carries no status pill of its own.
     expect(card.querySelector("[data-status]")).toBeNull();
-    // Its age is since it last moved, not its three days open, and in the quiet colour: it is not working.
-    expect(card.querySelector("[data-elapsed]")?.textContent).toBe("2d 0h");
-    expect(card.querySelector("[data-elapsed]")?.className).toContain("text-text-3");
+    // It is doing nothing, so it shows no time at all, only what it waits on.
+    expect(card.querySelector("[data-elapsed]")).toBeNull();
+    expect(card.querySelector("[data-waits-on]")?.textContent).toBe("Waiting on PR #5512");
     expect(card.querySelector("[data-progress]")).toBeNull();
     expect(card.querySelector("[data-long-running]")).toBeNull();
   });
@@ -302,7 +364,8 @@ describe("a task's line in the conversation", () => {
     // Which worker codes is the roster's: the app's own roster watch shares that read, so the card is a coding task's as it is filed.
     // It names no harness yet: the server fills the task's coder, and only the board's row says which.
     const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo" }, POPUP_READ)).closest("[data-entry=task]")!;
-    expect(card.querySelector("[data-task-status]")?.textContent).toBe("running");
+    // Filed, and nothing works on it yet: it reads queued, not running.
+    expect(card.querySelector("[data-task-status]")?.textContent).toBe("queued");
     // The row arrives, then ends: the same card reads it.
     server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "done" }));
     await waitFor(() => expect(card.querySelector("[data-task-status]")?.textContent).toBe("done"), POPUP_READ);
@@ -327,6 +390,22 @@ describe("a task's line in the conversation", () => {
       expect(document.querySelector("[data-task-pill]")!.className).toContain(taskPresentation(t).pill);
       // An idle task doesn't count up as if it were working.
       if (t.id === "i-pr") expect(document.querySelector("[data-task-since]")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("says running only while something works on it, the panel's rule: its run, or work it filed; parked on queued work it is idle, and an old completed row is done", () => {
+    const cases: [CodingBoardTask, string][] = [
+      [task("child-runs", { status: "waiting", holds: [CHILDREN], filedWork: { leaseUntil: NOW + 60 * MIN, statusNote: null } }, { startedAt: NOW - MIN }), "running"],
+      [task("child-queued", { status: "waiting", holds: [CHILDREN], filedWork: null }, { startedAt: NOW - MIN }), "idle"],
+      [task("legacy-open", { status: "in_progress", statusNote: "Checking the work…" }, { startedAt: NOW - MIN }), "idle"],
+      [task("legacy-done", { status: "completed" }, { completedAt: NOW - MIN }), "done"],
+    ];
+    for (const [t, text] of cases) {
+      const { unmount } = render(<TaskCard task={t} nameOf={(id) => id} onOpen={() => {}} />);
+      expect([t.id, document.querySelector("[data-task-status]")!.textContent]).toEqual([t.id, text]);
+      // Only a task something works on counts up.
+      expect([t.id, document.querySelector("[data-task-since]") !== null]).toEqual([t.id, text === "running"]);
       unmount();
     }
   });
