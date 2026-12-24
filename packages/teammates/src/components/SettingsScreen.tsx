@@ -56,8 +56,8 @@ function lines(text: string): string[] | "" {
 const GROUPS: readonly { title: string; description: string; fields: readonly FieldName[] }[] = [
   { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] },
   {
-    title: "Models by kind of work",
-    description: "Plugins and helper calls can ask for a kind of work instead of a model. A kind left empty, or whose model has no key, uses the team's model above.",
+    title: "Models by type of work",
+    description: "Plugins and helper calls can ask for a type of work instead of a model. A type left empty, or whose model has no key, uses the team's model above.",
     fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
   },
   { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "runTimeoutMs"] },

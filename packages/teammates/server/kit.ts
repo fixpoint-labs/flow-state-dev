@@ -61,7 +61,7 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
-  /** The model chosen for each kind of work, by kind (`intent/<kind>`); a kind nobody chose is absent. */
+  /** The model chosen for each type of work, by intent (`intent/<name>`); an intent nobody chose is absent. */
   readonly workModels: Readonly<Record<string, string>>;
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
@@ -114,9 +114,9 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
     workModels: Object.fromEntries(
-      Object.entries(WORK_MODELS).flatMap(([setting, kind]) => {
+      Object.entries(WORK_MODELS).flatMap(([setting, intent]) => {
         const chosen = s[setting as WorkModelSetting];
-        return chosen === undefined ? [] : [[kind, chosen]];
+        return chosen === undefined ? [] : [[intent, chosen]];
       }),
     ),
     coding: s.coding ?? true,

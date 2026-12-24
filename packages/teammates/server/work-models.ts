@@ -1,5 +1,5 @@
 /**
- * The kinds of model work a flow can name without naming a model (`model: "intent/<kind>"`), each with
+ * The types of model work a flow can name without naming a model (`model: "intent/<name>"`), each with
  * the setting that chooses its model. `intent/chat` is the team's own `model`, so it has no second
  * setting. Its own file, with no server code: the settings schema, the server and the Settings screen read it.
  */
@@ -11,7 +11,7 @@ export const WORK_MODELS = {
   reasonModel: "reason",
 } as const;
 
-/** The setting that chooses the model for one kind of work. */
+/** The setting that chooses the model for one type of work. */
 export type WorkModelSetting = keyof typeof WORK_MODELS;
 
 /** The model small helper calls (`intent/utility`) run on when no setting chooses one and a key reaches it. */

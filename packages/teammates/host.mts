@@ -61,8 +61,8 @@ export interface TeammatesOptions {
   modelResolver?: ModelResolver;
   github?: OperatorGitHubTokenRead;
   /**
-   * The model each kind of work runs on (`intent/<kind>`), by kind: `utility` is helper calls (a consult, a
-   * title), by default `openai/gpt-6-luna`. A kind with none, or whose model no key reaches, runs on `model`.
+   * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`.
    */
   workModels?: Readonly<Record<string, string>>;
   /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
@@ -186,8 +186,8 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the kinds in Settings.
-    models: { default: options.model, intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([kind, model]) => [kind, [model]])) },
+    // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
+    models: { default: options.model, intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model]])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
