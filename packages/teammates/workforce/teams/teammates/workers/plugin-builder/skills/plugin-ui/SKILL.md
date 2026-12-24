@@ -32,6 +32,7 @@ them, and the fill doesn't load. Types a component shares with the kit are writt
 | `replyButtons` | `{ workerId, sessionId, replyId, text, ReplyButton }` and the links below: the one reply it is under. `replyId` stays the same after a reload, so keep it to find the reply again; `text` is the reply's Markdown. Draw `<ReplyButton onClick disabled?>words</ReplyButton>`, which looks like Copy. It is drawn once per reply: read one list of your records and find the reply's own in it, never one record per reply |
 | `sheets` | `{ item? }` and the links below: the thing it was opened on, when it was |
 | `sectionItems` | none |
+| `workerSettings` | `{ mode, workerId?, settings, setSetting(key, value) }`: `mode` is `"hire"` or `"edit"`, `settings` the teammate's settings with what the form has staged. `setSetting` stages a value the form's Save writes; `undefined` takes it back. Read the value from `settings`, never your own state |
 | `item-renderers.renderers` (a card in the conversation) | `{ item }` and the links below: the data item the tool wrote; what it carries is `item.value`. Keep the card short, and give it a button that opens the rest in a page or a sheet |
 
 Write the props you use as a local type: the component can't import Teammates' own.
