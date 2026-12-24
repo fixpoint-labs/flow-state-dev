@@ -1,0 +1,24 @@
+/**
+ * The providers Teammates calls on their own key, built from the packages it ships. Core looks for a
+ * provider's package from its own folder and from where the server was started; under pnpm neither
+ * reaches a dependency of Teammates, and a model written `anthropic/…` then ran through a gateway, on
+ * the gateway's budget, with the Anthropic key set (FIX-3427).
+ */
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createOpenAI } from "@ai-sdk/openai";
+
+/** Anthropic spells a version with a hyphen where the gateways use a dot: `claude-sonnet-5.6` is `claude-sonnet-5-6`. */
+const anthropicId = (id: string) => id.replaceAll(".", "-");
+
+/** One provider per key set in `env`, by the name a model string starts with. */
+export function directProviders(env: Readonly<Record<string, string | undefined>>): Record<string, unknown> {
+  const providers: Record<string, unknown> = {};
+  if (env.ANTHROPIC_API_KEY) {
+    const anthropic = createAnthropic({ apiKey: env.ANTHROPIC_API_KEY });
+    providers.anthropic = Object.assign((id: string) => anthropic(anthropicId(id)), {
+      evaluationModel: (id: string) => anthropic.evaluationModel(anthropicId(id)),
+    });
+  }
+  if (env.OPENAI_API_KEY) providers.openai = createOpenAI({ apiKey: env.OPENAI_API_KEY });
+  return providers;
+}

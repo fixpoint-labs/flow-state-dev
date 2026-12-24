@@ -1,0 +1,24 @@
+/**
+ * Runs as its own process (`direct-providers.test.ts`): opens Teammates on the folder in `argv[2]`, says one line to the
+ * researcher, and prints each model call that left, as `<host> <model>`. Every call is refused here, so none is billed.
+ */
+import { openAppFolder } from "@flow-state-dev/app/host";
+import { createClient } from "@flow-state-dev/client";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { teammates } from "../../../kit.mts";
+import { teammatesApp } from "../../../server/app.ts";
+
+globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+  const { host } = new URL(url instanceof Request ? url.url : url);
+  const model = new Headers(init?.headers).get("ai-language-model-id") ?? (typeof init?.body === "string" ? (JSON.parse(init.body) as { model?: string }).model : undefined);
+  if (model !== undefined) console.log(`CALL ${host} ${model}`);
+  return Response.json({ error: { message: "stop here", type: "invalid_request_error" } }, { status: 400 });
+}) as typeof fetch;
+
+const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: process.argv[2]!, principals: "single", write: () => {} });
+const state = await teammatesApp(opened);
+const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
+const session = await createWorkforceClient(client).ensureWorkerSession({ worker: "teammates.researcher" });
+await (await client.flow(session.flowId ?? session.flowKind).send("respond", { message: "Hello." }, { sessionId: session.id })).result();
+process.exit(0);
