@@ -6,7 +6,7 @@
  *
  * ```json
  * { "name": "release-notes", "version": "1.2.0",
- *   "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+ *   "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
  *   "flowState": {
  *     "required": ["notes/hello.md"],
  *     "icon": "icon.svg",
@@ -82,7 +82,7 @@ const pluginManifestSchema = z.object({
   /** npm's own field: what pack ships, when it names anything. */
   files: z.array(z.string()).optional(),
   peerDependencies: z
-    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as ^0.7.0 or >=0.7.0 <0.8.0") })
+    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as >=0.0.0") })
     .catchall(z.string())
     .superRefine((peers, ctx) => {
       for (const name of Object.keys(peers)) {
