@@ -107,7 +107,7 @@ export const PATIENCE = 8 * 60_000;
 /** Numbers beyond this are a slip of the hand. */
 const HUGE = 1_000_000;
 /** The teammate that builds games, as the roster names it. */
-export const MAKER = "teammates.game-design-maker";
+export const MAKER = "game-design.maker";
 
 /** A change the rules don't allow, in words for the user. */
 export class Refused extends Error {}
@@ -552,13 +552,6 @@ export interface Summary {
   readonly at: number;
 }
 export const summaryOf = (game: Game, now: number): Summary => ({ id: game.id, title: game.title, sample: game.sample, versions: game.versions.length, building: game.versions.some((one) => one.state === "building" && !isLate(one, now)), plays: game.plays.length, at: game.at });
-/** What the sidebar row says, in a few words. */
-export function headline(games: readonly Summary[]): string {
-  if (games.some((one) => one.building)) return "Building a version";
-  const real = games.filter((one) => !one.sample).length;
-  return real === 0 ? "Design it while you play" : real === 1 ? "1 game" : `${real} games`;
-}
-
 /** Where a note was made: the version, how far into a round, and the numbers that weren't the version's own. */
 export function madeOn(game: Game, note: Note): string {
   const of = game.versions.find((one) => one.id === note.version)!;

@@ -15,7 +15,7 @@ It makes prototypes: 2D, on one screen, with simple shapes and no sound.
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/game-design --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/game-design-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/game-design-1.2.0.fsd-plugin`, approve it and restart.
 3. Press the **Game Design** tab on the left rail, then **Try a sample game first**.
 4. Press **Play**. While you walk, drag **Wolf speed** up, or **Fire burns down** to zero.
 5. Press **Compare**, then **Play both at once**.

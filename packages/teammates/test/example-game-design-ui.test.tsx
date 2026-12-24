@@ -1,13 +1,13 @@
 /** The `game-design` plugin's screens, built as the page builds them, over the real host. The game itself needs a real browser, so nothing here plays one. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useState } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Game } from "../../../plugins/game-design/ui/rules";
-import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
 
 const SLUG = "game-design";
 beforeAll(() => provideHostLibraries({}));
@@ -19,17 +19,20 @@ afterEach(async () => {
 });
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
-async function openPage() {
-  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "games-page.tsx")]);
-  function Host() {
-    const [item, setItem] = useState<string>();
-    return <Page item={item} openPage={(_key, next) => setItem(next)} />;
-  }
+/** The page as Teammates draws it: the open game is held outside it. */
+function Opened({ Page, first }: { Page: ComponentType<PageProps>; first?: string }) {
+  const [item, setItem] = useState(first);
+  return <Page item={item} openPage={(_key, next) => setItem(next)} />;
+}
+const draw = (app: OpenedPlugin, children: ReactNode) =>
   render(
     <FlowProvider userId="alice" baseUrl="" fetcher={(input, init) => app.fetcher(input, init)}>
-      <Host />
+      {children}
     </FlowProvider>,
   );
+async function openPage() {
+  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "games-page.tsx")]);
+  draw(app, <Opened Page={Page} />);
   const stored = async () => ((await app.client().view(viewRef(SLUG, "game"), { id: "sample" } as never)).value as { game: Game }).game;
   return { app, stored };
 }
@@ -122,38 +125,22 @@ describe("game-design page", () => {
     expect(await button("Try a sample game first")).toBeTruthy();
   });
 
-  it("opens a game from the sheet where Teammates has no pages", async () => {
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "games-sheet.tsx")]);
-    render(
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Sheet />
-      </FlowProvider>,
-    );
+  it("opens the version a conversation's card is about, on the page, and comes back to it after a reload", async () => {
+    const { app } = await openPage();
     fireEvent.click(await button("Try a sample game first"));
-    expect(await slider()).toBeTruthy();
-    // A reload comes back to the version that was open.
-    fireEvent.click(await button(/^1\s*First version/));
+    await slider();
+    const { game } = (await app.client().view(viewRef(SLUG, "game"), { id: "sample" } as never)).value as { game: Game };
     cleanup();
-    const LaunchEntry = await loadScreen(SLUG, "launch.tsx");
-    const Sidebar = () => {
-      const [open, setOpen] = useState(false);
-      return (
-        <>
-          <button type="button" onClick={() => setOpen(true)}>
-            <LaunchEntry />
-          </button>
-          {open ? <Sheet /> : null}
-        </>
-      );
-    };
-    render(
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Sidebar />
-      </FlowProvider>,
-    );
-    expect((await button(/^1\s*First version/)).getAttribute("aria-current")).toBe("true");
-    fireEvent.click(await button("Exit full window"));
-    expect(await button(/^Last Light/)).toBeTruthy();
+    const opened: unknown[] = [];
+    const Card = await loadScreen<{ item: unknown; openPage: (...to: unknown[]) => void }>(SLUG, "game-card.tsx");
+    draw(app, <Card item={{ value: { game: "sample", version: game.versions[0]!.id } }} openPage={(...to) => opened.push(to)} />);
+    fireEvent.click(await button("Play and tune"));
+    expect(opened).toEqual([["game-design", "sample"]]);
+    for (const _ of ["opened by the card", "reloaded"]) {
+      cleanup();
+      draw(app, <Opened Page={await loadScreen<PageProps>(SLUG, "games-page.tsx")} first="sample" />);
+      expect((await button(/^1\s*First version/)).getAttribute("aria-current")).toBe("true");
+    }
   });
 
   it("ends a round whose last tick came back after the pause", async () => {

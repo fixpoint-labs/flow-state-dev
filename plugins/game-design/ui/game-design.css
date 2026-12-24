@@ -54,7 +54,7 @@ textarea.gd-field-text {
   color: var(--blue);
 }
 
-/* The sheet */
+/* The list of games */
 .gd-games {
   display: flex;
   flex-direction: column;

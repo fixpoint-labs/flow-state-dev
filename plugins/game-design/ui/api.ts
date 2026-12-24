@@ -5,6 +5,8 @@ import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page"
 import { apply, type Edit, type Game, MAKER, NOTHING, Refused, type Summary, type Values, type Version } from "./rules";
 
 const FLOW = "game-design";
+/** The plugin's page, as Teammates names it. */
+export const PAGE = "game-design";
 export const useGames = () => useLive<{ games: readonly Summary[] }>(FLOW, "games");
 
 interface Answer {
@@ -292,10 +294,10 @@ export function useDraft(key: string): [string, (value: string) => void] {
   );
   return [draft, keep];
 }
-/** Where the user is in this window, so a reload brings them back: which game is open where there are no pages, and which version of a game. */
+/** Which version of a game is open in this window, so a reload brings the user back to it. */
 export const place = {
   read: (key: string): string | undefined => sessionStorage.getItem(`game-design.${key}`) ?? undefined,
-  keep: (key: string, value: string | undefined): void => (value === undefined ? sessionStorage.removeItem(`game-design.${key}`) : sessionStorage.setItem(`game-design.${key}`, value)),
+  keep: (key: string, value: string): void => sessionStorage.setItem(`game-design.${key}`, value),
 };
 export const own = (version: Version | undefined): Values => (version?.changes ?? NOTHING).values;
 

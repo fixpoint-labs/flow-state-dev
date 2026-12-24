@@ -13,7 +13,7 @@ var LONGEST = { idea: 6e3, ask: 600, title: 48, controls: 140, section: 700, hea
 var MOST = { games: 24, versions: 60, sections: 8, dials: 14, list: 12, notes: 100, plays: 300 };
 var PATIENCE = 8 * 6e4;
 var HUGE = 1e6;
-var MAKER = "teammates.game-design-maker";
+var MAKER = "game-design.maker";
 var Refused = class extends Error {
 };
 var turnOf = ({ conversation, request }) => `${conversation}/${request}`;
@@ -961,65 +961,20 @@ var turnEnded = handler3({
   }
 });
 
-// ../../plugins/game-design/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/game-design/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "game-design",
   requires: [TEAMMATES, WORKFORCE, CARDS],
-  contributes: (input) => fills(
-    {
-      [WORKFORCE.slots.uses]: [mixin],
-      [WORKFORCE.slots.requestFinished]: [turnEnded],
-      [CARDS.slots.renderers]: { "data:game-design:game": { entry: ui("game-card.tsx") } }
-    },
-    mainScreen(input, {
-      slug: "game-design",
-      title: "Game Design",
-      icon: "map-pin",
-      page: ui("games-page.tsx"),
-      fallback: { sheet: ui("games-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [WORKFORCE.slots.requestFinished]: [turnEnded],
+    [TEAMMATES.slots.pages]: { "game-design": { title: "Game Design", icon: "map-pin", entry: ui("games-page.tsx") } },
+    [CARDS.slots.renderers]: { "data:game-design:game": { entry: ui("game-card.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

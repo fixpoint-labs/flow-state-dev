@@ -8,7 +8,7 @@ import { sample } from "../../../plugins/game-design/kit/sample";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "game-design";
-const MAKER = "teammates.game-design-maker";
+const MAKER = "game-design.maker";
 const CODE = "let x = 0; game.start({ reset() { x = 0 }, update(dt) { x += tune.speed * dt; if (x > 800) game.over({ won: true }) }, draw(g) { g.fillRect(x, 0, 9, 9) } });";
 const SPEED = { key: "speed", name: "Speed", unit: "px/s", min: 0, max: 400, step: 10, values: [100], labels: [], round: false };
 const handIn = (over: Record<string, unknown> = {}) => ({ name: "Runner", title: "First version", controls: "It runs by itself.", document: [{ title: "Goal", text: "Run at {speed} to the far side." }], numbers: [SPEED], code: CODE, dropped: [], ...over });
@@ -148,12 +148,11 @@ describe("game-design plugin", () => {
     await expect(run(app.client(), "edit", { game: "g1", edits: [{ do: "land", id: "v1", turn: { conversation: "c1", request: "r" }, built: built(), dropped: [] }] })).rejects.toThrow();
   });
 
-  it("adds a page with a tab on the rail, and no second way in", async () => {
+  it("adds a page that builds, with a tab on the rail", async () => {
     const app = await openPlugin(SLUG);
     const page = (await app.fills("pages")).find((one) => one.key === "game-design");
     expect(page).toMatchObject({ title: "Game Design", fields: { icon: "map-pin" } });
     expect(page!.error).toBeUndefined();
-    for (const slot of ["sectionItems", "sheets"]) expect((await app.fills(slot)).filter((one) => one.key.includes("game-design"))).toEqual([]);
   });
 });
 

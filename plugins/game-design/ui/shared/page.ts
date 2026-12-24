@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, and a way to run the
  * plugin's actions. Only the page's own libraries.
  */
-import { useCallback, useRef } from "react";
+import { useCallback } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
@@ -48,30 +48,4 @@ export function useRun(flow: string) {
     },
     [client, flow],
   );
-}
-
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  const release = useRef<() => void>(undefined);
-  return useCallback((node: HTMLElement | null) => {
-    release.current?.();
-    release.current = undefined;
-    if (node === null) return;
-    const toTop = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    };
-    // What a slow read brings in moves the sheet to its end again, so hold it until the user does something.
-    // Not for ever: a screen reader or the browser's own menu can scroll without any of these.
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    const stop = () => {
-      clearTimeout(limit);
-      document.removeEventListener("scroll", toTop, true);
-      for (const act of acts) document.removeEventListener(act, stop, true);
-    };
-    const limit = setTimeout(stop, 10_000);
-    document.addEventListener("scroll", toTop, true);
-    for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
-    toTop();
-    release.current = stop;
-  }, []);
 }

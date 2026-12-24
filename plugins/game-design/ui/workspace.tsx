@@ -9,34 +9,22 @@ import { Document } from "./document";
 import { type Ending, standalone } from "./frame";
 import { Ask, Notes } from "./notes";
 import { newId } from "./shared/page";
-import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { Controls, Stage, type StageHandle } from "./stage";
 import { useTable } from "./table";
 import "./game-design.css";
 
-/** One stored game, by its id. `onLeave` goes back to the list, where there is one. */
-export function OneGame({ id, first, onLeave }: { id: string; first?: string; onLeave?: () => void }) {
-  return <Loaded read={useGame(id)} first={first} onLeave={onLeave} />;
-}
-function Loaded({ read: { held, gone, failed, refresh }, first, onLeave }: { read: ReturnType<typeof useGame>; first?: string; onLeave?: () => void }) {
-  const list = onLeave === undefined ? null : <Button onClick={onLeave}>All games</Button>;
-  if (held !== undefined && !gone) return <Workspace held={held} first={first} failed={failed} onRetry={refresh} list={list} />;
+/** One stored game, by its id. `onLeave` goes back to the list. */
+export function OneGame({ id, onLeave }: { id: string; onLeave: () => void }) {
+  const { held, gone, failed, refresh } = useGame(id);
+  const list = <Button onClick={onLeave}>All games</Button>;
+  if (held !== undefined && !gone) return <Workspace held={held} failed={failed} onRetry={refresh} list={list} />;
   if (!gone && failed === undefined) return <Loading label="Loading the game" />;
   return (
     <>
       <Problem onRetry={gone ? undefined : refresh}>{gone ? "This game was deleted." : "This game didn’t load."}</Problem>
       <div className="gd-line">{list}</div>
     </>
-  );
-}
-
-/** One game over the whole window. */
-export function GameWindow({ id, first, onClose }: { id: string; first?: string; onClose: () => void }) {
-  const read = useGame(id);
-  return (
-    <FullWindow title={read.held?.game.title ?? "Game Design"} onClose={onClose}>
-      <Loaded read={read} first={first} />
-    </FullWindow>
   );
 }
 
@@ -47,10 +35,12 @@ const placeIn = (game: Game): string | undefined => {
   const [at, last] = place.read(`at.${game.id}`)?.split(" ") ?? [];
   return last === newest(game).id && game.versions.some((one) => one.id === at) ? at : undefined;
 };
+/** Have the game open on this version next. */
+export const openNextOn = (game: Game, version: string): void => place.keep(`at.${game.id}`, `${version} ${newest(game).id}`);
 
-export function Workspace({ held, first, failed, onRetry, list }: { held: Held; first?: string; failed?: string; onRetry: () => void; list?: ReactNode }) {
+export function Workspace({ held, failed, onRetry, list }: { held: Held; failed?: string; onRetry: () => void; list: ReactNode }) {
   const { game } = held;
-  const [picked, setPicked] = useState(() => first ?? placeIn(game) ?? newest(game).id);
+  const [picked, setPicked] = useState(() => placeIn(game) ?? newest(game).id);
   const [sides, setSides] = useState<readonly [Pick, Pick]>();
   const [listed, setListed] = useState(false);
   const version = game.versions.find((one) => one.id === picked) ?? newest(game);
@@ -67,8 +57,7 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
   }, [game.versions, version.id]);
   const news = game.versions.find((one) => one.id === landed && one.id !== version.id);
 
-  const last = newest(game).id;
-  useEffect(() => place.keep(`at.${game.id}`, `${version.id} ${last}`), [game.id, version.id, last]);
+  useEffect(() => openNextOn(game, version.id), [game, version.id]);
 
   const strip = useRef<HTMLOListElement>(null);
   // The strip scrolls sideways, so bring the open version into view.
@@ -155,13 +144,11 @@ export function Workspace({ held, first, failed, onRetry, list }: { held: Held; 
 
   return (
     <div className="gd-workspace">
-      {list == null ? null : (
-        <header className="gd-line">
-          {list}
-          <h2>{game.title}</h2>
-          {game.sample ? <small>Sample</small> : null}
-        </header>
-      )}
+      <header className="gd-line">
+        {list}
+        <h2>{game.title}</h2>
+        {game.sample ? <small>Sample</small> : null}
+      </header>
       <nav className="gd-versions" aria-label="Versions">
         <ol ref={strip} onKeyDown={along}>
           {game.versions.map((one) => (

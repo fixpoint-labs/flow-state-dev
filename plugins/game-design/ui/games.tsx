@@ -1,4 +1,4 @@
-/** The user's games, and a place to start one. The page and the sheet both show it. */
+/** The user's games, and a place to start one. */
 import { type FormEvent, useId, useRef, useState } from "react";
 import { useDraft, useGames, useShelf } from "./api";
 import { LONGEST, type Summary } from "./rules";
