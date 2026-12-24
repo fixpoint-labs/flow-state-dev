@@ -1,8 +1,9 @@
+// FIX-3427.
 /**
  * The providers Teammates calls on their own key, built from the packages it ships. Core looks for a
  * provider's package from its own folder and from where the server was started; under pnpm neither
  * reaches a dependency of Teammates, and a model written `anthropic/…` then ran through a gateway, on
- * the gateway's budget, with the Anthropic key set (FIX-3427).
+ * the gateway's budget, with the Anthropic key set.
  */
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createOpenAI } from "@ai-sdk/openai";
