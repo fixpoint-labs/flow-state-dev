@@ -93,17 +93,17 @@ Add `reviewer: checkLength` to the `supervisor` call. The reviewer sees the task
 
 ## When a task is rejected
 
-A rejected task goes back to `pending`, and the verdict's `feedback` reaches the worker's next run as `input.feedback`. `attempts` is 1 on the first run and 2 on the first retry. `maxAttemptsPerTask` (default 3) counts runs in all, so 3 means the first run plus two retries, and 1 means no retry. The worker never receives its earlier output, only the feedback, so a reviewer's feedback should say what to keep.
+A rejected task goes back to `queued`, and the verdict's `feedback` reaches the worker's next run as `input.feedback`. `attempts` is 1 on the first run and 2 on the first retry. `maxAttemptsPerTask` (default 3) counts runs in all, so 3 means the first run plus two retries, and 1 means no retry. The worker never receives its earlier output, only the feedback, so a reviewer's feedback should say what to keep.
 
-When the budget is spent, the task ends `errored` with the `failed-review` label and the other tasks carry on. The synthesizer sees only the results of `completed` tasks. A worker that throws spends the same budget, and its error message becomes the next run's `feedback`.
+When the budget is spent, the task ends `failed` with the `failed-review` label and the other tasks carry on. The synthesizer sees only the results of `done` tasks. A worker that throws spends the same budget, and its error message becomes the next run's `feedback`.
 
 A second limit, `maxTotalRetries` (default 50), caps retries across the whole board. What happens when it runs out, the other failure labels and the task counts are in the [patterns reference](../../reference/patterns.md).
 
 ## Dependencies and the final output
 
-A planner can give a task `deps`, a list of other task ids it waits for. Independent tasks run side by side. If a task ends `errored`, the tasks that depend on it are cancelled with the `skipped` label. [Task collections](../../reference/task-collections.md) has the dependency rules.
+A planner can give a task `deps`, a list of other task ids it waits for. Independent tasks run side by side. If a task ends `failed`, the tasks that depend on it are cancelled with the `skipped` label. [Task collections](../../reference/task-collections.md) has the dependency rules.
 
-The supervisor returns whatever the synthesizer produces: a string by default, or the shape you pass as the supervisor's `outputSchema` option. A custom `synthesizer` block receives `{ goal, results }`, where `results` holds the `output` of every `completed` task.
+The supervisor returns whatever the synthesizer produces: a string by default, or the shape you pass as the supervisor's `outputSchema` option. A custom `synthesizer` block receives `{ goal, results }`, where `results` holds the `output` of every `done` task.
 
 A supervisor's tasks live for the request that called it. Nothing it plans survives a new request, so it is not a background queue. For a board that outlives a request, see [Task board](../../reference/task-board.md).
 

@@ -515,7 +515,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
     const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
     const file = async (title: string, report: string): Promise<Task> => {
       writeFileSync(final, report);
-      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.coder" }, { sessionId: session.id });
+      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.cursor" }, { sessionId: session.id });
       await sent.wait({ timeoutMs: 60_000 });
       for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
         const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);

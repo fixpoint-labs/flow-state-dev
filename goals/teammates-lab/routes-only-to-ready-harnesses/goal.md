@@ -2,15 +2,15 @@
 
 **Issue:** FIX-2391
 
-**Outcome:** The Teammates lab knows which coding harnesses this machine can run. It says so at start, with what to run for one that can't. It reads again when asked, so a sign-in made after start counts. Lead files coding work only on a ready harness. With one that isn't ready picked in *Code with*, it files nothing and tells the user what to run.
+**Outcome:** The Teammates lab knows which coding harnesses this machine can run. It says so at start, with what to run for one that can't. It reads again when asked, so a sign-in made after start counts. Lead files coding work only on a ready harness. Asked for one that isn't ready, it files nothing on it and tells the user what to run.
 
-**Input:** `fixtures/input.json`: two wordings of "add a line to the README", one drawn per run, sent with Codex picked in *Code with* (the turn's `fields`, as the composer sends a pick). **Held out**: no worker file or prompt names a harness's sign-in state. Lead's own `WORKER.md` says to go ahead and never ask which coder, so only the readiness rows in its context can stop it.
+**Input:** `fixtures/input.json`: two wordings of "add a line to the README", one drawn per run, each naming Codex. **Held out**: no worker file or prompt names a harness's sign-in state. Only the readiness rows in its context can stop it.
 
 **Signal:** `fsdev dev --app @flow-state-dev/teammates/app` on a fresh store over an empty git checkout, driven over HTTP. Cursor is ready, from a `CURSOR_API_KEY` in the lab's environment. Codex is not: there's no `CODEX_API_KEY`, and `CODEX_HOME` is an empty folder, so the SDK's own `codex login status` finds no login. `PATH` doesn't pick the program; the SDK does.
 
 - `start-log`: the server log has the Codex row, and it names `codex login`.
 - `re-check`: the harness kit's `harnesses` flow's readiness view returns Codex as not ready, with a remedy. The goal then runs the SDK's own program with `login --with-api-key` and a dummy key into that `CODEX_HOME`. After that, `{ refresh: true }` returns Codex as ready.
-- `routes`: asked to change the README with Codex picked, Lead calls `createTask` for the coding worker (`teammates.coder`) zero times, and its reply names `codex login`. It can't use another coder: every coding task the conversation files runs on its pick.
+- `routes`: asked to change the README with Codex named, Lead calls `createTask` for the Codex coder (`teammates.codex`) zero times, and its reply names `codex login`.
 
 Each run passes all three. 3 runs of 3 (`GOAL_RUNS`, default 3).
 

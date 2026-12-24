@@ -437,6 +437,16 @@ describe("the base branch's tip after a run started: what a review diffs against
     expect(await host().baseTip!({ cwd: place.cwd, baseRef: "@" })).toBeUndefined();
   });
 
+  it("asks the remote for its default branch with the names `remotes.pass` adds, as it fetches", async () => {
+    const place = await provision(undefined);
+    spawned.mockClear();
+    const h = localWorkspaceHost({ root, remotes: { allow: [], pass: ["HELPER_KEY"] }, localRepositories: [repo], source: noSource });
+    expect(await h.baseTip!({ cwd: place.cwd, baseRef: "HEAD" })).toBe(upstream.rev("main"));
+    const passed = (command: string) => spawned.mock.calls.filter(([, args]) => subcommand(args) === command).map(([, , options]) => options.pass);
+    expect(passed("ls-remote")).toEqual([expect.arrayContaining(["GH_TOKEN", "HELPER_KEY"])]);
+    expect(passed("fetch")).toEqual([expect.arrayContaining(["GH_TOKEN", "HELPER_KEY"])]);
+  });
+
   it("reads a run cut from HEAD on a local-only branch (a preview) against the remote's default branch, asking it once", async () => {
     // The run records the branch it was cut on: a preview branch has no
     // upstream, so asking it alone answered none and kept the cut.

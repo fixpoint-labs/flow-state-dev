@@ -1252,16 +1252,6 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   type FollowUp = { root: string; assignee: string | undefined; id: string };
 
   /**
-   * The id this call recorded for its row (as `fileReady` records it): read back on a replay,
-   * minted now otherwise. `undefined` without a tool call or `runOnce`.
-   */
-  async function recordedFiling(ctx: BlockContext): Promise<string | undefined> {
-    const call = toolCallOf(ctx);
-    if (call === undefined || ctx.runOnce === undefined) return undefined;
-    return ctx.runOnce(`fsd.dispatch.plan:${call.logicalId}`, async () => mintTaskId());
-  }
-
-  /**
    * The refusal for work an open task already holds: the same goal (case and spacing ignored) for
    * the same worker and target, naming the open task by title.
    */
@@ -1270,26 +1260,24 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     assignee: string,
     target: string | undefined,
     goal: string,
-  ): { taskId: string; error: string } | undefined {
+  ): string | undefined {
     const same = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
     const open = collection
       .list()
       .find(
         (row) =>
           row.assignee === assignee &&
-          // A workstream is its own work: the same worker leads each one it targets.
+          // Work in another workgroup is its own: the same worker can be in several.
           row.target === target &&
           !isTerminalStatus(row.status) &&
           same(row.goal) === same(goal),
       );
     if (open === undefined) return undefined;
-    return {
-      taskId: open.id,
-      error:
-        `already_open: task "${taskTitle(open)}" (${open.id}) is this same work for ${assignee}, and it is still ` +
-        `${open.status}. Nothing was filed. Say that task is on it. To change it, send it a message with updateTask; ` +
-        `to replace it, cancel it first.`,
-    };
+    return (
+      `already_open: task "${taskTitle(open)}" (${open.id}) is this same work for ${assignee}, and it is still ` +
+      `${open.status}. Nothing was filed. Say that task is on it. To change it, send it a message with updateTask; ` +
+      `to replace it, cancel it first.`
+    );
   }
 
   async function decideOnce<T>(
@@ -1357,11 +1345,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     const worker = assignee ?? (await rosterFor(roster, ctx))?.soleAssignee?.();
     const open =
       followUp === undefined && worker !== undefined && input.resultTo !== "conversation"
-        ? await decideOnce(ctx, memoize, "same-work", async () => {
-            const refusal = openSameWork(collection, worker, input.target, input.goal);
-            // A call an older build filed has an id and no decision: the open row is its own.
-            return refusal === undefined || (memoize && refusal.taskId === (await recordedFiling(ctx))) ? null : refusal.error;
-          })
+        ? await decideOnce(ctx, memoize, "same-work", async () => openSameWork(collection, worker, input.target, input.goal) ?? null)
         : null;
     if (open) return { ok: false as const, error: open };
     // The task this one is under: one on this board the filing names, else the task whose request
@@ -1711,10 +1695,8 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
         }
         // The dependents the cancel took along, named here: a filer's own cancel suppresses their notices.
         const cancelledRow = collection.get(input.id);
-        // By the board's own filer rule, the one the cascade suppressed their notices by.
-        const filerOf = collection.filerOf?.bind(collection);
         await collection.loadCancelledBy?.(input.id);
-        const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list(), filerOf);
+        const cancelled = cancelledRow === undefined ? [] : cancelledDependents(cancelledRow, collection.list());
         return cancelled.length > 0 ? { ok: true as const, cancelled } : { ok: true as const };
       }
 
@@ -1814,7 +1796,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
    * Answer a task's open question or approval: kept as a steer carrying the hold's id; the last
    * answer lets the work go on, in the same write. First checks the caller reaches the row; one it
    * doesn't is answered not found. Through the public action it answers any open hold, as the
-   * user; through the filer's tool, only a midway question on a task not routed to a workstream.
+   * user; through the filer's tool, only a midway question on a task not routed to a workgroup.
    */
   async function answerQuestion(
     ctx: BlockContext,
@@ -1846,7 +1828,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
     if (!claimless && (hold.midway !== true || row.target !== undefined || row.targetSessionId !== undefined)) {
       return refuse(
         `question_is_the_users: "${input.answers}" is the user's to answer` +
-          (hold.midway === true ? ", since the task runs in a workstream" : ", since it was asked when the task was filed") +
+          (hold.midway === true ? ", since the task runs in a workgroup" : ", since it was asked when the task was filed") +
           ". They answer it from their Inbox. Send what you know as a message instead.",
       );
     }
@@ -2125,7 +2107,7 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
           // What it cancelled before failing is named below; the rest waits for the next touch.
         }
         await collection.loadCancelledBy?.(t.id);
-        cancelled = cancelledDependents(t, collection.list(), collection.filerOf?.bind(collection));
+        cancelled = cancelledDependents(t, collection.list());
       }
       // The chain's latest result: a durable board reads its finished follow-ups by index.
       await collection.loadFollowUpsOf?.(t.followUpOf ?? t.id);

@@ -68,9 +68,13 @@ interface Shared {
 async function setup({ scratch, defer, say, until, control }: LegContext): Promise<Shared> {
   const gh = await scriptedGitHub(join(scratch, "github"), fixture.checks, { "README.md": "# App\n" });
   defer(() => gh.close());
-  const [home, data, workdir] = [join(scratch, "home"), join(scratch, "data"), join(scratch, "workdir")];
+  const [home, data, workdir, folder] = [join(scratch, "home"), join(scratch, "data"), join(scratch, "workdir"), join(scratch, "folder")];
   mkdirSync(home, { recursive: true });
   mkdirSync(data, { recursive: true });
+  // The coder that runs on the scripted harness: a worker of the folder's own.
+  const worker = join(folder, "workforce", "org", "workers", fixture.coder);
+  mkdirSync(worker, { recursive: true });
+  writeFileSync(join(worker, "WORKER.md"), "---\ndescription: Runs coding tasks on the scripted harness.\nflow: coder\nharness: goal-coder\n---\n\nYou run coding tasks.\n");
   writeFileSync(join(home, ".gitconfig"), gh.gitconfig);
   const gitEnv = { ...process.env, HOME: home, GIT_CONFIG_COUNT: "0" };
   execFileSync("git", ["clone", "-q", `https://github.com/${gh.repo}.git`, workdir], { env: gitEnv, stdio: "pipe" });
@@ -81,7 +85,7 @@ async function setup({ scratch, defer, say, until, control }: LegContext): Promi
   const env = intentFreeEnv(gitEnv, {
     GOAL_CONTROL: "", GH_TOKEN: "", PATH: `${gh.bin}:${process.env.PATH ?? ""}`,
     GITHUB_TOKEN: gh.operatorToken, GOAL_AGENT_GITHUB_TOKEN: gh.agentToken, GITHUB_REVIEWERS: gh.operator, GOAL_GITHUB_API: gh.api, GOAL_PR_REPO: gh.repo,
-    GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,
+    GOAL_DATA: data, GOAL_WORKDIR: workdir, GOAL_FOLDER: folder, GOAL_PORT: String(port), GOAL_OWNER: fixture.owner, GOAL_THREAD: fixture.thread,
     GOAL_NO_WORKSTREAM: control === "no-workstream" ? "1" : "",
     AI_GATEWAY_API_KEY: "", OPENAI_API_KEY: "", ANTHROPIC_API_KEY: "", OPENROUTER_API_KEY: "",
     ...modulePatchEnv(MINUTE_POLL, REPO_ROOT, mark),

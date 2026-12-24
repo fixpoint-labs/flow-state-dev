@@ -457,12 +457,12 @@ export interface CreateFlowStateOptions<
   chat?: { default?: string };
 
   /**
-   * How `fsdev dev` should connect DevTool to this app. `fsdev dev` reads this
-   * and injects it into the DevTool page (served over loopback), so a secured
-   * flow is debuggable without hand-editing DevTool settings: `userId` becomes
-   * DevTool's session identity and `bearerToken` is sent as
-   * `Authorization: Bearer` on every flow request. It is a DEV convenience —
-   * only `fsdev dev` reads it; the production `serve`/deploy paths ignore it.
+   * How a page served with this app calls it: `userId` is the identity the
+   * page acts as, and `bearerToken` is sent as `Authorization: Bearer` on every
+   * flow request. `fsdev dev` and an app kit's `start` write it into the pages
+   * they serve, so a secured flow works without hand-editing DevTool settings.
+   * On loopback a page gets both. On a network host it gets the `userId` only,
+   * and only when the host signs callers in. A deploy of your own ignores it.
    */
   devtool?: DevToolConnectionConfig;
 }
@@ -479,7 +479,7 @@ export interface DevToolConnectionConfig {
    * Bearer token DevTool sends as `Authorization: Bearer <token>` on flow
    * requests — the credential a bearer-gated flow's resolver validates. Read a
    * secret from the environment here (e.g. `process.env.KH_MCP_SECRET`); it is
-   * exposed only to the loopback DevTool page `fsdev dev` serves.
+   * written only into a page served on loopback.
    */
   bearerToken?: string;
 }

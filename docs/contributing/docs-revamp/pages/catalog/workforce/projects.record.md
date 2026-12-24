@@ -44,6 +44,8 @@ Cutover, 2026-11-24, after the move to `apps/docs/docs/catalog/workforce/project
 
 - After the release docs pass for 2026-12-07, page sha256 4b29fe7fa725: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 115999ea5014: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 08ceb1d500b0, and the 7 Reference row(s) pass 6 moved.
@@ -53,6 +55,8 @@ No untrue claim found.
 Cutover, 2026-11-24: "how a handoff is refused" reads "how a delegation is refused" (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 4b29fe7fa725): every line the pass added or changed was checked against packages/ by a read-only code reader, about 20 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 115999ea5014): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 50 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

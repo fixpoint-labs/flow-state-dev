@@ -115,7 +115,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { pinnedDefaultBranch } from "./remote-default";
+import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -718,7 +718,7 @@ export interface WorkspaceHost {
    *
    * Rejects with a `WorkspaceRefusedError` saying what happened: a checkout
    * not in a listed repository is `land-unsupported`, and the rest are
-   * `landRun`'s.
+   * `landRun`'s. A git read that failed rejects with git's own error.
    */
   land?(target: LandTarget, request: LandRequest): Promise<Landed>;
   /**
@@ -1349,14 +1349,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const named = branchRef === undefined ? {} : { branch: branchRef.slice("refs/heads/".length) };
     // Always fetched, on purpose: the cached tracking ref can say "ahead" while upstream has moved.
     const upstream = branchRef === undefined ? undefined : await fetchUpstream(repo, base, branchRef, left);
+    const gitLeft = (cwd: string, args: string[]) => git(cwd, args, left());
     // Equal, or local ahead: the person's branch, as it always was.
-    if (upstream === undefined || (await isAncestor(git, repo, upstream.commit, local, left()))) {
+    if (upstream === undefined || (await isAncestor(gitLeft, repo, upstream.commit, local))) {
       // The commit compared, not the name: the name can move while the fetch runs.
       return { ref, commitish: local, commit: local, ...named };
     }
     // Behind: cut at the commit, never the ref's name, so the run's branch
     // doesn't come out tracking the person's upstream.
-    if (await isAncestor(git, repo, local, upstream.commit, left())) {
+    if (await isAncestor(gitLeft, repo, local, upstream.commit)) {
       return { ref, commitish: upstream.commit, commit: upstream.commit, ...named };
     }
     throw new WorkspaceRefusedError(
@@ -1579,8 +1580,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     left: () => number,
   ): Promise<{ ref: string; commitish: string; commit: string }> {
-    const remotes = [...(fetchPins.get(repo)?.remotes.keys() ?? [])];
-    const remoteName = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+    const remoteName = singleRemote(fetchPins.get(repo));
     if (remoteName !== undefined) {
       const pinned = { ref: `refs/remotes/${remoteName}/${branch}`, remoteName, remoteRef: `refs/heads/${branch}` };
       // Only what this fetch brought: the tracking ref on disk is any run's to move.
@@ -2626,7 +2626,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const pins = fetchPins.get(repo);
       let base = defaultBranches.get(repo);
       if (base === undefined && pins !== undefined) {
-        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left() });
+        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left(), pass: remotePass });
         if (base !== undefined) defaultBranches.set(repo, base);
       }
       return base === undefined ? undefined : await branchTip(repo, base, left);

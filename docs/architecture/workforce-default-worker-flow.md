@@ -64,9 +64,9 @@ at boot:
 
 | | Keys | Whose |
 |---|---|---|
-| **The admission contract** | `instructions?`, `teamInstructions?`, `workerSkills`, `workerTools`, `workerPackages?`, `workerId`, `delegates`, `defaults?` | The framework's. Every hireable worker flow admits these, by composing `workerConfigSchema()` (`packages/workforce/src/worker-config.ts`). |
+| **The admission contract** | `instructions?`, `teamInstructions?`, `workerSkills`, `workerTools`, `workerPackages?`, `workerId`, `delegates`, `delegatesExcept?`, `defaults?` | The framework's. Every hireable worker flow admits these, by composing `workerConfigSchema()` (`packages/workforce/src/worker-config.ts`). |
 | **This flow's own** | `model`, `tools`, `skills` (the switches) | The default worker flow's alone. They sit at the top level beside the contract's, where the framework closes the set and an undeclared key refuses by name. `tools` is the one of the three that is **reserved** — see below. |
-| **The hire step's** | `flow`, `description`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
+| **The hire step's** | `flow`, `description`, `userSession`, `resources` | Never a worker flow's. Read and removed before admission, so no `configSchema` sees them — see `resources` below. |
 
 **`resources` is taken outright, and is not a setting at all (FIX-1381).** Where `tools` is a key a
 worker flow declares and the hire step reads, `resources` is a key the hire step *consumes*: it names the
@@ -209,6 +209,13 @@ than requesting it:
 Note what this leaves standing: the skills library registers the app's catalog through `tools`, so
 that half is fenced normally. The exemption is per-contribution, not per-mixin — which is why
 one mixin can be on both sides of the fence at once.
+
+**One session can go without some of its worker's tools, controls included (FIX-3370).** Whoever opens
+the session names them in its readonly `disabledTools` state (`startSession(worker, { disabledTools })`,
+or `createSession({ state })`), and the answering generator, which the coordinator shares, hands that
+list to its own `disabledTools`. It only takes tools away, so a browser may set it. It isn't passed on
+to the sessions this one starts, and the app's own actions still work. An app's own worker flow stores
+the state and ignores it until it does the same.
 
 **The consumer-level opt-outs are no longer load-bearing as a fence.** FIX-1364's memory recipe
 (`mem.with({ recall: false, connect: false })`) and `registerCatalogTools: false` still work and
