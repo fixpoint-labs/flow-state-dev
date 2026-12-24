@@ -1,11 +1,13 @@
 {
   "name": "living-spec",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "A list of requirements, each checked against the project's files, with the evidence.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": {}
+  "flowState": {
+    "icon": "icon.svg"
+  }
 }

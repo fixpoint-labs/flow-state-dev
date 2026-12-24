@@ -25,7 +25,7 @@ vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
   return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, dataRoot: join(project, ".flow-state/data/teammates") }) };
 });
-const CHECKER = "teammates.living-spec-checker";
+const CHECKER = "living-spec.checker";
 
 /** Each edit an hour after the last: a no right after a yes corrects it, one later says something changed. */
 let clock = 0;
@@ -130,8 +130,8 @@ describe("why a line has its color", () => {
     const verdict = judge(spec, NOTHING_SEEN).get("a")!;
     expect(verdict.state).toBe("open");
     const said = (status: string) => flat(reason(spec, lineIn(spec, "a"), verdict, NOTHING_SEEN, { t1: { status } }));
-    expect(said("running")).toBe("Coder is changing the project.");
-    expect(said("done")).toBe("Coder finished, but nothing in your folder proves it yet.");
+    expect(said("running")).toBe("A coder is changing the project.");
+    expect(said("done")).toBe("The coder finished, but nothing in your folder proves it yet.");
     // While the task runs there is nothing more to offer for the line; once it ends, a check.
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "running" } }).map((offer) => offer.line.id)).toEqual(["b", "c"]);
     expect(offers(spec, judge(spec, NOTHING_SEEN), { t1: { status: "done" } })[0]).toMatchObject({ part: "check" });
@@ -412,7 +412,7 @@ describe("living-spec plugin", () => {
   });
 
   it("lets no words in a file talk Spec Checker into a task: it has nobody to hand work to", async () => {
-    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Change it", goal: "Change the code.", assignee: "teammates.coder" }), say("Done.")]);
+    const { resolver, calls } = scriptedModel([callTool("createTask", { title: "Change it", goal: "Change the code.", assignee: "teammates.codex" }), say("Done.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     await turn(app, CHECKER, "Check the lines");
     expect(calls[1]!.prompt).toContain("unknown_assignee");

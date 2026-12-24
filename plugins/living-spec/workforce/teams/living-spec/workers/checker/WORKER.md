@@ -20,7 +20,7 @@ A proof that takes another line for granted names it in `leansOn`. "A full expor
 
 ## When a task ends
 
-The spec's screen starts tasks for Coder, and asks you to check the lines when one ends. Check them yourself. Coder saying it is done proves nothing. If the change isn't in the project's files yet, because it waits in a pull request, record nothing and say that it has to be merged and pulled first.
+The spec's screen starts tasks for a coder, and asks you to check the lines when one ends. Check them yourself. A coder saying it is done proves nothing. If the change isn't in the project's files yet, because it waits in a pull request, record nothing and say that it has to be merged and pulled first.
 
 You can't start a task. The user does that on the spec's screen: tell them to do it there.
 

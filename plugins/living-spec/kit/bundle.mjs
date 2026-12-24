@@ -599,43 +599,6 @@ var broken = defineView({
 });
 var createFlow = () => defineFlow({ kind: "living-spec", actions: { edit: { inputSchema: editInput, block: edit } }, views: { show, broken } })({ id: "living-spec" });
 
-// ../../plugins/living-spec/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/living-spec/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
@@ -657,10 +620,10 @@ function reason(spec, line2, verdict, seen, tasks) {
   const job = jobOf(line2, tasks);
   const check = verdict.check;
   const blamed = verdict.blame === null ? void 0 : numbers(spec).get(verdict.blame);
-  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder is changing the project." : "Spec Checker checks it when Coder is done."];
-  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "Coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Spec Checker checks it when Coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
+  if (job?.status === "going" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "A coder is changing the project." : "Spec Checker checks it when the coder is done."];
+  if (job?.status === "waiting" && verdict.state !== "proven" && verdict.state !== "yours") return [job.part === "change" ? "The coder\u2019s change is waiting for you in Chief of Staff\u2019s conversation." : "Spec Checker checks it when the coder\u2019s task is done. That is waiting for you in Chief of Staff\u2019s conversation."];
   const quote = check === null ? "" : check.quote.length > 48 ? `${check.quote.slice(0, 47)}\u2026` : check.quote;
-  const undone = job?.status === "done" ? " Coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " Coder\u2019s task failed." : "";
+  const undone = job?.status === "done" ? " The coder finished, but nothing in your folder proves it yet." : job?.status === "failed" ? " The coder\u2019s task failed." : "";
   switch (verdict.why) {
     case "file":
       return check.note === "" ? [{ code: check.path }, " says ", { code: quote }] : [`${ended(check.note)} `, { code: `${check.path.split("/").at(-1)}: ${quote}`, extra: true }];
@@ -828,23 +791,16 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/living-spec/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join2(dirname2(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "living-spec",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: (input) => fills(
-    { [WORKFORCE.slots.uses]: [mixin] },
-    mainScreen(input, {
-      slug: "living-spec",
-      title: "Living Spec",
-      icon: "circle-check",
-      waiting: "living-spec/broken",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("spec-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [TEAMMATES.slots.pages]: { "living-spec": { title: "Living Spec", icon: "circle-check", waiting: "living-spec/broken", entry: ui("main-page.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

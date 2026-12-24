@@ -26,7 +26,7 @@ export const Sentence = ({ said }: { said: Said }) => <>{said.map((part, at) => 
 export const removeLine = (held: Held, line: Line) =>
   void held.edit([{ do: "remove", id: line.id }], { said: isHeading(line.text) ? "Heading removed." : `Line ${numbers(held.spec).get(line.id)} removed.`, edits: [{ do: "restore", id: line.id }] });
 
-export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, startOf, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void; /** Send Coder for one line, where that makes sense now. */ startOf?: (line: Line) => (() => void) | undefined } & Links) {
+export function Document({ held, sample = false, checking, only, opened, aside = false, onCheck, startOf, openTask, openTeammate }: { held: Held; sample?: boolean; checking: ReadonlySet<string>; /** Show only the lines this is true of. */ only?: (state: State) => boolean; /** Which line is open, when the address keeps it. */ opened?: { readonly line: string | undefined; readonly open: (line?: string) => void }; /** The open line is drawn beside the list, not in it. */ aside?: boolean; /** Have Spec Checker look at one line again. Missing while it can't. */ onCheck?: (line: Line) => void; /** Send a coder for one line, where that makes sense now. */ startOf?: (line: Line) => (() => void) | undefined } & Links) {
   const { spec, verdicts, edit, undo, undone } = held;
   // With the words as they stood when editing began: another window may change them meanwhile.
   const [editing, setEditing] = useState<{ readonly id: string; readonly from: string }>();
@@ -47,7 +47,7 @@ export function Document({ held, sample = false, checking, only, opened, aside =
     (words(id ?? "") ?? page.current?.closest(".ls-page")?.querySelector<HTMLElement>(".ls-adder textarea"))?.focus({ preventScroll: true });
   }, [undone]);
 
-  // The changed line goes to the top when the foot of the sheet would cover what it cost.
+  // The changed line goes to the top when the foot of the page would cover what it cost.
   const struck = undo !== undefined && undo.lost.length > 0 ? undo.n : undefined;
   useEffect(() => {
     if (struck === undefined) return;
@@ -64,7 +64,7 @@ export function Document({ held, sample = false, checking, only, opened, aside =
   };
   const toggle = (id: string) => {
     setOpen(open === id ? undefined : id);
-    // Clear of what stays at the foot of the sheet.
+    // Clear of what stays at the foot of the page.
     if (open !== id && !aside) requestAnimationFrame(() => page.current?.querySelector(`[data-line="${id}"]`)?.scrollIntoView?.({ block: "nearest" }));
   };
   const save = (line: Line, text: string) => {
@@ -196,7 +196,7 @@ export function Editor({ label, first, most, onChange, onSave, onCancel, hint, e
   useEffect(() => {
     box.current?.focus({ preventScroll: true });
     box.current?.setSelectionRange(first.length, first.length);
-    // Heard before the sheet, which Esc would close.
+    // Esc closes this box and nothing around it.
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || !box.current?.closest(".ls-editor")?.contains(document.activeElement)) return;
       event.preventDefault();

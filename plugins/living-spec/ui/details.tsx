@@ -7,7 +7,7 @@ import { Button } from "./shared/parts";
 import { ago } from "./words";
 import { LEAD } from "./work";
 
-export function Details({ held, line, verdict, sample, onRemove, onCheck, onStart, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void; /** Have Coder change the project for it. */ onStart?: () => void } & Links) {
+export function Details({ held, line, verdict, sample, onRemove, onCheck, onStart, openTask, openTeammate }: { held: Held; line: Line; verdict: Verdict; sample: boolean; onRemove: () => void; onCheck?: () => void; /** Have a coder change the project for it. */ onStart?: () => void } & Links) {
   const { spec, seen, edit } = held;
   const { check } = verdict;
   const [vouching, setVouching] = useState(false);
@@ -54,7 +54,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
       )}
       {job === null ? null : (
         <Fact name="Its task">
-          {{ going: "Coder is on it.", waiting: "Coder needs you to look over its change.", done: "Coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
+          {{ going: "A coder is on it.", waiting: "The coder needs you to look over its change.", done: "The coder finished.", failed: `It failed. ${held.tasks[job.task]?.error ?? ""}` }[job.status]}{" "}
           {openTask !== undefined && owner !== undefined ? (
             <Button look="quiet" onClick={() => openTask({ sessionId: owner, taskId: job.task })}>
               Open the task
@@ -64,7 +64,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
               Open Chief of Staff’s conversation
             </Button>
           ) : (
-            "You find it in Chief of Staff’s conversation: close this and press Chief of Staff in the sidebar."
+            "You find it in Chief of Staff’s conversation."
           )}
         </Fact>
       )}
@@ -107,7 +107,7 @@ export function Details({ held, line, verdict, sample, onRemove, onCheck, onStar
               Add proof
             </button>
           )}
-          {onStart === undefined ? null : <Button onClick={onStart}>Have Coder change the project</Button>}
+          {onStart === undefined ? null : <Button onClick={onStart}>Have a coder change the project</Button>}
           {onCheck === undefined ? null : <Button onClick={onCheck}>Have Spec Checker check it</Button>}
           <Button look="quiet" className={sample && onCheck === undefined ? "ls-inline" : undefined} onClick={onRemove}>
             Remove line

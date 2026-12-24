@@ -1,4 +1,4 @@
-/** The Living Spec, on a page or in a sheet: how to begin and a sample, then the spec and the work it needs. */
+/** The Living Spec, how to begin and a sample, then the spec and the work it needs. */
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { Links } from "./shared/page";
 import { Button, Loading, Problem } from "./shared/parts";
@@ -19,7 +19,7 @@ export interface Opened {
 /** `aside`: there is room for a column beside the list. */
 type Room = { readonly aside?: boolean };
 
-export function SpecScreen({ aside = false, opened, openTeammate, openTask }: Links & Room & { opened?: Opened }) {
+export function SpecScreen({ aside = false, opened, openTeammate, openTask }: Links & Room & { opened: Opened }) {
   const held = useStoredSpec();
   const work = useWork(held);
   return (
@@ -79,7 +79,7 @@ function Start({ held, work, openTeammate }: { held: Held; work: Work } & Links)
           <Top held={sample} />
           <Document held={sample} sample checking={NOBODY} />
           {/* Nothing to do is offered before something changed: the way to begin is above. */}
-          {ready && sample.undo === undefined ? null : <ToDo held={sample} work={{ ...work, coder: { ready: true, harness: "", label: "", chosen: true }, busy: false, starting: false, start: () => setTold(true), check: () => setTold(true) }}>
+          {ready && sample.undo === undefined ? null : <ToDo held={sample} work={{ ...work, coder: { ready: true, id: "", name: "Coder" }, busy: false, starting: false, start: () => setTold(true), check: () => setTold(true) }}>
             {told ? <p role="status">This is a sample, so nothing was started. In your own spec, your teammates get to work.</p> : null}
           </ToDo>}
         </section>
@@ -152,15 +152,15 @@ function Write({ held, work, children }: { held: Held; work: Work; children: Rea
   );
 }
 
-function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held; work: Work; opened: Opened | undefined } & Room & Links) {
+function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held; work: Work; opened: Opened } & Room & Links) {
   const page = useRef<HTMLDivElement>(null);
   const [filtered, setFiltered] = useState(false);
   const waiting = [...held.verdicts.values()].filter((one) => needsWork(one.state)).length;
   const onCheck = work.busy ? undefined : (one: Line) => work.check([one]);
   /** The open line, where it has a column of its own. */
-  const line = aside ? held.spec.lines.find((one) => one.id === opened?.line) : undefined;
+  const line = aside ? held.spec.lines.find((one) => one.id === opened.line) : undefined;
   const verdict = line === undefined ? undefined : held.verdicts.get(line.id);
-  /** Send Coder for one line, where the project may have to change for it. */
+  /** Send a coder for one line, where the project may have to change for it. */
   const startOf = (one: Line) => {
     const offer = work.coder?.ready === true && !work.busy && !work.starting ? offers(held.spec, held.verdicts, held.tasks).find((offer) => offer.line.id === one.id) : undefined;
     return offer?.part === "change" ? () => work.start([offer]) : undefined;
@@ -200,7 +200,7 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
             <section ref={pane} className="ls-pane" aria-label={`Line ${numbers(held.spec).get(line.id)}`}>
               <header>
                 <h3>Line {numbers(held.spec).get(line.id)}</h3>
-                <Button look="quiet" onClick={() => opened?.open()}>
+                <Button look="quiet" onClick={() => opened.open()}>
                   Close
                 </Button>
               </header>
@@ -212,7 +212,7 @@ function Own({ held, work, aside, opened, openTeammate, openTask }: { held: Held
                 verdict={verdict}
                 sample={false}
                 onRemove={() => {
-                  opened?.open();
+                  opened.open();
                   removeLine(held, line);
                 }}
                 onCheck={onCheck === undefined || work.checking.has(line.id) ? undefined : () => onCheck(line)}
@@ -322,6 +322,7 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
   const wrong = struck.length > 0 ? [] : due.filter((offer) => offer.alone);
   const changes = shown.filter((offer) => offer.part === "change");
   const able = work.coder?.ready === true;
+  const coder = work.coder?.ready === true ? work.coder.name : "";
   const open = struck.length > 0 || listing;
   const bar = useRef<HTMLElement>(null);
   // A removed line takes its button with it. The keyboard goes on from the way back.
@@ -348,19 +349,19 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
       {struck.length > 0 || shown.length + wrong.length === 0 ? null : <h3>{counts({ all: shown.length + wrong.length, proven: 0, yours: 0, broken: inState("broken"), untrue: inState("untrue"), open: inState("open") })}</h3>}
       {wrong.length === 0 ? null : (
         <p>
-          {`L${linesNamed(wrong.map((offer) => number.get(offer.line.id))).slice(1)}`} {wrong.length === 1 ? "isn’t true of the project. Open it to correct its words" : "aren’t true of the project. Open one to correct its words"}{able ? " or to have Coder change the project." : ", or change the project."}
+          {`L${linesNamed(wrong.map((offer) => number.get(offer.line.id))).slice(1)}`} {wrong.length === 1 ? "isn’t true of the project. Open it to correct its words" : "aren’t true of the project. Open one to correct its words"}{able ? " or to have a coder change the project." : ", or change the project."}
         </p>
       )}
       {shown.length === 0 ? null : (
         <>
           {/* What the button does, where the list doesn’t say it. */}
-          {listing || changes.length === 0 ? null : <p className="ls-brief" data-listed={open || undefined}>{able ? `Coder changes the project so that ${named("change")} ${changes.length === 1 ? "is" : "are"} true.${checks ? ` Spec Checker ${struck.length > 0 ? "then " : ""}checks ${named("check")}.` : ""}` : `The project has to change for ${named("change")}.`}</p>}
+          {listing || changes.length === 0 ? null : <p className="ls-brief" data-listed={open || undefined}>{able ? `${coder} changes the project so that ${named("change")} ${changes.length === 1 ? "is" : "are"} true.${checks ? ` Spec Checker ${struck.length > 0 ? "then " : ""}checks ${named("check")}.` : ""}` : `The project has to change for ${named("change")}.`}</p>}
           {changes.length === 0 && inState("broken") > 0 ? <p className="ls-brief">The text may only have moved, so Spec Checker looks first.</p> : null}
           {!open ? null : <ul>
             {shown.slice(0, 6).map((offer) => (
               <li key={offer.line.id}>
                 <span className="ls-who">
-                  {offer.part === "change" ? (able ? "Coder" : "You") : "Spec Checker"}
+                  {offer.part === "change" ? (able ? coder : "You") : "Spec Checker"}
                 </span>
                 <span>{taskWords(offer, number, shown)}</span>
               </li>
@@ -402,7 +403,6 @@ function ToDo({ held, work, children }: { held: Held; work: Work; children?: Rea
           {open && changes.length > 0 && work.coder?.ready === false ? <small>{work.coder.why}</small> : null}
         </>
       )}
-      {changes.length + wrong.length > 0 && work.coder?.ready === true && !work.coder.chosen ? <small>Coder will use {work.coder.label}. You can pick another tool in Chief of Staff’s conversation first.</small> : null}
       {work.busy ? (
         <p className="ls-busy" role="status">
           Spec Checker is checking{work.checking.size === 0 ? "" : ` ${lines(work.checking.size)}`}.

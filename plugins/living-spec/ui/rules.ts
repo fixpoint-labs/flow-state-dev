@@ -106,7 +106,7 @@ const words = (text: string, most: number, what: string): string => {
   if (said.length > most) throw new Refused(`${what} is too long. Keep it under ${most} characters.`);
   return said;
 };
-/** A line's words without characters that don't show, so what the user reads is all that Coder gets. The two joiners stay: emoji and some scripts need them. */
+/** A line's words without characters that don't show, so what the user reads is all that a coder gets. The two joiners stay: emoji and some scripts need them. */
 const lineWords = (text: string) => {
   const said = oneLine(text.replace(/(?![\u200c\u200d])\p{Cf}/gu, ""));
   if (said.length > LONGEST.line) throw new Refused(`“${said.slice(0, 40)}…” is too long, with ${said.length} characters. Keep a line under ${LONGEST.line}.`);

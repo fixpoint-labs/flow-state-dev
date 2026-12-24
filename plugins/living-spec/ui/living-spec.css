@@ -414,7 +414,7 @@
   color: var(--red);
 }
 
-/* What to do next: stays in view at the foot of the sheet */
+/* What to do next: stays in view at the foot of the page */
 .ls-todo {
   position: sticky;
   bottom: 0;
@@ -649,7 +649,7 @@
 }
 @media (max-width: 560px) {
   .ls-todo {
-    /* Clear of the sheet's own button for going down. */
+    /* Clear of the page's own button for going down. */
     bottom: 44px;
     gap: var(--s2);
     padding: var(--s3);
