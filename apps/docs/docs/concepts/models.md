@@ -62,6 +62,8 @@ Look at `intents`. `utility` is for classifying, extracting and other small jobs
 
 An intent's list is the fallback. When the first model fails the call, for a rate limit or an outage, the next one answers, and the caller gets that answer, not the first error. If every model fails, the call throws. The [Models reference](../reference/models.md) says what the error holds.
 
+A reply that fails halfway is replaced only when the provider's error is worth retrying and nothing had already run inside the model call. The step then runs again on the same model once, then on the next model in a list, and the new text replaces what was on screen. Otherwise the half reply stays and the request fails.
+
 A list does not need an intent. A generator can carry it directly, as `model: ["openai/gpt-6.1-sol", "anthropic/claude-sonnet-5-5"]`. An intent's list passes over a model whose provider has no key. A list written on the generator needs a key for every model in it. The [Models reference](../reference/models.md) covers the error a missing key raises and when.
 
 ## Letting the user choose

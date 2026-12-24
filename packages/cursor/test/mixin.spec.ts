@@ -12,13 +12,8 @@
  */
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
-import { defineMixin, defineResourceCollection } from "@flow-state-dev/core";
-import {
-  OBSERVED_PLAN,
-  OBSERVED_PLAN_LIST,
-  observedPlanCollection,
-  observedPlanListCollection,
-} from "@flow-state-dev/core/harness";
+import { defineFlow, defineMixin, defineResourceCollection, generator } from "@flow-state-dev/core";
+import { OBSERVED_PLAN, OBSERVED_PLAN_LIST } from "@flow-state-dev/core/harness";
 import { createCursorAgentMixin } from "../src/mixin";
 import { INTERNAL_CURSOR_SDK_VERSION_READER, type CursorAgentOptions } from "../src/agent";
 import { TESTED_CURSOR_SDK } from "../src/types";
@@ -26,6 +21,12 @@ import { TESTED_CURSOR_SDK } from "../src/types";
 const GATE_OFF = {
   [INTERNAL_CURSOR_SDK_VERSION_READER]: () => ({ kind: "version", version: TESTED_CURSOR_SDK.range }),
 } as CursorAgentOptions;
+
+/** The names of the collections a flow registers when its one action is a generator holding `mixin`. */
+function registered(mixin: unknown): string[] {
+  const block = generator({ name: "coder", inputSchema: z.string(), outputSchema: z.string(), model: "demo-model", prompt: "do the thing", uses: [mixin as never] });
+  return Object.keys(defineFlow({ kind: "coding-flow", actions: { go: { block } } })().resources ?? {}).sort();
+}
 
 describe("createCursorAgentMixin", () => {
   it("is a named mixin whose default-on tools preset carries the block", () => {
@@ -55,13 +56,11 @@ describe("createCursorAgentMixin", () => {
     ).toThrow();
   });
 
-  it("promotes a resource-declaring `uses` mixin's resources onto itself", () => {
+  it("registers a resource-declaring `uses` mixin's resources on the flow", () => {
     // `uses` installs the mixin on the agent HANDLER, and that handler is a
-    // tool inside this mixin's preset. A tool's resource declarations reach
-    // no flow, so without promotion the mixin is live at runtime while
-    // `ctx.resources` resolves to nothing and the route 404s — on a build that
-    // succeeded and tests that passed. Same seam the Claude Code mixin
-    // documents at length.
+    // tool inside this mixin's preset. Were its declarations not to reach the
+    // flow, `ctx.resources` would resolve to nothing at runtime and the route
+    // would 404, on a build that succeeded.
     const notes = defineResourceCollection({
       name: "agent-notes",
       pattern: "agent-notes/**",
@@ -70,24 +69,12 @@ describe("createCursorAgentMixin", () => {
     });
     const withResources = defineMixin({ name: "note-taking", resources: { "agent-notes": notes } });
 
-    const mixin = createCursorAgentMixin({ ...GATE_OFF, uses: [withResources] }) as unknown as {
-      resources?: Record<string, unknown>;
-    };
-    expect(Object.keys(mixin.resources ?? {})).toContain("agent-notes");
+    expect(registered(createCursorAgentMixin({ ...GATE_OFF, uses: [withResources] }))).toContain("agent-notes");
   });
 
-  it("declares the plan record when recordPlan is on, and nothing when it is off", () => {
-    // The block is a tool inside the preset, and a tool's resources reach no
-    // flow, so the mixin has to carry them or the flow never registers them.
-    const on = createCursorAgentMixin({ ...GATE_OFF, recordPlan: true }) as unknown as {
-      resources?: Record<string, unknown>;
-    };
-    expect(on.resources?.[OBSERVED_PLAN]).toBe(observedPlanCollection);
-    expect(on.resources?.[OBSERVED_PLAN_LIST]).toBe(observedPlanListCollection);
-
-    const off = createCursorAgentMixin({ ...GATE_OFF, recordPullRequests: false }) as unknown as {
-      resources?: Record<string, unknown>;
-    };
-    expect(off.resources).toBeUndefined();
+  it("registers the plan record on the flow when recordPlan is on, and nothing when it is off", () => {
+    const on = registered(createCursorAgentMixin({ ...GATE_OFF, recordPlan: true, recordPullRequests: false }));
+    expect(on).toEqual([OBSERVED_PLAN, OBSERVED_PLAN_LIST]);
+    expect(registered(createCursorAgentMixin({ ...GATE_OFF, recordPullRequests: false }))).toEqual([]);
   });
 });

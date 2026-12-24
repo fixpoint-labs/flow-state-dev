@@ -1,7 +1,7 @@
 ---
 title: Worker messaging
 type: reference
-description: "The fields of a message's log row, its four delivery states, every refusal, and the limits on asking for a reply, waiting, and how many messages one user line can start."
+description: "The tell and askSession tools, message boards, a message's log row and four delivery states, every refusal, and the limits on a chain of messages between workers."
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -9,16 +9,14 @@ import States from "./figures/worker-messaging-states.svg";
 
 # Worker messaging
 
-A message is a line of text one worker sends another worker on the same user's roster, the workers that user has. It wakes the recipient for a turn and files no task, so the sender is owed nothing and the recipient decides what to do with it. A sender that wants an answer can ask for one and carry on, or ask and wait for it in the same turn.
+A message is a line of text one worker sends another worker on the same user's roster, the workers that user has. There are two ways to send one. `tell` passes on news: it wakes the recipient, wants no reply and files no task. `askSession` puts a question and waits for the answer in the same turn. Work you want done is a task, not a message.
 
-Every message is written to a log before anyone hears it. A sender can see whether a message landed or was given up on, and an app can draw an exchange from the log alone. This page is the lookup for the log and for the limits around it. [Messaging between workers](../catalog/workforce/messaging.md) shows how to use it.
+Every message is written to a log before anyone hears it. A sender can see whether a message landed or was given up on, and an app can draw an exchange from the log alone. This page is the lookup for the two tools, the log and the limits. [Messaging between workers](../catalog/workforce/messaging.md) shows how to use them.
 
-## Sending a message
-
-A worker sends with the `sendMessage` tool. Here `researcher` asks `shift-coordinator` a question:
+## The `tell` tool
 
 ```json
-{ "to": "shift-coordinator", "text": "What's the codename for the spring launch?" }
+{ "to": "teammates.writer", "text": "The launch date moved to May 14." }
 ```
 
 The tool answers with the message's id once it is written to the log.
@@ -27,24 +25,68 @@ The tool answers with the message's id once it is written to the log.
 { "sent": "msg_3f1c0a9e2b7d4c6a8e10" }
 ```
 
-That means the message is on its way, not that it has landed. A refused send answers `{ ok: false, error }`, where `error` starts with a code from [When a message is refused](#when-a-message-is-refused), then text written for the model:
-
-```json
-{ "ok": false, "error": "no_worker: no worker \"writer\" on your roster." }
-```
+That means the message is on its way, not that it has landed. A refused send answers `{ ok: false, error }`, where `error` starts with a code from [When a message is refused](#when-a-message-is-refused), then text written for the model.
 
 | Input | Type | Rule |
 |---|---|---|
 | `to` | string, `{ task: string }` or `{ session: string }` | A worker's id, the session that works a task, or one of the user's conversations. Each must be non-empty. |
 | `text` | string | At most 8,000 characters, with at least one that is not a space. |
 | `inReplyTo` | string, optional | The id of an earlier message this one answers. |
-| `replyRequested` | boolean, optional | Ask for a reply and carry on. |
-| `wait` | boolean, optional | Request a reply and wait for it in the same turn. Pass `wait` alone: it also requests the reply. |
-| `deadline` | positive integer, optional | With `wait`: how long to wait, in milliseconds. Defaults to the host's default. |
 
-- Nothing else is accepted. The sender, the hop and the sessions are never input: the server writes them from the sending turn.
-- Text over 8,000 characters, or blank text, fails input validation before any send, so the model sees an input error and no refusal code. `empty_message` and `message_too_long` are answered only when server code calls the exported `sendMessage(ctx, installation, flowKind, input, from)` directly; both are listed under [Text](#text).
-- The tool is present on every turn of a session that runs a worker, whatever the worker's `tools:` line says. The tool's description lists up to 25 workers it can send to, each by id with its description cut to 160 characters. The sender, and workers that hear messages only in their tasks' sessions, are not listed.
+- `replyRequested`, `wait` and `deadline` are refused with `tell_wants_no_reply`. `from`, `sender` and `fromSession` are refused with `sender_is_the_server`: the server writes the sender from the sending turn. Any other key, blank text and text over 8,000 characters fail input validation, so the model sees an input error with no code.
+- The tool is on every turn of a session that runs a worker, whatever the worker's `tools:` line says, except a turn that is answering an `askSession` question. Its description lists up to 25 workers it can tell, each by id with its description cut to 160 characters. The sender, and workers that hear messages only in their tasks' sessions, are not listed.
+- The name is exported as `TELL_TOOL` from `@flow-state-dev/workforce/browser` only.
+
+## The `askSession` tool
+
+```json
+{ "to": "teammates.researcher", "prompt": "Which date did the launch plan settle on?" }
+```
+
+| Input | Type | Rule |
+|---|---|---|
+| `to` | string | A worker's id. |
+| `prompt` | string | At most 8,000 characters, not blank. |
+| `into` | string, optional | The id of a session on a message board that `to` works in, when the sender was given one. Omitted, the question goes on the board the two share. |
+| `deadline` | positive integer, optional | How long to wait, in milliseconds. Omitted, the host's default. |
+
+The call returns in the sender's turn:
+
+| Result | When |
+|---|---|
+| `{ "status": "answered", "sent": "<id>", "answer": "<text>" }` | The answer came in time. It is the tool's result and does not land in the sender's conversation as a message. |
+| `{ "status": "no_answer", "sent": "<id>" }` | The deadline passed, the answering turn failed or ended with no text, or a message limit refused the answer. |
+| `{ "ok": false, "error": "<code>: <text>" }` | The question was refused, or its message could not be delivered (`not_delivered`). |
+
+The recipient answers by writing: the final text of the turn that hears the question is the answer. A `no_answer` stops nothing, and an answer written later stays on the board and wakes no one.
+
+The tool is offered beside `tell` when the sender has at least one worker it can message and the host can hold a wait, and not on a turn on the board a pair of workers shares. A host can hold a wait when it is a process that serves the routes, such as `fsdev dev`, `fsdev serve` or a self-hosted server, on a store that persists. See [Pause, resume and replay](./durable-execution.md). Its name is exported as `SESSION_QUESTION_TOOL` from `@flow-state-dev/workforce/browser` only.
+
+## Message boards
+
+A message sent to a worker by id goes on the board the two workers share, which is created the first time one writes to the other. It lands in the recipient's own session on that board, which is separate from both workers' conversations with the user. Both sides read what each has said there.
+
+| Sent to | Where it lands |
+|---|---|
+| A worker's id | The recipient's session on the board the two share, including from a conversation. When the sending turn is on a workgroup's board session and the recipient is in that workgroup (opened with `openWorkgroup`), the workgroup's board. A `tell` to the worker that filed the sender's current work goes to the filer's session; an `askSession` does not. |
+| An answer to a board message | That board. |
+| `{ task }`, a `{ session }` that is on no board, a task session's message to its filer | That session. |
+| A `{ session }` on a board | That board, and only from a worker on it (`not_a_member`). |
+
+A turn on a board:
+
+- reads the board's latest messages, `messages.boardWindow` of them (20 by default): its own as its earlier replies, the others as `From <worker>:` lines. The message that woke it is its input.
+- writes its final text on the board as its answer. That wakes no one. To wake the other worker, it calls `tell` with `to` and `inReplyTo`.
+- keeps its tool calls in its own session.
+- keeps the worker's mixins and `tell`, and has no `askUser` or delegate tools.
+- on a pair's board, has no task tools or `askSession`.
+- on a workgroup's board, is offered `askSession` (where the host can hold a wait) and the task tools.
+
+A turn answering an `askSession` question has no `tell`, `askSession` or task tools on either board.
+
+`messages.resolveSession(ctx, session)` turns your app's own name for a session into a session id before a `{ session }` send is checked. Its type is `SessionResolver`. The default uses the string as given, and an unknown one is refused with `no_session`.
+
+Board sessions are left out of a user's conversations with a worker and of the worker sessions view, and a session create that names `messageBoardId` is refused.
 
 ## Message fields
 
@@ -54,19 +96,22 @@ Each message is one row in a log. The row's shape is exported as `workerMessageR
 
 | Field | Type | Holds |
 |---|---|---|
-| `id` | string | `msg_` and 20 hex characters. A framework answer is `a:<id of the message it answers>`. A task's midway question is `q:<task id>:<question id>`. |
+| `id` | string | `msg_` and 20 hex characters. An answer a board turn wrote is `<id of the message it answers>_answer`. A task's midway question is `q:<task id>:<question id>`. |
 | `from` | string | The sending worker's id, or `service:<provider>` for a service's event. |
 | `to` | string | The recipient worker's id. |
 | `addressedBy` | `"task"` or `"session"`, optional | How the sender addressed it. Absent when addressed by worker id. |
 | `toTask` | string, optional | The task, when `addressedBy` is `"task"`. |
 | `forward` | `{ as: "addressed" or "inferred", url }`, optional | A service event that no other subscription matched, forwarded to a coordinator's catch-all subscription for unmatched events. `as` is `addressed` when the event asks the app's agent and `inferred` when nobody asked; `url` is the event's link. Set by the server only. |
+| `closes` | `{ event, key, outcome? }`, optional | A service event that closes something a subscription watched. Set by the server only. |
 
 ### The exchange
 
 | Field | Type | Holds |
 |---|---|---|
 | `text` | string | The message, up to 8,000 characters. |
-| `exchange` | string | The id of the first message of this exchange: its own id, or the exchange of the message it answers. |
+| `messageBoardId` | string, optional | The board the message is on. Absent off any board. |
+| `boardOnly` | `true`, optional | A board turn's answer: it is on the board and was dispatched to no session. |
+| `exchange` | string | The id of the first message of this exchange. |
 | `inReplyTo` | string, optional | The message this one answers. |
 | `hop` | integer, at least 1 | Its place among the worker messages since the user's last line, across the whole exchange. |
 | `chain` | string, optional | The id of the user's turn the exchange descends from. |
@@ -75,9 +120,9 @@ Each message is one row in a log. The row's shape is exported as `workerMessageR
 
 | Field | Type | Holds |
 |---|---|---|
-| `fromSession`, `fromFlow` | string | The session and flow the sending turn ran in. An answer lands there. |
+| `fromSession`, `fromFlow` | string | The session and flow the sending turn ran in. |
 | `toSession`, `toFlow` | string | Where the message is delivered. |
-| `toState` | `Record<string, string>`, optional | The state a worker's derived conversation is opened with. |
+| `toState` | `Record<string, string>`, optional | The state a session is opened with when the message creates it. |
 | `at` | epoch ms | When it was sent. |
 | `toldAt` | epoch ms, optional | When the sending session was told the message was refused or could not be delivered. |
 
@@ -87,32 +132,33 @@ Each message is one row in a log. The row's shape is exported as `workerMessageR
 |---|---|---|
 | `status` | `unconfirmed`, `delivered`, `refused`, `undeliverable` | See [Delivery states](#delivery-states). |
 | `reason` | string, optional | Why it was refused or undeliverable, or why the last send failed. |
-| `takenBy` | string, optional | The id of the recipient's request that has picked the message up to deliver it. A message with `takenBy` set is taken. |
+| `takenBy` | string, optional | The id of the recipient's request that has picked the message up to deliver it. |
 | `queuedBehind` | `"user"`, optional | The message is taken but waits because the user holds the recipient's conversation. Cleared when it lands. |
 | `deliveredAs`, `deliveredAt` | string, epoch ms | The request it landed in, and when. |
 | `resent` | `{ n, at }`, optional | How often the sending session sent it again, and when last. |
 
-### Reply and wait
+### Questions
+
+These are set only on an `askSession` question.
 
 | Field | Type | Holds |
 |---|---|---|
-| `replyRequested` | `true`, optional | Set when the sender passed `replyRequested` or `wait`. |
-| `deadlineAt` | epoch ms, optional | When a waiting sender stops waiting. Set only for `wait: true`. |
-| `waitEndedAt` | epoch ms, optional | When the waiting sender stopped waiting with no answer yet. |
+| `deadlineAt` | epoch ms, optional | When the waiting sender stops waiting. |
+| `waitEndedAt` | epoch ms, optional | When it stopped waiting with no answer. |
 | `waitGate` | `{ gateId, requestId }`, optional | Set while the sender waits. Not for app use. |
 | `answeredBy` | string, optional | The id of the message that answered this one. Set once. |
-| `noAnswer` | `true`, optional | This message is the framework's "no answer" to the one it answers. |
 
 ### Who owns and sees what is stored
 
 | Stored part | Owner | Who can see it | Where | How many |
 |---|---|---|---|---|
-| Message row | The server, written from the sending turn | The user the sender acts for, through a client read of their own rows. Another user's rows are not visible. | User scope, shared across flows, at `workforce/messages/*`, accessor `workforceMessages` | One per message, framework answers, midway questions and service events included. A row stays after it is `delivered`. |
+| Message row | The server, written from the sending turn | The user the sender acts for, through a client read of their own rows. Another user's rows are not visible. | User scope, shared across flows, at `workforce/messages/*`, accessor `workforceMessages` | One per message, midway questions, service events and board answers included. A row stays after it is `delivered`. |
+| Message board | The server | Not readable by a client | User scope, at `workforce/message-boards/*` | One per pair of workers that have messaged, and one per workgroup |
 | Chain row | The server | Not readable by a client | User scope, at `workforce/message-chains/*`, accessor `workforceMessageChains` | One per user turn whose exchange sent a message. It lists the ids of the messages sent, in order. |
-| The two items a landed message adds | The server, in the recipient's session | The `From <worker>: <text>` line is read by the recipient's model and never sent to the client. The `workforce:received` item is drawn by the client and never read by the model. | The recipient's session | Two per landed message |
-| The send's own line, `workforce:sent` | The server, in the sender's turn | The client only | The sender's session | One per `sendMessage` call, refused calls included |
+| The two items a landed message adds | The server, in the recipient's session | See [What the recipient gets](#what-the-recipient-gets) | The recipient's session | Two per landed message |
+| The send's own line, `workforce:sent` | The server, in the sender's turn | The client only | The sender's session | One per `tell` or `askSession` call, refused calls included |
 
-`isOpenMessage(row)` is true while `status` is `unconfirmed`, and while a row asked for a reply that has not come (`replyRequested` and no `answeredBy`) and is neither refused nor undeliverable.
+`isOpenMessage(row)` is true while `status` is `unconfirmed`, and while a question has no answer (`deadlineAt` set and no `answeredBy`) and is neither refused nor undeliverable.
 
 ## Delivery states
 
@@ -121,7 +167,7 @@ Each message is one row in a log. The row's shape is exported as `workerMessageR
 | `status` | Meaning | Final |
 |---|---|---|
 | `unconfirmed` | Written to the log, not yet landed. A message that is taken but not yet delivered stays `unconfirmed`. | No |
-| `delivered` | It landed in the recipient's conversation. | Yes |
+| `delivered` | It landed in the recipient's session. | Yes |
 | `refused` | It cannot be delivered. `reason` says why. | Yes |
 | `undeliverable` | Nobody had taken it by the host's age limit, `maxDebtAgeMs`, 24 hours by default. | Yes |
 
@@ -163,25 +209,22 @@ A landed message adds two items to the recipient's session.
 | `ReceivedMessageValue` field | Holds |
 |---|---|
 | `id`, `from`, `text` | The message's id, sender and text. |
-| `budget` | How many more messages the exchange can send after this one: `max(0, messages.budget - max(hop, messages in the chain so far))`. It is read when the message is heard, so a message that waited shows what is left then. |
+| `budget` | How many more messages the exchange can send after this one. It is read when the message is heard, so a message that waited shows what is left then. |
 | `inReplyTo` | The message this one answers. Present only for an answer. |
-| `replyRequested` | `true` when the sender asked for a reply or waited. |
-| `noAnswer` | `true` when the message is the framework's "no answer". |
 
-`RECEIVED_MESSAGE_DATA_TYPE` is `"workforce:received"`. The turn's input is `MessageReceived`, exported from `@flow-state-dev/workforce`. It carries `id`, `from`, `text`, `budget`, `inReplyTo` and `replyRequested`, and has no `noAnswer`.
+`RECEIVED_MESSAGE_DATA_TYPE` is `"workforce:received"`. The turn's input is `MessageReceived`, exported from `@flow-state-dev/workforce`. It carries `id`, `from`, `text`, `budget` and `inReplyTo`, plus `board` when the message is on a board and `waits: true` when the sender is waiting on the answer.
 
 ## When a message is refused
 
-A refused send answers `{ ok: false, error }`, where `error` is `<code>: <text for the model>`. It spends no budget. It writes no row, except `not_delivered`, which records a `refused` row. Input that fails the tool's schema is answered first, as an input error with no code. After that the first check that fails answers, starting with the flow's own `refuses` hook. With `wait: true`, the wait checks come next: the host can hold a wait (`wait_unavailable`), the deadline is in bounds (`wait_deadline_out_of_range`), the chain is not too deep (`wait_too_deep`), and the model step holds no other wait (`wait_already_pending`). Without `wait`, `deadline_without_wait` comes next instead. Then, on both paths: the session runs a worker, the text ([Text](#text)), the target, the recipient, `inReplyTo`, whether a reply can be requested, then the budget.
+A refused send answers `{ ok: false, error }`, where `error` is `<code>: <text for the model>`. It spends no budget. It writes no log row, except `not_delivered`, which records a `refused` one.
 
-### Text
+### The call
 
 | Code | Raised when |
 |---|---|
-| `empty_message` | `text` has no character other than spaces. |
-| `message_too_long` | `text` is over 8,000 characters. |
-
-Only server code that calls the exported function sees these codes; see [Sending a message](#sending-a-message).
+| `tell_wants_no_reply` | `tell` was passed `replyRequested`, `wait` or `deadline`. |
+| `sender_is_the_server` | `tell` was passed `from`, `sender` or `fromSession`. |
+| `empty_message`, `message_too_long` | Blank text, or text over 8,000 characters. A tool call fails input validation first, so only server code sees these. |
 
 ### The sender and the recipient worker
 
@@ -191,122 +234,90 @@ Only server code that calls the exported function sees these codes; see [Sending
 | `not_yourself` | `to` is the sending worker, or the target session is the one the message is sent from. An answer sent from another of the worker's own conversations is allowed. |
 | `no_worker` | No worker with that id is on the sender's user's roster. An unknown id and another user's worker answer with the same text: `no worker "<to>" on your roster.` For `{ task }` or `{ session }`, the worker that runs the session has been fired. |
 | `worker_unavailable` | The worker is on the roster but cannot run: its saved row cannot be read, or it moved to another flow since the session opened. The error says why. |
-| `task_sessions_only` | The recipient's flow hears messages only in its tasks' sessions, and the send is by worker id. Does not apply to an answer. File the worker a task instead. A finished task's session can be messaged with `to: { task }`, and answers by resuming its coding session. While the task or a follow-up in that session is open, the send is refused with `task_running`. |
+| `task_sessions_only` | The recipient's flow hears messages only in its tasks' sessions, and the send is by worker id. Does not apply to an answer. File the worker a task instead. A finished task's session can be messaged with `to: { task }`, and answers by resuming its coding session. |
 
-### A task or a conversation
+### A task, a conversation or a board
 
 | Code | Raised when |
 |---|---|
-| `no_task_session` | `{ task }` names no task of the user's that has a session: an unknown id, a task that has not started, a plan step, an id held in more than one conversation, or another user's task. One text covers all. |
+| `no_task_session` | `{ task }` names no task of the user's that has a session: an unknown id, a task that has not started, an id held in more than one conversation, or another user's task. One text covers all. |
 | `no_session` | `{ session }` names no conversation of the user's: it does not exist, or belongs to another user, organization or tenant. Also answered when the host cannot read sessions. |
 | `not_a_conversation` | `{ session }` names a session that works a task, a delegate's session, or a session of a worker that hears only in task sessions. |
-| `task_running` | `{ task }` names a task of a worker that hears only in task sessions, and the task or one of its follow-ups is not yet in a terminal status. Once all have ended, sending the same message again succeeds. |
+| `task_running` | `{ task }` names a task of a worker that hears only in task sessions, and the task or one of its follow-ups has not ended. Once all have ended, sending the same message again succeeds. |
+| `no_board` | The session names a message board that cannot be read. |
+| `not_a_member` | The sender is not on the board the target session is on. |
 
 ### Answers and delivery
 
 | Code | Raised when |
 |---|---|
 | `no_such_message` | `inReplyTo` names no message the `to` worker sent this worker, or `inReplyTo` is given with `{ task }` or `{ session }`. |
-| `reply_to_waiting` | An answer passes `replyRequested` or `wait`, but the message it answers is one whose sender is waiting for it. Answer without them. |
-| `no_reply` | `wait` or `replyRequested` to a flow whose `onMessageReceived` was built by `messageReceivedEntry` with no `turn` option, so nothing runs when a message lands. Nothing was sent. A plain send to such a flow is not refused. |
 | `not_delivered` | The recipient's host refused the first delivery for good. Text: `the message to "<to>" was refused (<refusal>: <detail>).` Also the answer to a repeat of a send whose row ended `refused` or `undeliverable`. |
 
 ### Limits
 
 | Code | Raised when |
 |---|---|
-| `budget` | The send would be the next worker message after the budget is spent. The text tells the worker to stop passing messages on and say so. |
-| `per_request_limit` | The request has already sent `perTurn` messages. |
+| `budget` | The chain has reached `messages.budget`. |
+| `paused` | The loop check found the chain was making no progress. |
+| `per_request_limit` | The request has already sent `messages.perTurn` messages. |
 
-### Ask and wait
+### `askSession` only
+
+`askSession` answers the sender and recipient codes above, and these.
 
 | Code | Raised when |
 |---|---|
-| `deadline_without_wait` | `deadline` was passed without `wait: true`. |
-| `wait_unavailable` | `wait: true` on a host that cannot hold a wait. Nothing was sent, and the send is not turned into a plain one. Send with `replyRequested` instead. |
-| `wait_deadline_out_of_range` | `deadline` is not finite, or is outside the host's bounds. It is never clamped. |
+| `answering_turn` | The turn is itself answering another worker's message. |
+| `not_on_a_board` | `into` names a session on no message board. |
+| `not_that_worker` | `into` names another worker's session. |
+| `one_wait_per_turn` | The turn already waits on an answer from `askSession` or `askUser`. |
+| `no_reply` | The recipient's flow takes messages but runs nothing on them. |
+| `wait_unavailable` | The host cannot hold a wait. |
+| `wait_deadline_out_of_range` | `deadline` is outside the host's bounds. It is never clamped. |
 | `wait_too_deep` | The wait would be the sixth in its chain. |
-| `wait_already_pending` | This model step already waits on something. Wait again on a later step. |
+| `wait_already_pending` | This model step already waits on something. |
 
-## Ask and wait
-
-`replyRequested: true` asks for a reply and lets the sender carry on. `wait: true` asks and holds the sender's turn at the tool call until the answer arrives. Either way exactly one answer comes: the recipient's own `sendMessage` with `inReplyTo`, or the framework's.
-
-A send returns one of these, besides a refusal. Only a send with `wait: true` returns a `status`.
-
-| Result | When |
-|---|---|
-| `{ "sent": "<id>" }` | A plain send, or one with `replyRequested`. On its way, not landed. |
-| `{ "status": "answered", "sent": "<id>", "reply": "<text>" }` | The answer came in time. It comes back as the tool's result and does not land in the sender's conversation as a message. |
-| `{ "status": "answered", ..., "noAnswer": true }` | The answer is the framework's "no answer", and `reply` holds the reason. |
-| `{ "status": "running", "sent": "<id>" }` | The deadline passed first. |
-| `{ "status": "running", "sent": "<id>", "recipient": "waiting_on_person" }` | The deadline passed first, and the user holds the recipient's conversation. |
-| `{ "status": "failed", "sent": "<id>", "error": "<text>" }` | The row was read as `refused` or `undeliverable` (`not_delivered: ...`), or has no record (`no_such_message: ...`). |
-
-A refusal of the first delivery of a waited send is the `not_delivered` refusal above, not `failed`.
-
-### What ends a wait
-
-- **The answer arrives.** The tool returns at once, even if the recipient's turn goes on, for example after answering with `sendMessage` and carrying on.
-- **The deadline passes.** The tool returns `running`. Nothing is stopped: the recipient keeps working and the sender goes on. The answer arrives later as a message that wakes a turn in the sender's session, sent once. The model should not send the question again to get it.
-- **The message cannot land.** The tool returns `failed` once the row is read as `refused` or `undeliverable`. No answer comes.
-- **The user stops the sender's request.** The wait ends with it. The recipient's turn runs on.
-
-### Limits on waiting
+### Wait deadlines
 
 | Limit | Value |
 |---|---|
 | Default deadline | 5 minutes (300,000 ms) |
 | Shortest and longest deadline | 1 second (1,000 ms) and 24 hours (86,400,000 ms) |
-| Waits held in one model step | 1. A second `wait: true`, or `getTask` with `wait`, in the same step is refused. Waits on later steps are fine. |
-| Waits nested in one chain | 5. A wait whose recipient waits on another worker counts as one deeper. |
-| Text and reply length | 8,000 characters. A final text longer than that is cut when sent as the answer. |
+| Waits held by one turn across `askSession` and `askUser` | 1 |
+| Waits nested in one chain | 5 |
 
-A host sets the default and the bounds with `waitDeadlines: { defaultMs?, minMs?, maxMs? }` on `createFlowState`. They must be finite and satisfy `0 < minMs <= defaultMs <= maxMs`, or the host throws at start. A deadline outside the bounds is refused. They take effect only on a host that can hold a wait.
-
-A host can hold a wait when it is a process that serves the routes, such as `fsdev dev`, `fsdev serve` or a self-hosted server, on a store that persists. Elsewhere `wait` is refused with `wait_unavailable`. See [Pause, resume and replay](./durable-execution.md).
-
-### When the turn gives no reply
-
-For a message that asked for a reply, the framework sends the answer when the recipient does not. It is an ordinary answer from the recipient, with `inReplyTo` set and the id `a:<original id>`. When the turn ends with text, the answer is that text, cut to 8,000 characters. Otherwise the answer is one of the "no answer" texts below and carries `noAnswer: true`. It spends no budget and is never itself reply-requested. `answeredBy` is written once, by whichever answer is sent first. If the recipient answers with `sendMessage` during its turn, that is the answer and the final text is not sent too.
-
-| What happened | The answer's text |
-|---|---|
-| The turn ended with no text | `No answer came back: the turn ended without saying anything.` |
-| The turn threw | `No answer came back: the turn failed before it could answer.` |
-| The recipient's `onMessageReceived` has no `turn`, and the send could not tell | `No answer came back: this worker doesn't answer messages.` |
-| The server stopped partway through the turn | `No answer came back: the turn stopped before it finished.` |
-
-When a turn throws before it answers, the framework sends the one answer as the recipient, with `noAnswer: true` and the "turn failed" text. A waiting sender's tool returns:
-
-```json
-{ "status": "answered", "sent": "msg_3f1c0a9e2b7d4c6a8e10", "reply": "No answer came back: the turn failed before it could answer.", "noAnswer": true }
-```
-
-The recipient's turn fails all the same, and its error goes on as it would have. The "server stopped" answer arrives a few seconds after the server finds the turn ended.
-
-A send can tell that a flow's `onMessageReceived` has no `turn`, and refuses a reply request to it with `no_reply`. It cannot tell when that `onMessageReceived` was built by another installed copy of `@flow-state-dev/workforce` that does not record it. Then the message is sent, lands, and gets the "doesn't answer messages" text. A flow with no `onMessageReceived` action at all is different again: its delivery is refused for good, as under [Sending again until it lands](#sending-again-until-it-lands). A message that was refused gets no "no answer": the refusal is the whole answer.
+A host sets the default and the bounds with `waitDeadlines: { defaultMs?, minMs?, maxMs? }` on `createFlowState`. They must be finite and satisfy `0 < minMs <= defaultMs <= maxMs`, or the host throws at start.
 
 ## How many messages
 
-Each line a user types starts a budget: at most `messages.budget` worker messages for everything that descends from it, across every worker. Every worker message counts, whichever worker sends it, parallel branches included. On top of that, one request sends at most `messages.perTurn`. The woken turn is told how many are left.
+Workers can message each other for a long stretch without a user. Two limits stop a loop. A **chain** is every message that descends from one line the user typed, across every worker.
 
-| Option | Default | Limits |
+**The loop check.** Each time a chain fills another window of 6 messages with no user in between, the next `tell` first asks a cheap model whether those 6 made progress. If they did not, the chain is paused: that send and every later one is refused with `paused` until the user writes. A check that fails lets the send through. The verdict and its reason are stored with the chain and logged as `[workforce] loop check`. A message that `publish` delivers for an event never runs the check, but a paused chain refuses it. `askSession` does not run it.
+
+**The budget.** A chain stops at `messages.budget` messages whatever the check says.
+
+A paused `tell` writes its `workforce:sent` line with `paused: "no_progress"` or `paused: "limit"`. The refusal text tells the model that the user sees a notice and not to repeat it.
+
+| Option | Default | What it sets |
 |---|---|---|
-| `messages.budget` | 6 | Worker messages descending from one user line, across every worker. |
-| `messages.perTurn` | 3 | Messages one request sends. |
+| `messages.budget` | 60 | The most messages in one chain. |
+| `messages.perTurn` | 3 | The most messages one request sends. |
+| `messages.boardWindow` | 20 | How many of a board's latest messages a turn on it reads. |
+| `messages.check.model` | `"intent/utility"` | The model the loop check runs on. |
+| `messages.resolveSession` | the string as given | How a `{ session }` name is read. |
 
-Set them on `hireWorkforce(installation, { messages: { budget, perTurn } })`, or as `messages` on the workforce kit's config. Each must be a whole number of at least 1, or `hireWorkforce` throws. The defaults are exported as `DEFAULT_MESSAGE_BUDGET` and `DEFAULT_MESSAGES_PER_TURN`.
+Set them as `messages` on the workforce kit's config. The three numbers must be whole and at least 1, and `check.model` non-empty, or startup throws. `DEFAULT_MESSAGE_BUDGET` and `DEFAULT_MESSAGES_PER_TURN` are exported.
 
 - A refused send spends nothing, from `perTurn` or from the budget.
-- A server's own messages are exempt: a framework answer to a reply request, a task's midway question to its filer, and a service event. They take no place in the budget and are not refused when it is spent.
-- Filing a task spends no budget. A task carries its filer's budget, so the messages its worker sends, or a delegate's ongoing session sends, draw on it.
+- A server's own messages are exempt: a task's midway question to its filer and a service event take no place in the budget and are not refused when it is spent.
+- Filing a task spends no budget. A task carries its filer's chain, so the messages its worker sends draw on it.
 
-A fresh budget starts at:
+A fresh chain starts at:
 
-- the user's next line in a conversation. Two sessions are the exception: a task's session while the task or any of its follow-ups is open, and a delegate session, the session a coordinator opens on a worker for one conversation (see [Coordinators](../catalog/workforce/coordinators.md)). A line there is input to the task or delegate and starts no budget;
+- the user's next line in a conversation. Two sessions are the exception: a task's session while the task or any of its follow-ups is open, and a delegate session, the session a coordinator opens on a worker for one conversation (see [Coordinators](../catalog/workforce/coordinators.md)). A line there is input to the task or delegate and starts no chain;
 - a user's line in a finished task's session, once the task and every follow-up have ended;
-- the release of a task that was filed held. A hold the task asks for midway, such as a question for the user, carries its budget on;
+- the release of a task that was filed waiting for one. A hold the task asks for midway, such as a question for the user, carries its chain on;
 - the first send of a request with no chain behind it, such as one your server code starts.
 
 ## Reading messages in an app
@@ -319,12 +330,12 @@ These come from `@flow-state-dev/workforce/browser`.
 | `workerMessageResourceStateSchema`, `WorkerMessageResourceState` | The row's schema and type. |
 | `isOpenMessage(row)` | Whether a row is open, as defined under [Message fields](#message-fields). |
 | `RECEIVED_MESSAGE_DATA_TYPE`, `ReceivedMessageValue` | The `workforce:received` item's type string and its data. |
-| `SENT_MESSAGE_DATA_TYPE`, `SentMessageValue` | The `workforce:sent` line's type string and its data. |
+| `SENT_MESSAGE_DATA_TYPE`, `SentMessageValue` | The `workforce:sent` line's type string and its data: `to`, `text`, `messageId?`, `inReplyTo?`, `wait?`, `refused?`, `paused?`. |
 
 ## Related
 
 | Page | What is there |
 |---|---|
-| [Messaging between workers](../catalog/workforce/messaging.md) | Sending, asking for a reply and waiting, with examples. |
+| [Messaging between workers](../catalog/workforce/messaging.md) | Telling, filing a task and asking, with examples. |
 | [Workforce](./workforce.md) | The roster and the kit options the messaging options sit in. |
 | [Pause, resume and replay](./durable-execution.md) | Durable execution and wakes, which a wait needs. |
