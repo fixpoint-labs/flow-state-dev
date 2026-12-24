@@ -1,5 +1,61 @@
 # @flow-state-dev/cursor
 
+## 0.5.0
+
+### Minor Changes
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- 0a38494: `createClaudeCodeAgentMixin`, `createCodexAgentMixin`, `createCursorAgentMixin` and core's `harnessAgentMixin` declare no resources of their own: the flow registers the agent's collections because the agent is one of the generator's tools (FIX-3400). With the agent switched off (`.with({ tools: false })`, or a generator whose own `tools` leave the agent out), the flow registers none of them, since nothing would write them. `testBlock` on a generator holding one of these mixins doesn't register them either, as with any other tool; `testFlow` runs it through a flow, where they are registered.
+
+### Patch Changes
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [044eadf]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/workspace@0.7.0
+
 ## 0.4.0
 
 ### Minor Changes

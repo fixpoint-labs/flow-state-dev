@@ -38,7 +38,7 @@ export { signInVariables, sessionCookie } from "./cli/sign-in";
 export { openAppFolder, resolveFolder, type OpenedFolder } from "./cli/folder";
 export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
-export { checkPlugin, pluginKits, type PluginKit } from "./plugins/manifest";
+export { checkPlugin, hostLibrariesFrom, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startSources } from "./plugins/sources";
 export { packPlugin, sharePlugin } from "./plugins/pack";
 export { PLUGIN_PACK_EXTENSION } from "../admin/contract";

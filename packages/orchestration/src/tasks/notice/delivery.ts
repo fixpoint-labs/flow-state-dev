@@ -26,7 +26,7 @@
 import { requestHostOf, dispatchThroughSeam, onRequestEnded, REQUEST_END_SEAM, runningSessionOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, DispatchOutcome, SessionTarget } from "@flow-state-dev/core/types";
 import type { Task } from "../schema/task";
-import { clearNotice, NOTICE_DUE_MS, owedNotices, UNDELIVERABLE_PREFIX, type TaskNotice } from "./task-notice";
+import { clearNotice, NOTICE_DUE_MS, owedNotices, taskFiler, UNDELIVERABLE_PREFIX, type TaskNotice } from "./task-notice";
 import { raiseUndeliverable } from "./points";
 
 /** The internal entry a notice arrives on in the filer's session, unless a board names another. Pinned. */
@@ -77,20 +77,10 @@ export function undeliverableRecord(notice: Pick<TaskNotice, "attempt" | "ending
   return { [`${UNDELIVERABLE_PREFIX}${notice.attempt}:${notice.ending}`]: { at, detail } };
 }
 
-/**
- * Who filed a row: `Task.filer`'s session. The one rule a cascade's notice
- * suppression and a notice's naming both use.
- */
-export function taskFiler(row: Task): string | undefined {
-  return row.filer?.sessionId;
-}
-
 /** What a backing runs around an ending's write, bound to the running request. */
 export interface DeliveryHooks {
   /** `false` when an ending owes no notice, only a parked wait's resume ({@link DeclaredDelivery.notices}). */
   readonly notices?: false;
-  /** The session that filed `row`, or `undefined` when none is known. */
-  filerOf(row: Task): string | undefined;
   /** Before a write that may end `row`: owe the wake. */
   beforeEnding(row: Task): Promise<void>;
   /**
@@ -135,7 +125,6 @@ export function createDelivery(
   board: { readonly collectionId: string; readonly session?: string }
 ): DeliveryHooks {
   const passEntry = declared.passEntry ?? TASK_SETTLED_ENTRY;
-  const filerOf = taskFiler;
   const addressOf = (filer: string): NoticeAddress | undefined =>
     declared.address !== undefined ? declared.address(ctx, filer) : { session: { id: filer } };
 
@@ -175,7 +164,6 @@ export function createDelivery(
 
   return {
     ...(declared.notices === false ? { notices: false as const } : {}),
-    filerOf,
     beforeEnding: (row) => owePassAt(row, Date.now() + NOTICE_DUE_MS),
     owePassAt,
     afterEnding,
@@ -227,7 +215,7 @@ export function createDelivery(
 
   async function owePassAt(row: Task, dueAt: number): Promise<void> {
     if (owesNothing(row)) return;
-    const filer = filerOf(row);
+    const filer = taskFiler(row);
     const wakes = requestHostOf(ctx)?.wakes;
     if (filer === undefined || wakes === undefined) return;
     try {
@@ -248,8 +236,8 @@ export function createDelivery(
     patchMetadata: (id: string, patch: Record<string, unknown>) => Promise<void>
   ): Promise<void> {
     try {
-      const filer = filerOf(row);
-      const notices = owedNotices(row, board.collectionId, rows, filerOf);
+      const filer = taskFiler(row);
+      const notices = owedNotices(row, board.collectionId, rows);
       if (filer === undefined) {
         for (const notice of notices) await settleUndeliverable(row, notice, "no session is known to have filed it", patchMetadata);
         return;

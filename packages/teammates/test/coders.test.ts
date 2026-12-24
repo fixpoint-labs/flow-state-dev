@@ -30,6 +30,23 @@ describe("the team's coders", () => {
   });
 });
 
+// The edit form offers what a roster row says its flow shows, so each of those must save.
+describe("the settings the edit form offers", () => {
+  it("are all accepted for every teammate you talk to, and Plugin Manager is offered no preferred coder", async () => {
+    const host = await coding().host;
+    const values: Record<string, unknown> = { icon: "hex", color: "teal", suggestions: ["Say hello"], preferredCoder: "teammates.claude-code" };
+    const teammates = (await host.workforce.roster()).filter((entry) => entry.userSession !== "none");
+    // Not the model: a save checks that against the server's keys, and the scripted one has none.
+    for (const { id, shownSettings } of teammates) {
+      await host.workforce.edit({ id, settingsPatch: Object.fromEntries(shownSettings.filter((key) => key !== "model").map((key) => [key, values[key]])) });
+    }
+    const shown = Object.fromEntries(teammates.map((entry) => [entry.id, entry.shownSettings]));
+    expect(shown[LEAD]).toContain("preferredCoder");
+    expect(shown["teammates.plugin-manager"]).toEqual(["icon", "color", "model"]);
+    await expect(host.workforce.edit({ id: "teammates.plugin-manager", settingsPatch: { preferredCoder: "teammates.claude-code" } })).rejects.toThrow('"preferredCoder" is not a declared setting');
+  });
+});
+
 describe("what a teammate is told of its coders", () => {
   /** The part of `worker`'s prompt that tells it its coders, or `undefined`. */
   const told = async (host: Awaited<ReturnType<typeof openHost>>, worker: string) => {

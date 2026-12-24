@@ -1,7 +1,7 @@
 ---
 title: Shift Manager
 type: catalog
-description: "The browser app a Workforce team is worked through: asks, tasks, workstreams and projects in one tab."
+description: "The browser app a Workforce team is worked through: asks, tasks and projects in one tab."
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -36,9 +36,9 @@ Shift Manager is research software. Several screens are placeholders that say wh
 
 A coding run's review is a card too. It shows what the run committed and the ways to land it, and each file in its list opens to that file's diff. What a review offers is in [Harness runs](../../reference/harness-runs.md#review).
 
-**Tasks** lists every row on every board that isn't done, grouped by state, worker or workstream. Queued rows sit behind a toggle. Open one to see that worker's run as it happens, stop it with Interrupt, or follow it into the DevTool with *Open trace*.
+**Tasks** lists every row on every board that isn't done, grouped by state, worker or stream (the conversation the task belongs to). Queued rows sit behind a toggle. Open one to see that worker's run as it happens, stop it with Interrupt, or follow it into the DevTool with *Open trace*.
 
-**Projects** are shared with your organization or private to you. Each has a Stream tab for talking to its coordinator, a Workstreams tab, a Board of your own workstreams' tasks, and a Brief. [Projects](../workforce/projects.md) covers what a project is.
+**Projects** are shared with your organization or private to you. Each has one tab, Brief, with the project's repository and what it is for. [Projects](../workforce/projects.md) covers what a project is.
 
 Roster, Messages, Routines, Usage and Settings sit beside these in the sidebar. Messages lists what your workers sent each other, newest first. A summary reading *as of 14:02* is not live; how and when the screens refresh is in the [Workforce reference](../../reference/workforce.md).
 
@@ -62,7 +62,7 @@ The Shift Coordinator is an ordinary worker your files declare. Shift Manager tr
 - **Shift Manager finds it by name.** It opens on it, and shows it as "Shift Coordinator" wherever it names a worker.
 - **The summary above it is Shift Manager's own.** It counts the asks waiting and the runs going, and each ask has the same Approve and Reject as Inbox. Answering one there clears it from Inbox.
 
-Shift Manager gives it no tools of its own. A worker can hire and fire only if its own file names `hire` and `fire`; what they do is in the [Workforce reference](../../reference/workforce.md). A fire removes the worker at once; it waits for your approval only if the app wraps the tool in an approval step of its own.
+Shift Manager gives it no tools of its own. A worker can hire and fire only if its own file picks those tools, by naming `hire` and `fire` in `tools:` or with `hireWorkers: [tools]` under `mixins:`. You approve each hire and each fire before anything is written; the [Workforce reference](../../reference/workforce.md) has the rest.
 
 You have one conversation with it, and your first line opens it. It answers you directly. To have it hand work to other workers, give it the coordinator flow; see [Coordinators](../workforce/coordinators.md).
 
@@ -79,7 +79,7 @@ If Settings lists no servers, the Lab's host may not serve the key endpoints; th
 ## Next
 
 - [Coordinators](../workforce/coordinators.md): hand a conversation's work to other workers.
-- [Projects](../workforce/projects.md): workstreams, project coordinators and the servers a project names.
+- [Projects](../workforce/projects.md): shared and private projects, and working in one from a conversation.
 - [Workforce reference](../../reference/workforce.md): what Shift Manager reads from a Lab, what it shows when something is missing, and how a project names an MCP server.
 - [Harness runs reference](../../reference/harness-runs.md): which coding agents get a project's servers, and why a coding agent's own sign-in is set on the machine, not in Settings.
 - [Standing rules](../workforce/standing-rules.md): the notes the Shift Coordinator keeps for you.

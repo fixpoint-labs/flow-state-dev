@@ -147,6 +147,8 @@
     // The stock shadcn copies the Teammates lab and Shift Manager palettes are built on.
     "packages/teammates/src/components/ui/**",
     "packages/shift-manager/src/components/ui/**",
+    // What the tests of the plugins under `plugins/` share: each uses the part it needs.
+    "packages/teammates/test/example-plugin-*.ts",
     // Kitchen Sink's byte copy of the registry's request-recovery: its failed-turn
     // line draws `RequestRecovery`; `INTERRUPTED_REASON` is for apps that word their own.
     "apps/kitchen-sink/components/flow-state/request-recovery.tsx",

@@ -53,6 +53,8 @@ Skipped: C-11 is kept in the sitemap, and the page was already at `mixins.md`.
 - Post-review edit (Gitar): lines 95 and 111 no longer say a generator's `tools:` is the complete list; a mixin's control tools (a skills loader) come through anyway, worded as on C-03. Re-ran check-docs-page.mjs: ok.
 - After the loop (review): `draftReply`, `summarizeOrder` and `refundReply` take `z.string()` with `user: (input) => input`, the shape the Blocks page gives `draftReply`, with a `user` slot, since a generator with no `user` slot sends no user message (`packages/core/src/blocks/internal/message-assembly.ts:87-89`). The three blocks type-check with `orders.ts`.
 
+- After the release docs pass for 2026-12-23, page sha256 74118cb1327c: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 983d89c465cd, and the 16 Reference row(s) pass 6 moved.
@@ -68,6 +70,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 
 - Post-review edit: control tools pass the fence by design, `packages/core/src/mixin/types.ts:100-121`; generator collects them with the fence up, `generator.ts:3006-3035`.
 - Re-run after the review edit: no wrong claim. `inputSchema` and the `user` slot are valid generator fields and `user` supplies the user message (`packages/core/src/types/block.ts:611-612,1073`; `packages/core/src/blocks/generator.ts:3145-3162`).
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 74118cb1327c): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 2 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

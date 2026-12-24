@@ -8,7 +8,7 @@ description: A loop over a task board that re-drains until a judge says the goal
 
 Some work isn't done after one pass. You research a question, look at what came back, and find a gap, so you research again. `goalSeekLoop` is that cycle as a block: it seeds a [task board](../../concepts/tasks-and-boards.md) (a stored list of tasks and the loop that works through it), drains it, asks a judge whether the goal is reached, and drains again until the judge says yes or the budget runs out. [Plan and Execute](./plan-and-execute.md) and [Parallel Tasks](./parallel-tasks.md) are both built on it.
 
-A drain is one full pass of the board's workers over every task they can run. A judge is any block or function that looks at the board after a drain and returns a verdict: keep going, or stop. The settled board is the board's tasks as the last drain left them, whatever their status: completed, errored or cancelled.
+A drain is one full pass of the board's workers over every task they can run. A judge is any block or function that looks at the board after a drain and returns a verdict: keep going, or stop. The settled board is the board's tasks as the last drain left them, whatever their status: done, failed or cancelled.
 
 ## The loop
 
@@ -107,7 +107,7 @@ export const researchLoop = goalSeekLoop({
   seed: planResearch,
   judge: ({ collection }) => {
     const tasks = collection.list();
-    const completed = tasks.filter((t) => t.status === "completed");
+    const completed = tasks.filter((t) => t.status === "done");
     return completed.length >= 3
       ? { decision: "done", reason: "three answers" }
       : {
@@ -120,7 +120,7 @@ export const researchLoop = goalSeekLoop({
 });
 ```
 
-With no `finalize`, the loop returns the settled board: its tasks, plus `results`, the outputs of the completed ones. `goalSeekLoop` builds a sequencer, so a flow uses it like any block.
+With no `finalize`, the loop returns the settled board: its tasks, plus `results`, the outputs of the done ones. `goalSeekLoop` builds a sequencer, so a flow uses it like any block.
 
 ## Patterns built on it
 
@@ -154,7 +154,7 @@ export const chatAgent = generator({
 
 ## When a task waits
 
-A drain can leave a task waiting on a person's answer, or on an event outside the board. The loop ends that pass without judging or running `finalize`, and the drain doesn't use up an iteration. The call returns the board as the drain left it, with the waiting task left `in_progress`, and the termination item below carries the stop reason. After the person answers, run the loop again; the next drain picks the waiting task back up. This needs a board whose tasks outlive the request, such as one backed by `defineTaskCollection` instead of the default request storage. The stop reasons are on the [task board reference](../../reference/task-board.md).
+A drain can leave a task waiting on a person's answer, or on an event outside the board. The loop ends that pass without judging or running `finalize`, and the drain doesn't use up an iteration. The call returns the board as the drain left it, with that task left `waiting`, and the termination item below carries the stop reason. After the person answers, run the loop again; the next drain picks the waiting task back up. This needs a board whose tasks outlive the request, such as one backed by `defineTaskCollection` instead of the default request storage. The stop reasons are on the [task board reference](../../reference/task-board.md).
 
 ## Stream items
 
