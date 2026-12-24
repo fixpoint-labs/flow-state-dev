@@ -59,10 +59,10 @@ It comes down to the day a model ships: with a list per install, everyone types 
 
 | The provider answers | Then |
 |---|---|
-| Out of budget, [however it says so](#settled) · 401 bad key · no reply in time | Next provider, and skip this account for a few minutes |
+| Out of budget, [however it says so](#settled) · 401 bad key, unless its code names a policy · no reply in time | Next provider, and skip this account for a few minutes |
 | 404 no such model | Next provider |
 | 408, any other 429, 5xx, connection failure | Retry as today, then next provider |
-| Any other 400 or 403: bad request, no permission, blocked by a policy or moderation · content refusal · cancel | Stop at once. Another account must not answer what one refused |
+| Any other 400 or 403, and a 401 for a policy such as `ip_not_authorized`: bad request, no permission, blocked by a policy or moderation · content refusal · cancel | Stop at once. Another account must not answer what one refused |
 
 ![D3, what happens when a provider hits its limit. Chosen: the same model at the next provider, then a backup model. Instead of: a hand-written list of routes. Decides it: Vercel hits its limit. Price: spending moves to another account without asking. A bad request is a tie](figures/d3-provider-order.svg)
 
@@ -111,8 +111,8 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 | Provider | Out of budget looks like |
 |---|---|
-| Anthropic | 402 · 429 with `enforced_spend_limit_reached` · 400 for a limit you set yourself, told apart [only by its message](https://platform.claude.com/docs/en/api/rate-limits#setting-your-own-spend-limit) |
-| OpenAI | [429](https://developers.openai.com/api/docs/guides/error-codes) with `credit_balance_exhausted` or a `…_limit_exceeded` spend code |
+| Anthropic | 402 · 429 with `enforced_spend_limit_reached` · 400 for a limit you set yourself or for no credit left, told apart [only by its message](https://platform.claude.com/docs/en/api/rate-limits#setting-your-own-spend-limit) |
+| OpenAI | [429](https://developers.openai.com/api/docs/guides/error-codes) with `credit_balance_exhausted`, `organization_usage_limit_exceeded` or a `…_spend_limit_exceeded` code |
 | OpenRouter | 402 · [403](https://openrouter.ai/docs/api/reference/errors-and-debugging) whose `limit_source` is a key, workspace or guardrail budget |
 | Vercel | [402](https://vercel.com/docs/ai-gateway/faq) |
 
