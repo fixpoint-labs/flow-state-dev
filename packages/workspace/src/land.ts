@@ -48,6 +48,7 @@ import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { WorkspaceRefusedError } from "./refused";
+import { lsRemote, singleRemote } from "./remote-default";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
 import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
@@ -1088,8 +1089,7 @@ function pushRemote(pins: KeptFetchPins | undefined, resolved: Base): PushRemote
     const url = pins!.remotes.get(upstream.remoteName);
     if (url !== undefined) return { remoteName: upstream.remoteName, url, base: upstream.remoteRef.replace(/^refs\/heads\//, "") };
   }
-  const names = [...(pins?.remotes.keys() ?? [])];
-  const remoteName = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+  const remoteName = singleRemote(pins);
   if (remoteName === undefined) return undefined;
   return { remoteName, url: pins!.remotes.get(remoteName)!, base };
 }
@@ -1325,7 +1325,7 @@ async function refuseExistingBranch(
 ): Promise<void> {
   let listed: string;
   try {
-    listed = await lsRemote(host, judged, [`refs/heads/${target.branch}`], left);
+    listed = await refsOnPinned(host, judged, [`refs/heads/${target.branch}`], left);
   } catch (error) {
     throw new WorkspaceRefusedError(
       "foreign-branch",
@@ -1447,7 +1447,7 @@ function remoteConfig(host: LandHost, judged: AllowedRemote): string[] {
 async function remoteHolds(git: Git, host: LandHost, target: LandTarget, judged: AllowedRemote, left: () => number): Promise<boolean> {
   try {
     const local = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
-    const remoteTip = (await lsRemote(host, judged, [`refs/heads/${target.branch}`], left)).trim().split(/\s+/)[0];
+    const remoteTip = (await refsOnPinned(host, judged, [`refs/heads/${target.branch}`], left)).trim().split(/\s+/)[0];
     if (!remoteTip) return false;
     if (remoteTip === local) return true;
     await git(target.cwd, ["merge-base", "--is-ancestor", local, remoteTip]);
@@ -1457,26 +1457,9 @@ async function remoteHolds(git: Git, host: LandHost, target: LandTarget, judged:
   }
 }
 
-/**
- * `git ls-remote --symref` of `refs` on the pinned remote, asked from an empty
- * repository of its own, as `push` is: the run's config is never read.
- */
-async function lsRemote(host: LandHost, judged: AllowedRemote, refs: string[], left: () => number): Promise<string> {
-  let scratch: string | undefined;
-  try {
-    scratch = scratchDir();
-    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
-    const { stdout } = await run(
-      "git",
-      [...remoteConfig(host, judged), "ls-remote", "--symref", "--", judged.url, ...refs],
-      { cwd: scratch, timeoutMs: left(), env: { ...host.env, GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
-    );
-    return stdout;
-  } finally {
-    try {
-      if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
-    } catch {}
-  }
+/** {@link lsRemote} of `refs` on the pinned remote, with the host's pinned helpers and names, inside the landing's time. */
+async function refsOnPinned(host: LandHost, judged: AllowedRemote, refs: string[], left: () => number): Promise<string> {
+  return await lsRemote(judged, refs, { credentialHelpers: host.pins?.credentialHelpers ?? [], pass: host.remotePass, left });
 }
 
 // FIX-2858.
@@ -1504,7 +1487,7 @@ async function baseOnRemote(
 ): Promise<{ base: string; gone?: string }> {
   let listed: string;
   try {
-    listed = await lsRemote(host, judged, ["HEAD", `refs/heads/${remote.base}`], left);
+    listed = await refsOnPinned(host, judged, ["HEAD", `refs/heads/${remote.base}`], left);
   } catch {
     return { base: remote.base };
   }
