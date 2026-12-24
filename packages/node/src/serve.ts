@@ -47,7 +47,7 @@ import {
 } from "@flow-state-dev/engine/host";
 import { type FlowState } from "@flow-state-dev/engine";
 import { createServerApp, DEFAULT_HEALTH_PATH } from "./app";
-import { createPageHtmlTransform } from "./page-html";
+import { createPageHtmlTransform, servedDevtoolConfig } from "./page-html";
 import { assertNetworkBindIsAuthenticated, isLoopbackAuthority } from "./bind-guard";
 import { isLoopbackHost, type SignIn } from "./sign-in";
 
@@ -79,9 +79,10 @@ export interface ServeOptions {
   staticDir?: string;
   /**
    * DevTool connection config to inject into the served `index.html` as
-   * `window.__FSD_DEVTOOL_CONFIG__` (userId / bearer token). Set only by
-   * `fsdev dev` from the app's `fsdev.config.ts`; the token is exposed only to
-   * the loopback page this dev server serves. Omit for production serving.
+   * `window.__FSD_DEVTOOL_CONFIG__` (userId / bearer token), from the app's
+   * `createFlowState({ devtool })`. The token is written only on a loopback
+   * `host`. On any other host the page gets the `userId` alone, and only with
+   * `signIn`; without it the config is ignored, with a warning.
    */
   devtoolConfig?: DevToolConnectionConfig;
   /**
@@ -248,23 +249,24 @@ export async function serve(
     // response (both a real .html file and the SPA fallback) so the page picks
     // them up on boot. Undefined, and the HTML untouched, when neither is set.
     //
-    // Enforce the loopback contract: the config can carry a bearer token, so it
-    // must never be injected on a network-exposed bind. Ignore it (with a
-    // warning) rather than publish a credential on every interface.
-    const devtoolConfig = options.devtoolConfig;
-    if (devtoolConfig !== undefined && !isLoopbackHost(host)) {
+    // The page writer keeps a bearer token off the network (`servedDevtoolConfig`).
+    // Say so when that leaves the page without something the caller passed.
+    const page = {
+      host,
+      devtoolConfig: options.devtoolConfig,
+      signedIn: signIn !== undefined,
+      pageMeta: options.pageMeta,
+      pageScript: options.pageScript,
+    };
+    const written = servedDevtoolConfig(page);
+    if (page.devtoolConfig !== undefined && (written === undefined || written.bearerToken !== page.devtoolConfig.bearerToken)) {
       process.stderr.write(
-        `[flow-state] serve(): ignoring devtoolConfig on non-loopback host "${host}" — ` +
+        `[flow-state] serve(): ignoring devtoolConfig${written === undefined ? "" : ".bearerToken"} on non-loopback host "${host}" — ` +
           `it may carry a bearer token that must not be published on a network interface. ` +
           `Bind a loopback host (127.0.0.1) to use DevTool config injection.\n`,
       );
     }
-    const htmlTransform = createPageHtmlTransform({
-      host,
-      devtoolConfig,
-      pageMeta: options.pageMeta,
-      pageScript: options.pageScript,
-    });
+    const htmlTransform = createPageHtmlTransform(page);
     honoApp.get("*", async (c) => {
       if (staticDir !== undefined) {
         const file = await serveStaticFile(c.req.path, staticDir, htmlTransform);

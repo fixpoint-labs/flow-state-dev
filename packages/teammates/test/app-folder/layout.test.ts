@@ -45,6 +45,13 @@ function folder(files: Record<string, string> = {}): string {
 const CHECKS = { ".flow-state/settings.json": JSON.stringify({ teammates: { model: "openai/gpt-6-luna", checks: ["node -e 1"], setup: "node -e 2" } }) };
 
 describe("the teammates kit's settings", () => {
+  // The agent a coding task runs on is a teammate's Preferred coder now: an old setting never reads as one that still works.
+  it("refuses the removed harness setting and its variable, naming Preferred coder", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { harness: "codex" } }) });
+    await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(/harness.*Preferred coder/s);
+    expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
+  });
+
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
     const root = folder(CHECKS);
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
@@ -73,7 +80,7 @@ describe("the teammates kit's settings", () => {
       { setting: "model", variable: "TEAMMATES_MODEL" },
       { setting: "checks", variable: "TEAMMATES_CHECKS" },
     ]);
-    expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "vim" })).toThrow(/TEAMMATES_HARNESS/);
+    expect(() => resolveSettings({}, { TEAMMATES_RUN_TIMEOUT_MS: "soon" })).toThrow(/TEAMMATES_RUN_TIMEOUT_MS/);
   });
 
   // Loading the operator's own ~/.claude is opt-in, pinned by its variable, and a folder nobody trusted can't turn it on.

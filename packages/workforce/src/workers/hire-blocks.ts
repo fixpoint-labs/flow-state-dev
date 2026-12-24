@@ -23,13 +23,13 @@
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
 import { describeModelRoute } from "@flow-state-dev/core/models";
-import { deepEqual } from "@flow-state-dev/core/helpers";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AGENT_FLOW } from "../agent-worker-flow";
 import type { WorkerManifest } from "../manifest";
 import { problemsClause, type WorkerInstallation } from "./installation";
 import { WORKERS_RESOURCE } from "./keys";
+import { withoutRetired, type RetiredSetting } from "./worker-flow";
 import { standardWorkerFlow, workerDisplayName } from "./standard-workers";
 import { appendOnlyNamed, changedLocked, isCopyOf, settingsOfCopy, withoutLocked } from "./copy-settings";
 import { instructionsOf, textOrNull } from "./worker-instructions";
@@ -151,7 +151,7 @@ function refuseUnsafe(id: string, fields: unknown, model: unknown, checks: HireC
 
 /** Refuse a write that names a setting `flow` retired. */
 function refuseRetired(installation: WorkerInstallation, id: string, flow: string, settings: Record<string, unknown> | undefined): void {
-  const named = Object.keys(settings ?? {}).filter((key) => retiredOn(installation, flow).includes(key));
+  const named = Object.keys(settings ?? {}).filter((key) => retiredOn(installation, flow).some(({ name }) => name === key));
   if (named.length > 0) {
     throw new Error(
       `Worker "${id}" sets ${named.map((key) => `"${key}"`).join(", ")}, which flow "${flow}" no longer takes. Leave it out. Nothing was written.`
@@ -161,7 +161,7 @@ function refuseRetired(installation: WorkerInstallation, id: string, flow: strin
 
 // BP-034.
 /** The settings `flow` retired: a stored row reads without them, and a write naming one is refused. */
-function retiredOn(installation: WorkerInstallation, flow: string): readonly string[] {
+function retiredOn(installation: WorkerInstallation, flow: string): readonly RetiredSetting[] {
   return installation.workerFlows()[flow]?.retiredSettings ?? [];
 }
 
@@ -171,32 +171,6 @@ function refuseProblems(installation: WorkerInstallation, id: string, worker: Wo
   if (problems.length > 0) {
     throw new Error(`Worker "${id}" ${problemsClause(problems)}. Nothing was written.`);
   }
-}
-
-/**
- * The settings a save of worker `id` of the user's own on `flow` writes for
- * `settings`, what the flow's `settingsOnSave` makes of them, with what that
- * added or changed checked as the save's own: a credential, a model `checks`
- * refuses, a setting the flow retired. The flow's schema checks the whole row
- * after. `settings` itself was checked as the save's input.
- *
- * @throws With the reason, when any check refuses. Nothing is written.
- */
-function savedSettings(
-  installation: WorkerInstallation,
-  id: string,
-  flow: string,
-  settings: Record<string, unknown> | undefined,
-  checks: HireChecks
-): Record<string, unknown> | undefined {
-  const onSave = installation.workerFlows()[flow]?.settingsOnSave;
-  if (onSave === undefined) return settings;
-  // The hook gets a copy, so a change it makes in place still differs from what was checked.
-  const saved = onSave(structuredClone(settings ?? {}));
-  const written = Object.fromEntries(Object.entries(saved).filter(([key, value]) => !deepEqual(value, settings?.[key])));
-  refuseUnsafe(id, written, written.model, checks);
-  refuseRetired(installation, id, flow, written);
-  return saved;
 }
 
 /**
@@ -218,7 +192,7 @@ export function checkedHire(installation: WorkerInstallation, input: HireInput, 
     description: input.description,
     instructions: textOrNull(input.instructions),
     skills: input.skills,
-    settings: savedSettings(installation, input.id, flow, input.settings, checks)
+    settings: input.settings
   });
   refuseRetired(installation, input.id, worker.flow, input.settings);
   refuseProblems(installation, input.id, worker);
@@ -264,10 +238,6 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       );
     }
   };
-
-  /** `settings` without the ones `flow` retired. */
-  const withoutRetired = (flow: string, settings: Record<string, unknown>): Record<string, unknown> =>
-    Object.fromEntries(Object.entries(settings).filter(([key]) => !retiredOn(installation, flow).includes(key)));
 
   const check = (id: string, row: WorkerResourceState): void => refuseProblems(installation, id, row);
 
@@ -380,11 +350,10 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
       };
       refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
-      // A setting stored before its flow retired it goes with this write. A worker of the user's own
-      // takes what its flow writes on a save; a standard worker's copy stores no grants: its file's stand.
-      const kept = withoutRetired(edited.flow, edited.settings);
-      const settings = file === undefined ? savedSettings(installation, input.id, edited.flow, kept, checks) : copy ? withoutLocked(kept) : kept;
-      const next: WorkerResourceState = { ...edited, settings: settings ?? {} };
+      // A setting stored before its flow retired it goes with this write. A standard worker's copy
+      // stores no grants: its file's stand.
+      const kept = withoutRetired(edited.settings, retiredOn(installation, edited.flow));
+      const next: WorkerResourceState = { ...edited, settings: copy ? withoutLocked(kept) : kept };
       check(input.id, next);
       await workers.create(input.id, next as unknown as JsonObject, {
         replace: true

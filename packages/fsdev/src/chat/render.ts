@@ -126,6 +126,16 @@ export function createPlainTextRenderer(
           }
           return;
         }
+        case "content.added": {
+          // A part that already streamed is re-placed: the model step started
+          // again and took its text back (FIX-3375). Printed text can't be
+          // taken back, so end the half line, say why, and let the new answer
+          // start on a fresh line.
+          if (itemTypes.get(event.itemId) !== "message" || !streamedItems.has(event.itemId)) return;
+          closeLine();
+          out.write("· retrying: the model's answer restarted\n");
+          return;
+        }
         case "content.delta": {
           // Stream only assistant message text; reasoning/other content is quiet.
           if (itemTypes.get(event.itemId) !== "message") return;
