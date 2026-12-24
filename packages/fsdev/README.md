@@ -10,4 +10,6 @@ pnpm add -g @flow-state-dev/fsdev
 fsdev run my-agent chat -i '{"message": "Hello!"}'
 ```
 
+`fsdev` reads a repository's `.env.local` only once you trust it: run `fsdev init --trust` there, or pass the file with `--dotenv`.
+
 Reference: [the `fsdev` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/fsdev).

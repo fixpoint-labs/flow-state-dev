@@ -32,12 +32,12 @@ import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 const fixture = loadFixture<{
   filer: string;
   coder: string;
-  rerunOn: { harness: string; label: string };
+  rerunOn: { coder: string; label: string };
   task: { title: string; goal: string; context: string };
 }>(import.meta.url);
 
 const USER = "u_goal";
-const LAB = repoPath("labs", "teammates");
+const LAB = repoPath("packages", "teammates");
 /** The conversation board's actions and read, as the lab names them. */
 const BOARD = "tasks";
 const CREATE_TASK = taskActionName("createTask", BOARD);
@@ -205,8 +205,8 @@ async function reviewHold(fsd: Fsd, board: Board, row: Row): Promise<InboxHold |
 await goal("teammates-lab › a person stops and re-runs a task from its popup", { model: "scripted harness; Lead on the lab's default", issue: "FIX-2382", needs: ["AI_GATEWAY_API_KEY"] })
   // Every action goes to a board the task isn't on: nothing steers, cancels or re-runs.
   .control("wrong-board", { mustFail: ["steer", "cancel", "re-run", "re-run-again", "result", "cos-files-nothing"] })
-  // Re-run files on Lead's second conversation: its notice lands there, and its pick is that conversation's.
-  .control("other-session", { mustFail: ["result", "cos-files-nothing", "re-run"] })
+  // Re-run files on Lead's second conversation: its notice lands there.
+  .control("other-session", { mustFail: ["result", "cos-files-nothing"] })
   .it("steer, cancel and re-run from the popup each land on the board and the run, with no model turn between", async ({ control, fail, over, evidence, defer }) => {
     const scratch = goalTmpDir(`tm-task-buttons${control === "" ? "" : `-${control}`}`);
     const pages = buildPages(scratch, control);
@@ -313,9 +313,9 @@ await goal("teammates-lab › a person stops and re-runs a task from its popup",
     } else {
       const answer = await pressed(page);
       const added = await until(async () => (await everyRow()).filter(({ row }) => !idsBefore.has(row.id)), (rows) => rows.length > 0, 10_000);
-      const onWorker = added.value.filter(({ row }) => row.assignee === fixture.coder);
+      const onWorker = added.value.filter(({ row }) => row.assignee === fixture.rerunOn.coder);
       if (added.value.length !== 1 || onWorker.length !== 1) {
-        fail("re-run", `${added.value.length} new row(s), ${onWorker.length} for ${fixture.coder}, not exactly one; the page said ${JSON.stringify(answer)}`);
+        fail("re-run", `${added.value.length} new row(s), ${onWorker.length} for ${fixture.rerunOn.coder}, not exactly one; the page said ${JSON.stringify(answer)}`);
       }
       rerun = onWorker[0];
       if (rerun !== undefined) {
@@ -326,10 +326,6 @@ await goal("teammates-lab › a person stops and re-runs a task from its popup",
           fail("re-run", `its context is ${JSON.stringify(context)}, not the old context plus a line naming "${fixture.task.title}"`);
         }
         if (whole?.goal !== fixture.task.goal) fail("re-run", `its goal is ${JSON.stringify(whole?.goal)}, not the old task's`);
-        // The harness is the server's fill from the conversation's pick, which the press moved: read on the stored row, and on the conversation.
-        if (whole?.input?.harness !== fixture.rerunOn.harness) fail("re-run", `the new task's stored harness is ${JSON.stringify(whole?.input?.harness)}, not ${fixture.rerunOn.harness}`);
-        const picked = ((await fsd.sessions.get(cos.sessionId)) as { state?: { codeWith?: { harness?: string } } }).state?.codeWith?.harness;
-        if (picked !== fixture.rerunOn.harness) fail("re-run", `the conversation's Code with reads ${JSON.stringify(picked)}, not ${fixture.rerunOn.harness}`);
       }
       const after = await wholeRow(fsd, cos, taskId);
       const kept = (r: WholeRow | undefined) => JSON.stringify([r?.status, r?.goal, r?.title, r?.context, r?.assignee, r?.attempts, r?.steers?.length, r?.error]);
@@ -383,6 +379,6 @@ await goal("teammates-lab › a person stops and re-runs a task from its popup",
     if (extra.length > 0) fail("cos-files-nothing", `Lead's board holds ${extra.length} row(s) beside the old task and the re-run: ${extra.map((r) => `${r.title ?? r.goal} → ${r.assignee}`).join("; ")}`);
     if (!cosRows.some((r) => r.id === rerun?.row.id)) fail("cos-files-nothing", "Lead's board doesn't hold the pressed re-run");
 
-    evidence(`steered, cancelled and re-ran ${taskId} from its popup; re-run ${rerun?.row.id} on ${fixture.rerunOn.harness}, refused again as already_open, its result noticed in Lead's conversation; the board holds ${cosRows.length} rows`);
+    evidence(`steered, cancelled and re-ran ${taskId} from its popup; re-run ${rerun?.row.id} on ${fixture.rerunOn.coder}, refused again as already_open, its result noticed in Lead's conversation; the board holds ${cosRows.length} rows`);
   })
   .run();

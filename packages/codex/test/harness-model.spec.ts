@@ -61,4 +61,13 @@ describe("codexHarness and the model feed", () => {
     // Built with no model, Codex's own default runs, which the value can't name.
     expect(codexHarness().defaultModel).toBeUndefined();
   });
+
+  it("runs at the effort the fed model names, and at its own when it names none", async () => {
+    const harness = codexHarness({ effort: "low" });
+    harness.agent({ ...feeds, model: () => ({ id: "gpt-6-luna", params: { effort: "high" } }) });
+    harness.agent({ ...feeds, model: () => "gpt-6-luna" });
+    expect(await seen.options[0]!.effort(ctx)).toBe("high");
+    expect(await resolved(seen.options[0]!)).toBe("gpt-6-luna");
+    expect(await seen.options[1]!.effort(ctx)).toBe("low");
+  });
 });

@@ -10,6 +10,7 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       // The host library the page supplies its fills (`main.tsx`), which the built-in tabs' fills import.
       "@flow-state-dev/teammates/sidebar": fileURLToPath(new URL("./src/components/sidebar-bodies.tsx", import.meta.url)),
+      "@flow-state-dev/teammates/coder": fileURLToPath(new URL("./src/components/coder-settings.tsx", import.meta.url)),
     },
   },
   test: {

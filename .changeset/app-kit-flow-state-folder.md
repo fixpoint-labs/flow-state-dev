@@ -1,7 +1,0 @@
----
-"@flow-state-dev/app": minor
-"@flow-state-dev/fsdev": minor
-"@flow-state-dev/core": patch
----
-
-New package `@flow-state-dev/app`: an app reads its settings (its kit's `config`, in `.flow-state/settings.json` under the kit's name, user scope then folder), its keys and its data folder from `.flow-state/` through `@flow-state-dev/app/host` (`resolveScopes`, `dataDir`, `kitSettings`, `readKeys`, `writeKey`, `resolveTrust`, `grantTrust`), and marks a config field the host acts on with authority with `trustedOnly` from `@flow-state-dev/app/kit`. Keys are per install: a folder's own `.flow-state/.env` holds them for every app run from it, read only once the folder is trusted, after the launch environment and `--dotenv`, and never setting a proxy or a provider base URL. `~/.flow-state/` holds your settings, plugins, workers and trust, never keys: its `.env` is not read for keys, and a key left there is named at start and in `doctor`. Changing a trusted folder's commands or identity settings requires re-confirming trust. Core adds `@flow-state-dev/core/flow-state-dir` (the folder's names) and a kit factory's `configSchema`. **Breaking for fsdev:** `fsdev run`, `serve`, `dev` and `benchmark` no longer read the `.env.local` of a repository nobody has trusted; fsdev names each skipped file on stderr. Trust the repository with `fsdev init --trust`, or pass the file with `--dotenv`, which is still read as before; `renderNextSteps` takes `envFile` so the printed commands pass it (FIX-3176).

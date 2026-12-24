@@ -53,7 +53,7 @@ describe("an empty conversation's suggested lines", () => {
   });
 
   it("stay the generic ones for a worker whose file sets none", () => {
-    const hire = { id: "u.editor", flow: "agent", standard: false, description: null, name: "Editor", teamName: null, forkedFrom: null, edited: false, settings: {} } satisfies RosterEntry;
+    const hire = { id: "u.editor", flow: "agent", standard: false, description: null, name: "Editor", teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [] } satisfies RosterEntry;
     expect(starterLines(hire, [])).toEqual(["What can you help me with?", "What have you worked on so far?"]);
   });
 });

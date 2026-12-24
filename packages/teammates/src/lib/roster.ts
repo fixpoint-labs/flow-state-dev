@@ -29,7 +29,10 @@ export function roleLabel(w: RosterEntry, heading: string): string | undefined {
   return [labelKey(role), labelKey(label)].includes(labelKey(displayName(w))) ? undefined : label;
 }
 
-/** Coding tasks run on it: it is not a teammate, so it is off the list and has no conversation. */
+/** A worker you talk to here, so it is listed and has a conversation: any but one whose `userSession` is `none`. */
+export const isTeammate = (w: RosterEntry): boolean => w.userSession !== "none";
+
+/** Coding tasks run on it. It words coding; who is listed is `isTeammate`. */
 export const takesTasks = (w: RosterEntry): boolean => w.flow === CODER_FLOW;
 
 /** The lead's worker id on the built-in team: a reserved name, which no folder or plugin can claim. */
@@ -46,6 +49,9 @@ export function settingOf(worker: RosterEntry, key: string): string | undefined 
   const value = worker.settings[key];
   return typeof value === "string" ? value : undefined;
 }
+
+/** Whether its flow shows the setting `key`. A form offers no other: a save its flow refuses writes nothing. */
+export const takesSetting = (worker: RosterEntry, key: string): boolean => worker.shownSettings.includes(key);
 
 /** The lines its file suggests for an empty conversation (`suggestions`, at most three, checked when the file loads). */
 export function suggestionsOf(worker: RosterEntry): string[] {

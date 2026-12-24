@@ -6,7 +6,7 @@
  *
  * ```json
  * { "name": "release-notes", "version": "1.2.0",
- *   "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+ *   "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
  *   "flowState": {
  *     "required": ["notes/hello.md"],
  *     "icon": "icon.svg",
@@ -82,7 +82,7 @@ const pluginManifestSchema = z.object({
   /** npm's own field: what pack ships, when it names anything. */
   files: z.array(z.string()).optional(),
   peerDependencies: z
-    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as ^0.7.0 or >=0.7.0 <0.8.0") })
+    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as >=0.0.0") })
     .catchall(z.string())
     .superRefine((peers, ctx) => {
       for (const name of Object.keys(peers)) {
@@ -147,7 +147,9 @@ export function readPluginManifest(dir: string, { range: checkRange = true }: { 
   // Every other host package it names comes from the host too: checked against the version installed here.
   for (const [name, wanted] of checkRange ? Object.entries(parsed.data.peerDependencies) : []) {
     if (!isHostPackage(name) || name === HOST_PACKAGE) continue;
-    const installed = readInstalledSdkVersion(name, import.meta.url);
+    const beside = readInstalledSdkVersion(name, import.meta.url);
+    // As its import resolves: from this package, then from the app's.
+    const installed = beside.kind === "absent" && appUrl !== undefined ? readInstalledSdkVersion(name, appUrl) : beside;
     if (installed.kind === "absent") throw new Error(`plugin "${parsed.data.name}" needs ${name}, which this host doesn't ship.`);
     if (installed.kind !== "version") throw new Error(`plugin "${parsed.data.name}" needs ${name}, and the version installed here could not be read: ${installed.reason}.`);
     if (validRange(wanted) === null || !satisfies(installed.version, wanted)) {
@@ -302,13 +304,26 @@ export async function importKit(url: string, plugin: string, file: string): Prom
 }
 
 let hooksRegistered = false;
+let appUrl: string | undefined;
 
-/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package. */
+/**
+ * Name the app that runs plugins, by a URL inside its package (`import.meta.url`): a plugin's import of an
+ * `@flow-state-dev/*` package this one doesn't depend on, such as a kit the app runs, then resolves from the app, and a peer it declares on one is checked there.
+ * Call it where the app's module loads: the first plugin kit imported in the process fixes the answer.
+ *
+ * @throws Error when a kit was already imported without this app named.
+ */
+export function hostLibrariesFrom(url: string): void {
+  if (hooksRegistered && url !== appUrl) throw new Error("hostLibrariesFrom was called after a plugin's kit was imported. Call it where the app's module loads.");
+  appUrl = url;
+}
+
+/** Register `host-library-hooks` with node, once per process; host libraries resolve from this package, then from the app's. */
 function registerHostLibraryHooks(): void {
   if (hooksRegistered) return;
   // `.ts` from source, `.js` once built: the sibling files carry this file's own extension.
   const ext = extname(fileURLToPath(import.meta.url));
-  const data: HostLibraryHooksData = { hostUrl: import.meta.url, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
+  const data: HostLibraryHooksData = { hostUrl: import.meta.url, appUrl, contractUrl: new URL(`../../ui/contract${ext}`, import.meta.url).href };
   register(new URL(`./host-library-hooks${ext}`, import.meta.url), { data });
   hooksRegistered = true;
 }

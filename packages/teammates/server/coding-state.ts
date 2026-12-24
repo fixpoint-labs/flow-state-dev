@@ -9,9 +9,8 @@
  * The start banner, `init`, `doctor` and the host read this one answer; which agent a coding task
  * runs on is the harness kit's to say.
  */
-import { folderRepository, kitSettings, resolveTrust } from "@flow-state-dev/app/host";
-import { teammates } from "../kit.mts";
-import { resolveSettings, type ResolvedSettings, type TeammatesConfig } from "./kit.ts";
+import { folderRepository } from "@flow-state-dev/app/host";
+import type { ResolvedSettings } from "./kit.ts";
 
 /**
  * Coding on, in `repository`; or off, saying why (`reason`, a clause) and what to do (`remedy`, a
@@ -23,7 +22,7 @@ export type CodingState =
   | { readonly on: false; readonly repository: string | null; readonly reason: string; readonly remedy: string };
 
 /**
- * The coding state of `workingRoot` under `settings` (`resolveSettings`'s, its `coding` and what pins it).
+ * The coding state of `workingRoot` under `settings` (its `coding` and what pins it).
  *
  * @throws AppHostError what `folderRepository` refuses: a `.git` at or above the folder when git
  *   doesn't run, a folder in the home repository, a repository another user owns, git that can't answer.
@@ -48,22 +47,4 @@ export async function codingState(workingRoot: string, settings: Pick<ResolvedSe
 /** The line the start banner, `init` and the host print when coding is off; `undefined` when it is on. */
 export function codingOffLine(state: CodingState): string | undefined {
   return state.on ? undefined : `Coding is off: ${state.reason}. ${state.remedy}`;
-}
-
-/**
- * {@link codingState} for `workingRoot` under its own settings (the person's, then the folder's once
- * trusted) and the `TEAMMATES_*` variables in `launchEnv`, for what runs before the server is built:
- * the start banner, `init` and `doctor`. Settings that don't read count as unset: `start` refuses
- * them, and says why, on its own.
- *
- * @throws What {@link codingState} throws; VariableError when a `TEAMMATES_*` variable isn't valid.
- */
-export async function folderCodingState(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<CodingState> {
-  let settings: TeammatesConfig = {};
-  try {
-    settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
-  } catch {
-    // Unread: the defaults, under the variables.
-  }
-  return codingState(workingRoot, resolveSettings(settings, launchEnv));
 }
