@@ -67,7 +67,9 @@ Packages are at `0.x.y`. Changesets has no built-in pre-1.0 mode — a `major` a
 
 "New capability" is not the test; "can this break somebody" is. This paragraph is the authoritative answer for the pre-1.0 bump choice — `AGENTS.md` defers to it.
 
-If you genuinely believe a breaking change warrants `major`, raise it in the PR and a maintainer will decide.
+A peer dependency on another workspace package is written `workspace:>=0.0.0`. With `workspace:*` or `workspace:^`, a `minor` of that package leaves the range, and Changesets majors the dependent with no note saying so. CI fails a pending release that takes a published package to 1.0.0 or later.
+
+A breaking change is a `minor`. Going to 1.0 is a maintainer's decision, made by changing that check.
 
 This matches the [Vercel AI SDK contributing guide](https://github.com/vercel/ai/blob/main/CONTRIBUTING.md)'s pre-1.0 rule: contributors stay on `patch` and maintainers decide when a non-`patch` bump is warranted.
 

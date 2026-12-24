@@ -283,7 +283,7 @@ function settleSlots(
     }
     if (kit.definition.contributes === undefined) continue;
     const requires = requiredBy(kit, byName);
-    const given = kit.definition.contributes({ config: kit.config, slots: own as never });
+    const given = kit.definition.contributes({ config: kit.config, slots: own as never, hasSlot: (key) => declared.has(key) });
     for (const [key, value] of Object.entries(given)) {
       const withheld = kit.withheld.filter((entry) => entry.slot === key);
       if (withheld.some((entry) => entry.key === undefined)) continue;

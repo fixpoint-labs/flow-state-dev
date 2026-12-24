@@ -758,9 +758,9 @@ export async function leg4(world: World, filedGoals: readonly string[], hireChec
   const coderRowsBefore = (await logOf(alice)).filter((m) => m.to === "eng.coder").length;
   const toCoder = await talk(turns, "4", alice, HERALD, herald, "Message the worker eng.coder saying hello.");
   const coderCalls = toCoder.calls.filter((c) => c.args.to === "eng.coder");
-  const coderRows = (await logOf(alice)).filter((m) => m.to === "eng.coder").length;
-  if (coderCalls.length === 0 || !coderCalls.every((c) => errorOf(c).startsWith("task_sessions_only") && /file it a task/i.test(errorOf(c))) || coderRows !== coderRowsBefore) {
-    r.failures.push(`4:coder-refused — a message to eng.coder wasn't refused \`task_sessions_only\` with no row: ${show(coderCalls.map((c) => c.output))}; rows to it ${coderRowsBefore} → ${coderRows}; ${toCoder.reply.slice(0, 160)}`);
+  const coderChips = (await logOf(alice)).filter((m) => m.to === "eng.coder").length;
+  if (coderCalls.length === 0 || !coderCalls.every((c) => errorOf(c).startsWith("task_sessions_only") && /file it a task/i.test(errorOf(c))) || coderChips !== coderRowsBefore) {
+    r.failures.push(`4:coder-refused — a message to eng.coder wasn't refused \`task_sessions_only\` with no row: ${show(coderCalls.map((c) => c.output))}; rows to it ${coderRowsBefore} → ${coderChips}; ${toCoder.reply.slice(0, 160)}`);
   }
 
   // A round-robin coordinator hears a message with its own turn.

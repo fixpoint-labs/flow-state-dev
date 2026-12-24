@@ -6,8 +6,7 @@
  * won't take one that can't go anywhere. A save names only the settings it
  * changed (`settingsPatch`), because a whole `settings` would wipe the ones the
  * page never sees (Lead's delegates and mixins). A teammate has no coding
- * harness of its own: the lab's default is the one default, so neither form
- * offers one, and the composer's "Code with" starts on the lab's. Each case
+ * harness of its own (its coders do), so neither form offers one. Each case
  * fails if a route or reason stops showing, an unreachable model can be
  * picked, a save sends settings it didn't change, a form offers a coding
  * harness, or the dialog stops closing or giving focus back.
@@ -16,9 +15,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { withModelRoutes } from "../flows/lab-context.mts";
-import { Composer } from "../src/components/Composer";
 import { EditForm, HireForm, shortModelName, TeammateDialog, type SettingsChoices } from "../src/components/TeammateForms";
-import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 
 afterEach(cleanup);
 
@@ -27,8 +24,6 @@ const MODELS = [
   { id: "anthropic/claude-opus-5-5", available: true, via: "anthropic key" },
   { id: "xai/grok-5", available: false, reason: "no key or gateway for xai" },
 ];
-const chip = (harness: string, label: string, ready: boolean): HarnessReadinessChipRow => ({ harness, label, ready, reason: ready ? null : "not signed in", remedy: null, unanswered: false });
-const HARNESSES = [chip("claude-code", "Claude Code", true), chip("cursor", "Cursor", false)];
 const CHOICES: SettingsChoices = { models: MODELS };
 
 const options = (select: HTMLElement) => [...(select as HTMLSelectElement).options].map((o) => ({ text: o.textContent, disabled: o.disabled }));
@@ -135,22 +130,11 @@ describe("the dialog", () => {
   });
 });
 
-describe("Code with", () => {
-  it("starts on the lab's default harness, and the line goes as typed", async () => {
-    const onSend = vi.fn(async () => {});
-    render(<Composer sessionId="s1" workerName="Lead" running={false} onStop={() => {}} onSend={onSend} harnesses={HARNESSES} defaultHarness="claude-code" />);
-    expect(screen.getByRole("button", { name: /^Code with Claude Code/ })).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Fix the flaky test" } });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith("Fix the flaky test", []));
-  });
-});
-
 describe("the lab's context", () => {
   // The page gets each model's route from the server, which has the keys; the page never does.
   it("gives each model its route by key name, and never the key", () => {
     const env = { AI_GATEWAY_API_KEY: "gateway-secret" };
-    const answer = withModelRoutes({ folder: "/w", folderProblem: null, coding: { on: true as const }, githubProblem: null, setup: null, checks: [], model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], delegates: {} }, env);
+    const answer = withModelRoutes({ folder: "/w", folderProblem: null, coding: { on: true as const }, githubProblem: null, setup: null, checks: [], model: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "openrouter:openai/gpt-6-sol"], delegates: {}, plugins: {} }, env);
     expect(answer).toMatchObject({
       models: [
         { id: "openai/gpt-6-luna", available: true, via: "Vercel AI Gateway" },

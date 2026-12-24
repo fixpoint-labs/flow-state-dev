@@ -55,6 +55,8 @@ Written by `docs-writer` (sonnet), 2683 words. Scenario: A support desk: handleT
 
 - After the security review (owner-approved): the order stand-ins take the caller. `findOrder(orderId, caller)` returns nothing and `refundOrder(orderId, caller)` throws for an order the caller may not see; blocks pass `ctx.session.identity`, a projected read hook passes `ctx.userId`/`ctx.orgId`. Examples that read `order.status` directly gained a not-found branch. The changed examples type-check against the real core types with only `src/lib/orders.ts` stubbed; dropping `caller` fails with TS2554. 3034 words. Page sha256 bd32af4aed7d.
 
+- After the release docs pass for 2026-12-23, page sha256 a828c7a8b7b6: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1ab2dd48551f, and the 15 Reference row(s) pass 6 moved.
@@ -78,6 +80,8 @@ Final fact check of the page as it closed, sha256 71c858a4dcd2: 3 untrue, fixed 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run after the security edit: checked against `packages/core/src/types/block.ts:353`, `packages/core/src/types/scope.ts:9-13,298`, `packages/engine/src/context/createExecutionContext.ts:1056-1058,3313-3320` and `packages/core/src/types/projected-resource-collection.ts:96-110`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 a828c7a8b7b6): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

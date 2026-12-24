@@ -12,9 +12,9 @@
 import { createElement, useCallback, useState, type FormEvent, type ReactNode } from "react";
 import { viewRef, type ViewRef } from "@flow-state-dev/client";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
-import { errorText, oneOffSessionId } from "@flow-state-dev/core/helpers";
+import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAction, useView } from "@flow-state-dev/react";
-import { renderSchemaField } from "@flow-state-dev/react/internal";
+import { failureOf, renderSchemaField } from "@flow-state-dev/react/internal";
 import type { z } from "zod";
 import {
   APP_ADMIN_CLEAR_FAILURE,
@@ -104,7 +104,7 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
     try {
       await onRestart!();
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(failureOf(error).message);
     } finally {
       setRestarting(false);
     }
@@ -259,7 +259,7 @@ function SettingsForm({ listed, fields, onSaved }: { listed: ListedPlugin; field
       if (result.status !== "completed") throw new Error(result.error?.message ?? `The save ended ${result.status}.`);
       onSaved((result.output as z.infer<typeof saveAnswer>).needsInit);
     } catch (error) {
-      setProblem(errorText(error));
+      setProblem(failureOf(error).message);
     } finally {
       setBusy(false);
     }
