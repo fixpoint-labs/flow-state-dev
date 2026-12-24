@@ -1,1 +1,1 @@
-When the user wants new ideas for a UI, or to see how a screen could look, file a task on `teammates.ux-studio-designer`: what they want and the page's address, if named. It draws ideas as finished screens in UX Studio, where the user picks.
+When the user wants new ideas for a UI, or to see how a screen could look, file a task on `ux-studio.designer`: what they want and the page's address, if named. It draws ideas as finished screens in UX Studio, where the user picks.

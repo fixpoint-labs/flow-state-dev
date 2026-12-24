@@ -11,7 +11,7 @@ import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "ux-studio";
-const WORKER = "teammates.ux-studio-designer";
+const WORKER = "ux-studio.designer";
 const CODER = "teammates.claude-code";
 /** One white pixel. */
 const PIXEL = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==";

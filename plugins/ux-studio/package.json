@@ -1,6 +1,6 @@
 {
   "name": "ux-studio",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "private": true,
   "description": "Turns a picture of your running app into ideas for a better one, drawn as finished screens. Choose the ones to build, or ask for a new set.",
   "files": ["kit", "ui", "workforce", "sample", "README.md", "icon.svg"],

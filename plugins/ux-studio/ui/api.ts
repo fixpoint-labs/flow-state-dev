@@ -6,7 +6,7 @@ import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type Brainstorm, type Build, type Change, type Filed, keyIn, type Line, Refused, type Round, type Size } from "./rules";
 
 export const FLOW = "ux-studio";
-const DESIGNER = "teammates.ux-studio-designer";
+const DESIGNER = "ux-studio.designer";
 const ROSTER = "workforce-roster";
 /** All the designer may do in a brainstorm's conversation is hear how a task ended: the screens file and stop tasks themselves. */
 const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask", "startUxBrainstorm"];
