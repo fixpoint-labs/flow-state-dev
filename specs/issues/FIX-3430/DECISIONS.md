@@ -55,20 +55,20 @@ It comes down to the day a model ships: with a list per install, everyone types 
 |---|---|
 | **Instead of** | FIX-3426's list of routes (`openrouter:anthropic/…`, then `vercel:…`), which needs a line per model and provider |
 | **Because** | When an account runs out, you want the same model from another account, not a different model. An order says that once for every model. Own keys come first because you set them on purpose. OpenRouter before Vercel is a mild preference, and one drag changes it |
-| **Locks in** | Spending moves to the next account without asking. Taking a provider out of the order is how you say never. A provider that is out of budget, refuses the key or never replies is skipped for a few minutes, so topping one up takes that long to show. The order belongs to the app, not to a teammate |
+| **Locks in** | Spending moves to the next account without asking. Taking a provider out of the order is how you say never. An account that is out of budget, a bad key, or a provider that never replies is skipped for a few minutes, so topping one up takes that long to show. The order belongs to the app, not to a teammate |
 
 | The provider answers | Then |
 |---|---|
-| 402 out of budget · 401 or 403 bad key · no reply in time | Next provider, and skip this account for a few minutes |
+| Out of budget, [however it says so](#settled) · 401 bad key · no reply in time | Next provider, and skip this account for a few minutes |
 | 404 no such model | Next provider |
-| 408, 429, 5xx, connection failure | Retry as today, then next provider |
-| 400 bad request · content refusal · cancel | Stop at once |
+| 408, any other 429, 5xx, connection failure | Retry as today, then next provider |
+| Any other 400 or 403: bad request, no permission, blocked by a policy or moderation · content refusal · cancel | Stop at once. Another account must not answer what one refused |
 
 ![D3, what happens when a provider hits its limit. Chosen: the same model at the next provider, then a backup model. Instead of: a hand-written list of routes. Decides it: Vercel hits its limit. Price: spending moves to another account without asking. A bad request is a tie](figures/d3-provider-order.svg)
 
 It comes down to an account at its limit: the order keeps your model, a route list keeps it only where you wrote that line.
 
-**What would change my mind:** you would rather a bad key stop the turn than move on. Then 401 and 403 leave the first row.
+**What would change my mind:** you would rather a bad key stop the turn than move on. Then 401 leaves the first row.
 
 ## Who owns each value
 
@@ -78,15 +78,18 @@ It comes down to an account at its limit: the order keeps your model, a route li
 | **Where is it kept?** | The install's one key file | Core; changes in `settings.json` | `settings.json` |
 | **Who can change it?** | The folder's operator | The operator, in Settings | The operator, in Settings |
 | **What reads it?** | Every app on the install | Every model call the app resolves | Every model call the app resolves |
-| **What about today's values?** | `ANTHROPIC_API_KEY` stays, for direct calls only. `FSD_CLAUDE_CODE_AUTH` is refused by name | The `models` setting and `TEAMMATES_MODELS` are refused by name | A teammate saved with `openrouter:…` or `vercel:…` runs on the team's model, and Edit asks for a new one |
+| **What about today's values?** | `ANTHROPIC_API_KEY` stays, for direct calls only. `FSD_CLAUDE_CODE_AUTH` is refused by name | The `models` setting and `TEAMMATES_MODELS` are refused by name | A teammate saved with `openrouter:…` or `vercel:…` runs on the team's model, and Edit asks for a new one. Helper calls that went to a gateway move to your own key |
 
 ## Decided, not asked
 
 - **Tokens.** Each attempt counts to the provider and key that served it, failed ones included when they report tokens. A key is known by its provider and last four characters, so a replaced key starts its own line. Only those characters are stored, and not on tasks. Use stays per person, as today, so on a shared server each person sees their own. Dollar figures stay as [FIX-2145 D2](../FIX-2145/DECISIONS.md#d2) decided.
 - **The resolver is the one place** that checks the list and applies the order. Replies, helper calls, plugins, memory and evaluators all name their models to it.
+- **One set of options.** `routeOrder`, `backupModels` and `allow` on `createFlowState` are the only thing the resolver reads. Teammates fills them from `settings.json`, with `allow` as the shipped list, plus added, minus off. Other apps set them in code. An app that brings its own `modelResolver` is outside this, and Settings says so.
+- **Opt-in for other apps, not for Teammates.** An app that sets none of the options keeps today's behavior. Teammates always sets them.
+- **Settings shows what the resolver will do.** `describeModelRoute`, which names the provider in Settings and at hire, reads the same order as the call.
 - **Helper calls follow the order too.** Today they ask for `openai/gpt-6-luna`, so with an Anthropic key and a Vercel key they go to Vercel. The default becomes the small model on the earliest provider in the order. A helper model chosen in Settings wins.
 - **A turn that moved stays moved.** Its later steps skip the provider that failed, so it doesn't switch back and forth.
-- **`anthropic/claude-sonnet-5.6` still works.** It names the maker, not the account, so it means the plain name. Either spelling of a version is accepted.
+- **`anthropic/claude-sonnet-5.6` still works.** It names the maker, not the account, so it means the plain name. It is the form core keeps for every other app, not a retired one. Either spelling of a version is accepted.
 - **The option is `routeOrder`,** not `providerOrder`, because `providerPreference` already orders makers. It takes the name of any gateway an app configures.
 - **Four minutes without output counts as no reply** (FIX-861). It is long because a model can think that long. Connection failures move on at once.
 - **The GitHub key** gets its own row under Other services.
@@ -101,11 +104,17 @@ It comes down to an account at its limit: the order keeps your model, a route li
 | A new Usage screen | Settings already lists the accounts, and Budget Keeper covers use by teammate |
 | Moving evaluator calls to the next provider | They have no fallback loop. The next call skips the failed provider, which is enough |
 
-## Not settled yet
-
-**Does a conversation survive a change of provider halfway through a turn?** After a tool call it carries ids and reasoning signatures from the first provider, and another may refuse them. Nobody has tried it here. Part 1 starts by trying it on real providers. If it fails, those are removed on a switch; if that fails too, a turn changes provider only on its first call.
-
 ## Settled
+
+- **A conversation survives a change of provider after a tool call.** Tried on live APIs, 2026-12-24, with reasoning and a tool call in the history: Anthropic to OpenRouter, OpenRouter to Anthropic, and Anthropic to a GPT model through OpenRouter each answered with the tool's result. Vercel is untried, because its key was over budget (402). Part 1 tries it before building, and if it fails, reasoning is dropped on a switch to Vercel.
+- **A spent account has no single status.** The rule reads the provider's error code, and the message only where there is no code:
+
+| Provider | Out of budget looks like |
+|---|---|
+| Anthropic | 402 · 429 with `enforced_spend_limit_reached` · 400 for a limit you set yourself, told apart [only by its message](https://platform.claude.com/docs/en/api/rate-limits#setting-your-own-spend-limit) |
+| OpenAI | [429](https://developers.openai.com/api/docs/guides/error-codes) with `credit_balance_exhausted` or a `…_limit_exceeded` spend code |
+| OpenRouter | 402 · [403](https://openrouter.ai/docs/api/reference/errors-and-debugging) whose `limit_source` is a key, workspace or guardrail budget |
+| Vercel | [402](https://vercel.com/docs/ai-gateway/faq) |
 
 - **Anthropic refuses dotted names.** `claude-sonnet-5.6` answers 404 and `claude-sonnet-5-6` works, on the live API, 2026-12-24. Both gateways list the dotted form. So the list carries each provider's spelling.
 - **A set key doesn't mean it is used.** With an Anthropic key and a gateway key, calls went to the gateway while Settings said otherwise (FIX-3427; fix in #6938, not merged yet). So the check reads the providers' logs.
@@ -126,5 +135,6 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 - **Draft** — Framed from the owner's four asks. One resolver walks a provider order over a shipped model list; harness keys split out; usage extended. Takes in FIX-3426.
 - **Analysis and validation** — a failed provider is skipped for a while; only listed or added models run; no setting can hand a direct key to a harness; use is shown in Settings instead of a new screen; built in four parts.
+- **Review, round 1** — D3 moved on for every 403, which would have sent a call one provider had blocked to the next. Now only a spent account or a bad key moves on, and a spent account is recognized by its code. The change of provider mid-turn was tried. One set of options is named.
 
 **Open: none.**

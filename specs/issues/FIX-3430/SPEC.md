@@ -38,10 +38,10 @@ The check reads what each stand-in provider received.
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/model-providers/`, one check per [part](#built-in-four-parts) · stand-in providers, plus one real-model run of `limit` · run by the implementer as each part lands · verdict in its PR. The Settings steps need a browser |
-| **Signal** | `healthy`: every direct call, helper and plugin calls included, reaches Anthropic and no gateway.<br>`limit`: Anthropic answers 402, at the first call and again after a tool call. OpenRouter receives the same model in its own spelling and its nonce is the answer. Vercel gets nothing. The turn names both. Later calls in the turn skip Anthropic. Repeated with a second model and the order reversed.<br>`backup`: every provider answers 402 for the first model. The backup model answers, and the turn says why.<br>`stalled`: Anthropic accepts and never replies. OpenRouter answers.<br>`bad-request`: a 400 fails at once, with one call in total.<br>`off`: a teammate, a helper, a plugin, the backup slot and an `openrouter:…` name each ask for a model that is off, and for one nobody listed. Each is refused by name, with no call anywhere.<br>`fresh`: a new install with one key shows the shipped list, and a model from it answers.<br>`harness`: a stand-in `claude` completes a run on its own key. No direct key is in its environment, also when the `pass` setting names one.<br>`settings`: the two sections are separate, and changing the order there changes who gets the next call.<br>`usage`: tokens per provider and key are above zero and equal the providers' logs, with two keys on one provider counted apart |
-| **Input** | Order: Anthropic, OpenRouter, Vercel. Backup: an OpenAI model on its own key. The plugin is a fixture that asks for a model by name. Nonces are new each run |
+| **Signal** | `healthy`: every direct call, helper and plugin calls included, reaches Anthropic and no gateway.<br>`limit`: Anthropic answers 402, at the first call and again after a tool call. OpenRouter receives the same model in its own spelling and its nonce is the answer. Vercel gets nothing. The turn names both. Later calls in the turn skip Anthropic. Repeated with a second model and the order reversed.<br>`backup`: Anthropic and both gateways answer 402. The backup model answers on the OpenAI key, and the turn says why.<br>`stalled`: Anthropic accepts and never replies. OpenRouter answers.<br>`refused`: a 400 bad request, and a 403 blocked by policy, each fail at once with one call in total.<br>`spent`: each provider's [other ways of saying out of budget](DECISIONS.md#settled) move on as a 402 does.<br>`off`: a teammate, a helper, a plugin, the backup slot and an `openrouter:…` name each ask for a model that is off, and for one nobody listed. Each is refused by name, with no call anywhere.<br>`fresh`: a new install with one key shows the shipped list, and a model from it answers.<br>`harness`: a stand-in `claude` completes a run on its own key. No direct key is in its environment, also when the `pass` setting names one.<br>`settings`: the two sections are separate, and changing the order there changes who gets the next call.<br>`usage`: tokens per provider and key are above zero and equal the providers' logs, with two keys on one provider counted apart |
+| **Input** | Order: direct keys, OpenRouter, Vercel. Keys for Anthropic, OpenAI and both gateways. Backup: an OpenAI model, so its direct key is an account that never failed. The plugin is a fixture that asks for a model by name. Nonces are new each run |
 | **Anti-game** | Don't throw errors inside our code: send them as HTTP, as providers do. Run the app as installed, without `NODE_PATH`, which hid FIX-3427 |
-| **Controls that must fail** | `first-provider-only` fails `limit` on *its nonce is the answer*. `hide-only` fails `off` on *no call anywhere*. `leak-direct-key` fails `harness` on *no direct key*. `usage-by-model` fails `usage` on *counted apart* |
+| **Controls that must fail** | `any-403-moves` fails `refused` on *one call*. `first-provider-only` fails `limit` on *its nonce is the answer*. `hide-only` fails `off` on *no call anywhere*. `leak-direct-key` fails `harness` on *no direct key*. `usage-by-model` fails `usage` on *counted apart* |
 
 ## What changes
 
@@ -61,11 +61,11 @@ On the right, each key sits under the job it does, with what it has used. The or
 +   "routeOrder": ["direct", "openrouter", "vercel"]
   } }
 
-  // any app
+  // any app; Teammates fills these from its settings
   createFlowState({ models: {
     default: "claude-sonnet-5.6",
 +   routeOrder: ["direct", "openrouter", "vercel"],
-+   backup: ["gpt-6.1-sol"],
++   backupModels: ["gpt-6.1-sol"],
 +   allow: ["claude-sonnet-5.6", "gpt-6.1-sol"],
   } })
 ```
@@ -80,18 +80,18 @@ flowchart LR
   L -->|"off, or not listed"| R["refused by name"]
   L -->|"on"| O["provider order"]
   O --> P1["direct key"]
-  P1 -->|"402, 401, 429, 5xx, no reply"| P2["OpenRouter"]
+  P1 -->|"out of budget, bad key, busy, no reply"| P2["OpenRouter"]
   P2 -->|"same"| P3["Vercel"]
   P3 -->|"same"| B["backup model, same order"]
 ```
 
-Each provider gets the model in its own spelling. A bad request, a refusal or a cancel stops at once. A provider that is out of budget, refuses the key or never replies is skipped for a few minutes, so a turn pays for that once.
+Each provider gets the model in its own spelling. A bad request, a block or refusal, or a cancel stops at once. A provider that is out of budget, rejects the key as bad or never replies is skipped for a few minutes, so a turn pays for that once.
 
 ## Built in four parts
 
 | Part | Gives you | Signals |
 |---|---|---|
-| **1. Order and backup**, as FIX-3426 | Work goes on when an account is at its limit | `healthy`, `limit`, `backup`, `stalled`, `bad-request` |
+| **1. Order and backup**, as FIX-3426 | Work goes on when an account is at its limit | `healthy`, `limit`, `backup`, `spent`, `stalled`, `refused` |
 | **2. Keys** | Two sections; harnesses on their own | `harness`, `settings` |
 | **3. Models** | The shipped list, on and off | `off`, `fresh` |
 | **4. Tokens** | Use beside each key | `usage` |
@@ -105,7 +105,7 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 - In code, `openrouter:…` still means that provider and nothing else. It never moves on, and the list still applies to it.
 - A plugin that brings its own model client and its own key is outside all of this. We can't see its calls.
 - Recovering in the middle of an answer (FIX-3375).
-- Apps that set none of the new options behave as today: any model string, Vercel before OpenRouter.
+- Apps that set none of the new options behave as today: any model string, Vercel before OpenRouter. Teammates always sets them.
 
 ## What's already here, and the debt
 
@@ -127,7 +127,7 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|
 | The model list, in core | `model` · `DEFAULT_MODEL_LOOKUP`; the `models` setting | One matches fragments for prices; the other is typed per install. The list feeds the resolver |
-| `models.routeOrder`, `backup`, `allow` | `model` · `gateways` order, `intents` | Gateways can't be placed against a direct key, and an intent misses a teammate's own model |
+| `models.routeOrder`, `backupModels`, `allow` | `model` · `gateways` order, `intents` | Gateways can't be placed against a direct key, and an intent misses a teammate's own model |
 | A short memory of a provider that failed | `createFallbackModel` | It starts again at the first entry on every step, so a stalled provider would cost its full wait each time |
 | `CLAUDE_CODE_API_KEY` | `CODEX_API_KEY`, `CURSOR_API_KEY` | Same pattern; Claude Code was the one without its own |
 | Provider and key on a usage entry, shown in Settings | `worker-usage` sources; Shift Manager's Usage | Composed: two fields on the same record, read through the same view |
