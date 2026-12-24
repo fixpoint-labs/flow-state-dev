@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isLeftOut, lockedPackages, NODE_RELEASE, nodeArchiveName, prunePackages, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
+import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isLeftOut, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneFiles, prunePackages, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
 import { PLATFORMS } from "../src/platform";
 import { nodeFirstOnPath, serverCommand } from "../src/server-command";
 import { launchEnv } from "../src/server";
@@ -208,6 +208,22 @@ describe("files staging leaves out", () => {
   it("are source maps, type declarations and dependencies' TypeScript, and nothing that runs", () => {
     for (const file of ["dist/index.js.map", "lib/index.d.ts", "dist/esm/index.d.mts", "dist/cjs/index.d.cts", "x/y.d.ts.map", "node_modules/.pnpm/zod@4.6.7/node_modules/zod/src/index.ts", "node_modules/ui/src/button.tsx"]) expect(carriesNothingAtRunTime(file)).toBe(true);
     for (const file of ["dist/index.js", "src/index.ts", "dist/a.mjs", "lib/d.ts.js", "README.md", "workforce/org/WORKER.md", "node_modules/zod/index.js"]) expect(carriesNothingAtRunTime(file)).toBe(false);
+  });
+
+  // A dependency's link can lead anywhere on the machine that packages the app.
+  it("are never outside the staging, whatever a dependency's link leads to", () => {
+    const base = mkdtempSync(join(tmpdir(), "fsd-stage-files-"));
+    onTestFinished(() => rmSync(base, { recursive: true, force: true }));
+    const outside = join(base, "outside");
+    const staged = join(base, "stage", "node_modules", "dep");
+    for (const dir of [outside, staged]) {
+      mkdirSync(dir, { recursive: true });
+      for (const name of ["code.ts", "code.js"]) writeFileSync(join(dir, name), "");
+    }
+    symlinkSync(outside, join(staged, "out"));
+    pruneFiles(join(base, "stage"));
+    expect(readdirSync(staged).sort()).toEqual(["code.js", "out"]);
+    expect(readdirSync(outside).sort()).toEqual(["code.js", "code.ts"]);
   });
 });
 

@@ -4,8 +4,8 @@
  */
 // FIX-3156 slice 3; Windows and Linux installers are FIX-3228.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, join, sep } from "node:path";
+import { type Dirent, existsSync, lstatSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { basename, join, relative, sep } from "node:path";
 import { PLUGIN_PACK_EXTENSION } from "@flow-state-dev/app/host";
 import type { Configuration } from "electron-builder";
 
@@ -154,13 +154,20 @@ export function unlockedPackages(staged: readonly StagedPackage[], locked: Reado
   return [...new Set(staged.filter(({ name, version }) => !workspace.has(name) && !locked.has(`${name}@${version}`)).map(({ name, version }) => `${name}@${version}`))];
 }
 
-/** Every link under `dir`, with the package name it stands for. Links aren't followed. */
-function linksUnder(dir: string): Array<{ path: string; name: string }> {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isSymbolicLink()) return [{ path, name: basename(dir).startsWith("@") ? `${basename(dir)}/${entry.name}` : entry.name }];
-    return entry.isDirectory() ? linksUnder(path) : [];
-  });
+/**
+ * Every file and link under `dir`. A link is listed, never followed, so nothing outside `dir` is:
+ * Node's own recursive `readdirSync` follows them.
+ */
+function entriesUnder(dir: string): Dirent[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? entriesUnder(join(dir, entry.name)) : [entry]));
+}
+
+/** Remove every file under `root` that {@link carriesNothingAtRunTime}; of a link, the link itself. */
+export function pruneFiles(root: string): void {
+  for (const { parentPath, name } of entriesUnder(root)) {
+    const file = join(parentPath, name);
+    if (carriesNothingAtRunTime(relative(root, file))) unlinkSync(file);
+  }
 }
 
 /**
@@ -169,8 +176,11 @@ function linksUnder(dir: string): Array<{ path: string; name: string }> {
  * nothing left in the app leads to. Answers the names left out.
  */
 export function prunePackages(root: string): string[] {
-  const store = join(realpathSync(root), "node_modules", ".pnpm");
-  const links = linksUnder(realpathSync(root));
+  const modules = join(realpathSync(root), "node_modules");
+  const store = join(modules, ".pnpm");
+  const links = entriesUnder(modules)
+    .filter((entry) => entry.isSymbolicLink())
+    .map(({ parentPath, name }) => ({ path: join(parentPath, name), name: basename(parentPath).startsWith("@") ? `${basename(parentPath)}/${name}` : name }));
   /** The store folder `path` is in, or undefined outside the store. */
   const folderOf = (path: string) => (path.startsWith(store + sep) ? path.slice(store.length + 1).split(sep, 1)[0] : undefined);
   const leftOut = links.filter(({ name }) => isLeftOut(name));
