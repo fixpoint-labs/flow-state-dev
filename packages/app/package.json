@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/app",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "The app kit: an FSD app's .flow-state/ folder (settings scopes, keys, each app's data folder, folder trust), its UI slots, and the one app host and command line that serve it.",
   "keywords": [
     "ai",
