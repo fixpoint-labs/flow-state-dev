@@ -32,7 +32,7 @@ How to write a `WORKER.md` and its skills is `plugin-workers`.
   "name": "time-teller",
   "version": "0.1.0",
   "description": "A teammate with a tool that says the time.",
-  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+  "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
   "flowState": {}
 }
 ```
