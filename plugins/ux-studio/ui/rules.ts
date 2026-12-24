@@ -1,0 +1,285 @@
+/** What a brainstorm is, and every change that can be made to one. Pure, with no imports: the screens and the server both use it. */
+
+export const MOST = {
+  brainstorms: 40,
+  screens: 6,
+  rounds: 20,
+  ideas: 4,
+  builds: 20,
+  wish: 600,
+  note: 600,
+  title: 70,
+  why: 280,
+  change: 200,
+  changes: 7,
+  /** Page height, in CSS pixels, a picture shows. */
+  height: 2_000,
+  assets: 80,
+  assetBytes: 600_000,
+  /** One file of an idea, and one uploaded picture. */
+  fileBytes: 6_000_000,
+} as const;
+
+export type Size = "desktop" | "phone";
+export const SIZES: Readonly<Record<Size, { readonly width: number; readonly height: number; readonly phone: boolean }>> = {
+  desktop: { width: 1440, height: 900, phone: false },
+  phone: { width: 390, height: 844, phone: true },
+};
+
+/** Something the user should hear in these words. Nothing was changed. */
+export class Refused extends Error {}
+
+/** A picture of the app as it is, or one the user gave. */
+export interface Screen {
+  readonly id: string;
+  readonly label: string;
+  readonly at: number;
+  readonly size: Size;
+  readonly width: number;
+  readonly height: number;
+  /** The address it was taken at. `null` for an image the user gave. */
+  readonly url: string | null;
+  /** Its page was copied, so ideas are drawn on the real one. */
+  readonly copied: boolean;
+}
+export type Effort = "small" | "medium" | "large";
+export interface Idea {
+  readonly id: string;
+  /** The screen it changes. */
+  readonly screen: string;
+  readonly title: string;
+  readonly why: string;
+  readonly changes: readonly string[];
+  readonly effort: Effort;
+  readonly width: number;
+  readonly height: number;
+  /** Why there is no picture of it. */
+  readonly noPicture: string | null;
+}
+/** One set of ideas: asked for, being drawn, then here. */
+export interface Round {
+  readonly n: number;
+  readonly at: number;
+  /** What the user asked for with it. */
+  readonly note: string;
+  /** The idea it goes on from. */
+  readonly from: string | null;
+  /** The screens there were, newest first in use. */
+  readonly screens: readonly string[];
+  /** Made by the server; the task that carries it is this round's. */
+  readonly key: string;
+  readonly coder: string | null;
+  readonly task: Filed | null;
+  readonly ideas: readonly Idea[];
+  /** Why it brought nothing. */
+  readonly failed: string | null;
+  readonly endedAt: number | null;
+}
+/** Ideas handed over to be built in the project. */
+export interface Build {
+  readonly id: string;
+  readonly at: number;
+  readonly ideas: readonly string[];
+  readonly note: string;
+  readonly coder: string;
+  readonly task: Filed | null;
+  readonly failed: string | null;
+}
+export interface Filed {
+  readonly sessionId: string;
+  readonly taskId: string;
+}
+export interface Brainstorm {
+  readonly id: string;
+  readonly title: string;
+  readonly wish: string;
+  readonly by: "user" | "teammate";
+  readonly at: number;
+  /** Counts its changes, so the newer of two answers is known. */
+  readonly rev: number;
+  readonly screens: readonly Screen[];
+  readonly rounds: readonly Round[];
+  readonly builds: readonly Build[];
+  /** Ideas the user ticked to build. */
+  readonly chosen: readonly string[];
+  /** How many of its sets the user has looked at. */
+  readonly seen: number;
+  readonly sample: boolean;
+}
+
+/** A brainstorm as the list shows it. */
+export interface Line {
+  readonly id: string;
+  readonly title: string;
+  readonly at: number;
+  readonly rev: number;
+  readonly by: "user" | "teammate";
+  readonly screen: string | null;
+  readonly size: Size;
+  readonly ideas: number;
+  readonly rounds: number;
+  readonly builds: number;
+  /** A set is being drawn. */
+  readonly drawing: boolean;
+  /** A set came in that the user hasn't opened. */
+  readonly unseen: boolean;
+  readonly sample: boolean;
+}
+export const lineOf = (one: Brainstorm): Line => ({
+  id: one.id,
+  title: one.title,
+  at: one.rounds.at(-1)?.at ?? one.at,
+  rev: one.rev,
+  by: one.by,
+  screen: one.screens.at(-1)?.id ?? null,
+  size: one.screens.at(-1)?.size ?? "desktop",
+  ideas: ideasOf(one).length,
+  rounds: one.rounds.length,
+  builds: one.builds.length,
+  drawing: drawing(one) !== undefined,
+  unseen: one.rounds.filter((round) => round.endedAt !== null).length > one.seen,
+  sample: one.sample,
+});
+
+export const ideasOf = (one: Brainstorm): readonly Idea[] => one.rounds.flatMap((round) => round.ideas);
+export const ideaOf = (one: Brainstorm, id: string): Idea | undefined => ideasOf(one).find((idea) => idea.id === id);
+/** The set being drawn now. */
+export const drawing = (one: Brainstorm): Round | undefined => one.rounds.find((round) => round.endedAt === null);
+
+/** `text` on one line, cut at `most`. */
+export function line(text: string, most: number): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length <= most ? flat : `${flat.slice(0, most - 1).trimEnd()}…`;
+}
+
+const LOCAL = /^(localhost|.+\.localhost|127(\.\d{1,3}){3}|\[::1\]|0\.0\.0\.0)$/i;
+/**
+ * The address to photograph: `localhost:3000` is one too. `localOnly` takes only this computer's own:
+ * what a teammate names may come from something it read.
+ */
+export function addressOf(text: string, localOnly = false): string {
+  const typed = text.trim();
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(typed) ? typed : `${/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/i.test(typed) ? "http" : "https"}://${typed}`);
+  } catch {
+    throw new Refused("That isn't an address. Try something like localhost:3000.");
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new Refused("Only http and https addresses can be opened.");
+  if (url.username !== "" || url.password !== "") throw new Refused("Leave the name and password out of the address.");
+  if (localOnly && !LOCAL.test(url.hostname)) throw new Refused("A teammate can only photograph an app running on this computer. The user can type any other address in UX Studio.");
+  return url.href;
+}
+
+/** The brainstorm's name, until the user gives it one: what they asked for, else what it is of. */
+export const titleFor = (wish: string, page: string, url: string | null): string => line(wish === "" ? page || (url === null ? "New ideas" : new URL(url).host) : wish, MOST.title);
+
+export type Change =
+  | { readonly do: "rename"; readonly title: string }
+  | { readonly do: "choose"; readonly idea: string; readonly on: boolean }
+  | { readonly do: "seen"; readonly rounds: number }
+  | { readonly do: "screens"; readonly screens: readonly Screen[] }
+  | { readonly do: "ask"; readonly note: string; readonly from: string | null; readonly key: string; readonly coder: string | null; readonly at: number }
+  | { readonly do: "filed"; readonly key: string; readonly task: Filed }
+  | { readonly do: "came"; readonly key: string; readonly ideas: readonly Idea[]; readonly failed: string | null; readonly at: number }
+  | { readonly do: "build"; readonly build: Omit<Build, "task" | "failed"> }
+  | { readonly do: "buildFiled"; readonly id: string; readonly task: Filed | null; readonly failed: string | null };
+
+/** `one` after `change`. Throws `Refused` when it can't be made now; `one` itself when it changes nothing. */
+export function apply(one: Brainstorm, change: Change): Brainstorm {
+  const next = made(one, change);
+  return next === one ? one : { ...next, rev: one.rev + 1 };
+}
+function made(one: Brainstorm, change: Change): Brainstorm {
+  const inRound = (key: string, to: (round: Round) => Round) => ({ ...one, rounds: one.rounds.map((round) => (round.key === key ? to(round) : round)) });
+  switch (change.do) {
+    case "rename": {
+      const title = line(change.title, MOST.title);
+      if (title === "") throw new Refused("Give it a name.");
+      return title === one.title ? one : { ...one, title };
+    }
+    case "choose":
+      if (ideaOf(one, change.idea) === undefined) throw new Refused("That idea is gone.");
+      if (one.chosen.includes(change.idea) === change.on) return one;
+      return { ...one, chosen: change.on ? [...one.chosen, change.idea] : one.chosen.filter((id) => id !== change.idea) };
+    case "seen":
+      return change.rounds > one.seen ? { ...one, seen: Math.min(change.rounds, one.rounds.length) } : one;
+    case "screens":
+      if (one.screens.length + change.screens.length > MOST.screens) throw new Refused(`A brainstorm holds ${MOST.screens} pictures. Start another one for more.`);
+      return { ...one, screens: [...one.screens, ...change.screens] };
+    case "ask": {
+      if (one.sample) throw new Refused("This is the sample. Start a brainstorm of your own to get new ideas.");
+      if (drawing(one) !== undefined) throw new Refused("A set is already being drawn.");
+      if (one.rounds.length >= MOST.rounds) throw new Refused(`A brainstorm holds ${MOST.rounds} sets. Start another one to go on.`);
+      if (one.screens.length === 0) throw new Refused("Add a picture of the app first.");
+      const from = change.from === null ? undefined : ideaOf(one, change.from);
+      if (change.from !== null && from === undefined) throw new Refused("That idea is gone.");
+      const round: Round = { n: one.rounds.length + 1, at: change.at, note: change.note.trim().slice(0, MOST.note), from: change.from, screens: from === undefined ? current(one).map((screen) => screen.id) : [from.screen], key: change.key, coder: change.coder, task: null, ideas: [], failed: null, endedAt: null };
+      return { ...one, rounds: [...one.rounds, round] };
+    }
+    case "filed":
+      return inRound(change.key, (round) => (round.task === null ? { ...round, task: change.task } : round));
+    case "came":
+      // Heard once: its task's end reaches the server and an open window both.
+      return drawing(one)?.key === change.key ? inRound(change.key, (round) => ({ ...round, ideas: change.ideas.slice(0, MOST.ideas), failed: change.failed, endedAt: change.at })) : one;
+    case "build":
+      if (one.sample) throw new Refused("This is the sample, so there is nothing to build.");
+      if (one.builds.length >= MOST.builds) throw new Refused(`A brainstorm holds ${MOST.builds} builds. Start another one to go on.`);
+      if (change.build.ideas.length === 0 || change.build.ideas.some((id) => ideaOf(one, id) === undefined)) throw new Refused("Choose an idea to build.");
+      return { ...one, builds: [...one.builds, { ...change.build, note: change.build.note.trim().slice(0, MOST.note), task: null, failed: null }], chosen: one.chosen.filter((id) => !change.build.ideas.includes(id)) };
+    case "buildFiled":
+      return { ...one, builds: one.builds.map((build) => (build.id === change.id && build.task === null ? { ...build, task: change.task, failed: change.failed } : build)) };
+  }
+}
+
+/** The pictures a new set goes on from: the newest of each address, and every image the user gave. */
+export function current(one: Brainstorm): readonly Screen[] {
+  const newest = new Map<string, Screen>();
+  for (const screen of one.screens) newest.set(screen.url === null ? screen.id : `${screen.size} ${screen.url}`, screen);
+  return [...newest.values()];
+}
+
+/** What a coding agent said of its ideas, as far as it can be used. `file` is where that idea's page is. */
+export interface Told {
+  readonly file: string;
+  readonly screen: string;
+  readonly title: string;
+  readonly why: string;
+  readonly changes: readonly string[];
+  readonly effort: Effort;
+}
+/** Read `ideas.json`. Anything may be in it. */
+export function readTold(text: string, screens: readonly string[]): readonly Told[] {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(raw) ? raw : (raw as { ideas?: unknown } | null)?.ideas;
+  if (!Array.isArray(list)) return [];
+  const words = (value: unknown, most: number) => (typeof value === "string" ? line(value, most) : "");
+  return list
+    .flatMap((one: Record<string, unknown> | null): Told[] => {
+      if (one === null || typeof one !== "object") return [];
+      const title = words(one.title, MOST.title);
+      const file = typeof one.file === "string" ? one.file : "";
+      if (title === "" || !/^[\w-]+\.html$/.test(file)) return [];
+      return [
+        {
+          file,
+          title,
+          screen: screens.includes(one.screen as string) ? (one.screen as string) : screens[0]!,
+          why: words(one.why, MOST.why),
+          changes: (Array.isArray(one.changes) ? one.changes : []).map((change) => words(change, MOST.change)).filter((change) => change !== "").slice(0, MOST.changes),
+          effort: one.effort === "small" || one.effort === "large" ? one.effort : "medium",
+        },
+      ];
+    })
+    .slice(0, MOST.ideas);
+}
+
+/** The goal of the task that draws a set. The key in it is how the server knows the task again. */
+export const drawGoal = (folder: string, key: string): string =>
+  `Draw a set of UI ideas for UX Studio. Read ${folder}/brief.md first and do exactly what it says. Change no file of the project and commit nothing. [ux-studio:${key}]`;
+export const keyIn = (goal: string): string | undefined => /\[ux-studio:([\w-]{8,64})\]/.exec(goal)?.[1];
