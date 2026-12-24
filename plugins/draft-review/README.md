@@ -16,7 +16,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.2.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 
@@ -36,7 +36,7 @@ It runs on your own model keys, and tries these in order: `openai/gpt-6-sol`, `a
 - What a round sends to the model stays in Teammates' own log in the project, also after you delete the review.
 - If Teammates stops while a version is being written, your comments come back as unsent after about a minute.
 - On the keyboard: Up and Down go through paragraphs, Enter comments on one, E edits it, and Ctrl or Cmd with Enter saves.
-- It adds one teammate, Draft Review, whose only tool opens the text of a task as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
+- It adds one teammate, Draft Review, which runs no model and has no tools: it opens the text of a task or a message as a new draft. Your own teammates get no tool; Chief of Staff gets one line that says how to hand a text over. Removing the plugin takes both away.
 
 ## Remove it
 

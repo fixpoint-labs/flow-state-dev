@@ -14,8 +14,8 @@ var RULE = /^ {0,3}([-*_])[ \t]*(?:\1[ \t]*){2,}$/;
 var ITEM = /^(\s*)([-*+]|\d{1,9}[.)])[ \t]+/;
 var QUOTE = /^ {0,3}>/;
 var DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-var isDivider = (line2) => line2 !== void 0 && line2.includes("|") && DIVIDER.test(line2);
-var starts = (line2) => FENCE.test(line2) || HEADING.test(line2) || RULE.test(line2) || ITEM.test(line2) || QUOTE.test(line2);
+var isDivider = (line3) => line3 !== void 0 && line3.includes("|") && DIVIDER.test(line3);
+var starts = (line3) => FENCE.test(line3) || HEADING.test(line3) || RULE.test(line3) || ITEM.test(line3) || QUOTE.test(line3);
 function cut(text) {
   const lines2 = text.split("\n");
   const blank = (at) => lines2[at].trim() === "";
@@ -24,17 +24,17 @@ function cut(text) {
   while (lead < lines2.length && blank(lead)) lead += 1;
   for (let at = lead; at < lines2.length; ) {
     let end = at + 1;
-    const line2 = lines2[at];
-    const fence = FENCE.exec(line2)?.[1];
+    const line3 = lines2[at];
+    const fence = FENCE.exec(line3)?.[1];
     if (fence !== void 0) {
       while (end < lines2.length && !lines2[end].trim().startsWith(fence)) end += 1;
       end = Math.min(end + 1, lines2.length);
-    } else if (line2.includes("|") && isDivider(lines2[at + 1])) {
+    } else if (line3.includes("|") && isDivider(lines2[at + 1])) {
       end = at + 2;
       while (end < lines2.length && !blank(end) && lines2[end].includes("|")) end += 1;
-    } else if (QUOTE.test(line2)) {
+    } else if (QUOTE.test(line3)) {
       while (end < lines2.length && QUOTE.test(lines2[end])) end += 1;
-    } else if (!HEADING.test(line2) && !RULE.test(line2)) {
+    } else if (!HEADING.test(line3) && !RULE.test(line3)) {
       while (end < lines2.length && !blank(end) && !starts(lines2[end]) && !(lines2[end].includes("|") && isDivider(lines2[end + 1]))) end += 1;
     }
     let next = end;
@@ -50,7 +50,7 @@ ${lines2.slice(end, next).map((one) => `${one}
 ${out[0].text}` };
   return out;
 }
-var slice = (piece, start, end) => ({ text: piece.text.slice(start, end), from: piece.from.slice(start, end) });
+var slice = (piece, start2, end) => ({ text: piece.text.slice(start2, end), from: piece.from.slice(start2, end) });
 var FAR = 4e3;
 var PUNCTUATION = /[!-/:-@[-`{-~]/;
 var WORDLY = /[\p{L}\p{N}]/u;
@@ -58,10 +58,10 @@ var SAFE = /^(https?:\/\/|mailto:)/i;
 function inline(piece, marks, cell, out) {
   const { text } = piece;
   let plainFrom = 0;
-  const put = (start, end, more = {}) => {
-    if (end <= start) return;
-    out.runs.push({ text: text.slice(start, end), ...marks, ...more, ...cell === void 0 ? {} : { cell } });
-    out.from.push(...piece.from.slice(start, end));
+  const put = (start2, end, more = {}) => {
+    if (end <= start2) return;
+    out.runs.push({ text: text.slice(start2, end), ...marks, ...more, ...cell === void 0 ? {} : { cell } });
+    out.from.push(...piece.from.slice(start2, end));
   };
   for (let at = 0; at < text.length; ) {
     const char = text[at];
@@ -76,9 +76,9 @@ function inline(piece, marks, cell, out) {
       const close = new RegExp(`(?<!\`)${ticks}(?!\`)`).exec(text.slice(at + ticks.length, at + FAR));
       if (close !== null) {
         put(plainFrom, at);
-        const start = at + ticks.length;
-        put(start, start + close.index, { code: true });
-        at = plainFrom = start + close.index + ticks.length;
+        const start2 = at + ticks.length;
+        put(start2, start2 + close.index, { code: true });
+        at = plainFrom = start2 + close.index + ticks.length;
         continue;
       }
       at += ticks.length;
@@ -88,8 +88,8 @@ function inline(piece, marks, cell, out) {
       const link = /^!?\[((?:[^[\]\\]|\\.)*)\]\(\s*<?([^\s<>()]*(?:\([^\s<>()]*\)[^\s<>()]*)*)>?(?:\s+["'][^)]*["'])?\s*\)/.exec(text.slice(at, at + FAR));
       if (link !== null && link[1] !== "") {
         put(plainFrom, at);
-        const start = at + (char === "!" ? 2 : 1);
-        inline(slice(piece, start, start + link[1].length), SAFE.test(link[2]) ? { ...marks, href: link[2] } : marks, cell, out);
+        const start2 = at + (char === "!" ? 2 : 1);
+        inline(slice(piece, start2, start2 + link[1].length), SAFE.test(link[2]) ? { ...marks, href: link[2] } : marks, cell, out);
         at = plainFrom = at + link[0].length;
         continue;
       }
@@ -105,9 +105,9 @@ function inline(piece, marks, cell, out) {
     }
     const mark = /^(\*\*\*|\*\*|__|~~|\*|_)/.exec(text.slice(at, at + 3))?.[0];
     if (mark !== void 0 && /\S/.test(text[at + mark.length] ?? " ") && !(mark.startsWith("_") && WORDLY.test(text[at - 1] ?? " "))) {
-      const start = at + mark.length;
+      const start2 = at + mark.length;
       let close = -1;
-      for (let look = text.indexOf(mark, start + 1); look !== -1 && look < start + FAR; look = text.indexOf(mark, look + 1)) {
+      for (let look = text.indexOf(mark, start2 + 1); look !== -1 && look < start2 + FAR; look = text.indexOf(mark, look + 1)) {
         const single = mark.length === 1 && (text[look + 1] === mark || text[look - 1] === mark);
         if (/\s/.test(text[look - 1]) || text[look - 1] === "\\" || single || mark.startsWith("_") && WORDLY.test(text[look + mark.length] ?? " ")) continue;
         close = look;
@@ -116,7 +116,7 @@ function inline(piece, marks, cell, out) {
       if (close !== -1) {
         put(plainFrom, at);
         const more = mark === "~~" ? { strike: true } : mark.length === 3 ? { bold: true, italic: true } : mark.length === 2 ? { bold: true } : { italic: true };
-        inline(slice(piece, start, close), { ...marks, ...more }, cell, out);
+        inline(slice(piece, start2, close), { ...marks, ...more }, cell, out);
         at = plainFrom = close + mark.length;
         continue;
       }
@@ -125,16 +125,16 @@ function inline(piece, marks, cell, out) {
   }
   put(plainFrom, text.length);
 }
-function cells(line2) {
+function cells(line3) {
   const bars = [];
-  for (let at = 0; at < line2.length; at += 1) if (line2[at] === "|" && line2[at - 1] !== "\\") bars.push(at);
-  const edges = [.../^\s*\|/.test(line2) ? [] : [-1], ...bars, .../\|\s*$/.test(line2) ? [] : [line2.length]];
+  for (let at = 0; at < line3.length; at += 1) if (line3[at] === "|" && line3[at - 1] !== "\\") bars.push(at);
+  const edges = [.../^\s*\|/.test(line3) ? [] : [-1], ...bars, .../\|\s*$/.test(line3) ? [] : [line3.length]];
   return edges.slice(0, -1).map((bar, at) => {
-    let start = bar + 1;
+    let start2 = bar + 1;
     let end = edges[at + 1];
-    while (start < end && /\s/.test(line2[start])) start += 1;
-    while (end > start && /\s/.test(line2[end - 1])) end -= 1;
-    return [start, end];
+    while (start2 < end && /\s/.test(line3[start2])) start2 += 1;
+    while (end > start2 && /\s/.test(line3[end - 1])) end -= 1;
+    return [start2, end];
   });
 }
 function parse(source2) {
@@ -155,27 +155,27 @@ function parse(source2) {
   });
   const lines2 = source2.split("\n");
   if (FENCE.test(source2)) {
-    const start = source2.indexOf("\n") + 1;
+    const start2 = source2.indexOf("\n") + 1;
     const closed = lines2.length > 1 && FENCE.test(lines2.at(-1));
-    const end = start === 0 ? 0 : Math.max(start, closed ? source2.lastIndexOf("\n") : source2.length);
-    if (end > start) {
-      out.runs.push({ text: source2.slice(start, end) });
-      out.from.push(...all.slice(start, end));
+    const end = start2 === 0 ? 0 : Math.max(start2, closed ? source2.lastIndexOf("\n") : source2.length);
+    if (end > start2) {
+      out.runs.push({ text: source2.slice(start2, end) });
+      out.from.push(...all.slice(start2, end));
     }
-    return done2("code", { prefix: start });
+    return done2("code", { prefix: start2 });
   }
   if (lines2[0].includes("|") && isDivider(lines2[1])) {
     let from = 0;
     let row = 0;
     let columns = 0;
-    lines2.forEach((line2, at) => {
+    lines2.forEach((line3, at) => {
       if (at !== 1) {
-        const found = cells(line2);
+        const found = cells(line3);
         columns = Math.max(columns, found.length);
-        found.forEach(([start, end], column) => inline(slice(whole, from + start, from + end), {}, `${row}:${column}`, out));
+        found.forEach(([start2, end], column) => inline(slice(whole, from + start2, from + end), {}, `${row}:${column}`, out));
         row += 1;
       }
-      from += line2.length + 1;
+      from += line3.length + 1;
     });
     return done2("table", { rows: row, columns });
   }
@@ -190,15 +190,15 @@ function parse(source2) {
     const text = [];
     const from = [];
     let at = 0;
-    for (const line2 of lines2) {
-      const skip = /^ {0,3}> ?/.exec(line2)?.[0].length ?? 0;
+    for (const line3 of lines2) {
+      const skip = /^ {0,3}> ?/.exec(line3)?.[0].length ?? 0;
       if (at > 0) {
         text.push("\n");
         from.push(at - 1);
       }
-      text.push(line2.slice(skip));
-      from.push(...all.slice(at + skip, at + line2.length));
-      at += line2.length + 1;
+      text.push(line3.slice(skip));
+      from.push(...all.slice(at + skip, at + line3.length));
+      at += line3.length + 1;
     }
     inline({ text: text.join(""), from }, {}, void 0, out);
     return done2("quote", { prefix: /^ {0,3}> ?/.exec(source2)[0].length });
@@ -398,19 +398,19 @@ function edited(parts, edits, make) {
   return out;
 }
 function quoteOf(blocks, span2) {
-  const start = blocks.findIndex((one) => one.id === span2.block);
+  const start2 = blocks.findIndex((one) => one.id === span2.block);
   const end = blocks.findIndex((one) => one.id === span2.last);
   return oneLine(
-    blocks.slice(start, end + 1).map((block2, at) => parse(textOf(block2)).plain.slice(at === 0 ? span2.from : 0, at === end - start ? span2.to : void 0)).join(" ")
+    blocks.slice(start2, end + 1).map((block2, at) => parse(textOf(block2)).plain.slice(at === 0 ? span2.from : 0, at === end - start2 ? span2.to : void 0)).join(" ")
   );
 }
 function checked(blocks, span2) {
-  const start = blocks.findIndex((one) => one.id === span2.block);
+  const start2 = blocks.findIndex((one) => one.id === span2.block);
   const end = blocks.findIndex((one) => one.id === span2.last);
-  if (start === -1 || end === -1 || end < start) throw new Refused("Those words aren't in the document any more.");
-  const from = Math.min(span2.from, parse(textOf(blocks[start])).plain.length);
+  if (start2 === -1 || end === -1 || end < start2) throw new Refused("Those words aren't in the document any more.");
+  const from = Math.min(span2.from, parse(textOf(blocks[start2])).plain.length);
   const to = Math.min(span2.to, parse(textOf(blocks[end])).plain.length);
-  if (start === end && to <= from) throw new Refused("Select some words to comment on.");
+  if (start2 === end && to <= from) throw new Refused("Select some words to comment on.");
   return { ...span2, from, to };
 }
 var quoteFrom = (blocks, span2) => quoteOf(blocks, span2).slice(0, MOST.quote);
@@ -427,9 +427,9 @@ function rangeOf(block2, change2) {
   for (const part of block2.parts) {
     const text = read(part);
     if (isChange(part) && part.id === change2) {
-      const start = from.findIndex((one) => one >= source2);
+      const start2 = from.findIndex((one) => one >= source2);
       const end = from.findIndex((one) => one >= source2 + text.length);
-      return { from: Math.min(start === -1 ? plain.length : start, plain.length), to: Math.min(end === -1 ? plain.length : end, plain.length) };
+      return { from: Math.min(start2 === -1 ? plain.length : start2, plain.length), to: Math.min(end === -1 ? plain.length : end, plain.length) };
     }
     source2 += text.length;
   }
@@ -519,9 +519,9 @@ function revised(review, answer, at) {
     const last = order.get(comment2.span.last);
     if (first === void 0 || last === void 0 || index < first || index > last) return void 0;
     const { from, plain } = parse(textOf(block2));
-    const start = index === first ? from[Math.min(comment2.span.from, plain.length)] : 0;
+    const start2 = index === first ? from[Math.min(comment2.span.from, plain.length)] : 0;
     const end = index === last ? (from[Math.max(0, Math.min(comment2.span.to, plain.length) - 1)] ?? 0) + 1 : textOf(block2).length;
-    return { start, end };
+    return { start: start2, end };
   };
   const trace = ({ before, after }, hit, says) => {
     const on = [...hit.filter((one) => says.includes(one) || claims(one)), ...says.filter((one) => isWhole(one) && claims(one))].map((one) => one.id);
@@ -561,7 +561,7 @@ function revised(review, answer, at) {
     const { kind } = parse(text);
     let source2 = 0;
     const edits = raws.map((raw) => {
-      const start = source2;
+      const start2 = source2;
       source2 += (typeof raw === "string" ? raw : raw.before).length;
       if (typeof raw === "string") return raw;
       const lead = leadOf(raw.before).length;
@@ -569,7 +569,7 @@ function revised(review, answer, at) {
         const range = reach(comment2, block2);
         const wide = raw.before === "" || raws.length === 1 && (kind === "table" || kind === "code");
         if (wide && !says.includes(comment2)) return false;
-        return raw.before === "" ? start >= range.start && start <= range.end + 1 : start + lead < range.end && source2 > range.start;
+        return raw.before === "" ? start2 >= range.start && start2 <= range.end + 1 : start2 + lead < range.end && source2 > range.start;
       });
       return trace(raw, hit, says);
     });
@@ -735,8 +735,8 @@ var lineOf = (review) => ({
   at: review.at,
   rev: review.rev
 });
-var looksOf = (line2) => line2.waiting ? 0 : line2.answers + line2.unasked;
-var wantsYou = (line2) => line2.approved !== line2.version && (line2.trouble || looksOf(line2) > 0);
+var looksOf = (line3) => line3.waiting ? 0 : line3.answers + line3.unasked;
+var wantsYou = (line3) => line3.approved !== line3.version && (line3.trouble || looksOf(line3) > 0);
 
 // ../../plugins/draft-review/kit/revise.ts
 import { generator, handler, sequencer } from "@flow-state-dev/core";
@@ -1157,22 +1157,30 @@ var createFlow = () => defineFlow({
 })({ id: "draft-review" });
 
 // ../../plugins/draft-review/kit/intake.ts
-import { defineMixin, handler as handler3 } from "@flow-state-dev/core";
+import { handler as handler3 } from "@flow-state-dev/core";
+import { workerConfigSchema, workerFlow, workerMessagesResources } from "@flow-state-dev/workforce";
 import { z as z4 } from "zod";
 function filed(ctx) {
   const { taskId, filingSessionId } = ctx.session.state;
-  if (typeof taskId !== "string" || typeof filingSessionId !== "string") throw new Refused("Text arrives here as a task. In your own conversation, open Draft Review and paste it.");
+  if (typeof taskId !== "string" || typeof filingSessionId !== "string") throw new Refused("This task doesn't say which conversation it came from.");
   const session = filingSessionId.slice(0, filingSessionId.lastIndexOf("~"));
   return { id: taskId, tasks: ctx.resources.at({ session }).tasks };
 }
-var named = (id2 = "") => id2.slice(id2.lastIndexOf(".") + 1).split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
-var startReview = handler3({
-  name: "startDraftReview",
-  description: "Start a review of the text this task brought. It takes nothing: the text is copied from the task.",
-  inputSchema: z4.object({}),
-  outputSchema: z4.object({ title: z4.string().optional(), words: z4.number().optional(), refused: z4.string().optional() }),
+var named = (id2 = "") => id2.slice(id2.lastIndexOf(".") + 1).split("-").map((word) => word === "of" ? word : word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+async function start(ctx, id2, kind, text, by, title) {
+  const review = begin({ id: `${kind[0]}-${id2}`.slice(0, 80), text, title, by, source: { kind, id: id2 } }, Date.now());
+  if (!readList(ctx).some((one) => one.id === review.id)) await addReview(ctx, review);
+  const said2 = `"${review.title}" is waiting in Draft Review.`;
+  ctx.emit.message(said2);
+  return said2;
+}
+var line2 = z4.object({ message: z4.string() });
+var takeTask = handler3({
+  name: "takeDraftTask",
+  inputSchema: line2,
+  outputSchema: z4.string(),
   resources,
-  execute: (_input, ctx) => told(async () => {
+  execute: async (_input, ctx) => {
     const { id: id2, tasks } = filed(ctx);
     const task = (await tasks.getOptional(id2))?.state;
     if (task === void 0) throw new Refused("This task is gone.");
@@ -1180,12 +1188,41 @@ var startReview = handler3({
     const results = before.filter((one) => typeof one.output === "string" && one.output.trim() !== "");
     if (before.length > 0 && results.length === 0) throw new Refused("The task it waited for has no text as its result.");
     const text = results.length > 0 ? results.map((one) => one.output).join("\n\n") : task.goal;
-    const review = begin({ id: `t-${id2}`.slice(0, 80), text, title: task.title, by: named(results.at(-1)?.assignee), source: { kind: "task", id: id2 } }, Date.now());
-    if (!readList(ctx).some((one) => one.id === review.id)) await addReview(ctx, review);
-    return { title: review.title, words: text.trim().split(/\s+/).length };
-  })
+    return start(ctx, id2, "task", text, named(results.at(-1)?.assignee), task.title);
+  }
 });
-var intake = defineMixin({ name: "draftReview", resources, presets: { tools: { tools: [startReview] }, default: ["tools"] } });
+var takeMessage = handler3({
+  name: "takeDraftMessage",
+  inputSchema: line2,
+  outputSchema: z4.string(),
+  resources: { ...resources, ...workerMessagesResources },
+  execute: async (_input, ctx) => {
+    const id2 = ctx.request.state.workforceReceivedMessageId;
+    const row = (await ctx.resources.workforceMessages.getOptional(id2))?.state;
+    if (row === void 0) throw new Refused("This message is gone.");
+    return start(ctx, id2, "message", row.text, named(row.from));
+  }
+});
+var respond = handler3({
+  name: "draftReviewDoor",
+  inputSchema: line2,
+  outputSchema: z4.string(),
+  execute: (_input, ctx) => {
+    const said2 = "Open Draft Review and paste the text there.";
+    ctx.emit.message(said2);
+    return said2;
+  }
+});
+var INBOX = "draft-review-inbox";
+var inbox = workerFlow((installation) => ({
+  kind: INBOX,
+  configSchema: workerConfigSchema().extend({ icon: z4.string().optional(), color: z4.string().optional() }),
+  session: installation.session(),
+  resources: { ...installation.resources, ...resources },
+  actions: { respond: { inputSchema: line2.passthrough(), block: respond, userMessage: (input) => input.message } },
+  onTaskReceived: takeTask,
+  onMessageReceived: takeMessage
+}));
 
 // ../../plugins/draft-review/kit/main-screen.ts
 var MAIN_SCREEN_SLOTS = {
@@ -1226,7 +1263,7 @@ function fills(...sets) {
 
 // ../../plugins/draft-review/kit/index.ts
 var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
-var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
+var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "draft-review",
@@ -1240,7 +1277,7 @@ var index_default = defineKit({
       page: ui("main-page.tsx"),
       fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
     }),
-    { [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } }, [WORKFORCE.slots.uses]: [intake] }
+    { [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } }, [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox } }
   ),
   install: () => ({ flows: [createFlow()] })
 });
