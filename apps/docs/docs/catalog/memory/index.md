@@ -104,7 +104,65 @@ No memory resource is visible to a client, so a browser cannot read it directly.
 
 Memory lives in the server's configured store. The default store is in-memory, so a restart loses everything the agent remembered. Use a persistent store, such as SQLite, Postgres or the filesystem store, to keep it.
 
-`system()` gives you the same generator surface plus the capture pipeline that writes new observations back into the tiers. Swap `createMemoryMixin(...)` for `system(...)`, and `uses: [mem]` for `uses: [mem.mixin]`. Then run the capture after each reply: make `reply` a sequencer that ends in `.sideChain(mem.captureFromItems)`. Attaching the mixin writes nothing on its own. The [memory reference](../../reference/memory.md) has the side-by-side.
+`system()` gives you the same generator surface plus the capture pipeline that writes new observations back into the tiers. Its mixin, `mem.mixin`, records each answer through a `capture` preset that is on by default. The preset fills `answerCompleted`, a [hook](../../concepts/hooks.md) (a named point a block places) for "the agent has answered", so the block that records has to place it.
+
+On Workforce's agent, `uses: [mem.mixin]` is enough. In a flow you build yourself, a generator places no hooks, so list memory on it with capture off, and again on the sequencer around it with the prompt and tool presets off. In the helper file, call `system()` with the same options:
+
+```ts title="src/lib/memory.ts"
+import { system } from "@flow-state-dev/memory";
+
+export const mem = system({
+  model: "openai/gpt-6-luna",
+  working: { capacity: 7 },
+  episodic: true,
+  semantic: true,
+});
+```
+
+The block and the flow use it:
+
+```ts title="src/flows/support/blocks/reply.ts"
+import { generator, sequencer } from "@flow-state-dev/core";
+import { answerCompleted } from "@flow-state-dev/core/hooks";
+import { z } from "zod";
+import { mem } from "../../../lib/memory";
+
+const inputSchema = z.object({ message: z.string() });
+
+const draftReply = generator({
+  name: "draftReply",
+  model: "openai/gpt-6-luna",
+  prompt: "You answer support questions. Use what you remember about the user.",
+  inputSchema,
+  user: (input) => input.message,
+  uses: [mem.mixin.with({ capture: false })],
+  itemVisibility: { client: true, history: true },
+});
+
+export const reply = sequencer({
+  name: "reply",
+  inputSchema,
+  uses: [mem.mixin.with({ digest: false, working: false, recall: false })],
+})
+  .step(draftReply)
+  .sideChain(answerCompleted.block);
+```
+
+```ts title="src/flows/support/flow.ts"
+import { defineFlow } from "@flow-state-dev/core";
+import { reply } from "./blocks/reply";
+
+export const supportFlow = defineFlow({
+  kind: "support",
+  actions: {
+    reply: { block: reply, userMessage: (input: { message: string }) => input.message },
+  },
+});
+```
+
+Memory records from the conversation's messages. `userMessage` on the action stores what the user said, and `itemVisibility` on the generator stores the reply. Leave one out and that half is never recorded.
+
+With relations on, add `connect: false` to the sequencer's list. The [memory reference](../../reference/memory.md) has every preset.
 
 ## How it integrates
 
@@ -112,6 +170,7 @@ A mixin is the framework's way of bundling resources, context, and tools so a bl
 
 - A context formatter that produces the `<memory>` section the generator reads each turn. By default it carries the digest and the working-memory entries, and leaves facts and episodes out.
 - The `memory/recall` tool the model can invoke to search semantic facts and past episodes on demand. It does not search working memory.
+- From `system()` only, the `capture` preset that records each answer.
 - Typed `ctx.fns.*` helpers so handlers can read and write memory without manually reaching into resources.
 
 To use only part of it, or to use working memory alone, see the [memory reference](../../reference/memory.md) for presets and per-tier mixins.

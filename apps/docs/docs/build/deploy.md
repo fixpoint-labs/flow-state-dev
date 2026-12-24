@@ -95,6 +95,8 @@ The queue, if you use one, keeps its jobs in Redis. The secrets, such as `FSD_DB
 - **A server you run:** `serve` or `fsdev serve` on Railway, Render, Fly, Docker or a VPS. [Railway](./deploy/railway.md), [Docker](./deploy/docker.md).
 - **AWS Lambda:** a Function URL in streaming mode and a network database. A run longer than the function's own timeout is cut off.
 - **A run longer than the platform allows:** a queue and a worker.
+- **Teammates on a server:** behind a password, with Docker or systemd. [Deploy Teammates](./deploy/teammates.md).
+- **An app with its own command:** `start` it with a password to listen on a network. [Run an app from a folder](./app-from-a-folder.md#7-serve-it-to-a-network).
 
 ## What it gets you
 

@@ -3,9 +3,9 @@
  * top edge of the conversation, over it, that the conversation scrolls under.
  * Closed, it says who you are talking to and what it is doing, on one line:
  * the sidebar's avatar in its {@link WorkingRing}, the name, a short status,
- * and how many coding harnesses can run here. A click (or a hover) opens it
+ * and, for a teammate with coders, how many of them can run here. A click (or a hover) opens it
  * to the rest: the whole status, the description, the settings line, the
- * harness list, and the teammate's actions (Edit, and ⋯ for one you hired). Pin / Unpin sits on the
+ * coders (or, for a teammate with none, that it can't hand coding work on), and the teammate's actions (Edit, and ⋯ for one you hired). Pin / Unpin sits on the
  * notch's own row, so pinning a teammate to the rail is one click.
  * Escape or a click outside closes it. What would make a coding task fail
  * here stays on it, open or closed. What waits on you never shows here, open
@@ -16,12 +16,15 @@ import { ChevronDownIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import type { AppContext } from "../../flows/lab-context.mts";
+import { coderChips } from "../lib/coders";
 import { HARNESS_DOT, harnessState } from "../lib/harness";
 import type { BotStatus, Look } from "../lib/looks";
+import { takesTasks } from "../lib/roster";
 import type { Status } from "../lib/status";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { ContextProblems, ContextStrip } from "./ContextStrip";
+import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { HarnessesPill } from "./HarnessesPill";
@@ -68,6 +71,8 @@ export function ConversationNotch({
   stale,
   description,
   context,
+  preferredCoder,
+  delegates,
   harnesses,
   onRecheck,
   model,
@@ -86,8 +91,13 @@ export function ConversationNotch({
   stale: boolean;
   description: string | null | undefined;
   context: AppContext | undefined;
+  /** The coder this teammate prefers, by worker id. */
+  preferredCoder?: string;
+  /** Who this conversation can hand work to; `undefined` until read. */
+  delegates?: readonly RosterEntry[];
+  /** Which coding agents can run here; `undefined` until read. */
   harnesses: HarnessReadinessChipRow[] | undefined;
-  /** Reads the harnesses again; without it the notch shows no settings line or harness list. */
+  /** Reads the coding agents again; without it the notch shows no settings line or coders. */
   onRecheck?: () => Promise<unknown>;
   model?: string;
   /** The teammate's actions, shown open. */
@@ -100,7 +110,7 @@ export function ConversationNotch({
   // Pinned by a click (it stays until Escape or a click outside); hover opens it only while the pointer is on it.
   const [open, setOpen] = useState<false | "hover" | "pinned">(false);
   const root = useRef<HTMLDivElement>(null);
-  const harnessList = useRef<HTMLDivElement>(null);
+  const coderList = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bodyId = useId();
   const expanded = open !== false;
@@ -130,10 +140,15 @@ export function ConversationNotch({
     if (!enter && open === "hover") timer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_MS);
   };
 
-  const ready = harnesses?.filter((r) => r.ready).length;
-  // The agent marked chosen: the conversation's pick, else the harness setting's; none while nothing is chosen.
-  const entry = harnesses?.find((r) => r.chosen === true);
-  const harnessDot = harnesses === undefined ? "unknown" : entry !== undefined && harnessState(entry) === "not-ready" ? "not-ready" : ready === harnesses.length ? "ready" : "unknown";
+  // Its coders, from the list a filing is checked against: "none" and "not read yet" are different things to say.
+  const none = delegates !== undefined && !delegates.some(takesTasks);
+  const coders = delegates === undefined || harnesses === undefined ? undefined : coderChips(delegates, harnesses, preferredCoder);
+  const preferred = coders?.find((row) => row.preferred);
+  const ready = coders?.filter((row) => row.ready).length;
+  const codersDot = coders === undefined ? "unknown" : preferred !== undefined && harnessState(preferred) === "not-ready" ? "not-ready" : ready === coders.length ? "ready" : "unknown";
+  const count = coders === undefined ? "Checking coders…" : `${ready} of ${coders.length} coders ready`;
+  const counted = onRecheck !== undefined && delegates !== undefined && !none;
+  const codingOff = context?.coding.on === false ? context.coding : undefined;
   // What waits on you is a card in the conversation, never words here: the sidebar's chip and the task panel's dots say it waits.
   const line = status.needsYou ? "" : status.text;
   const hidden = line === "";
@@ -186,18 +201,14 @@ export function ConversationNotch({
               <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", failed ? "bg-current" : DOT[state])} />
               <span className={cn("truncate", !expanded && "max-w-56")}>{line}</span>
             </span>
-            {onRecheck === undefined ? null : (
-              <span
-                data-testid="context-harnesses"
-                title={harnesses === undefined ? "Checking harnesses…" : `${ready} of ${harnesses.length} harnesses can run here`}
-                className="ml-auto inline-flex shrink-0 items-center gap-1 pl-1 font-mono text-xs text-text-3"
-              >
-                <span aria-hidden className={cn("size-1.5 rounded-full", HARNESS_DOT[harnessDot])} />
-                <span aria-hidden>{harnesses === undefined ? "…" : `${ready}/${harnesses.length}`}</span>
-                <span className="sr-only">{harnesses === undefined ? "Checking harnesses" : `${ready} of ${harnesses.length} harnesses can run here`}</span>
+            {counted ? (
+              <span data-testid="context-coders" title={count} className="ml-auto inline-flex shrink-0 items-center gap-1 pl-1 font-mono text-xs text-text-3">
+                <span aria-hidden className={cn("size-1.5 rounded-full", HARNESS_DOT[codersDot])} />
+                <span aria-hidden>{coders === undefined ? "…" : `${ready}/${coders.length}`}</span>
+                <span className="sr-only">{count}</span>
               </span>
-            )}
-            <ChevronDownIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform motion-reduce:transition-none", onRecheck === undefined && "ml-auto", expanded && "rotate-180")} />
+            ) : null}
+            <ChevronDownIcon aria-hidden className={cn("size-3.5 shrink-0 text-text-3 transition-transform motion-reduce:transition-none", !counted && "ml-auto", expanded && "rotate-180")} />
             {pin === undefined ? null : (
               // Over the row's own button, so it pins rather than opening the notch.
               <button
@@ -233,15 +244,19 @@ export function ConversationNotch({
                 <>
                   <ContextStrip
                     context={context}
-                    harnesses={harnesses}
-                    // Its harness's How to fix in the list below, which says what to do.
-                    onSignIn={() => harnessList.current?.querySelector<HTMLElement>(`[data-harness="${entry?.harness}"] button`)?.focus()}
+                    // Its How to fix in the list below, which says what to do.
+                    onSignIn={() => coderList.current?.querySelector<HTMLElement>(`[data-coder="${preferred?.coder}"] button`)?.focus()}
                     model={model}
-                    harness={context?.coding.on === false ? undefined : entry?.harness}
+                    coder={preferred}
                   />
-                  <div ref={harnessList} className="-mx-2">
-                    <HarnessesPill rows={harnesses} recheck={onRecheck} />
-                  </div>
+                  {codingOff !== undefined ? (
+                    <p className="text-sm text-text-2">Coding is off: {codingOff.reason}.</p>
+                  ) : (
+                    <div ref={coderList} className="-mx-2">
+                      {none ? <p className="px-2 pb-1 text-sm text-text-2">Coding agents on this machine. {name} can't hand coding work to them.</p> : null}
+                      <HarnessesPill label={none ? "Coding agents" : "Coders"} rows={none ? harnesses : coders} recheck={onRecheck} />
+                    </div>
+                  )}
                 </>
               )}
               <div className="-mr-1 flex items-center justify-end gap-1">{actions}</div>

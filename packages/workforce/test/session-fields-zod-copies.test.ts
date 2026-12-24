@@ -1,7 +1,7 @@
 /**
  * A session field's schema may come from another package's copy of zod: an npm install nests one
  * per package when a dependency's peer pins another zod at the top of `node_modules`, and
- * harness-manager's `codeWith` and `codingRun` fields then reach workforce as such schemas.
+ * a field another package declares then reaches workforce as such a schema.
  */
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import type { z as Zod } from "zod";
+import { z, type z as Zod } from "zod";
 import { sessionFieldSchema } from "../src/workers/session-fields";
 
 let dir: string;
@@ -21,7 +21,8 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-it("takes a session field whose schema another copy of zod made, and still refuses one that isn't a schema", () => {
-  expect(sessionFieldSchema.safeParse({ schema: other.string().nullable(), written: "server" }).success).toBe(true);
-  expect(sessionFieldSchema.safeParse({ schema: "string", written: "server" }).success).toBe(false);
+it("takes a session field whose schema another copy of zod made; refuses one that isn't a schema, and a key it doesn't take", () => {
+  expect(sessionFieldSchema.safeParse({ schema: other.string().nullable() }).success).toBe(true);
+  expect(sessionFieldSchema.safeParse({ schema: "string" }).success).toBe(false);
+  expect(sessionFieldSchema.safeParse({ schema: z.string(), written: "open" }).success).toBe(false);
 });

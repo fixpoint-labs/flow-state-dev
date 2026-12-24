@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 2668 words. Scenario: The support flow's look
 
 - After the release docs pass for 2026-12-07, page sha256 b916875bc1d3: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 562b136a8390: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 919a90e581bc, and the 18 Reference row(s) pass 6 moved.
@@ -70,6 +72,8 @@ Final fact check of the page as it closed, sha256 eb5c4d55d605: 1 untrue, fixed 
 - Re-run after the review edit: each finding was checked against the code by a read-only reviewer before the fix, and the fix re-read the cited lines. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 b916875bc1d3): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 562b136a8390): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 30 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 
