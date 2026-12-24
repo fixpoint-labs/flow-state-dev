@@ -4,10 +4,11 @@ import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { TaskStanding } from "../lib/task";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, waitsOnLine, workerOf } from "../lib/task";
+import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isLongRunning, modelOf, nowLine, taskStanding, timeSignalOf, taskStatus, waitsOnLine, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -32,7 +33,6 @@ import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
-import { waitsOnYou } from "../lib/status";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
@@ -113,7 +113,7 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
 /**
  * A teammate's tasks, split into the panel's sections, each newest first:
  * the open ones holding something for you (*Waiting on You*), the others
- * something is actually working on right now (*Running*, `runsNow`: a run
+ * something is actually working on right now (*Running*, `taskStanding`: a run
  * holds its lease, or the lease of work it filed, at any depth, at `now`), the
  * rest of the open ones, just waiting on something (*Idle*: queued, owing a
  * turn, waiting on a pull request, parked on filed work that is only queued
@@ -128,16 +128,15 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
  * the signal doesn't call it quiet: the task keeps its section.
  */
 function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<string>, now: number, stale: boolean): Record<Section, CodingBoardTask[]> {
-  const of = (status: ReturnType<typeof taskStatus>) => newestFirst(tasks.filter((t) => taskStatus(t) === status));
-  const open = of("running");
-  const runs = (t: CodingBoardTask) => runsNow(t, now, stale);
-  const isCleared = (t: CodingBoardTask) => taskStatus(t) === "failed" && cleared.has(clearMark(t));
+  const standing = new Map(tasks.map((t) => [t, taskStanding(t, now, { stale })]));
+  const of = (...standings: TaskStanding[]) => newestFirst(tasks.filter((t) => standings.includes(standing.get(t)!)));
+  const isCleared = (t: CodingBoardTask) => standing.get(t) === "failed" && cleared.has(clearMark(t));
   return {
-    running: open.filter((t) => !waitsOnYou(t) && runs(t)),
-    waiting: open.filter(waitsOnYou),
-    idle: open.filter((t) => !waitsOnYou(t) && !runs(t)),
+    running: of("running"),
+    waiting: of("waiting"),
+    idle: of("idle"),
     failed: of("failed").filter((t) => !isCleared(t)),
-    done: newestFirst(tasks.filter((t) => taskStatus(t) === "done" || taskStatus(t) === "cancelled" || isCleared(t))),
+    done: newestFirst(tasks.filter((t) => standing.get(t) === "done" || standing.get(t) === "cancelled" || isCleared(t))),
   };
 }
 

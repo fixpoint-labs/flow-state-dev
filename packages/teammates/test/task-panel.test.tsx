@@ -17,7 +17,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ConversationView } from "../src/lib/conversation";
 import { scriptedServer, rosterEntry } from "./scripted-server";
 import { Conversation } from "../src/components/Conversation";
-import { attemptStartedAt, timeSignalOf } from "../src/lib/task";
+import { attemptStartedAt, taskStanding, timeSignalOf } from "../src/lib/task";
 import { codingTask, hold, POPUP_READ, standInFollower, stubServer, TestProvider, lookById } from "./stub-server";
 import { TaskCard } from "../src/components/TaskCard";
 import { taskPresentation } from "../src/lib/task-presentation";
@@ -157,6 +157,14 @@ describe("a teammate's tasks in its panel", () => {
     expect(rows(running)).toEqual(["Asked researcher to task parent"]);
     expect(within(panel).queryByRole("list", { name: "Idle" })).toBeNull();
     expect(within(running).getAllByRole("button")[0]!.querySelector("[data-now]")?.textContent).toBe("Reading ui/topics-harness.ts");
+  });
+
+  it("keeps a steered parent under Running while its filed work runs: the steer took its children hold off, and it says the work's note, not Queued", async () => {
+    const panel = await renderPanel([
+      task("steered", { status: "queued", filedWork: { leaseUntil: NOW + 60 * MIN, statusNote: "Running the tests" } }, { startedAt: NOW - 10 * MIN }),
+    ]);
+    const running = within(panel).getByRole("list", { name: "Running" });
+    expect(within(running).getAllByRole("button")[0]!.querySelector("[data-now]")?.textContent).toBe("Running the tests");
   });
 
   it("lists a task parked on work that is only queued or held under Idle: nothing works on it, so its card shows what it waits on and no clock or old note", async () => {
@@ -421,6 +429,29 @@ describe("a task's line in the conversation", () => {
     // The card's own box has no handler: in a browser the button's ::after covers it, so a click there is the button's.
     fireEvent.click(container.querySelector("[data-entry=task]")!);
     expect(opened).toHaveLength(1);
+  });
+});
+
+describe("how a task stands, the one rule every reader takes", () => {
+  it("is waiting while it holds something for you, running while its run or its filed work's run holds a lease, idle otherwise, and an ending by its word", () => {
+    const at = (over: Partial<CodingBoardTask>, stale = false) => taskStanding(task("t", over), NOW, { stale });
+    expect(at({ asks: [hold("question", "Which?")], leaseUntil: NOW + MIN })).toBe("waiting");
+    expect(at({ leaseUntil: NOW + MIN })).toBe("running");
+    expect(at({ status: "waiting", filedWork: { leaseUntil: NOW + MIN, statusNote: null } })).toBe("running");
+    expect(at({ status: "queued", filedWork: { leaseUntil: NOW + MIN, statusNote: null } })).toBe("running");
+    expect(at({ status: "waiting", filedWork: null })).toBe("idle");
+    expect(at({ leaseUntil: NOW })).toBe("idle");
+    // A stale feed doesn't read a lease as lapsed.
+    expect(at({ leaseUntil: NOW - MIN }, true)).toBe("running");
+    expect(at({ status: "in_progress" })).toBe("idle");
+    expect(at({ status: "completed" })).toBe("done");
+    expect(at({ status: "errored" })).toBe("failed");
+    expect(at({ status: "cancelled" })).toBe("cancelled");
+  });
+
+  it("gives the time signal the lease of whatever works on it, so a parent its filed work runs under is never called quiet", () => {
+    const parent = task("p", { leaseUntil: NOW - MIN, filedWork: { leaseUntil: NOW + MIN, statusNote: null } });
+    expect(timeSignalOf(parent).run.leaseUntil).toBe(NOW + MIN);
   });
 });
 

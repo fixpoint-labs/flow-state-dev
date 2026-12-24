@@ -39,21 +39,26 @@ export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullR
 /** What {@link runsNow} reads of a row: its status, its own lease, and the lease of work it filed. */
 type RunFields = Pick<CodingBoardTask, "status" | "leaseUntil" | "filedWork">;
 
+/** How a task stands at a moment: open ones as *waiting* (on you), *running* or *idle*, else how it ended. */
+export type TaskStanding = "waiting" | "running" | "idle" | "done" | "failed" | "cancelled";
+
 /**
- * Open and just waiting on something: nothing runs on it or on any work it
- * filed ({@link runsNow}), and nothing waits on you (that is *Waiting on You*).
- * Queued, parked on its pull request, on work it filed that is itself only
- * queued or held, or on a run that stopped answering.
+ * How a task stands at `now`, the one rule every reader takes: the panel's
+ * sections, a task's card in the conversation, the status line and the
+ * words and colours (`taskPresentation`). An ended one says how it ended
+ * ({@link taskStatus}); an open one waits on you while it holds something for
+ * you, runs while something actually works on it ({@link runsNow}: its run,
+ * or a run on work it filed, at any depth), and is otherwise idle: queued,
+ * parked on its pull request, on filed work that is only queued or held, or
+ * on a run that stopped answering. With `stale`, while the feed is behind, a
+ * lease isn't read as lapsed.
  */
-export const isIdle = (task: RunFields & Pick<CodingBoardTask, "asks">, now: number): boolean =>
-  taskStatus(task) === "running" && task.asks.length === 0 && !runsNow(task, now);
-
-/** Still open and not {@link isIdle}: something runs on it, or it waits on you. What the panel's *Running* and *Waiting on You* list. */
-export const isActive = (task: RunFields & Pick<CodingBoardTask, "asks">, now: number): boolean => taskStatus(task) === "running" && !isIdle(task, now);
-
-/** The active coding tasks among `tasks` at `now`: what the sidebar's working dot and its *Running N tasks* line count. */
-export const activeCoding = (tasks: readonly CodingBoardTask[], isCoding: (id: string) => boolean, now: number): CodingBoardTask[] =>
-  tasks.filter((t) => isActive(t, now) && isCoding(workerOf(t)));
+export function taskStanding(task: RunFields & Pick<CodingBoardTask, "asks">, now: number, { stale = false }: { stale?: boolean } = {}): TaskStanding {
+  const status = taskStatus(task);
+  if (status !== "running") return status;
+  if (task.asks.length > 0) return "waiting";
+  return runsNow(task, now, stale) ? "running" : "idle";
+}
 
 /** The worker it was filed for; none for a task filed to nobody. */
 export const workerOf = (task: Pick<CodingBoardTask, "assignee">): string => task.assignee ?? "";
@@ -95,14 +100,14 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
 
 /**
  * What an open task is doing now, in one line for its card: what it waits on
- * (your answer or review, its pull request), else what its run last said on
- * the row (`statusNote`: harness-manager's note of the run's latest activity
- * or phase, the same for every harness, or a teammate's turn's own note of its
- * tool calls), else *Queued* before a run claims it and *Starting…* after. A
- * task parked on work it filed says what that work's run last said
- * (`filedWork`), not its own stopped turn's. Plain text, one line ({@link plainLine}).
+ * (your answer or review, its pull request), else what its own run last said
+ * on the row while one holds it (`statusNote`: harness-manager's note of the
+ * run's latest activity or phase, the same for every harness, or a teammate's
+ * turn's own note of its tool calls), else what a run on work it filed last
+ * said (`filedWork`), else *Queued* before a run claims it and *Starting…*
+ * after. Plain text, one line ({@link plainLine}).
  */
-export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote" | "filedWork">): string {
+export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote" | "leaseUntil" | "filedWork">): string {
   const hold = holdOf(task);
   if (hold !== undefined) {
     const kind = waitsFor(task);
@@ -112,9 +117,12 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
     return prompt === "" ? what : `${what}: ${prompt}`;
   }
   if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
-  if (task.status === "queued") return "Queued";
-  if (task.filedWork != null) return plainLine(task.filedWork.statusNote ?? "") || "Working on what it filed";
   const note = plainLine(task.statusNote ?? "");
+  // Its own run first: a row holding a lease is the one working.
+  if (task.leaseUntil != null) return note === "" ? "Starting…" : note;
+  // Then a run on what it filed, before the row's own queue: a steered parent is queued while its work runs on.
+  if (task.filedWork != null) return plainLine(task.filedWork.statusNote ?? "") || "Working on what it filed";
+  if (task.status === "queued") return "Queued";
   return note === "" ? "Starting…" : note;
 }
 
@@ -145,6 +153,12 @@ export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefine
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
 
+/** The later of two lease deadlines, or `null` with neither. */
+const latestLease = (...leases: (number | null | undefined)[]): number | null => {
+  const held = leases.filter((lease): lease is number => lease != null);
+  return held.length === 0 ? null : Math.max(...held);
+};
+
 /** A lease deadline that hasn't lapsed at `now`, by the board's rule (`leaseLapsed`: lapsed at its deadline). */
 const leaseHeld = (leaseUntil: number | null | undefined, now: number): boolean =>
   leaseUntil != null && !leaseLapsed({ status: "running", leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
@@ -159,8 +173,8 @@ const leaseHeld = (leaseUntil: number | null | undefined, now: number): boolean 
  */
 export const runsNow = (task: RunFields, now: number, stale = false): boolean => {
   if (taskStatus(task) !== "running") return false;
-  const leases = [task.leaseUntil, task.filedWork?.leaseUntil];
-  return leases.some((lease) => (stale ? lease != null : leaseHeld(lease, now)));
+  const lease = latestLease(task.leaseUntil, task.filedWork?.leaseUntil);
+  return stale ? lease != null : leaseHeld(lease, now);
 };
 
 /**
@@ -182,10 +196,11 @@ export function elapsedText(ms: number): string {
   return hours < 24 ? durationText(ms) : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active folds in waiting-on-you, so a review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an {@link isIdle} task is not active, so one parked a day on its pull request or on queued work is not. */
+/** It runs or waits on you ({@link taskStanding}) and this attempt started more than {@link LONG_RUNNING_MS} before `now`. A review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an idle task is not, so one parked a day on its pull request or on queued work is not. */
 export function isLongRunning(task: RunFields & Pick<CodingBoardTask, "asks" | "run" | "startedAt">, now: number): boolean {
   const start = attemptStartedAt(task);
-  return isActive(task, now) && start !== undefined && now - start > LONG_RUNNING_MS;
+  const standing = taskStanding(task, now);
+  return (standing === "running" || standing === "waiting") && start !== undefined && now - start > LONG_RUNNING_MS;
 }
 
 /**
@@ -194,12 +209,13 @@ export function isLongRunning(task: RunFields & Pick<CodingBoardTask, "asks" | "
  * deadline. The registry item takes orchestration's `TaskView` shape, which
  * the row doesn't carry whole.
  */
-export function timeSignalOf(task: Pick<CodingBoardTask, "status" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
+export function timeSignalOf(task: Pick<CodingBoardTask, "status" | "updatedAt" | "completedAt" | "run" | "leaseUntil" | "filedWork">): { view: TaskSignalView; run: TaskSignalRun } {
   // An older word for an ending reads as the ending it meant, so the signal calls it ended.
   const ended = taskStatus(task);
   return {
     view: { status: ended === "running" ? task.status : ended, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
-    run: { startedAt: task.run?.startedAt ?? null, leaseUntil: task.leaseUntil ?? null },
+    // The lease of whatever works on it, its own run's or filed work's, so the signal and `runsNow` agree.
+    run: { startedAt: task.run?.startedAt ?? null, leaseUntil: latestLease(task.leaseUntil, task.filedWork?.leaseUntil) },
   };
 }
 

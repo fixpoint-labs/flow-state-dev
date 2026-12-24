@@ -16,9 +16,9 @@
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
-import type { AcrossSessionsCollection } from "@flow-state-dev/core/types";
+import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { boardHoldOf, listedTaskSchema, readable, taskListEntriesOfBoard, tasksUnderAcrossSessions } from "@flow-state-dev/orchestration/internal";
+import { listedTaskSchema, readable, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
@@ -69,11 +69,12 @@ const codingTaskSchema = listedTaskSchema.extend({
   recordedPullRequests: z.array(z.custom<SessionPullRequest>((value) => typeof value === "object" && value !== null)).optional(),
   /**
    * Work it filed, at any depth, that a run holds now: the latest lease deadline among the filed
-   * tasks that are `running` with a lease, and that run's note. Read only for a row parked on its
-   * filed work (a `children` board hold): filed work that is queued, held or stuck holds no lease,
-   * so it is `null` then, as with no filed work at all. A screen tells whether it still runs by
-   * the board's rule (`leaseLapsed`) at its own `now`. Optional so a client reading a server from
-   * before it guards with `== null`.
+   * tasks that are `running` with a lease, and the note of the one of those that started last (a
+   * start doesn't move with a heartbeat, so the note doesn't jump between runs). `null` when no
+   * filed work holds a lease: none filed, or all of it queued, held or stuck. Read for every row,
+   * whatever parks it (a `children` hold, or a steer that took that hold off while the work runs
+   * on). A screen tells whether it still runs by the board's rule (`leaseLapsed`) at its own
+   * `now`. Optional so a client reading a server from before it guards with `== null`.
    */
   filedWork: z.object({ leaseUntil: z.number(), statusNote: z.string().nullable() }).nullable().optional(),
   /** The flow its run's session runs on, where that run's own stream is read; `null` with no run, or once its session is gone. */
@@ -178,12 +179,8 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
           return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
         };
-        // What each row parked on its filed work has running under it, read across the boards its sessions filed on.
-        const filedWork = new Map(
-          await Promise.all(
-            filed.filter((task) => boardHoldOf(task, "children") !== undefined).map(async (task) => [task.id, workingUnder(await tasksUnderAcrossSessions(ctx, BOARD, task.id))] as const),
-          ),
-        );
+        // What runs under each row, at any depth: one read of the owner's open tasks, walked up from each running one.
+        const filedWork = workingUnder(await openTasks(ctx));
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
@@ -222,16 +219,48 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
 }
 
 /**
- * Of the tasks a row filed (`under`, every level), the run holding the latest lease: its deadline
- * and its note. `null` when none is `running` with a lease.
+ * The owner's open tasks on ledger {@link BOARD}, across every session's board: one paged read of
+ * the ledger's `phase` index, as the view reads its other records. The open rows hold every run
+ * and every ancestor that waits on one: a task with open filed work can't end.
  */
-function workingUnder(under: readonly Task[] | undefined): { leaseUntil: number; statusNote: string | null } | null {
-  let found: Task | undefined;
-  for (const task of under ?? []) {
+async function openTasks(ctx: BlockContext): Promise<Task[]> {
+  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[BOARD];
+  if (across === undefined) return [];
+  const found: Task[] = [];
+  let after: string | undefined;
+  do {
+    const page = await across.list({ where: { index: TASK_PHASE_INDEX, value: "open" }, ...(after !== undefined ? { after } : {}) });
+    for (const entry of page.entries) found.push(entry.value as unknown as Task);
+    after = page.next;
+  } while (after !== undefined);
+  return found;
+}
+
+/** A filed run under a task: when its lease runs to, when it started, and its note. */
+type Working = { leaseUntil: number; startedAt: number; statusNote: string | null };
+
+/**
+ * For each task with filed work running under it, at any depth, what runs there: the latest
+ * lease among those runs, and the note of the one that started last. Walked up `parent` from
+ * each running task with a lease, through `open`; a seen set guards the walk.
+ */
+function workingUnder(open: readonly Task[]): Map<string, { leaseUntil: number; statusNote: string | null }> {
+  const byId = new Map(open.map((task) => [task.id, task]));
+  const best = new Map<string, { leaseUntil: number; latest: Working }>();
+  for (const task of open) {
     if (task.status !== "running" || task.leaseUntil == null) continue;
-    if (found === undefined || task.leaseUntil > found.leaseUntil!) found = task;
+    const run: Working = { leaseUntil: task.leaseUntil, startedAt: task.run?.startedAt ?? task.startedAt ?? 0, statusNote: task.statusNote ?? null };
+    const seen = new Set<string>([task.id]);
+    for (let parent = task.parent; parent !== undefined && !seen.has(parent); parent = byId.get(parent)?.parent) {
+      seen.add(parent);
+      const was = best.get(parent);
+      best.set(parent, {
+        leaseUntil: Math.max(was?.leaseUntil ?? 0, run.leaseUntil),
+        latest: was === undefined || run.startedAt > was.latest.startedAt ? run : was.latest,
+      });
+    }
   }
-  return found === undefined ? null : { leaseUntil: found.leaseUntil!, statusNote: found.statusNote ?? null };
+  return new Map([...best].map(([id, { leaseUntil, latest }]) => [id, { leaseUntil, statusNote: latest.statusNote }]));
 }
 
 /**

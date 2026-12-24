@@ -19,7 +19,7 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { toolBaseName } from "@flow-state-dev/ui/components/tool-naming.ts";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { attemptStartedAt, elapsedText, holdOf, taskStanding, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { age, useNow } from "./use-watch";
@@ -121,8 +121,8 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
     return plain(from !== undefined ? `Replying to ${nameOf(from)}` : "Replying to you", "running");
   }
   // The newest running task names the line: an old one left running must not hide the one you just started.
-  // Running only while something works on it (`runsNow`: its run's lease, or a lease on work it filed): an idle one claims nothing.
-  const coding = activeCoding(tasks, isCoding, now).filter((t) => runsNow(t, now)).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
+  // Running only while something works on it (`taskStanding`: its run, or a run on work it filed): an idle one claims nothing.
+  const coding = tasks.filter((t) => taskStanding(t, now) === "running" && isCoding(workerOf(t))).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
   if (coding.length === 1) return plain(`Running coding task: ${coding[0]!.title}`, "running");
   if (coding.length > 1) return plain(`Running ${coding.length} tasks · ${coding[0]!.title}`, "running");
   const merging = tasks.find((t) => waitsOnPullRequest(t) && isCoding(workerOf(t)));
