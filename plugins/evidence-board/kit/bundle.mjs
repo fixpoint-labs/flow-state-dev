@@ -176,6 +176,7 @@ function overtaken(question2) {
 }
 var waiting = ({ questions }) => questions.reduce((sum, one) => sum + (one.decision === null ? doubted(one).length : overtaken(one) === "" ? 0 : 1), 0);
 var signed = (value) => value > 0 ? `+${value}` : value < 0 ? `\u2212${-value}` : "0";
+var questionOf = (conversation) => /^evidence-board-(.+)-(?:find|challenge)$/.exec(conversation)?.[1];
 
 // ../../plugins/evidence-board/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
@@ -440,7 +441,7 @@ var openEvidenceQuestion = handler2({
     return said(
       ctx,
       ({ questions }) => {
-        const about = /^evidence-(.+)-(?:find|challenge)$/.exec(ctx.session.identity.id)?.[1];
+        const about = questionOf(ctx.session.identity.id);
         const there = questions.find((one) => one.id === about || plain(one.text) === plain(input.text));
         if (there !== void 0) throw new Refused(`That question is on the board already, as ${there.id}. Use that one, with addPossibleAnswer for its answers.`);
         return [{ do: "open", id: id2, text: input.text }, ...input.answers.map((text2, at2) => ({ do: "addAnswer", question: id2, answer: { id: ids[at2], text: asHeading(text2), by: BY } }))];

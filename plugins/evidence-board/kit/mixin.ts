@@ -2,7 +2,7 @@
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Board, dependsOn, type Edit, freshId, LONGEST, type Question, Refused, type Side, signed, standings, verdict } from "../ui/rules";
+import { type Board, dependsOn, type Edit, freshId, LONGEST, type Question, questionOf, Refused, type Side, signed, standings, verdict } from "../ui/rules";
 import { findQuote, PASSAGE } from "./quote";
 import { editBoard, readBoard, resources } from "./store";
 
@@ -72,7 +72,7 @@ const openEvidenceQuestion = handler({
       ctx,
       ({ questions }) => {
         // The board's own buttons talk to Analyst in a conversation named after the question.
-        const about = /^evidence-(.+)-(?:find|challenge)$/.exec(ctx.session.identity.id)?.[1];
+        const about = questionOf(ctx.session.identity.id);
         const there = questions.find((one) => one.id === about || plain(one.text) === plain(input.text));
         if (there !== undefined) throw new Refused(`That question is on the board already, as ${there.id}. Use that one, with addPossibleAnswer for its answers.`);
         return [{ do: "open", id, text: input.text }, ...input.answers.map((text, at) => ({ do: "addAnswer" as const, question: id, answer: { id: ids[at]!, text: asHeading(text), by: BY } }))];

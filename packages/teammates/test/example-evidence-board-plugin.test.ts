@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { apply, type Board, dependsOn, type Edit, EMPTY, hinges, LONGEST, margin, missing, MOST, news, overtaken, type Question, Refused, saysNothing, type Side, standings, verdict, waiting, type Weight, writeUp } from "../../../plugins/evidence-board/ui/rules";
+import { apply, type Board, conversationFor, dependsOn, type Edit, EMPTY, hinges, LONGEST, margin, missing, MOST, news, overtaken, type Question, Refused, saysNothing, type Side, standings, verdict, waiting, type Weight, writeUp } from "../../../plugins/evidence-board/ui/rules";
 import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -332,8 +332,8 @@ describe("evidence-board plugin", () => {
     await edit(app, [OPEN]);
     const workforce = createWorkforceClient(app.client());
     const { flowKind } = await workforce.ensureWorkerSession({ worker: ANALYST });
-    await app.client().flow(flowKind).createSession({ sessionId: "evidence-board-q-find", state: { workerId: ANALYST } } as never);
-    await (await workforce.send("evidence-board-q-find", "Find facts for question q")).requestId;
+    await app.client().flow(flowKind).createSession({ sessionId: conversationFor("q", "find"), state: { workerId: ANALYST } } as never);
+    await (await workforce.send(conversationFor("q", "find"), "Find facts for question q")).requestId;
     await expect.poll(() => calls.length).toBe(2);
     expect(calls[1]!.prompt).toContain("That question is on the board already, as q.");
     expect((await shown(app)).questions).toHaveLength(1);

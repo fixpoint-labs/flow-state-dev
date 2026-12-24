@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { errorText, messageTeammate, useLive, usePageClient, useRun } from "./shared/page";
-import { apply, type Board, type Edit, EMPTY, news, Refused } from "./rules";
+import { apply, type Board, conversationFor, type Edit, EMPTY, news, Refused } from "./rules";
 
 /** What the last change did, and the edits that undo it: none once it was taken back. */
 export interface Undo {
@@ -193,7 +193,7 @@ export function useAnalyst(question: string) {
   }, []);
   const { value: conversations } = useLive<{ id: string; running?: boolean }[]>("workforce-roster", "workerSessions", { worker: ANALYST });
   const job = (name: "find" | "challenge") => {
-    const session = `evidence-board-${question}-${name}`;
+    const session = conversationFor(question, name);
     const last = heard.get(session);
     const send = async (message: string, first: Promise<void> = Promise.resolve()): Promise<void> => {
       hear(session, "sent");

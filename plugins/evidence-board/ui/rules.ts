@@ -390,3 +390,8 @@ export function writeUp(question: Question): string {
     "",
   ].join("\n");
 }
+
+/** The id of Analyst's conversation for one job on a question. */
+export const conversationFor = (question: string, job: "find" | "challenge"): string => `evidence-board-${question}-${job}`;
+/** The question such a conversation is about. `undefined` for any other conversation. */
+export const questionOf = (conversation: string): string | undefined => /^evidence-board-(.+)-(?:find|challenge)$/.exec(conversation)?.[1];
