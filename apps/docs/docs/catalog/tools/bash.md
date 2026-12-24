@@ -164,7 +164,7 @@ A write under a read-only mount is refused every time, and `refused` says retryi
 
 A command that exits non-zero returns its `exitCode` and `stderr` rather than throwing. Reading a file that doesn't exist throws, and so does a provider that can't start, on the first call.
 
-To release a sandbox when a request ends, wire `bashMixin.cleanupBlock` into the flow's `request.onFinished`. A sandbox with no commands for 30 minutes is released anyway.
+To release a sandbox when a request ends, put `bashMixin.cleanupBlock` in the flow's `request.hooks.requestFinished` list. A sandbox with no commands for 30 minutes is released anyway.
 
 ## Lower-level pieces
 

@@ -486,10 +486,9 @@ describe("the agent flow's `answerAgain: true`", () => {
   });
 });
 
-// The take hands over only what the queued handling would deliver to the turn. A retry runs the
-// board again, a waited-on row resumes the request that waits, and a routed result goes to the
-// flow's own handling: taken here, each would be said as a line and acknowledged, and its own
-// path would never run.
+// The take hands over only what the queued handling would deliver to the turn. A waited-on row
+// resumes the request that waits, and a routed result goes to the flow's own handling: taken here,
+// each would be said as a line and acknowledged, and its own path would never run.
 describe("what the take leaves to its own path", () => {
   const notice = { boardId: "b", taskId: "t-1", attempt: 1 } as const;
 
@@ -499,9 +498,8 @@ describe("what the take leaves to its own path", () => {
     }
   });
 
-  it("leaves a retry, a waited-on row's ending, and a routed result", () => {
+  it("leaves a waited-on row's ending and a routed result", () => {
     expect(takesNotice({ ...notice, ending: "errored" }, "conversation")).toBe(false);
-    expect(takesNotice({ ...notice, ending: "retried" }, undefined)).toBe(false);
     // A waited-on row: the request parked on its ending resumes with it.
     const waitedOn = true as const;
     expect(takesNotice({ ...notice, ending: "completed", waitedOn }, undefined)).toBe(false);

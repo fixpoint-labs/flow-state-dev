@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 1054 words. Scenario: none: a catalog page ca
 
 - After the release docs pass for 2026-12-07, page sha256 bf8e7dc1e90b: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 cc21210a703e: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 b3dcfcfd3837, and the 14 Reference row(s) pass 6 moved.
@@ -62,6 +64,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 b3d
 - Re-run after the review edit: a run with no conversation has no session to read or reply into, and its box is disabled (packages/shift-manager/src/surfaces/Inbox.tsx:20-24, :55, :473).
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 bf8e7dc1e90b): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 cc21210a703e): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

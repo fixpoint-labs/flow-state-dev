@@ -21,4 +21,6 @@ const flowState = createFlowState({
 await serve(flowState, { host: "127.0.0.1" });
 ```
 
+To ask for a password first, pass `serve` a sign-in made with `createSignIn` from `@flow-state-dev/node/sign-in`.
+
 Reference: [the `node` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/node).

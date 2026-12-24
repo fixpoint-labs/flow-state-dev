@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 405">
+<defs>
+<pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line class="hatch-line" stroke="rgba(27, 26, 21, 0.45)" stroke-width="1" x1="0" y1="0" x2="0" y2="5"/></pattern>
+<marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ink" fill="#1b1a15" d="M0,0 L10,5 L0,10 z"/></marker>
+</defs>
+<rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="28" y="24" width="864" height="178"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="42" y="46">SEQUENCER</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="42" y="70">handleTicket</text>
+<rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="44" y="96" width="204" height="82"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="58" y="118">HANDLER</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="58" y="144">cleanMessage</text>
+<rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="358" y="96" width="204" height="82"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="372" y="118">GENERATOR</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="372" y="144">draftReply</text>
+<rect class="hl" fill="#e8f551" x="672" y="96" width="204" height="82"/>
+<rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="672" y="96" width="204" height="82"/>
+<text class="lb on-hl" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="686" y="118">HOOK BLOCK</text>
+<text class="nm on-hl" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="686" y="144">replyDrafted</text>
+<line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="248" y1="137" x2="358" y2="137" marker-end="url(#ah)"/>
+<line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="562" y1="137" x2="672" y2="137" marker-end="url(#ah)"/>
+<rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="546" y="250" width="166" height="72"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="560" y="272">BLOCK'S HOOKS</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="560" y="298">notifyLead</text>
+<rect class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x="726" y="250" width="166" height="72"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="740" y="272">MIXIN</text>
+<text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="740" y="298">recordReply</text>
+<line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="692" y1="250" x2="692" y2="178" marker-end="url(#ah)"/>
+<line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="836" y1="250" x2="836" y2="178" marker-end="url(#ah)"/>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="28" y="352">The pipeline places the point. The fills come from elsewhere.</text>
+<g id="key">
+<line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="28" y1="379" x2="54" y2="379" marker-end="url(#ah)"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="62" y="383">PASSES ITS OUTPUT · FILLS A POINT</text>
+<rect class="hl" fill="#e8f551" x="365" y="373" width="26" height="11"/>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="399" y="383">THE POINT</text>
+</g>
+</svg>

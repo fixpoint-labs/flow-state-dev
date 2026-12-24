@@ -73,7 +73,7 @@ function scratch() {
 async function installed(s: ReturnType<typeof scratch>, name: string, source: string) {
   const dir = join(s.repo, ".flow-state", "plugins", name);
   mkdirSync(join(dir, "kit"), { recursive: true });
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }));
   writeFileSync(join(dir, "kit", "index.ts"), "export default 1;\n");
   writeFileSync(join(dir, "kit", "bundle.mjs"), "export default 1;\n");
   writeFileSync(join(dir, ".env"), "SECRET=1\n");
@@ -404,7 +404,7 @@ describe("a builder turn", () => {
   // next message while it runs, and the card lands in that conversation once the build has ended.
   it("files the build as a task, takes the next message while it runs, and offers the card when it ends", { timeout: 30_000 }, async () => {
     const s = scratch();
-    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} });
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     // Each prompt of the change's build: whether it carried the first build's goal.

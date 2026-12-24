@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 1292 words. Scenario: A team that wants every
 
 - After the release docs pass for 2026-12-07, page sha256 f233f9b15003: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 3b793083ffd6: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 47bbbd3360b3, and the 16 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ No untrue claim found.
 - Re-run after the review edit: checked against `packages/orchestration/src/skills/inline-activate.ts:34-43`, `active-skill-state.ts:10-12`, `mixin.ts:141-167`, `context-fn.ts:77-103`, `apply-skill-activation.ts:6-9,85-91`, `skill-activator.ts:104-113,177-197`, `refresh.ts:83-86`, `packages/patterns/src/supervisor/index.ts:164` and `packages/core/src/blocks/internal/resolve-mixins.ts:45-53`. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 f233f9b15003): every line the pass added or changed was checked against packages/ by a read-only code reader, about 6 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 3b793083ffd6): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 6 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

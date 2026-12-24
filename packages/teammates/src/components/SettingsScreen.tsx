@@ -32,7 +32,7 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
-  name: { label: "Team name", hint: "In the page's title and the sidebar.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
+  name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
   models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
