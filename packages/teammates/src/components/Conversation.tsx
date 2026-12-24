@@ -4,9 +4,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
-import { delegatesOf, emptyLine, starterLines } from "../lib/first-run";
+import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { displayName, settingOf, takesSetting, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -27,15 +27,14 @@ import { drawsLine, Line, PullRequestStatesProvider, teammatesRenderers, ToolCal
 import { answerIn, type Popup } from "./Popups";
 import { ReplyButtonsProvider } from "./ReplyButtons";
 import { WaitingCard } from "./WaitingCard";
-import { harnessModelsViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { pickIn, useCodeWith } from "../lib/code-with";
-import { markPick } from "../lib/harness";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { useDelegates } from "../lib/coders";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { taskStatus, workerOf } from "../lib/task";
 import { errorText } from "@flow-state-dev/core/helpers";
 
-/** No harness list: the composer draws no Code with and no harness warning. */
-const NO_HARNESSES: readonly never[] = [];
+/** Nobody to hand work to, as before the first read. */
+const NONE: readonly RosterEntry[] = [];
 
 /** A borderless button in the conversation's header. */
 const HEADER_BUTTON =
@@ -53,8 +52,8 @@ const sentIds = (lines: readonly ItemLine[]) =>
  * the worker reads word for word begin. A message another worker sent that
  * waits for the current answer shows as a pending line until it lands. The
  * header is a notch over the top of the conversation (`ConversationNotch`):
- * the teammate and its status, opening to its description, settings, harness
- * list and *Edit teammate*, which opens the rename-and-instructions form (with
+ * the teammate and its status, opening to its description, settings, coders
+ * and *Edit teammate*, which opens the rename-and-instructions form (with
  * *Reset to default* on a file's teammate you edited). A teammate the user
  * hired also gets *Fire* in the notch's ⋯ menu, which asks first in a row above
  * the conversation, with Keep focused, so a stray Enter keeps the teammate.
@@ -118,13 +117,8 @@ export function Conversation({
   const stale = isFeedStale(connection);
   const mark = followed?.mark;
   // The flow the conversation runs on: what an approval's answer goes through (react's `useApproval`).
-  const { client, conversations } = useAppClient();
+  const { conversations } = useAppClient();
   const flow = conversations.flows.get(sessionId);
-  // *Code with*: the pick this conversation holds, and the picker's read of one harness's models.
-  const codeWith = useCodeWith(sessionId);
-  // The notch marks the agent this conversation's filings take: its own pick, else the readiness view's mark (the harness setting's).
-  const notchHarnesses = useMemo(() => markPick(harnesses, codeWith?.harness), [codeWith?.harness, harnesses]);
-  const readModels = useCallback(async (harness: string) => (await client.view(harnessModelsViewRef(), { harness })).value, [client]);
   const lines = view?.lines ?? [];
   // The worker's open messages, and the answers to the newest lines it sent: an older line shows no status, never a wrong one.
   const answered = sentIds(lines).slice(-ANSWERED_LINES_MAX);
@@ -139,9 +133,9 @@ export function Conversation({
   const moreButton = useRef<HTMLButtonElement>(null);
   // The notch's own button, where focus goes when ⋯ closed with the notch.
   const notchToggle = useRef<HTMLButtonElement>(null);
-  const delegates = delegatesOf(worker, workers, context);
-  // Code with picks where this teammate's coding tasks start: only one that hands work to a coder starts any.
-  const startsCoding = delegates.some(takesTasks);
+  // Who this conversation can hand work to now, as the board checks a filing: the view reads what it reads.
+  const listed = useDelegates(worker, sessionId, workers);
+  const delegates = useMemo(() => ownTeamFirst(listed.list ?? NONE, context), [listed.list, context]);
   // A starter line picked from the empty conversation: the composer takes it as its text, and nothing is sent.
   const [seed, setSeed] = useState<{ text: string; at: number }>();
   const keep = useRef<HTMLButtonElement>(null);
@@ -259,8 +253,13 @@ export function Conversation({
           instructions={instructions.value}
           instructionsProblem={instructions.problem}
           name={displayName(worker)}
-          choices={{ models: context?.models }}
-          current={{ model, icon: lookOf(worker.id).face, color: lookOf(worker.id).color }}
+          choices={takesSetting(worker, "model") ? { models: context?.models } : {}}
+          current={{
+            ...(takesSetting(worker, "model") ? { model } : {}),
+            ...(takesSetting(worker, "icon") && takesSetting(worker, "color") ? { icon: lookOf(worker.id).face, color: lookOf(worker.id).color } : {}),
+          }}
+          workerId={worker.id}
+          settings={worker.settings}
           onSave={async (edit) => {
             await workforce.edit({ id: worker.id, ...edit });
             setPanel(undefined);
@@ -313,7 +312,9 @@ export function Conversation({
           stale={stale}
           description={worker.description}
           context={context}
-          harnesses={notchHarnesses}
+          preferredCoder={settingOf(worker, "preferredCoder")}
+          delegates={listed.list}
+          harnesses={harnesses}
           onRecheck={onRecheck}
           model={model}
           toggleRef={notchToggle}
@@ -371,7 +372,8 @@ export function Conversation({
         <div ref={feed.ref} data-scroller className="relative flex-1 overflow-y-auto px-6 pt-16 pb-10">
           <div data-column className="mx-auto flex max-w-(--thread-width) flex-col gap-3">
             <LoadEarlier load={view?.loadEarlier} />
-            {drawn.length === 0 ? (
+            {/* Its first words name who it hands work to, so they wait for that read. */}
+            {drawn.length === 0 && (listed.list !== undefined || listed.stale) ? (
               <div className="mt-24 flex flex-col items-center gap-3 text-center text-sm text-muted-foreground">
                 <p data-testid="conversation-empty">{emptyLine(worker, delegates)}</p>
                 <ul aria-label="Starter lines" className="flex flex-col gap-1.5">
@@ -451,20 +453,11 @@ export function Conversation({
         prefill={prefill}
         onPrefilled={onPrefilled}
         uploader={calls}
-        harnesses={startsCoding ? harnesses : NO_HARNESSES}
-        // The lab's default coder, where Lead starts coding work; the teammate's own model when it has one set (in Edit teammate), else the lab's.
-        defaultHarness={harnesses?.find((row) => row.chosen === true)?.harness}
-        codeWith={codeWith}
-        readModels={readModels}
-        replyModel={model}
         codingOff={context?.coding.on === false ? context.coding : undefined}
-        onSend={async (text, attachments, fields) => {
+        onSend={async (text, attachments) => {
           // Your own line takes you to the end, wherever you had scrolled to.
           feed.sent();
-          await calls.send(sessionId, text, attachments, fields);
-          // The server wrote the pick the line carried: the conversation holds it from here on.
-          const sent = pickIn(fields);
-          if (sent !== null) conversations.setPick(sessionId, sent);
+          await calls.send(sessionId, text, attachments);
         }}
       />
     </main>

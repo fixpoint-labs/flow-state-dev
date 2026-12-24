@@ -590,6 +590,35 @@ describe("createRequestStreamStore — applyContentAdded", () => {
     store.upsert(makeItem({ id: "status1", ts: 100, type: "status" }));
     expect(store.applyContentAdded("status1", 0, { type: "output_text", text: "x" })).toBe(false);
   });
+  // FIX-3375: a model step that starts again re-places its part with a second
+  // content.added. When the half answer's deltas and that reset land in one
+  // frame, the deltas still queued for the part are the withdrawn text.
+  it("drops deltas queued for a part a second content.added replaces, keeping those sent after it", () => {
+    const store = createRequestStreamStore();
+    store.upsert(makeItem({ id: "msg1", ts: 100, type: "message", content: [{ type: "output_text", text: "" }] } as Partial<OutputItem> & { id: string }));
+    store.applyContentAdded("msg1", 0, { type: "output_text", text: "" });
+
+    store.accumulateDelta("msg1", 0, "half an");
+    store.applyContentAdded("msg1", 0, { type: "output_text", text: "" });
+    store.accumulateDelta("msg1", 0, "Final answer.");
+    store.flushDeltas();
+
+    const updated = store.getById("msg1")! as OutputItem & { content?: Array<{ type: string; text: string }> };
+    expect(updated.content![0]!.text).toBe("Final answer.");
+  });
+
+  it("keeps deltas that arrived before a part's first content.added", () => {
+    // Out-of-order delivery can queue a delta before its part opens; the
+    // first content.added creates the part and must not drop it.
+    const store = createRequestStreamStore();
+    store.accumulateDelta("msg1", 0, "early");
+    store.upsert(makeItem({ id: "msg1", ts: 100, type: "message", content: [{ type: "output_text", text: "" }] } as Partial<OutputItem> & { id: string }));
+    store.applyContentAdded("msg1", 0, { type: "output_text", text: "" });
+    store.flushDeltas();
+
+    const updated = store.getById("msg1")! as OutputItem & { content?: Array<{ type: string; text: string }> };
+    expect(updated.content![0]!.text).toBe("early");
+  });
 });
 
 // ---------------------------------------------------------------------------

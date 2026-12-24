@@ -1,29 +1,29 @@
 /**
  * What `teammates doctor` lists beyond the app kit's own lines (folder, trust, settings, keys): whether
- * coding is on, as `start` resolves it, each coding agent's sign-in, and whether routines can follow
- * pull requests on GitHub. Each is a readiness row (`harnessReadiness`), checked when `doctor` asks.
+ * coding is on, as `start` resolves it, each coding agent's sign-in, checked with the keys the `pass`
+ * setting names, and whether routines can follow pull requests on GitHub. Each is a readiness row
+ * (`harnessReadiness`), checked when `doctor` asks.
  */
 import { harnessReadiness } from "@flow-state-dev/harness-manager";
 import { launchEnv } from "@flow-state-dev/app/host";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { codingAgents } from "../src/lib/coding-harnesses.ts";
-import { folderCodingState, type CodingState } from "./coding-state.ts";
+import { codingState } from "./coding-state.ts";
+import { folderSettings } from "./kit.ts";
 
 /**
  * The rows `doctor` prints for `workingRoot`, in order: coding, each coding agent, GitHub. With coding
  * off there are no agent rows: their packages aren't loaded and no agent is checked.
  */
 export async function teammatesReadiness(workingRoot: string) {
-  // The coding state `start` resolves: git, the repository and the `coding` setting. Its refusals
-  // (a `.git` above the folder with no git, the home repository) read as the reason.
-  const state: { answer: CodingState } | { error: unknown } = await folderCodingState(workingRoot, launchEnv()).then(
-    (answer) => ({ answer }),
-    (error: unknown) => ({ error }),
-  );
-  const on = "answer" in state && state.answer.on;
-  const agents = on
+  // The settings and coding state `start` resolves: git, the repository and the `coding` setting. Its refusals
+  // (a `.git` above the folder with no git, the home repository, a variable that isn't valid) read as the reason.
+  const state = await folderSettings(workingRoot, launchEnv())
+    .then(async (settings) => ({ answer: await codingState(workingRoot, settings), pass: settings.pass }))
+    .catch((error: unknown) => ({ error }));
+  const agents = "answer" in state && state.answer.on
     ? Object.fromEntries(
-        (await codingAgents(undefined))
+        (await codingAgents(undefined, state.pass))
           .harnesses()
           .map((harness) => [harness.id, { label: `Coding agent ${harness.label ?? harness.id}`, check: () => harness.readiness() }]),
       )

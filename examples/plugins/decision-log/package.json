@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Adds an Archivist teammate, decision-tracking tools, and a live Decisions tab on the right panel and sheets to Teammates.",
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.8.0"
   },
   "flowState": {
     "icon": "icon.svg",

@@ -182,12 +182,46 @@ export async function readUnversionable(root, packages, { read, parse }) {
 const readManifest = (dir) =>
   JSON.parse(readFileSync(join(ROOT, "packages", dir, "package.json"), "utf8"));
 
+/**
+ * The published packages that are at 1.0.0 or later, or that the pending release would take there.
+ * We are pre-1.0. A `major` note does that, and so does a peer dependency whose range the new
+ * version leaves: `changeset version` majors the dependent with no note saying so.
+ *
+ * @param {Map<string, boolean>} packages — each workspace package's name and whether it is private.
+ * @param {{ name: string, version: string }[]} manifests
+ * @param {{ name: string, newVersion: string }[]} releases — the release plan.
+ */
+export function findPastPreOne(packages, manifests, releases) {
+  const versions = [...manifests, ...releases.map(({ name, newVersion }) => ({ name, version: newVersion }))];
+  return versions.filter(({ name, version }) => packages.get(name) === false && !version.startsWith("0."));
+}
+
+/** The release plan `changeset version` would apply, from the installed `@changesets/cli`. */
+async function releasePlan(root) {
+  const fromCli = createRequire(createRequire(import.meta.url).resolve("@changesets/cli/package.json"));
+  const plan = fromCli("@changesets/get-release-plan");
+  return (await (plan.default ?? plan)(root)).releases;
+}
+
 /** `--changesets`: every pending note, read as `changeset version` reads it. */
 async function mainChangesets() {
   const { count, offenders: unversionable } = await readUnversionable(ROOT, readWorkspace(), loadChangesets());
   if (unversionable.length === 0) {
     console.log(`✓ ${count} pending changeset(s) parse and name published packages only`);
-    process.exit(0);
+    const manifests = workspaceManifests(ROOT).map((file) => JSON.parse(readFileSync(join(ROOT, file), "utf8")));
+    const past = findPastPreOne(readWorkspace(), manifests, await releasePlan(ROOT));
+    if (past.length === 0) {
+      console.log("✓ every published package stays below 1.0.0");
+      process.exit(0);
+    }
+    console.error("\n✗ Published packages stay below 1.0.0:\n");
+    for (const { name, version } of past) console.error(`    ${name}  →  ${version}`);
+    console.error(
+      `\n  Use minor, not major. With no major note, look for a peer dependency on a` +
+        `\n  workspace package: its range must be "workspace:>=0.0.0".` +
+        `\n  See docs/contributing/release-notes-workflow.md.\n`,
+    );
+    process.exit(1);
   }
   console.error(`\n✗ ${unversionable.length} problem(s) in pending changesets that changeset version would refuse:\n`);
   for (const { path, name, reason } of unversionable) console.error(`    ${path}  →  ${name ?? "the fragment"} ${reason}`);

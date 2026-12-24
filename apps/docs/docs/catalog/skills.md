@@ -57,14 +57,23 @@ Skills are a library inside the orchestration package. There is nothing to add t
 
 ### A skills folder
 
-`readSkillsDirectory` reads a folder of skills into the list that `createSkillsLibrary` takes as `initialSkills`, and returns the `errors` for any it could not read. The [folder rules](../reference/skill-md.md#folder-rules) are on the reference.
+`skillsFromFiles` turns a folder's files into the list that `createSkillsLibrary` takes as `initialSkills`, and returns the `errors` for any skill it could not build. It reads no disk, so list the folder first with `listFiles`. The [folder rules](../reference/skill-md.md#folder-rules) are on the reference.
 
 ```ts title="src/flows/changelog/skills.ts"
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { createSkillsLibrary, readSkillsDirectory } from "@flow-state-dev/orchestration";
+import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { createSkillsLibrary, skillsFromFiles } from "@flow-state-dev/orchestration";
 
-export const { skills: initialSkills, errors } = await readSkillsDirectory(
-  path.resolve("src/skills"),
+const dir = path.resolve("src/skills");
+await openRoot(dir, "skills folder");
+const { files, refused } = await listFiles(dir);
+for (const { error } of refused) console.warn(error.message);
+
+export const { skills: initialSkills, errors } = skillsFromFiles(
+  await Promise.all(
+    files.map(async (file) => ({ path: file, content: await readFile(path.join(dir, file), "utf8") })),
+  ),
 );
 for (const { name, error } of errors) console.warn(`skill "${name}":`, error.message);
 

@@ -129,11 +129,11 @@ Run the same command again:
 ```text
 [fsdev] waiting for a person: Refund $250 on order_1042?
 [fsdev]   suspension susp_... · request req_... · session sess_...
-[fsdev]   Answer it in fsdev dev, which reads this store: .fsdev/data/fsdev.db (SQLite).
+[fsdev]   Answer it in fsdev dev, which reads this store: .flow-state/data/fsdev/fsdev.db (SQLite).
 [fsdev]   Its deadline fires only while a server runs on this store.
 ```
 
-The command exits 0, because a wait is not a failure. Between this line and an answer the run sits in the store as a request with the status `suspended`. With no `fsdev.config.ts`, `fsdev run` writes to a SQLite file under `.fsdev/data`, so this pause is already stored. Step 6 covers an app with a config of its own. The [durable execution reference](../reference/durable-execution.md) lists what the store holds for a paused request.
+The command exits 0, because a wait is not a failure. Between this line and an answer the run sits in the store as a request with the status `suspended`. With no `fsdev.config.ts`, `fsdev run` writes to a SQLite file under `.flow-state/data/fsdev/`, so this pause is already stored. Step 6 covers an app with a config of its own. The [durable execution reference](../reference/durable-execution.md) lists what the store holds for a paused request.
 
 ## 3. Show what is waiting
 
