@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, a way to run the
  * plugin's actions, and a way to put a message to a teammate. Only the page's own libraries.
  */
-import { useCallback, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
