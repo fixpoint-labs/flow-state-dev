@@ -17,9 +17,10 @@ import type {
   FlowInstance,
   ProjectedResourceCollectionConfig,
   JsonObject,
+  ResourceCollectionConfig,
   ResourceQuery,
 } from "@flow-state-dev/core/types";
-import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern, normalizeResourcePath, resolveCollectionKey, searchProjectedRecords } from "@flow-state-dev/core/types";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern, searchProjectedRecords } from "@flow-state-dev/core/types";
 import { resolveClientData } from "@flow-state-dev/core/helpers";
 import { registryHasViews, type FlowRegistry } from "../registry/flow-registry";
 import type { SessionRecord, StoreRegistry } from "../stores/types";
@@ -39,6 +40,7 @@ import { normalizeScopeResourceContent } from "../context/resource-registry";
 import { ValidationError } from "../errors/flow-error";
 import { ownerKeyAdmits, ownerKeyMaySeed, ownerWriteRefusal } from "../resources/owner-private";
 import { ownedWrite } from "../resources/resource-indexes";
+import { entryStorageKey } from "../resources/scope-address";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import { isJsonObject } from "../utils/json-helpers";
 import {
@@ -161,18 +163,12 @@ async function addressCollection(ctx: ResourceRouteContext, route: { sessionId: 
   return { ...addressed, config };
 }
 
-/**
- * The storage key `topic` names in a collection, for every route that reads or
- * writes one item: `topic` itself when it is a full key the pattern matches
- * (`artifacts/my-doc`), else `topic` under the pattern's prefix (`my-doc`).
- * Refused when the pattern matches neither: the collection's `client` grants
- * cover its own keys only, and a key outside them may be another collection's.
- */
-function itemKey(pattern: string, topic: string): string | Response {
-  if (matchesPattern(pattern, topic)) return topic;
-  const storageKey = resolveCollectionKey(pattern, topic);
-  if (matchesPattern(pattern, storageKey)) return storageKey;
-  return jsonResponse(400, { error: `Topic "${topic}" does not match collection pattern` });
+/** The storage key `topic` names in a collection ({@link entryStorageKey}), or the 400 to send instead. */
+function itemKey(config: ResourceCollectionConfig, topic: string): string | Response {
+  return (
+    entryStorageKey(config, topic) ??
+    jsonResponse(400, { error: `Topic "${topic}" does not match collection pattern` })
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -236,7 +232,7 @@ export async function handleGetCollectionResourceContent(
     return jsonResponse(403, { error: `Content read not permitted for "${route.ref}"` });
   }
 
-  const storageKey = itemKey(config.pattern, route.topic);
+  const storageKey = itemKey(config, route.topic);
   if (storageKey instanceof Response) return storageKey;
   if (!ownerKeyAdmits(config, storageKey, session.userId)) {
     return jsonResponse(404, { error: `Item "${route.topic}" not found in "${route.ref}"` });
@@ -304,9 +300,7 @@ export async function handleCreateCollectionResource(
     return jsonResponse(400, { error: "Missing or invalid topic" });
   }
 
-  // Normalized before it is matched, so a full key is stored in the form a
-  // block would address it by.
-  const storageKey = itemKey(config.pattern, normalizeResourcePath(topic.trim()));
+  const storageKey = itemKey(config, topic.trim());
   if (storageKey instanceof Response) return storageKey;
   const createRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (createRefusal !== undefined) {
@@ -420,7 +414,7 @@ export async function handleUpdateResourceContent(
     return jsonResponse(400, { error: "Missing or invalid content" });
   }
 
-  const storageKey = itemKey(config.pattern, route.topic);
+  const storageKey = itemKey(config, route.topic);
   if (storageKey instanceof Response) return storageKey;
   const updateRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (updateRefusal !== undefined) {
@@ -588,7 +582,7 @@ export async function handleGetCollectionResourceState(
     return jsonResponse(403, { error: `State read not permitted for "${route.ref}"` });
   }
 
-  const storageKey = itemKey(config.pattern, route.topic);
+  const storageKey = itemKey(config, route.topic);
   if (storageKey instanceof Response) return storageKey;
   if (!ownerKeyAdmits(config, storageKey, session.userId)) {
     // Read as not present, the answer an absent topic gets.
@@ -755,7 +749,7 @@ export async function handleDeleteCollectionResource(
     return jsonResponse(501, { error: "Collection mutations only supported for session scope" });
   }
 
-  const storageKey = itemKey(config.pattern, route.topic);
+  const storageKey = itemKey(config, route.topic);
   if (storageKey instanceof Response) return storageKey;
   const deleteRefusal = ownerWriteRefusal(config, storageKey, session.userId);
   if (deleteRefusal !== undefined) {
