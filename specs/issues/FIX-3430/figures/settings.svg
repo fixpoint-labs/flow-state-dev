@@ -1,0 +1,117 @@
+<svg viewBox="0 0 940 560" role="img" aria-label="Settings before and after. Today: one Keys list with eight entries, where Anthropic is marked also Claude Code, and models typed as provider and name. After: a Direct API section whose rows are the provider order, own keys then OpenRouter then Vercel; a Harnesses section where Claude Code, Codex and Cursor each have their own sign-in or key; tokens used beside each account; and a Models section with plain names and switches."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+    .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new  { fill:var(--surface); stroke:var(--code); stroke-width:1.6; }
+    .on   { fill:var(--code); } .off { fill:var(--ink-3); } .knob { fill:var(--surface); }
+    .t-m  { fill:var(--ink-2); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:11px; }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="560"/>
+
+  <g id="today">
+    <text class="t-lbl" x="16" y="26">TODAY</text>
+    <rect class="card" x="16" y="38" width="380" height="290" rx="6"/>
+    <text class="t-h c-lost" x="32" y="62">Keys</text>
+    <text class="t-b" x="32" y="90">OpenAI</text>
+    <line class="row" x1="32" y1="101" x2="380" y2="101"/>
+    <text class="t-b" x="32" y="120">Anthropic (also Claude Code)</text>
+    <text class="t-s" x="380" y="120" text-anchor="end">two jobs</text>
+    <line class="row" x1="32" y1="131" x2="380" y2="131"/>
+    <text class="t-b" x="32" y="150">Google</text>
+    <line class="row" x1="32" y1="161" x2="380" y2="161"/>
+    <text class="t-b" x="32" y="180">Vercel AI Gateway</text>
+    <line class="row" x1="32" y1="191" x2="380" y2="191"/>
+    <text class="t-b" x="32" y="210">OpenRouter</text>
+    <line class="row" x1="32" y1="221" x2="380" y2="221"/>
+    <text class="t-b" x="32" y="240">Codex</text>
+    <line class="row" x1="32" y1="251" x2="380" y2="251"/>
+    <text class="t-b" x="32" y="270">Cursor</text>
+    <line class="row" x1="32" y1="281" x2="380" y2="281"/>
+    <text class="t-b" x="32" y="300">GitHub</text>
+    <rect class="card" x="16" y="344" width="380" height="110" rx="6"/>
+    <text class="t-h c-lost" x="32" y="368">Models a teammate can be given</text>
+    <text class="t-m" x="32" y="394">anthropic/claude-sonnet-5.6</text>
+    <text class="t-m" x="32" y="414">openrouter:openai/gpt-6.1-sol</text>
+    <text class="t-s" x="32" y="438">typed one per line; the provider is part of the name</text>
+  </g>
+
+  <g id="direct">
+    <text class="t-lbl" x="436" y="26">AFTER</text>
+    <rect class="new" x="436" y="38" width="488" height="178" rx="6"/>
+    <text class="t-h c-code" x="452" y="62">Direct API</text>
+    <text class="t-s" x="908" y="62" text-anchor="end">tried from the top; drag to change</text>
+    <text class="t-m" x="452" y="94">1</text>
+    <text class="t-b" x="474" y="94">Your own keys</text>
+    <text class="t-s" x="908" y="94" text-anchor="end">Anthropic …x4Qa · 1.2M tokens</text>
+    <line class="row" x1="452" y1="107" x2="908" y2="107"/>
+    <text class="t-m" x="452" y="128">2</text>
+    <text class="t-b" x="474" y="128">OpenRouter</text>
+    <text class="t-s" x="908" y="128" text-anchor="end">…71bc · 310K tokens</text>
+    <line class="row" x1="452" y1="141" x2="908" y2="141"/>
+    <text class="t-m" x="452" y="162">3</text>
+    <text class="t-b" x="474" y="162">Vercel AI Gateway</text>
+    <text class="t-s" x="908" y="162" text-anchor="end">…9f02 · 4.8M tokens</text>
+    <line class="row" x1="452" y1="175" x2="908" y2="175"/>
+    <text class="t-s" x="452" y="200">Then, if none can answer: backup model GPT-6.1 Sol</text>
+  </g>
+
+  <g id="harnesses">
+    <rect class="new" x="436" y="232" width="488" height="136" rx="6"/>
+    <text class="t-h c-code" x="452" y="256">Harnesses</text>
+    <text class="t-s" x="908" y="256" text-anchor="end">never use a key from Direct API</text>
+    <text class="t-b" x="452" y="286">Claude Code</text>
+    <text class="t-s" x="908" y="286" text-anchor="end">signed in · 9.6M tokens</text>
+    <line class="row" x1="452" y1="297" x2="908" y2="297"/>
+    <text class="t-b" x="452" y="316">Codex</text>
+    <text class="t-s" x="908" y="316" text-anchor="end">own key …c3d8 · 2.1M tokens</text>
+    <line class="row" x1="452" y1="327" x2="908" y2="327"/>
+    <text class="t-b" x="452" y="346">Cursor</text>
+    <text class="t-s" x="908" y="346" text-anchor="end">not set up</text>
+  </g>
+
+  <g id="models">
+    <rect class="new" x="436" y="384" width="488" height="160" rx="6"/>
+    <text class="t-h c-code" x="452" y="408">Models</text>
+    <text class="t-s" x="908" y="408" text-anchor="end">off means it can&#x27;t run</text>
+    <text class="t-b" x="452" y="438">Claude Sonnet 5.6</text>
+    <text class="t-s" x="860" y="438" text-anchor="end">your Anthropic key</text>
+    <rect class="on" x="878" y="426" width="30" height="16" rx="8"/><circle class="knob" cx="900" cy="434" r="6"/>
+    <line class="row" x1="452" y1="449" x2="908" y2="449"/>
+    <text class="t-b" x="452" y="468">GPT-6.1 Sol</text>
+    <text class="t-s" x="860" y="468" text-anchor="end">OpenRouter</text>
+    <rect class="on" x="878" y="456" width="30" height="16" rx="8"/><circle class="knob" cx="900" cy="464" r="6"/>
+    <line class="row" x1="452" y1="479" x2="908" y2="479"/>
+    <text class="t-b" x="452" y="498">GPT-6.2 Astra</text>
+    <rect class="off" x="878" y="486" width="30" height="16" rx="8"/><circle class="knob" cx="886" cy="494" r="6"/>
+    <text class="t-s" x="452" y="528">+ Add a model that isn&#x27;t on the list</text>
+  </g>
+</svg>
