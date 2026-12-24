@@ -7,7 +7,7 @@ Takes a picture of your running app and brings back ideas for a better one, draw
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.0.1.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.0.2.fsd-plugin`, approve it and restart.
 3. Press the light bulb on the left rail, then **Show me a sample**.
 4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
 
@@ -27,6 +27,8 @@ You need:
 ## How the pictures are made
 
 They aren't generated images. UX Studio opens your app in a browser of its own, photographs it and copies its page. The coding agent redraws that copy with your project's code beside it, and each page is photographed again. Scripts don't run on the agent's pages, and they can't reach the network.
+
+It opens apps on the computer Teammates runs on, and pages on the open web, but nothing on a private network. A page from the web is only photographed, not copied, because the coding agent reads the copy and a stranger's page could tell it what to do. The agent then works from the picture. Where Teammates runs as root, only apps on that computer are opened.
 
 ## What it doesn't do
 

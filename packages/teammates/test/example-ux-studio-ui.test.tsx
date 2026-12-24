@@ -1,7 +1,5 @@
 /** The `ux-studio` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { rmSync } from "node:fs";
-import { join } from "node:path";
 import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -16,8 +14,6 @@ afterEach(async () => {
   cleanup();
   localStorage.clear();
   await closePlugins();
-  // With no data folder named, as here, its pictures are in the working one.
-  rmSync(join(process.cwd(), ".flow-state/data/app/ux-studio"), { recursive: true, force: true });
 });
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: () => void; openTeammate: () => void; openSheet: () => void };

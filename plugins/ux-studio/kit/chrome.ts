@@ -11,6 +11,7 @@ import { delimiter, extname, join, sep } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { MOST, Refused, type Size, SIZES } from "../ui/rules";
 import { type Copied, copyPage } from "./copy-page";
+import { openWay } from "./reach";
 
 /** Where browsers built on Chromium are, by system. */
 function installed(): string[] {
@@ -52,10 +53,9 @@ async function withTab<T>(flags: readonly string[], limitMs: number, work: (tab:
   const path = findBrowser();
   if (path === undefined) throw new Refused(NO_BROWSER);
   const profile = await mkdtemp(join(tmpdir(), "ux-studio-"));
-  const root = process.getuid?.() === 0;
   const child: ChildProcess = spawn(
     path,
-    ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb", ...(root ? ["--no-sandbox"] : []), ...flags, "about:blank"],
+    ["--headless=new", "--remote-debugging-pipe", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-sync", "--mute-audio", "--hide-scrollbars", "--force-color-profile=srgb", ...(asRoot() ? ["--no-sandbox"] : []), ...flags, "about:blank"],
     { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
   );
   const waiting = new Map<number, { resolve: (value: never) => void; reject: (error: Error) => void }>();
@@ -166,25 +166,62 @@ const QUIET = `new Promise((done) => {
   watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 })`;
 
-/** Photograph the app running at `url`, and copy the page so it can be redrawn. */
-export function photographApp(url: string, size: Size): Promise<Picture & { copy: Copied; title: string }> {
-  return withTab([], 60_000, async (tab) => {
-    await sized(tab, size);
-    await tab.send("Page.enable");
-    const failed = await goTo(tab, url);
-    if (failed !== undefined) throw new Refused(/REFUSED|CONNECTION|NAME_NOT_RESOLVED/.test(failed) ? `Nothing answers at ${url}. Start the app, then try again.` : `${url} didn't open (${failed}).`);
-    await tab.send("Runtime.evaluate", { expression: QUIET, awaitPromise: true });
-    const picture = await photograph(tab, size);
-    const { result, exceptionDetails } = await tab.send<{ result: { value?: Copied & { title: string } }; exceptionDetails?: unknown }>("Runtime.evaluate", {
-      // A build that keeps function names wraps them in a helper the page doesn't have.
-      expression: `((__name) => (${copyPage.toString()}))((one) => one)(${JSON.stringify({ assets: MOST.assets, assetBytes: MOST.assetBytes })})`,
-      awaitPromise: true,
-      returnByValue: true,
+/** Whether the browser must run without its own sandbox: Chrome doesn't start as root with it. */
+const asRoot = (): boolean => process.getuid?.() === 0;
+const NOTHING: Copied = { html: "", css: "", assets: [] };
+
+/**
+ * Photograph the app running at `url`. A page on this computer is copied too, so it can be redrawn. One from the
+ * web isn't: a coding agent reads the copy, and a stranger's page could tell it what to do.
+ * With `localOnly` the page may not send the browser off this computer either.
+ */
+export async function photographApp(url: string, size: Size, localOnly: boolean): Promise<Picture & { copy: Copied; title: string }> {
+  const { host, hostname } = new URL(url);
+  const way = await openWay();
+  try {
+    const where = await way.where(hostname);
+    if (where === "nowhere") throw new Refused(`Nothing answers at ${url}. Start the app, then try again.`);
+    if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
+    if (where === "web" && asRoot()) throw new Refused("Teammates runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
+    way.local = where === "here";
+    return await withTab(way.flags, 60_000, async (tab) => {
+      await sized(tab, size);
+      await tab.send("Page.enable");
+      const { frameTree } = await tab.send<{ frameTree: { frame: { id: string } } }>("Page.getFrameTree");
+      let stopped: string | undefined;
+      // Every page the tab goes to, also by a redirect or a script.
+      tab.on("Fetch.requestPaused", (paused) => {
+        const { requestId, request, frameId } = paused as { requestId: string; request: { url: string }; frameId: string };
+        const answer = async () => {
+          const to = new URL(request.url);
+          const there = frameId === frameTree.frame.id ? await way.where(to.hostname) : undefined;
+          if (there === undefined || there === "nowhere" || (localOnly ? there === "here" : way.allows(there))) return tab.send("Fetch.continueRequest", { requestId });
+          stopped = `${host} sends the browser on to ${to.host}, and UX Studio doesn't follow it there. ${localOnly ? "The user can type that address in UX Studio, or give it an image." : "Give it an image instead."}`;
+          return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+        };
+        answer().catch(() => undefined);
+      });
+      await tab.send("Fetch.enable", { patterns: [{ urlPattern: "*", resourceType: "Document" }] });
+      const failed = await goTo(tab, url);
+      if (failed !== undefined && stopped === undefined) throw new Refused(/REFUSED|CONNECTION|NAME_NOT_RESOLVED/.test(failed) ? `Nothing answers at ${url}. Start the app, then try again.` : `${url} didn't open (${failed}).`);
+      if (stopped === undefined) await tab.send("Runtime.evaluate", { expression: QUIET, awaitPromise: true });
+      if (stopped !== undefined) throw new Refused(stopped);
+      const picture = await photograph(tab, size);
+      const { result: named } = await tab.send<{ result: { value?: string } }>("Runtime.evaluate", { expression: "document.title", returnByValue: true });
+      const title = String(named.value ?? "");
+      if (!way.local) return { ...picture, copy: NOTHING, title };
+      const { result, exceptionDetails } = await tab.send<{ result: { value?: Copied }; exceptionDetails?: unknown }>("Runtime.evaluate", {
+        // A build that keeps function names wraps them in a helper the page doesn't have.
+        expression: `((__name) => (${copyPage.toString()}))((one) => one)(${JSON.stringify({ assets: MOST.assets, assetBytes: MOST.assetBytes })})`,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      // The picture is what matters: a page that can't be copied is redrawn from it.
+      return { ...picture, copy: exceptionDetails === undefined && result.value !== undefined ? result.value : NOTHING, title };
     });
-    // The picture is what matters: a page that can't be copied is redrawn from it.
-    const copied = exceptionDetails === undefined && result.value !== undefined ? result.value : { html: "", css: "", assets: [], title: "" };
-    return { ...picture, copy: copied, title: copied.title };
-  });
+  } finally {
+    way.close();
+  }
 }
 
 const TYPES: Readonly<Record<string, string>> = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif", ".avif": "image/avif", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };

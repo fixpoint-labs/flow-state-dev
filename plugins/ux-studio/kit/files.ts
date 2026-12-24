@@ -64,6 +64,13 @@ export async function screenPath(folder: string, screen: string): Promise<string
   return join(folder, screen, ["screen.png", "screen.jpg", "screen.webp"].find((name) => names.includes(name)) ?? "screen.png");
 }
 
+/** What a coding agent can open of idea `idea`: its picture and its page, whichever there are. */
+export async function ideaPaths(folder: string, idea: string): Promise<{ picture: string | undefined; page: string | undefined }> {
+  const names = await readdir(folder).catch(() => [] as string[]);
+  const at = (name: string) => (names.includes(name) ? join(folder, name) : undefined);
+  return { picture: at(`${idea}.png`), page: at(`${idea}.html`) };
+}
+
 export async function keepBrief(folder: string, name: string, text: string): Promise<string> {
   await put(join(folder, name), { "brief.md": text });
   return join(folder, name);
@@ -92,6 +99,9 @@ export async function takeIdeas(folder: string, checkout: string, round: Round, 
     const id = `i${round.n}-${at + 1}`;
     const screen = screens.find((each) => each.id === one.screen);
     if (screen === undefined) continue;
+    // Under the idea's own name too, for a later set that goes on from it.
+    const page = await readInside([kept], one.file);
+    if (page !== undefined) await put(kept, { [`${id}.html`]: page });
     const idea = { id, screen: screen.id, title: one.title, why: one.why, changes: one.changes, effort: one.effort };
     try {
       const picture = await photographIdea([kept, join(folder, screen.id)], one.file, screen.size);

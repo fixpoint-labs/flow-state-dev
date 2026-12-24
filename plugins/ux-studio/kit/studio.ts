@@ -17,7 +17,7 @@ async function pictures(ctx: BlockContext, brainstorm: string, source: Source, l
   const at = Date.now();
   if (source.from === "app") {
     const url = addressOf(source.address, localOnly);
-    const { copy, title, ...picture } = await photographApp(url, source.size);
+    const { copy, title, ...picture } = await photographApp(url, source.size, localOnly);
     const id = newId("s");
     await keepScreen(folder, id, picture, copy);
     return { screens: [{ id, label: line(title || new URL(url).host, MOST.title), at, size: source.size, width: picture.width, height: picture.height, url, copied: copy.html !== "" }], title };

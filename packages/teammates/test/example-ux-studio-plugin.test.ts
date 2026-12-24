@@ -1,7 +1,7 @@
 /** The `ux-studio` example plugin in the real Teammates host: what is packed, a brainstorm from pictures to a build, its teammate, its data. Its screens: `example-ux-studio-ui.test.tsx`. */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer, type Server } from "node:http";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,11 +22,14 @@ type Brainstorm = { id: string; title: string; screens: { id: string }[]; rounds
 type Answer = { one?: Brainstorm; refused?: string; file?: { title: string; goal: string; key: string }; folder?: string; build?: string };
 
 const servers: Server[] = [];
+/** The brainstorms this file made: only their folders are its to delete. */
+const made = new Set<string>();
 afterEach(async () => {
   for (const server of servers.splice(0)) server.close();
   await closePlugins();
   // With no data folder named, as here, its pictures are in the working one.
-  rmSync(join(process.cwd(), ".flow-state/data/app/ux-studio"), { recursive: true, force: true });
+  const kept = join(process.cwd(), ".flow-state/data/app/ux-studio");
+  for (const user of existsSync(kept) ? readdirSync(kept) : []) for (const id of made) rmSync(join(kept, user, id), { recursive: true, force: true });
 });
 
 /** The project the open plugin works in (`example-plugin-host.ts` puts it beside the home folder it sets). */
@@ -44,10 +47,23 @@ const act = async (client: Client, action: string, input: Record<string, unknown
   const sent = await client.flow(SLUG).send(action, input, { sessionId: `test-${Math.random()}` });
   const done = await sent.result({ pollMs: 20 });
   expect(done.error).toBeFalsy();
-  return done.output as Answer;
+  const answer = done.output as Answer;
+  if (answer.one !== undefined) made.add(answer.one.id);
+  return answer;
 };
+/** A web app on this computer, answering as `answer` says. Its `localhost` address. */
+async function serve(answer: (path: string, reply: ServerResponse) => void): Promise<string> {
+  const server = createServer((request, reply) => answer(request.url!, reply.setHeader("content-type", "text/html"))).listen(0, "127.0.0.1");
+  servers.push(server);
+  await new Promise((done) => server.once("listening", done));
+  return `localhost:${(server.address() as AddressInfo).port}`;
+}
 const read = async (client: Client, id: string) => ((await client.view(viewRef(SLUG, "one"), { id } as never)).value as { one: Brainstorm | null }).one;
-const list = async (client: Client) => ((await client.view(viewRef(SLUG, "list"), {} as never)).value as { brainstorms: { id: string; unseen: boolean }[] }).brainstorms;
+const list = async (client: Client) => {
+  const { brainstorms } = (await client.view(viewRef(SLUG, "list"), {} as never)).value as { brainstorms: { id: string; unseen: boolean }[] };
+  for (const { id } of brainstorms) made.add(id);
+  return brainstorms;
+};
 
 /** File a set's task with the designer, as the screens do, and do the coding agent's part: leave `files` where the brief says, in the run's own checkout. */
 async function draw(client: Client, set: NonNullable<Answer["file"]>, files: (screen: string) => Record<string, string>) {
@@ -87,7 +103,8 @@ describe("ux-studio plugin", () => {
     const { files, committed, built } = await packExample(SLUG);
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
-    expect(files).toContain("sample/i1-1.webp");
+    const sample = JSON.parse(readFileSync(new URL("../../../plugins/ux-studio/sample/sample.json", import.meta.url), "utf8")) as Brainstorm;
+    for (const { id } of [...sample.screens, ...sample.rounds.flatMap((round) => round.ideas)]) expect(files).toContain(`sample/${id}.webp`);
     expect(files).not.toContain("screenshot.png");
   });
 
@@ -126,6 +143,30 @@ describe("ux-studio plugin", () => {
     const what = readFileSync(join(folder!, "brief.md"), "utf8");
     expect(what).toContain("Put search on top");
     expect(what).toContain("> On phones too");
+
+    // A set that goes on from the idea is told which page is its own.
+    const { file: next } = await act(client, "ask", { id: one!.id, from: idea!.id, coder: CODER });
+    const further = readFileSync(join(/Read (.+?)\/brief\.md/.exec(next!.goal)![1]!, "brief.md"), "utf8");
+    expect(readFileSync(/Its page is (\S+\.html)\./.exec(further)![1]!, "utf8")).toContain("Search on top");
+    if (idea!.noPicture !== null) expect(further).not.toContain("Its picture is");
+  });
+
+  it("opens no private address for anybody, and follows no app to one", { timeout: 90_000 }, async () => {
+    const app = await open();
+    const start = (address: string) => act(app.client(), "start", { wish: "", source: { from: "app", address, size: "desktop" } });
+    for (const address of ["http://169.254.169.254/latest/meta-data/", "10.0.0.1", "http://192.168.1.1/", "http://[fd00:ec2::254]/", "http://[::ffff:169.254.169.254]/"]) expect((await start(address)).refused).toMatch(/private network/);
+
+    const by = await serve((path, reply) => {
+      if (path === "/redirect") reply.writeHead(302, { location: "http://169.254.169.254/" }).end();
+      else if (path === "/script") reply.end("<script>location.href = 'http://10.0.0.1/'</script>");
+      else reply.end("<title>Orders</title><h1>Orders</h1>");
+    });
+    const { one, refused } = await start(by);
+    // Without a browser on the machine, that is what it says instead.
+    if (one === undefined) return void expect(refused).toMatch(/Chrome/);
+    expect(one.screens).toHaveLength(1);
+    for (const path of ["/redirect", "/script"]) expect((await start(by + path)).refused).toMatch(/doesn't follow it/);
+    expect(await list(app.client())).toHaveLength(1);
   });
 
   it("says when a coding agent left nothing, and takes a new set after", { timeout: 60_000 }, async () => {
@@ -140,10 +181,7 @@ describe("ux-studio plugin", () => {
 
   it("starts from its teammate, on this computer's own apps only, and gives the tool to nobody else", { timeout: 60_000 }, async () => {
     let visits = 0;
-    const server = createServer((_request, answer) => (visits++, answer.setHeader("content-type", "text/html"), answer.end("<title>Orders</title><h1>Orders</h1>"))).listen(0, "127.0.0.1");
-    servers.push(server);
-    await new Promise((done) => server.once("listening", done));
-    const address = `localhost:${(server.address() as AddressInfo).port}`;
+    const address = await serve((_path, reply) => (visits++, reply.end("<title>Orders</title><h1>Orders</h1>")));
     const tool = (to: string) => callTool("startUxBrainstorm", { wish: "Calmer", address: to, phone: false });
     const { resolver, calls } = scriptedModel([tool("example.com"), say("Not started."), tool(address), say("Started."), say("Hello.")]);
     const app = await open(resolver);
