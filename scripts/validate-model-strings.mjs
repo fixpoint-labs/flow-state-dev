@@ -127,6 +127,9 @@ const REJECTION_IMPL_FILES = new Set([
   // The tests that pin the slash multi-hop form's rejection: they quote the
   // removed form because asserting that it throws is their whole job.
   "packages/core/test/models/slash-multi-hop-rejection.test.ts",
+  // Pins that Teammates turns the dotted Anthropic id into the one Anthropic
+  // serves, so it has to quote the dotted form as its input.
+  "packages/teammates/test/app-folder/direct-providers.test.ts",
 ]);
 
 /**
