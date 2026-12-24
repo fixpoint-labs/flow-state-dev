@@ -15,8 +15,8 @@ export interface ScriptedCall {
   readonly args: Record<string, unknown>;
 }
 
-/** The host range every scripted plugin names: the FSD version this checkout's core is. */
-const HOST = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+/** The host range every scripted plugin names: any, so a release never dates the script. */
+const HOST = { "@flow-state-dev/core": ">=0.0.0" };
 
 /** A draft's package.json: `flowState` holds what FSD reads beyond npm's fields. */
 const manifest = (name: string, description: string, flowState: Record<string, unknown> = {}) => `${JSON.stringify({ name, version: "0.1.0", description, peerDependencies: HOST, flowState }, null, 2)}\n`;

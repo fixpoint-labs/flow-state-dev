@@ -5,9 +5,13 @@ on:
     branches:
       - main
 
+# Runs wait in line, and none is cancelled. The run on the merged Version Packages
+# PR must finish: a later run finds the changesets merged since, so it prepares the
+# next version and doesn't publish this one.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
+  queue: max
 
 jobs:
   release:
