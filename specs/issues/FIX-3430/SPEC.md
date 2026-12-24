@@ -7,7 +7,7 @@
 | Someone who… | Today | After |
 |---|---|---|
 | **opens Settings to sort out their keys** | One flat list. "Anthropic (also Claude Code)" is the only hint that a key does two jobs | Two sections. **Direct API** holds the keys model calls use. **Harnesses** holds Claude Code, Codex and Cursor, each with its own sign-in or key ([D1](DECISIONS.md#d1)) |
-| **gives a teammate a model** | Types `anthropic/claude-sonnet-5.6` or `openrouter:…`, so picking a model also picks who is paid | Picks *Claude Sonnet 5.6* from a list we keep up to date. They turn off the ones they don't want, and those can't run ([D2](DECISIONS.md#d2)) |
+| **gives a teammate a model** | Types a name by hand. `openrouter:…` or `vercel:…` also picks who is paid, and `anthropic/…` doesn't say | Picks *Claude Sonnet 5.6* from a list we keep up to date. They turn off the ones they don't want, and those can't run ([D2](DECISIONS.md#d2)) |
 | **has Anthropic, OpenRouter and Vercel keys** | Can't see which is used. Vercel comes before OpenRouter, and nothing says so | One order in Settings, theirs to change: own keys, then OpenRouter, then Vercel ([D3](DECISIONS.md#d3)) |
 | **talks to a teammate when a provider is at its limit** | *"Model provider error (402): API key budget exceeded"*, every turn | The same model answers through the next provider. If none can, a backup model does. One line on the turn says what happened |
 | **wants to know what each account is spending** | Tokens by worker and model. Teammates records them and doesn't show them | Tokens beside each key in Settings, with harnesses in their own section |
@@ -15,7 +15,7 @@
 
 ## The goal, and how we'll know it's met
 
-**A person can see in Settings which account pays for each model call and each harness, and what it has used. They choose which models run from a list the app ships, without naming a provider, and keep working when one provider stops.**
+**A person can see in Settings which account pays for each model call and each harness, and what it has used. They choose which models run from a list the app ships, without saying which account serves them, and keep working when one provider stops.**
 
 | Is it the right goal? | |
 |---|---|
@@ -52,31 +52,30 @@ On the right, each key sits under the job it does, with what it has used. The or
 ```diff
   // .flow-state/settings.json
   { "teammates": {
--   "model": "anthropic/claude-sonnet-5-6",
+    "model": "anthropic/claude-sonnet-5-6",
 -   "models": ["openrouter:openai/gpt-6.1-sol"]
-+   "model": "claude-sonnet-5.6",
-+   "backupModels": ["gpt-6.1-sol"],
-+   "modelsOff": ["gpt-6.2-astra"],
++   "backupModels": ["openai/gpt-6.1-sol"],
++   "modelsOff": ["openai/gpt-6.2-astra"],
 +   "modelsAdded": [],
 +   "routeOrder": ["direct", "openrouter", "vercel"]
   } }
 
   // any app; Teammates fills these from its settings
   createFlowState({ models: {
-    default: "claude-sonnet-5.6",
+    default: "anthropic/claude-sonnet-5-6",
 +   routeOrder: ["direct", "openrouter", "vercel"],
-+   backupModels: ["gpt-6.1-sol"],
-+   allow: ["claude-sonnet-5.6", "gpt-6.1-sol"],
++   backupModels: ["openai/gpt-6.1-sol"],
++   allow: ["anthropic/claude-sonnet-5-6", "openai/gpt-6.1-sol"],
   } })
 ```
 
-**Docs:** update the models concept and reference pages (plain names, the order, what moves on); the Claude Code harness page, harness runs and environment references, and the Vercel deploy page (its own key); and the Teammates starter page and README (Settings). No new page.
+**Docs:** update the models concept and reference pages (what `anthropic/` means, the order, what moves on); the Claude Code harness page, harness runs and environment references, and the Vercel deploy page (its own key); and the Teammates starter page and README (Settings). No new page.
 
 ## How a call finds its provider
 
 ```mermaid
 flowchart LR
-  A["claude-sonnet-5.6"] -->|"allowed?"| L["model list"]
+  A["anthropic/claude-sonnet-5-6"] -->|"allowed?"| L["model list"]
   L -->|"off, or not listed"| R["refused by name"]
   L -->|"on"| O["provider order"]
   O --> P1["direct key"]
@@ -85,7 +84,7 @@ flowchart LR
   P3 -->|"same"| B["backup model, same order"]
 ```
 
-Each provider gets the model in its own spelling. A bad request, a block or refusal, or a cancel stops at once. A provider that is out of budget, rejects the key as bad or never replies is skipped for a few minutes, so a turn pays for that once.
+`anthropic/` says who makes the model, not who is paid: the order decides that. Each provider gets the name in its own spelling. A bad request, a block or refusal, or a cancel stops at once. A provider that is out of budget, rejects the key as bad or never replies is skipped for a few minutes, so a turn pays for that once.
 
 ## Built in four parts
 
@@ -122,7 +121,7 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 | `FSD_CLAUDE_CODE_AUTH`, which decides whether Claude Code gets the shared key | **Removes**, with its cached sign-in check. Nothing is shared, so there is nothing to decide |
 | The `pass` setting, which can hand any key to a coding run | **Tightens.** It refuses direct keys by name |
 | `providerPreference`, which orders an intent's models by maker | **Leaves alone.** It picks between models; the order picks between accounts for one model |
-| #6902 (FIX-3418): a model for each type of work, in Settings | **Depends on it.** Those settings take plain names from the same list |
+| #6902 (FIX-3418): a model for each type of work, in Settings | **Depends on it.** Those settings take names from the same list |
 
 | Adds | Existing piece considered | Why it doesn't fit / how composed |
 |---|---|---|

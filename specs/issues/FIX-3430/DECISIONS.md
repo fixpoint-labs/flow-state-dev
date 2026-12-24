@@ -40,7 +40,7 @@ It comes down to knowing who pays: with a shared key, the answer changes with th
 |---|---|
 | **Instead of** | A list each install writes, as the `models` setting is today. Or a shipped list with new models off until allowed |
 | **Because** | You asked for a default list so installs don't each add models. If an install saved its own copy, it would miss every update, so it saves only what it turned off and what it added. A model that is neither listed nor added can't run |
-| **Locks in** | Plain names such as `claude-sonnet-5.6` become public and can't be reused for another model. A new model is allowed as soon as an install updates, though nothing switches to it by itself. We update the list with each release. The check runs on every model named to the app, a plugin's included |
+| **Locks in** | Names keep the form apps use today, `anthropic/claude-sonnet-5-6`: the maker, then the model. A new model is allowed as soon as an install updates, though nothing switches to it by itself. We update the list with each release. The check runs on every model named to the app, a plugin's included |
 
 ![D2, who writes the list of allowed models. Chosen: we ship it and installs turn models off. Instead of: each install writes its own. Decides it: what happens when a new model comes out. Price: a new model is allowed before you have looked at it](figures/d2-model-list.svg)
 
@@ -89,7 +89,7 @@ It comes down to an account at its limit: the order keeps your model, a route li
 - **Settings shows what the resolver will do.** `describeModelRoute`, which names the provider in Settings and at hire, reads the same order as the call.
 - **Helper calls follow the order too.** Today they ask for `openai/gpt-6-luna`, so with an Anthropic key and a Vercel key they go to Vercel. The default becomes the small model on the earliest provider in the order. A helper model chosen in Settings wins.
 - **A turn that moved stays moved.** Its later steps skip the provider that failed, so it doesn't switch back and forth.
-- **`anthropic/claude-sonnet-5.6` still works.** It names the maker, not the account, so it means the plain name. It is the form core keeps for every other app, not a retired one. Either spelling of a version is accepted.
+- **A name keeps its maker, and either version spelling works.** `anthropic/claude-sonnet-5-6` and `anthropic/claude-sonnet-5.6` are the same model. The prefix keeps names unique, matches what OpenRouter and Vercel use, and leaves today's settings as they are. It never picks the account: only `openrouter:…` or `vercel:…`, in code, does that.
 - **The option is `routeOrder`,** not `providerOrder`, because `providerPreference` already orders makers. It takes the name of any gateway an app configures.
 - **Four minutes without output counts as no reply** (FIX-861). It is long because a model can think that long. Connection failures move on at once.
 - **The GitHub key** gets its own row under Other services.
@@ -116,7 +116,7 @@ It comes down to an account at its limit: the order keeps your model, a route li
 | OpenRouter | 402 · [403](https://openrouter.ai/docs/api/reference/errors-and-debugging) whose `limit_source` is a key, workspace or guardrail budget |
 | Vercel | [402](https://vercel.com/docs/ai-gateway/faq) |
 
-- **Anthropic refuses dotted names.** `claude-sonnet-5.6` answers 404 and `claude-sonnet-5-6` works, on the live API, 2026-12-24. Both gateways list the dotted form. So the list carries each provider's spelling.
+- **AI SDK sends a name as written.** Through its Anthropic provider, `claude-sonnet-5.6` answers 404 and `claude-sonnet-5-6` works. OpenRouter takes both. Tried on the live APIs, 2026-12-24; Vercel, which lists the dotted form, was over budget. So the resolver does the spelling.
 - **A set key doesn't mean it is used.** With an Anthropic key and a gateway key, calls went to the gateway while Settings said otherwise (FIX-3427; fix in #6938, not merged yet). So the check reads the providers' logs.
 
 ## Analysis
@@ -136,5 +136,6 @@ It comes down to an account at its limit: the order keeps your model, a route li
 - **Draft** — Framed from the owner's four asks. One resolver walks a provider order over a shipped model list; harness keys split out; usage extended. Takes in FIX-3426.
 - **Analysis and validation** — a failed provider is skipped for a while; only listed or added models run; no setting can hand a direct key to a harness; use is shown in Settings instead of a new screen; built in four parts.
 - **Review, round 1** — D3 moved on for every 403, which would have sent a call one provider had blocked to the next. Now only a spent account or a bad key moves on, and a spent account is recognized by its code. The change of provider mid-turn was tried. One set of options is named.
+- **Owner's review** — names keep their maker, `anthropic/…`. The draft had dropped it.
 
 **Open: none.**

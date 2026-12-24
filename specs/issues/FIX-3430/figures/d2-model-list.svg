@@ -89,8 +89,8 @@
   <g id="locks-in">
     <rect class="foot" x="16" y="330" width="446" height="74" rx="5"/>
     <text class="t-lbl" x="32" y="351">LOCKS IN</text>
-    <text class="t-b" x="32" y="371">Plain model names are public</text>
-    <text class="t-s" x="32" y="389">claude-sonnet-5.6 can&#x27;t later mean something else</text>
+    <text class="t-b" x="32" y="371">The list is ours to keep up to date</text>
+    <text class="t-s" x="32" y="389">a model we miss has to be added by hand</text>
   </g>
 
   <g id="flips-if">
