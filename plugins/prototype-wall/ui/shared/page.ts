@@ -47,31 +47,6 @@ export function useRun(flow: string) {
   );
 }
 
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  return useCallback((node: HTMLElement | null) => {
-    if (node === null) return;
-    const toTop = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) {
-        if (up.scrollTop <= 0) continue;
-        // Teammates goes to the very end. Anywhere else is the user, scrolling over a frame, which keeps its events to itself.
-        if (up.scrollHeight - up.clientHeight - up.scrollTop > 2) return stop();
-        up.scrollTop = 0;
-      }
-    };
-    // What arrives late moves the sheet to its end again, so it is held until the user does something.
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    const stop = () => {
-      document.removeEventListener("scroll", toTop, true);
-      for (const act of acts) document.removeEventListener(act, stop, true);
-    };
-    document.addEventListener("scroll", toTop, true);
-    for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
-    toTop();
-    return stop;
-  }, []);
-}
-
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; standard: boolean };
 /** Everyone on the team, live. */

@@ -12,7 +12,7 @@ import { First, NewIdea, OneWall } from "./walls";
 interface Props {
   item?: string;
   openPage: (key: string, item?: string) => void;
-  openTeammate?: (worker: string) => void;
+  openTeammate: (worker: string) => void;
 }
 
 export default function WallPage({ item, openPage, openTeammate }: Props) {

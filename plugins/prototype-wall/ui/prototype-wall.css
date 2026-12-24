@@ -268,16 +268,6 @@
 }
 
 /* Screens */
-.pw-ideas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s1);
-}
-.pw-ideas .pw-btn span {
-  max-width: 22ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .pw-btn[aria-pressed="true"] {
   border-color: var(--ink);
   color: var(--ink);
@@ -763,7 +753,7 @@
   }
 }
 
-/* A narrow sheet: two to a line and no lines between them; each says what it came from. */
+/* A narrow page: two to a line and no lines between them; each says what it came from. */
 @container (max-width: 560px) {
   .pw-new,
   .pw-brief ul {

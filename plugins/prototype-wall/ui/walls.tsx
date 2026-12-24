@@ -1,4 +1,4 @@
-/** What the page and the sheet both draw: the form for a brief, the first screen with its sample, and one screen's wall. */
+/** The parts of the page: the form for a brief, the first screen with its sample, and one screen's wall. */
 import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { type Held, useKept } from "./api";
 import { Decision } from "./decision";
@@ -42,8 +42,8 @@ export function First({ held, onStarted, sample }: { held: Held; onStarted: (id:
 }
 
 /** The form for a brief. */
-export function NewIdea({ held, onStarted, focused = false }: { held: Held; onStarted: (id: string) => void; focused?: boolean }) {
-  // Kept in the browser: a reload closes the sheet.
+export function NewIdea({ held, onStarted }: { held: Held; onStarted: (id: string) => void }) {
+  // Kept in the browser: the page is gone once something else opens.
   const [text, setText] = useKept("prototype-wall.draft");
   const [needs, setNeeds] = useKept("prototype-wall.draft.needs");
   const [details, setDetails] = useKept("prototype-wall.draft.details");
@@ -64,7 +64,7 @@ export function NewIdea({ held, onStarted, focused = false }: { held: Held; onSt
     <form className="pw-new" onSubmit={start}>
       <label className="pw-wide">
         What screen do you need?
-        <input ref={field} className="pw-field" autoFocus={focused} autoComplete="off" placeholder="A page where a manager approves expenses" value={text} onChange={(event) => setText(event.target.value)} />
+        <input ref={field} className="pw-field" autoComplete="off" placeholder="A page where a manager approves expenses" value={text} onChange={(event) => setText(event.target.value)} />
       </label>
       <label>
         What must it do?
@@ -107,16 +107,15 @@ const Brief = ({ idea }: { idea: Idea }) => (
   </div>
 );
 
-export interface OneWallProps {
+interface OneWallProps {
   readonly held: Held;
   readonly idea: Idea;
-  readonly onNew?: () => void;
   /** Show these versions large. */
   readonly onShow: (ids: readonly string[]) => void;
   readonly drafts: Drafts;
 }
 /** One screen's brief, its decision and all its versions. */
-export function OneWall({ held, idea, onNew, onShow, drafts }: OneWallProps) {
+export function OneWall({ held, idea, onShow, drafts }: OneWallProps) {
   const versions = versionsOf(held.wall, idea.id);
   const [ticked, setTicked] = useState<readonly string[]>([]);
   const ready = standing(versions).filter((one) => one.state === "ready");
@@ -132,11 +131,6 @@ export function OneWall({ held, idea, onNew, onShow, drafts }: OneWallProps) {
         {first.length < 2 ? null : (
           <Button onClick={() => onShow(first.map((one) => one.id))}>
             Compare {first.map((one) => one.number).join(", ")}
-          </Button>
-        )}
-        {onNew === undefined ? null : (
-          <Button look="quiet" onClick={onNew}>
-            New screen
           </Button>
         )}
         {held.sample ? null : <Delete held={held} idea={idea} />}

@@ -4,10 +4,9 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 import { taskEnded, turnEnded } from "./hook";
-import { fills, MAIN_SCREEN_SLOTS, mainScreen } from "./main-screen";
 import { mixin } from "./mixin";
 
-const TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS } as const;
+const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished", taskSettled: "workforce.hooks.taskSettled" } } as const;
 const CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } } as const;
 
@@ -17,15 +16,12 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 export default defineKit({
   name: "prototype-wall",
   requires: [TEAMMATES, WORKFORCE, CARDS],
-  contributes: (input) =>
-    fills(
-      {
-        [WORKFORCE.slots.uses]: [mixin],
-        [WORKFORCE.slots.requestFinished]: [turnEnded],
-        [WORKFORCE.slots.taskSettled]: [taskEnded],
-        [CARDS.slots.renderers]: { "data:prototype-wall:versions": { entry: ui("versions-card.tsx") } },
-      },
-      mainScreen(input, { slug: "prototype-wall", title: "Prototype Wall", icon: "layout-grid", page: ui("wall-page.tsx"), fallback: { sheet: ui("wall-sheet.tsx"), row: ui("launch.tsx") } }),
-    ),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [WORKFORCE.slots.requestFinished]: [turnEnded],
+    [WORKFORCE.slots.taskSettled]: [taskEnded],
+    [TEAMMATES.slots.pages]: { "prototype-wall": { title: "Prototype Wall", icon: "layout-grid", entry: ui("wall-page.tsx") } },
+    [CARDS.slots.renderers]: { "data:prototype-wall:versions": { entry: ui("versions-card.tsx") } },
+  }),
   install: () => ({ flows: [createFlow()] }),
 });

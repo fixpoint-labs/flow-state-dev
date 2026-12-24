@@ -9,19 +9,6 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`pw-btn ${rest.className ?? ""}`} />;
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="pw-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="pw-launch-words">
-        <span className="pw-launch-name">{name}</span>
-        <span className="pw-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** Shown until the first read lands. */
 export function Loading({ label = "Loading" }: { label?: string }) {
   return (
@@ -62,8 +49,8 @@ export function Announce({ children }: { children: string }) {
 }
 
 /**
- * `children` over the whole window, for a view the sheet is too small for. A dialog of the plugin's
- * own: Esc closes it and leaves the sheet open, since Teammates' sheet lets a dialog over it keep its Esc.
+ * `children` over the whole window, for a view the page is too small for. A dialog of the plugin's
+ * own: Esc closes it and nothing else.
  */
 export function FullWindow({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const frame = useRef<HTMLElement>(null);
@@ -93,7 +80,7 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
         }
       }
     };
-    // With the keyboard on the page's body, the sheet beneath would take Escape for its own and close too.
+    // With the keyboard on the page's body, Teammates would take Escape for its own.
     const onLost = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || document.activeElement !== document.body) return;
       event.stopImmediatePropagation();

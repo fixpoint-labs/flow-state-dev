@@ -10,7 +10,7 @@ import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } f
 const SLUG = "prototype-wall";
 /** A brief with nothing but its name, unless `more` says so. */
 const briefOf = (text: string, more: Partial<Idea> = {}): Idea => ({ id: "i", text, needs: [], details: "", size: "phone", writer: "", ...more });
-const worker = (id: string) => `teammates.prototype-wall-${id}`;
+const worker = (id: string) => `prototype-wall.${id}`;
 const PAGE = "<style>body{margin:0}</style><button>Split</button><script>document.title='x'</script>";
 afterEach(closePlugins);
 
@@ -354,7 +354,7 @@ describe("prototype-wall rules", () => {
     const repairing = apply(landed, [tried("v1", 1, "x is null")], 0);
     expect(repairing.versions[0]).toMatchObject({ state: "building", broke: "x is null" });
     expect(apply(repairing, [{ do: "fail", conversation: "repair", why: "Gone" }], 0).versions[0]).toMatchObject({ state: "ready", why: "", take: 1 });
-    // The sidebar says that these wait for an open wall, not that somebody is still at work.
+    // The list of screens says that these wait for an open wall, not that somebody is still at work.
     expect(headline(landed)).toBe("1 ready to check");
     // One that never stops is known for good, so nothing runs it again.
     const stuck = apply(landed, [tried("v1", 1, STUCK)], 0);

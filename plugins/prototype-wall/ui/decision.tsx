@@ -142,7 +142,7 @@ function Hand({ held, idea, version }: { held: Held; idea: Idea; version: Versio
       {version.handed === "" ? null : (
         <p className="pw-quiet" role="status">
           Sent to {version.handed}. The answer comes in that conversation.{" "}
-          {handed === undefined || openTeammate === undefined ? null : (
+          {handed === undefined ? null : (
             <button type="button" className="pw-link" onClick={() => openTeammate(handed.id)}>
               Open it
             </button>

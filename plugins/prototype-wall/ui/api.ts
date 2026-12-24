@@ -231,8 +231,8 @@ async function putToWork(client: Client, worker: string, sessionId: string, titl
   await client.flow(found.flow).send("respond", { message }, { sessionId });
 }
 
-/** Opens a teammate's conversation, where Teammates lets a page do so. */
-export const OpenTeammate = createContext<((worker: string) => void) | undefined>(undefined);
+/** Opens a teammate's conversation. */
+export const OpenTeammate = createContext<(worker: string) => void>(() => undefined);
 
 /** Code the page already has, by version: the sample's. */
 export const KnownCode = createContext<Readonly<Record<string, string>>>({});

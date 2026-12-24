@@ -8,7 +8,7 @@ export interface Builder {
   /** Its approach, in a few words. */
   readonly taste: string;
 }
-const builder = (id: BuilderId, name: string, taste: string): Builder => ({ id, name, worker: `teammates.prototype-wall-${id}`, taste });
+const builder = (id: BuilderId, name: string, taste: string): Builder => ({ id, name, worker: `prototype-wall.${id}`, taste });
 /** The three approaches, in the order their first versions hang. */
 export const BUILDERS: readonly Builder[] = [builder("essential", "Essential", "The shortest way to done"), builder("guided", "Guided", "One step at a time"), builder("detailed", "Detailed", "Everything on one screen")];
 export const builderOf = (id: BuilderId): Builder => BUILDERS.find((one) => one.id === id)!;
@@ -318,7 +318,7 @@ export function lineage(versions: readonly Version[], id: string): readonly Vers
   return path;
 }
 
-/** What the sidebar row says, in a few words. */
+/** Where a wall stands, in a few words. */
 export function headline(wall: Wall): string {
   const up = standing(wall.versions);
   const building = up.filter((one) => one.state === "building").length;

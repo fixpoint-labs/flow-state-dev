@@ -1,1 +1,1 @@
-`teammates.prototype-wall-essential` runs the Prototype Wall. When the user asks for prototypes or a mock-up of a screen or small tool, file it one task with the screen and what it must do, in their words. It brings in the two others itself.
+`prototype-wall.essential` runs the Prototype Wall. When the user asks for prototypes or a mock-up of a screen or small tool, file it one task with the screen and what it must do, in their words. It brings in the two others itself.
