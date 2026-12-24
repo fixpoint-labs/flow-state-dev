@@ -18,7 +18,7 @@ import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-st
 import { requireRequestHost } from "@flow-state-dev/core/internal";
 import type { AcrossSessionsCollection } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { listedTaskSchema, readable, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
+import { boardHoldOf, listedTaskSchema, readable, taskListEntriesOfBoard, tasksUnderAcrossSessions } from "@flow-state-dev/orchestration/internal";
 import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
@@ -67,6 +67,15 @@ const codingTaskSchema = listedTaskSchema.extend({
    * a server from before it guards with `?? []`.
    */
   recordedPullRequests: z.array(z.custom<SessionPullRequest>((value) => typeof value === "object" && value !== null)).optional(),
+  /**
+   * Work it filed, at any depth, that a run holds now: the latest lease deadline among the filed
+   * tasks that are `running` with a lease, and that run's note. Read only for a row parked on its
+   * filed work (a `children` board hold): filed work that is queued, held or stuck holds no lease,
+   * so it is `null` then, as with no filed work at all. A screen tells whether it still runs by
+   * the board's rule (`leaseLapsed`) at its own `now`. Optional so a client reading a server from
+   * before it guards with `== null`.
+   */
+  filedWork: z.object({ leaseUntil: z.number(), statusNote: z.string().nullable() }).nullable().optional(),
   /** The flow its run's session runs on, where that run's own stream is read; `null` with no run, or once its session is gone. */
   runFlow: z.string().nullable(),
   /**
@@ -169,6 +178,12 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
           return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
         };
+        // What each row parked on its filed work has running under it, read across the boards its sessions filed on.
+        const filedWork = new Map(
+          await Promise.all(
+            filed.filter((task) => boardHoldOf(task, "children") !== undefined).map(async (task) => [task.id, workingUnder(await tasksUnderAcrossSessions(ctx, BOARD, task.id))] as const),
+          ),
+        );
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
@@ -195,6 +210,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             recordedPullRequests: (task?.run?.sessionId === undefined ? undefined : recorded.get(task.run.sessionId)) ?? [],
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
+            filedWork: filedWork.get(entry.id) ?? null,
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
             requests: entry.id === input.taskId ? requestsOf(task) : null,
@@ -203,6 +219,19 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       },
     }),
   });
+}
+
+/**
+ * Of the tasks a row filed (`under`, every level), the run holding the latest lease: its deadline
+ * and its note. `null` when none is `running` with a lease.
+ */
+function workingUnder(under: readonly Task[] | undefined): { leaseUntil: number; statusNote: string | null } | null {
+  let found: Task | undefined;
+  for (const task of under ?? []) {
+    if (task.status !== "running" || task.leaseUntil == null) continue;
+    if (found === undefined || task.leaseUntil > found.leaseUntil!) found = task;
+  }
+  return found === undefined ? null : { leaseUntil: found.leaseUntil!, statusNote: found.statusNote ?? null };
 }
 
 /**

@@ -56,6 +56,8 @@ export {
   type LineSteerRefusal,
 } from "./tasks/steers";
 export { keepsFilerOpen } from "./tasks/helpers/filed-work";
+// A task's tree across the boards its sessions filed on: a user view reads what a task filed, at any depth.
+export { tasksUnderAcrossSessions } from "./tasks/helpers/task-tree";
 export { TASK_PARENT_INDEX, TASK_PHASE_INDEX } from "./tasks/collection/define-task-collection";
 export { decideTake, hasEnded, type TakeRule } from "./tasks/helpers/request-states";
 export { tasksInSession } from "./tasks/helpers/session-rows";

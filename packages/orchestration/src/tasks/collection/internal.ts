@@ -1060,7 +1060,7 @@ export function applyAbandonmentSettlement<TInput, TOutput>(
   return recordEnding(
     task,
     {
-      ...task,
+      ...withoutRunNote(task),
       status: "failed",
       error: abandonmentExhaustedError(task.id, maxAbandonments),
       completedAt: now,
@@ -1169,7 +1169,7 @@ export function applyTransition<TInput, TOutput>(
   now: number,
   recording?: EndingRecording
 ): Task<TInput, TOutput> {
-  const next = { ...task, ...patch, updatedAt: now };
+  const next = withoutRunNote({ ...task, ...patch, updatedAt: now });
   // A turn owed on the same attempt is owed only by a queued row.
   if (next.turnOwed === true && next.status !== "queued") next.turnOwed = undefined;
   // An ended row keeps none of the board's own holds: nothing is left for them to wait on.
@@ -1182,6 +1182,17 @@ export function applyTransition<TInput, TOutput>(
   // resume is owed: that debt is paid to the stop it names.
   const dropped = droppedMirror(recorded as Task);
   return dropped === undefined ? recorded : ({ ...recorded, ...dropped } as Task<TInput, TOutput>);
+}
+
+/**
+ * `task` with no `statusNote` unless it is `running`: the note says what a run is doing, so a row
+ * no run is on (parked, requeued, ended) keeps none, and no screen shows a stopped run's last line.
+ * The same object when there is nothing to drop.
+ */
+export function withoutRunNote<T extends Pick<Task, "status" | "statusNote">>(task: T): T {
+  if (task.status === "running" || task.statusNote === undefined) return task;
+  const { statusNote: _dropped, ...rest } = task;
+  return rest as T;
 }
 
 /**

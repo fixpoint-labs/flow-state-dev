@@ -1,6 +1,6 @@
 import { memo, type HTMLAttributes, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { attemptRunningMs, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, harnessOf, isActive, isIdle, modelOf, taskStatus, workerOf } from "../lib/task";
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -102,11 +102,11 @@ export const TaskCard = memo(function TaskCard({
   const runs = { harness: harnessOf(task), model: modelOf(task) };
   // The tile's mark names the harness, so the line names only the model.
   const on = coding ? runs.model : undefined;
-  const state = taskPresentation(task);
+  const now = Date.now();
+  const state = taskPresentation(task, isIdle(task, now) ? "idle" : undefined);
   const status = taskStatus(task);
-  const active = isActive(task);
-  // Only an active task counts up, and not while it waits on you; an idle one says what it waits on, an ended one how it ended.
-  const running = active ? attemptRunningMs(task, Date.now()) : undefined;
+  // Only an active task counts up (something works on it, `runsNow`), and not while it waits on you; an idle one says what it waits on, an ended one how it ended.
+  const running = isActive(task, now) ? attemptRunningMs(task, now) : undefined;
   const since = running === undefined ? undefined : sinceShort(running);
   // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
   const title = coding ? task.title : line;

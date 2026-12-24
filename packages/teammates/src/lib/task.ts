@@ -14,9 +14,18 @@ import type { TaskSignalRun, TaskSignalView } from "@flow-state-dev/ui/component
 import { modelLabel } from "./harness";
 import { harnessName } from "./harness-name";
 
-/** A task's status in the screen's words: `cancelled` is its own ending, since a task someone withdrew did not fail. */
+/**
+ * A task's status in the screen's words: `cancelled` is its own ending, since a task someone
+ * withdrew did not fail. A row stored under the board's older words reads by what they meant,
+ * with no write to it: `completed` is done and `errored` failed. Any other status is open
+ * (`in_progress` too); whether something runs on it is {@link runsNow}'s to say.
+ */
 export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "done" | "failed" | "cancelled" {
-  return task.status === "done" || task.status === "failed" || task.status === "cancelled" ? task.status : "running";
+  const status = task.status;
+  if (status === "done" || status === "failed" || status === "cancelled") return status;
+  if (status === "completed") return "done";
+  if (status === "errored") return "failed";
+  return "running";
 }
 
 /**
@@ -27,18 +36,24 @@ export function taskStatus(task: Pick<CodingBoardTask, "status">): "running" | "
 export const waitsOnPullRequest = (task: Pick<CodingBoardTask, "status" | "pullRequests">): boolean =>
   task.status === "waiting" && task.pullRequests.length > 0;
 
+/** What {@link runsNow} reads of a row: its status, its own lease, and the lease of work it filed. */
+type RunFields = Pick<CodingBoardTask, "status" | "leaseUntil" | "filedWork">;
+
 /**
- * Open, but doing nothing until its pull request merges or closes. Waiting on
- * you is not idle, even with a pull request open: the next move is yours.
+ * Open and just waiting on something: nothing runs on it or on any work it
+ * filed ({@link runsNow}), and nothing waits on you (that is *Waiting on You*).
+ * Queued, parked on its pull request, on work it filed that is itself only
+ * queued or held, or on a run that stopped answering.
  */
-export const isIdle = (task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests">): boolean => waitsOnPullRequest(task) && task.asks.length === 0;
+export const isIdle = (task: RunFields & Pick<CodingBoardTask, "asks">, now: number): boolean =>
+  taskStatus(task) === "running" && task.asks.length === 0 && !runsNow(task, now);
 
-/** Still open and not {@link isIdle}: working, queued, or waiting on you. What *Running* counts. */
-export const isActive = (task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests">): boolean => taskStatus(task) === "running" && !isIdle(task);
+/** Still open and not {@link isIdle}: something runs on it, or it waits on you. What the panel's *Running* and *Waiting on You* list. */
+export const isActive = (task: RunFields & Pick<CodingBoardTask, "asks">, now: number): boolean => taskStatus(task) === "running" && !isIdle(task, now);
 
-/** The active coding tasks among `tasks`: what the sidebar's working dot and its *Running N tasks* line count. */
-export const activeCoding = (tasks: readonly CodingBoardTask[], isCoding: (id: string) => boolean): CodingBoardTask[] =>
-  tasks.filter((t) => isActive(t) && isCoding(workerOf(t)));
+/** The active coding tasks among `tasks` at `now`: what the sidebar's working dot and its *Running N tasks* line count. */
+export const activeCoding = (tasks: readonly CodingBoardTask[], isCoding: (id: string) => boolean, now: number): CodingBoardTask[] =>
+  tasks.filter((t) => isActive(t, now) && isCoding(workerOf(t)));
 
 /** The worker it was filed for; none for a task filed to nobody. */
 export const workerOf = (task: Pick<CodingBoardTask, "assignee">): string => task.assignee ?? "";
@@ -83,9 +98,11 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
  * (your answer or review, its pull request), else what its run last said on
  * the row (`statusNote`: harness-manager's note of the run's latest activity
  * or phase, the same for every harness, or a teammate's turn's own note of its
- * tool calls), else *Queued* before a run claims it and *Starting…* after. Plain text, one line ({@link plainLine}).
+ * tool calls), else *Queued* before a run claims it and *Starting…* after. A
+ * task parked on work it filed says what that work's run last said
+ * (`filedWork`), not its own stopped turn's. Plain text, one line ({@link plainLine}).
  */
-export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote">): string {
+export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote" | "filedWork">): string {
   const hold = holdOf(task);
   if (hold !== undefined) {
     const kind = waitsFor(task);
@@ -96,8 +113,28 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
   }
   if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
   if (task.status === "queued") return "Queued";
+  if (task.filedWork != null) return plainLine(task.filedWork.statusNote ?? "") || "Working on what it filed";
   const note = plainLine(task.statusNote ?? "");
   return note === "" ? "Starting…" : note;
+}
+
+/**
+ * What an idle task waits on, in one line for its card, when the row says:
+ * its pull request ("Waiting on PR #6606"), a run to claim it (*Queued*), the
+ * work it filed, or another wait outside the board, by that wait's own title
+ * (a row parked before the board read its pull request as `pullRequests` says
+ * "Waiting on its pull request"). `""` when nothing names it: an idle card
+ * says nothing then, never what its last run was doing.
+ */
+export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests" | "holds">): string {
+  if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
+  if (task.status === "queued") return "Queued";
+  const holds = task.holds ?? [];
+  if (holds.some((hold) => hold.source.kind === "board" && hold.ask.kind === "children")) return "Waiting on work it filed";
+  const external = holds.find((hold) => hold.ask.kind === "external");
+  if (external === undefined) return "";
+  const title = "title" in external.ask ? external.ask.title : undefined;
+  return plainLine(title ?? external.ask.prompt.split("\n")[0] ?? "");
 }
 
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
@@ -109,15 +146,23 @@ export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefine
 /** When this attempt's run started: its run link's start, else the task's own (a retry keeps its first start). */
 export const attemptStartedAt = (task: Pick<CodingBoardTask, "run" | "startedAt">): number | undefined => task.run?.startedAt ?? task.startedAt;
 
+/** A lease deadline that hasn't lapsed at `now`, by the board's rule (`leaseLapsed`: lapsed at its deadline). */
+const leaseHeld = (leaseUntil: number | null | undefined, now: number): boolean =>
+  leaseUntil != null && !leaseLapsed({ status: "running", leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
+
 /**
- * Whether a run is on it now: it is running and holds a lease that hasn't
- * lapsed (the board's rule, `leaseLapsed`: lapsed at its deadline). A task kept
- * open, owing a turn or waiting on its pull request holds none.
+ * Whether something is actually doing its work now: it is open, and a run
+ * holds its lease, or a run holds the lease of work it filed, at any depth
+ * (the board's `filedWork`). A task kept open, owing a turn, waiting on its
+ * pull request, or parked on filed work that is only queued or held holds
+ * none. With `stale`, while the feed is behind, a lease isn't read as lapsed:
+ * holding one is enough, as the time signal doesn't call a run quiet then.
  */
-export const runsNow = (task: Pick<CodingBoardTask, "status" | "leaseUntil">, now: number): boolean =>
-  taskStatus(task) === "running" &&
-  task.leaseUntil != null &&
-  !leaseLapsed({ status: "running", leaseUntil: task.leaseUntil } as Parameters<typeof leaseLapsed>[0], now);
+export const runsNow = (task: RunFields, now: number, stale = false): boolean => {
+  if (taskStatus(task) !== "running") return false;
+  const leases = [task.leaseUntil, task.filedWork?.leaseUntil];
+  return leases.some((lease) => (stale ? lease != null : leaseHeld(lease, now)));
+};
 
 /**
  * How long a still-active task may run before its card calls it
@@ -138,10 +183,10 @@ export function elapsedText(ms: number): string {
   return hours < 24 ? durationText(ms) : `${Math.floor(hours / 24)}d ${hours % 24}h`;
 }
 
-/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active is `taskStatus`'s "running", which folds in queued and waiting-on-you, so a review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an {@link isIdle} task is not active, so a pull request left open a day is not. */
-export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "run" | "startedAt">, now: number): boolean {
+/** It is still active and this attempt started more than {@link LONG_RUNNING_MS} before `now`. Active folds in waiting-on-you, so a review left waiting a day is tagged too (on purpose: the tag says it has waited long, while its clock stops at the hold, `attemptRunningMs`); an {@link isIdle} task is not active, so one parked a day on its pull request or on queued work is not. */
+export function isLongRunning(task: RunFields & Pick<CodingBoardTask, "asks" | "run" | "startedAt">, now: number): boolean {
   const start = attemptStartedAt(task);
-  return isActive(task) && start !== undefined && now - start > LONG_RUNNING_MS;
+  return isActive(task, now) && start !== undefined && now - start > LONG_RUNNING_MS;
 }
 
 /**
@@ -151,8 +196,10 @@ export function isLongRunning(task: Pick<CodingBoardTask, "status" | "asks" | "p
  * the row doesn't carry whole.
  */
 export function timeSignalOf(task: Pick<CodingBoardTask, "status" | "updatedAt" | "completedAt" | "run" | "leaseUntil">): { view: TaskSignalView; run: TaskSignalRun } {
+  // An older word for an ending reads as the ending it meant, so the signal calls it ended.
+  const ended = taskStatus(task);
   return {
-    view: { status: task.status, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
+    view: { status: ended === "running" ? task.status : ended, times: { updatedAt: task.updatedAt ?? null, completedAt: task.completedAt ?? null } },
     run: { startedAt: task.run?.startedAt ?? null, leaseUntil: task.leaseUntil ?? null },
   };
 }
