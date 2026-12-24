@@ -1,4 +1,4 @@
-/** Fact Stamp's one screen, drawn by its page and by its sheet: send a draft, settle what it gets wrong, and take it with its sources. */
+/** Fact Stamp's one screen: send a draft, settle what it gets wrong, and take it with its sources. */
 import { type FormEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, type Links } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
@@ -38,7 +38,7 @@ export function Desk({ open, onOpen, openTeammate }: { open: string | undefined;
   );
 }
 
-/** For a screen's title: takes the keyboard when the screen comes up. Teammates leaves it on the page behind the sheet. */
+/** For a screen's title: takes the keyboard when the screen comes up. Teammates leaves it on the tab. */
 function useFocused() {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
@@ -271,7 +271,7 @@ function Sample({ wide }: { wide: boolean }) {
 }
 
 /** One of your drafts. */
-function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; held: Held; wide: boolean; onBack: () => void } & Links) {
+function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; held: Held; wide: boolean; onBack: () => void } & Pick<Links, "openTeammate">) {
   const check = useCheck();
   const at = useBusy().has(draft.conversation);
   const { stumble, stopped, stop } = useTurn(draft.conversation);
@@ -397,11 +397,9 @@ function Opened({ draft, held, wide, onBack, openTeammate }: { draft: Draft; hel
       {busy || !open || !settled ? null : (
         <div role="status" className="fs-note">
           <span>{stumble !== undefined ? `Checker stopped. ${stumble}` : (draft.trouble ?? (stopped ? "You stopped the check. What it found so far is kept." : draft.read ? "Checker stopped before the end." : "Checker hasn’t read this draft."))}</span>
-          {openTeammate === undefined ? null : (
-            <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
-              Open Checker
-            </Button>
-          )}
+          <Button look="quiet" onClick={() => openTeammate(CHECKER)}>
+            Open Checker
+          </Button>
           <Button look="primary" onClick={() => void again()}>
             {draft.read ? "Check the rest" : "Check this draft"}
           </Button>

@@ -9,8 +9,8 @@ Use it for a summary against the meeting transcript, an email against the call n
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/fact-stamp --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/fact-stamp-1.0.0.fsd-plugin`, approve it and restart.
-3. Open **Fact Stamp** from its tab on the left rail, or from the sidebar in a Teammates without plugin pages. The sample shows a finished check. Press **Use this and check again**.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/fact-stamp-1.1.0.fsd-plugin`, approve it and restart.
+3. Open **Fact Stamp** from its tab on the left rail. The sample shows a finished check. Press **Use this and check again**.
 4. Paste a summary you wrote, with one number changed. Choose **A source of yours**, paste the notes or open a text file, and press **Check this draft**.
 
 Under a teammate's reply, **Check the facts** checks that reply against the web and the project.

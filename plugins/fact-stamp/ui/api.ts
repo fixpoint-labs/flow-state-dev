@@ -4,7 +4,7 @@ import { viewRef, type Client } from "@flow-state-dev/client";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { type Desk, type Draft, type Edit, sentBefore } from "./rules";
 
-export const CHECKER = "teammates.fact-stamp-checker";
+export const CHECKER = "fact-stamp.checker";
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; settings?: { model?: string | null } };
 type App = { model: string };

@@ -1,7 +1,7 @@
 /** The `fact-stamp` example plugin's screens, built as the page builds them, over the real host. Where stamps sit needs a real layout, so that is tried in a browser. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
@@ -24,17 +24,22 @@ afterEach(async () => {
 });
 
 const TEXT = "The queue holds 500 jobs. It retries three times. Everyone we know loves it.";
-type Sheet = { item?: string; openTeammate?: (id: string) => void };
-type Button = { workerId: string; sessionId: string; replyId: string; text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTeammate: (id: string) => void };
+type Button = { workerId: string; sessionId: string; replyId: string; text: string; openPage: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
 const open = async (models = twoModels([])) => {
-  const [app, Desk, Launch, Reply] = await Promise.all([openPlugin(SLUG, { model: models.resolver }), loadScreen<Sheet>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx"), loadScreen<Button>(SLUG, "reply-button.tsx")]);
+  const [app, Page, Reply] = await Promise.all([openPlugin(SLUG, { model: models.resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<Button>(SLUG, "reply-button.tsx")]);
+  /** The page as Teammates draws it, with the open draft held outside. */
+  function Desk({ item: first, openTeammate = () => undefined }: Partial<PageProps>) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page, next) => setItem(next)} openTeammate={openTeammate} />;
+  }
   const page = (children: ReactNode, fetcher = app.fetcher) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
         {children}
       </FlowProvider>,
     );
-  return { app, Desk, Launch, Reply, page };
+  return { app, Desk, Page, Reply, page };
 };
 const stored = async (app: OpenedPlugin) => (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as Desk;
 const add = async (app: OpenedPlugin) => (await app.client().flow(SLUG).send("edit", { do: "add", id: "d", text: TEXT, writer: null, reply: null, conversation: "talk", team: "openai/gpt-6-luna" }, { sessionId: "elsewhere" })).result();
@@ -76,15 +81,10 @@ describe("fact-stamp screens", () => {
 
   it("checks a draft against a source given with it, goes from one claim to the next, and copies it with its sources", async () => {
     const steps = (id: string) => [outline(id), put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
-    const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
+    const { app, Desk, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
     let copied = "";
     vi.spyOn(navigator.clipboard, "writeText").mockImplementation(async (text) => void (copied = text));
-    page(
-      <>
-        <Launch />
-        <Desk />
-      </>,
-    );
+    page(<Desk />);
     fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
     fireEvent.click(screen.getByLabelText("A source of yours"));
     // Nothing to check it against yet.
@@ -93,7 +93,6 @@ describe("fact-stamp screens", () => {
     await waitFor(() => expect((screen.getByLabelText("The source") as HTMLTextAreaElement).value).toBe(NOTES));
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
-    expect(await screen.findByText("2 to review", {}, later)).toBeTruthy();
     expect(screen.getByText(/Checked against queue-notes.md, and nothing else/)).toBeTruthy();
 
     const slip = await screen.findByRole("region", { name: "Why this stamp" }, later);
@@ -106,7 +105,6 @@ describe("fact-stamp screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Keep as is" }));
     fireEvent.click(screen.getByRole("button", { name: "Keep it" }));
     expect(await screen.findByRole("heading", { name: "1 kept by you, 2 checked" }, later)).toBeTruthy();
-    expect(await screen.findByText("All settled", {}, later)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Copy with sources" }));
     await screen.findByRole("button", { name: "Copied" });
     expect(copied).toContain("It retries up to five times [2].");
@@ -117,21 +115,15 @@ describe("fact-stamp screens", () => {
 
   it("stamps a pasted draft, keeps what was typed until it is sent, and checks a new wording again", async () => {
     const steps = (id: string) => [outline(id), READ, put(id, "c1", "The queue holds 500 jobs."), put(id, "c2", "It retries five times."), READ, callTool("stampNoSource", { draft: id, claim: "c3", why: "The notes don't say." }), say("One is disputed."), put(id, "c2", "It retries five times."), say("Settled.")];
-    const { app, Desk, Launch, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
+    const { app, Desk, page } = await open(twoModels((step, prompt) => steps(idIn(prompt)!)[step], [SAME, FIVE, SAME]));
     write("notes.md", NOTES);
     const first = page(<Desk />);
     fireEvent.change(await screen.findByLabelText("Your draft"), { target: { value: TEXT } });
     first.unmount();
-    page(
-      <>
-        <Launch />
-        <Desk />
-      </>,
-    );
+    page(<Desk />);
     expect(((await screen.findByLabelText("Your draft")) as HTMLTextAreaElement).value).toBe(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
-    expect(await screen.findByText("2 to review", {}, later)).toBeTruthy();
     // No other model has a key here, and the screen says so.
     expect(screen.getByText(/GPT-6 Luna decides each stamp. It is the only model set up here\./)).toBeTruthy();
     expect(localStorage.getItem("fact-stamp.draft")).toBe("");
@@ -160,18 +152,17 @@ describe("fact-stamp screens", () => {
     expect(struck()).toEqual([]);
   }, 40_000);
 
-  it("is a page too: the open draft is its address, and its tab counts the newest draft's claims to review", async () => {
-    const { app, page } = await open(twoModels([outline("d"), READ, put("d", "c2", "It retries five times."), say("Stopped.")], [FIVE]));
-    const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
+  it("keeps the open draft in the page's address, and its tab counts the newest draft's claims to review", async () => {
+    const { app, Page, page } = await open(twoModels([outline("d"), READ, put("d", "c2", "It retries five times."), say("Stopped.")], [FIVE]));
     write("notes.md", NOTES);
     await add(app);
     const went: (string | undefined)[][] = [];
     const openPage = (...to: [string, string?]) => void went.push(to);
-    const list = page(<Page openPage={openPage} />);
+    const list = page(<Page openPage={openPage} openTeammate={() => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: /^The queue holds 500 jobs/ }, later));
     expect(went).toEqual([["fact-stamp", "d"]]);
     list.unmount();
-    page(<Page item="d" openPage={openPage} />);
+    page(<Page item="d" openPage={openPage} openTeammate={() => undefined} />);
     fireEvent.click(await screen.findByRole("button", { name: "Check this draft" }, { timeout: 10_000 }));
     await screen.findByRole("button", { name: /retries three times ?, Disputed/ }, { timeout: 15_000 });
     expect((await app.client().view(viewRef(SLUG, "waiting"), {} as never)).value).toBe(1);
@@ -191,7 +182,7 @@ describe("fact-stamp screens", () => {
     await screen.findByText("Checker stopped before the end.", {}, { timeout: 20_000 });
     expect(models.finder).toHaveLength(3);
     fireEvent.click(screen.getByRole("button", { name: "Open Checker" }));
-    expect(opened).toEqual(["teammates.fact-stamp-checker"]);
+    expect(opened).toEqual(["fact-stamp.checker"]);
     fireEvent.click(screen.getByRole("button", { name: "Check the rest" }));
     expect(await screen.findByRole("heading", { name: "1 checked" }, { timeout: 12_000 })).toBeTruthy();
 
@@ -234,29 +225,29 @@ describe("fact-stamp screens", () => {
 
   it("sends a teammate's reply from the button under it, once, and then says how it came out", async () => {
     const { app, Reply, page } = await open(twoModels((step, prompt) => [outline(idIn(prompt)!), say("Later.")][step]));
-    const sheets: (string | undefined)[][] = [];
+    const went: (string | undefined)[][] = [];
     const Plain: Button["ReplyButton"] = ({ children, ...rest }) => (
       <button type="button" {...rest}>
         {children}
       </button>
     );
-    const under = (replyId: string, text: string, workerId = "teammates.writer") => <Reply workerId={workerId} sessionId="s" replyId={replyId} text={text} openSheet={(...to) => sheets.push(to)} ReplyButton={Plain} />;
+    const under = (replyId: string, text: string, workerId = "teammates.writer") => <Reply workerId={workerId} sessionId="s" replyId={replyId} text={text} openPage={(...to) => went.push(to)} ReplyButton={Plain} />;
     page(
       <>
         {under("r1", TEXT)}
         {under("r2", "Done.")}
-        {under("r3", TEXT, "teammates.fact-stamp-checker")}
+        {under("r3", TEXT, "fact-stamp.checker")}
       </>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Check the facts" }));
-    await waitFor(() => expect(sheets).toHaveLength(1), later);
+    await waitFor(() => expect(went).toHaveLength(1), later);
     const [draft] = (await stored(app)).drafts;
-    expect(sheets).toEqual([["fact-stamp/main", draft!.id]]);
+    expect(went).toEqual([["fact-stamp", draft!.id]]);
     expect(draft).toMatchObject({ reply: "r1", writer: { name: "Writer", model: "" } });
     // That reply isn't on record, so nothing is claimed about the model behind it.
     expect(draft!.stamper).toEqual({ model: "openai/gpt-6-luna", same: true });
     fireEvent.click(await screen.findByRole("button", { name: "Open fact check" }, later));
-    expect(sheets).toHaveLength(2);
+    expect(went).toHaveLength(2);
     expect((await stored(app)).drafts).toHaveLength(1);
   }, 20_000);
 
@@ -265,7 +256,7 @@ describe("fact-stamp screens", () => {
     const Plain: Button["ReplyButton"] = ({ children }) => <button type="button">{children}</button>;
     let reads = 0;
     page(
-      Array.from({ length: 12 }, (_, at) => <Reply key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={TEXT} openSheet={() => undefined} ReplyButton={Plain} />),
+      Array.from({ length: 12 }, (_, at) => <Reply key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={TEXT} openPage={() => undefined} ReplyButton={Plain} />),
       (input, init) => {
         if (/fact-stamp\/.*show/.test(String(input))) reads += 1;
         return app.fetcher(input, init);

@@ -1,10 +1,10 @@
 /** The button under a teammate's reply (`teammates.replyButtons`): sends that reply, then says how it came out. */
 import { type ComponentType, type ReactNode, useState } from "react";
 import { CHECKER, useBusy, useDesk, useSend } from "./api";
-import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
+import type { Links } from "./shared/page";
 import { inShort, LONGEST, tally } from "./rules";
 
-interface Props extends MainScreenLinks {
+interface Props extends Pick<Links, "openPage"> {
   readonly workerId: string;
   readonly sessionId: string;
   readonly replyId: string;
@@ -18,14 +18,14 @@ export default function CheckReply(props: Props) {
   return props.workerId === CHECKER || props.text.trim().length < SHORT ? null : <Check {...props} />;
 }
 
-function Check({ workerId, sessionId, replyId, text, ReplyButton, ...links }: Props) {
-  const open = mainScreenOpener(links, "fact-stamp");
+function Check({ workerId, sessionId, replyId, text, ReplyButton, openPage }: Props) {
+  const open = (id: string) => openPage("fact-stamp", id);
   const { desk, add } = useDesk();
   const send = useSend(add);
   const busy = useBusy();
   const [state, setState] = useState<"sending" | "failed">();
   const draft = desk?.drafts.find((one) => one.reply === replyId);
-  if (desk === undefined || open === undefined) return null;
+  if (desk === undefined) return null;
   if (draft !== undefined) {
     const going = busy.has(draft.conversation) && (!draft.read || tally(draft).left > 0);
     return <ReplyButton onClick={() => open(draft.id)}>{going ? "Checking the facts" : inShort(draft) || "Open fact check"}</ReplyButton>;

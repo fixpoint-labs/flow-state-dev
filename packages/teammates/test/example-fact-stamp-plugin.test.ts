@@ -9,7 +9,7 @@ import { keyless, twoModels, write } from "./example-fact-stamp-host";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "fact-stamp";
-const CHECKER = "teammates.fact-stamp-checker";
+const CHECKER = "fact-stamp.checker";
 beforeEach(keyless);
 afterEach(async () => {
   vi.unstubAllEnvs();

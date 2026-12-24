@@ -90,7 +90,7 @@ export function Paper({ draft, busy, fromStart = false, changes = false, wide = 
       let free = 0;
       const next: Record<string, number> = {};
       for (const claim of draft.claims) {
-        // Not getBoundingClientRect: the sheet may still be growing into place.
+        // Not getBoundingClientRect: the page may still be moving.
         const top = Math.max(free, (spots.current.get(claim.id)?.offsetTop ?? 0) - 1);
         next[claim.id] = top;
         free = top + (draft.against === null ? 52 : 32);
@@ -103,20 +103,6 @@ export function Paper({ draft, busy, fromStart = false, changes = false, wide = 
     if (paper.current !== null) watch.observe(paper.current);
     return () => watch.disconnect();
   }, [draft.claims, draft.text, draft.against, open, changes]);
-
-  // Teammates follows a sheet's end as it grows. Claims and slips open in the middle of one, so stay where the reader is.
-  useLayoutEffect(() => {
-    const held: [HTMLElement, number][] = [];
-    for (let up = paper.current?.parentElement ?? null; up !== null; up = up.parentElement) held.push([up, up.scrollTop]);
-    let left = 12;
-    let frame = 0;
-    const stay = () => {
-      for (const [node, top] of held) if (node.scrollTop !== top) node.scrollTop = top;
-      if ((left -= 1) > 0) frame = requestAnimationFrame(stay);
-    };
-    stay();
-    return () => cancelAnimationFrame(frame);
-  }, [open, tall, draft.claims.length]);
 
   const words = readable(draft.text);
   /** Do `work` from a button in a claim's slip that goes away with it, and leave the keyboard on the claim. */

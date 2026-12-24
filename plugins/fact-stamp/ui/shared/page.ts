@@ -63,22 +63,8 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  return useCallback((node: HTMLElement | null) => {
-    if (node === null) return;
-    let left = 12;
-    const settle = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-      if ((left -= 1) > 0) requestAnimationFrame(settle);
-    };
-    settle();
-  }, []);
-}
-
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Teammates hands a page and a reply button to open other things with. `item` is one short id. */
 export type Links = {
-  readonly openTeammate?: (workerId: string) => void;
-  readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
-  readonly openSheet?: (key: string, item?: string) => void;
+  readonly openPage: (key: string, item?: string) => void;
+  readonly openTeammate: (workerId: string) => void;
 };
