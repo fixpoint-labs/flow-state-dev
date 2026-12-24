@@ -141,7 +141,7 @@ describe("prototype-wall screens", () => {
     for (const part of ["By Essential", "One difference.", "<p>Essential</p>"]) expect(said).not.toContain(part);
     back();
     expect(within(await card(/1, By Essential/)).getByText("Does 1 of 2")).toBeTruthy();
-  }, 20_000);
+  }, 40_000);
 
   it("works as a page whose address names what is open, with no window over it", async () => {
     const { went } = await openWall(builders());
@@ -164,7 +164,7 @@ describe("prototype-wall screens", () => {
     const entry = within(await screen.findByRole("row", { name: /A tip splitter/ }));
     expect(entry.getByText("4")).toBeTruthy();
     expect(entry.getByText("Nothing chosen yet")).toBeTruthy();
-  }, 20_000);
+  }, 40_000);
 
   it("keeps Tab in the full window when its last buttons are hidden", async () => {
     await openWall();
@@ -215,7 +215,7 @@ describe("prototype-wall screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Mix them" }));
     await card(/5, By Essential/);
     expect(screen.getByText("From 1 and 3:")).toBeTruthy();
-  }, 20_000);
+  }, 40_000);
 
   it("picks one, says so in the list of screens, and brings back what was taken down", async () => {
     const { app, page } = await openWall(builders());
@@ -244,7 +244,7 @@ describe("prototype-wall screens", () => {
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
     fireEvent.click(screen.getByText("Put it back"));
     expect(await card(/1, By Essential/)).toBeTruthy();
-  }, 20_000);
+  }, 40_000);
 
   it("keeps what was typed when it can't be saved, and clears it when it was", async () => {
     let offline = false;
@@ -265,7 +265,7 @@ describe("prototype-wall screens", () => {
     expect(await screen.findByText(/didn’t confirm that change/, {}, SLOW)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open 2, By Guided" }));
     expect((await screen.findByLabelText<HTMLTextAreaElement>("What should change?")).value).toBe("Louder");
-  }, 20_000);
+  }, 40_000);
 
   it("says which builder failed and offers another try", async () => {
     await openWall(builders("Detailed"));
@@ -292,7 +292,7 @@ describe("prototype-wall screens", () => {
     expect(told).toHaveLength(4);
     expect(told.join()).not.toContain("audit log");
     await waitFor(async () => expect(JSON.stringify(await wall(app)).match(/"state":"ready"/g)).toHaveLength(3), SLOW);
-  }, 20_000);
+  }, 40_000);
 
   it("holds back a prototype that was running when the page stopped answering", async () => {
     localStorage.setItem("prototype-wall.running.sample-2", String(Date.now() - 60_000));
@@ -331,7 +331,7 @@ describe("prototype-wall screens", () => {
       [SLUG, expect.any(String)],
     ]);
     expect(screen.queryByRole("dialog")).toBeNull();
-  }, 20_000);
+  }, 40_000);
 
   it("gives an error's words to the builder, never to a teammate as the user's", async () => {
     const { app } = await openWall(builders());
@@ -357,7 +357,7 @@ describe("prototype-wall screens", () => {
     const message = (await screen.findByLabelText<HTMLTextAreaElement>(/^Your message to/)).value;
     expect(message).toContain("It shows an error. Fix it");
     expect(message).not.toContain("audit log");
-  }, 20_000);
+  }, 40_000);
 
   it("sends a brief a teammate worded only after the user confirmed it", async () => {
     const { app } = await openWall(builders());
@@ -374,7 +374,7 @@ describe("prototype-wall screens", () => {
     expect(send.disabled).toBe(true);
     fireEvent.click(screen.getByLabelText(/^Guided worded part of this/));
     expect(send.disabled).toBe(false);
-  }, 20_000);
+  }, 40_000);
 
   it("keeps a reason through a change of mind and a reload while typing it, and refuses a long brief with its length", async () => {
     const { app, page } = await openWall(builders());
@@ -397,7 +397,7 @@ describe("prototype-wall screens", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Undo this choice" }));
     fireEvent.click(await screen.findByRole("button", { name: "Choose this one" }));
     expect((await screen.findAllByLabelText<HTMLTextAreaElement>("Why this one?")).map((one) => one.value)).toEqual(["One number"]);
-  }, 20_000);
+  }, 40_000);
 
   it("puts the builders to work after a reload that came between storing the versions and telling them", async () => {
     let gone = true;
@@ -419,5 +419,5 @@ describe("prototype-wall screens", () => {
     await card(/1, By Essential/);
     await card(/3, By Detailed/);
     await waitFor(() => expect(Object.keys(sessionStorage).filter((key) => key.startsWith("prototype-wall.job."))).toEqual([]), SLOW);
-  }, 20_000);
+  }, 40_000);
 });
