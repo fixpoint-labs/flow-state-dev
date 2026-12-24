@@ -9,8 +9,9 @@
  *    --prod`, from the packages as built: `pnpm turbo run build --filter=@flow-state-dev/teammates`
  *    first), so its versions and integrity hashes are the lockfile's and only the install scripts
  *    `allowBuilds` names run; each workspace package given its `publishConfig`, as packing does;
- *    the coding agents' own binaries left out; and refused if any package's version isn't the
- *    lockfile's. Its native SQLite is built for this Node, which must be the pinned Node's major.
+ *    the coding agents' own binaries and the test runner left out; and refused if any package's
+ *    version isn't the lockfile's. Its native SQLite is built for this Node, which must be the
+ *    pinned Node's major.
  * 3. Stage `build/bundle/node`: the pinned Node release for this OS and architecture, checked
  *    against its pinned sha256 (`packaging.mts`).
  * 4. Package with electron-builder: this OS's target from the per-OS table (a DMG on macOS, the
@@ -29,7 +30,7 @@ import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { platformDecisions } from "../src/platform.ts";
-import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "./packaging.mts";
+import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, lockedPackages, NODE_RELEASE, nodeArchiveName, prunePackages, stagedPackages, unlockedPackages } from "./packaging.mts";
 
 const { values } = parseArgs({ options: { dir: { type: "boolean" }, control: { type: "string" }, "reuse-bundle": { type: "boolean" } } });
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -68,7 +69,7 @@ if (!values["reuse-bundle"]) {
   });
   rmSync(shims, { recursive: true, force: true });
   applyPublishConfig(teammates);
-  console.log(`  left out: ${pruneAgentBinaries(teammates).join(", ") || "no coding agent binaries"}`);
+  console.log(`  left out: ${prunePackages(teammates).join(", ") || "no packages"}`);
   const workspace = new Set(
     readdirSync(join(repo, "packages"))
       .filter((dir) => existsSync(join(repo, "packages", dir, "package.json")))
@@ -76,7 +77,7 @@ if (!values["reuse-bundle"]) {
   );
   const unlocked = unlockedPackages(stagedPackages(teammates), lockedPackages(readFileSync(join(repo, "pnpm-lock.yaml"), "utf8")), workspace);
   if (unlocked.length > 0) throw new Error(`Staged at versions pnpm-lock.yaml doesn't hold: ${unlocked.join(", ")}`);
-  // Source maps and type declarations: nothing reads them at run time, and each is a file to sign.
+  // Source maps, type declarations and dependencies' TypeScript: nothing reads them at run time, and each is a file to sign.
   for (const file of readdirSync(teammates, { recursive: true, encoding: "utf8" })) if (carriesNothingAtRunTime(file)) rmSync(join(teammates, file), { force: true });
 
   const name = nodeArchiveName(platform, arch);

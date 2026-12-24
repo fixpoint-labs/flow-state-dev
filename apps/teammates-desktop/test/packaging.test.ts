@@ -3,12 +3,12 @@
 // signing credentials it is ad-hoc signed.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isAgentBinary, lockedPackages, NODE_RELEASE, nodeArchiveName, pruneAgentBinaries, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
+import { applyPublishConfig, builderConfig, carriesNothingAtRunTime, checkNodeArchive, goalDistArgs, isLeftOut, lockedPackages, NODE_RELEASE, nodeArchiveName, prunePackages, stagedPackages, unlockedPackages } from "../scripts/packaging.mts";
 import { PLATFORMS } from "../src/platform";
 import { nodeFirstOnPath, serverCommand } from "../src/server-command";
 import { launchEnv } from "../src/server";
@@ -54,10 +54,11 @@ describe("the Node release packaged with the app", () => {
 describe("what is installed with Teammates", () => {
   // The spec: the app never bundles the coding agents' binaries (about 400 MB each); an agent
   // that isn't installed says so on the harness pill. They arrive as their SDKs' optional,
-  // per-platform packages, and only those go: esbuild's own per-platform binary stays.
-  it("drops the coding agents' per-platform binaries and keeps everything else", () => {
-    for (const name of ["@openai/codex-darwin-arm64", "@openai/codex-linux-x64", "@anthropic-ai/claude-agent-sdk-darwin-x64", "@anthropic-ai/claude-agent-sdk-linux-x64-musl"]) expect(isAgentBinary(name)).toBe(true);
-    for (const name of ["@openai/codex", "@openai/codex-sdk", "@anthropic-ai/claude-agent-sdk", "@anthropic-ai/sdk", "@esbuild/darwin-arm64", "@cursor/sdk-linux-x64", "better-sqlite3"]) expect(isAgentBinary(name)).toBe(false);
+  // per-platform packages, and only those go: esbuild's own per-platform binary stays. The test
+  // runner goes too: it is an optional peer of packages Teammates runs on, and no user needs it.
+  it("drops the coding agents' per-platform binaries and the test runner, and keeps everything else", () => {
+    for (const name of ["@openai/codex-darwin-arm64", "@openai/codex-linux-x64", "@anthropic-ai/claude-agent-sdk-darwin-x64", "@anthropic-ai/claude-agent-sdk-linux-x64-musl", "vitest"]) expect(isLeftOut(name)).toBe(true);
+    for (const name of ["@openai/codex", "@openai/codex-sdk", "@anthropic-ai/claude-agent-sdk", "@anthropic-ai/sdk", "@esbuild/darwin-arm64", "@cursor/sdk-linux-x64", "better-sqlite3"]) expect(isLeftOut(name)).toBe(false);
   });
 });
 
@@ -155,20 +156,36 @@ describe("what Teammates is staged from", () => {
     expect(unlockedPackages(stagedPackages(pnpm), lockedPackages(LOCK), new Set())).toEqual([]);
   });
 
-  it("drops a coding agent's binary package and every link to it, by the name its SDK depends on it by", () => {
+  /** A pnpm store under a new folder: `needs` names, for each package, the packages it links to; `app` is the root. */
+  function pnpmTree(needs: Record<string, string[]>): { root: string; stored: () => string[] } {
     const root = mkdtempSync(join(tmpdir(), "fsd-stage-prune-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const store = join(root, "node_modules", ".pnpm");
-    const binary = join(store, "@openai+codex@0.164.0-linux-x64", "node_modules", "@openai", "codex");
-    pkg(binary, "@openai/codex", "0.164.0-linux-x64");
-    const sdk = join(store, "@openai+codex@0.164.0", "node_modules", "@openai");
-    pkg(join(sdk, "codex"), "@openai/codex", "0.164.0");
-    symlinkSync(binary, join(sdk, "codex-linux-x64"));
-    mkdirSync(join(store, "node_modules", "@openai"), { recursive: true });
-    symlinkSync(binary, join(store, "node_modules", "@openai", "codex-linux-x64"));
-    expect(pruneAgentBinaries(root)).toEqual(["@openai/codex-linux-x64"]);
-    expect(existsSync(join(store, "@openai+codex@0.164.0-linux-x64"))).toBe(false);
-    expect(existsSync(join(sdk, "codex"))).toBe(true);
-    expect(stagedPackages(root).map((staged) => `${staged.name}@${staged.version}`)).toEqual(["@openai/codex@0.164.0"]);
+    const folder = (name: string) => join(store, `${name.replace("/", "+")}@1.0.0`, "node_modules");
+    const link = (modules: string, name: string, to = name) => {
+      mkdirSync(join(modules, name, ".."), { recursive: true });
+      symlinkSync(join(folder(to), to), join(modules, name));
+    };
+    for (const name of Object.keys(needs)) if (name !== "app") pkg(join(folder(name), name), name, "1.0.0");
+    for (const [name, links] of Object.entries(needs)) {
+      for (const to of links) link(name === "app" ? join(root, "node_modules") : folder(name), to);
+      // pnpm also links every package in the store's own `node_modules`.
+      if (name !== "app") link(join(store, "node_modules"), name);
+    }
+    return { root, stored: () => stagedPackages(root).map(({ name }) => name).sort() };
+  }
+
+  it("drops a coding agent's binary package and every link to it", () => {
+    const { root, stored } = pnpmTree({ app: ["@openai/codex-sdk"], "@openai/codex-sdk": ["@openai/codex"], "@openai/codex": ["@openai/codex-linux-x64"], "@openai/codex-linux-x64": [] });
+    expect(prunePackages(root)).toEqual(["@openai/codex-linux-x64"]);
+    expect(stored()).toEqual(["@openai/codex", "@openai/codex-sdk"]);
+  });
+
+  it("drops the test runner with everything only it needs, and keeps what the app needs too", () => {
+    const { root, stored } = pnpmTree({ app: ["engine"], engine: ["vitest", "zod"], vitest: ["happy-dom", "debug"], "happy-dom": ["entities"], entities: [], debug: ["ms"], ms: [], zod: ["debug"] });
+    expect(prunePackages(root)).toEqual(["vitest"]);
+    expect(stored()).toEqual(["debug", "engine", "ms", "zod"]);
+    expect(readdirSync(join(root, "node_modules", ".pnpm", "node_modules")).sort()).toEqual(["debug", "engine", "ms", "zod"]);
   });
 
   // pnpm deploy copies a workspace package with its development exports; packing applies its
@@ -187,10 +204,10 @@ describe("what Teammates is staged from", () => {
 describe("files staging leaves out", () => {
   // Nothing in the app reads a source map or a type declaration at run time (there is no
   // TypeScript in the staging, and plugins are bundled by esbuild), and every file is one more for
-  // the macOS signing pass to open: FIX-3268.
-  it("are source maps and type declarations, and nothing that runs", () => {
-    for (const file of ["dist/index.js.map", "lib/index.d.ts", "dist/esm/index.d.mts", "dist/cjs/index.d.cts", "x/y.d.ts.map"]) expect(carriesNothingAtRunTime(file)).toBe(true);
-    for (const file of ["dist/index.js", "src/index.ts", "dist/a.mjs", "lib/d.ts.js", "README.md", "workforce/org/WORKER.md"]) expect(carriesNothingAtRunTime(file)).toBe(false);
+  // the macOS signing pass to open: FIX-3268. Node refuses to run a dependency's own `.ts`.
+  it("are source maps, type declarations and dependencies' TypeScript, and nothing that runs", () => {
+    for (const file of ["dist/index.js.map", "lib/index.d.ts", "dist/esm/index.d.mts", "dist/cjs/index.d.cts", "x/y.d.ts.map", "node_modules/.pnpm/zod@4.6.7/node_modules/zod/src/index.ts", "node_modules/ui/src/button.tsx"]) expect(carriesNothingAtRunTime(file)).toBe(true);
+    for (const file of ["dist/index.js", "src/index.ts", "dist/a.mjs", "lib/d.ts.js", "README.md", "workforce/org/WORKER.md", "node_modules/zod/index.js"]) expect(carriesNothingAtRunTime(file)).toBe(false);
   });
 });
 
