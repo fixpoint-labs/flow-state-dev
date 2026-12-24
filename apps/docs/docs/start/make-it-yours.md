@@ -1,7 +1,7 @@
 ---
 title: Make it yours
 type: start
-description: Rewrite a worker's brief, add a worker, then run one of the app's flows from the terminal and read the same run in the DevTool.
+description: Add a worker, rewrite its brief, then run one of the app's flows from the terminal and read the same run in the DevTool.
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -11,47 +11,55 @@ import OneChange from "./figures/one-change-three-places.svg";
 
 A Flow State app is a folder of files you own. You change it by editing a file and running it again, and you read what happened in a trail the run leaves behind.
 
-The workers in the starter are the plainest case. A worker is an AI agent with a name and a brief, and the brief is a Markdown file. On this page you rewrite a brief in the Teammates starter, add a worker, then run a worker's flow from the terminal and open the same run in the DevTool, the browser inspector that comes with `fsdev`. About ten minutes, after [Run a starter](./run-a-starter.md).
+The workers in the starter are the plainest case. A worker is an AI agent with a name and a brief, and the brief is a Markdown file. On this page you add a worker to the Teammates starter, rewrite its brief, then run a worker's flow from the terminal and open the same run in the DevTool, the browser inspector that comes with `fsdev`. About ten minutes, after [Run a starter](./run-a-starter.md).
 
-<Figure svg={OneChange} caption="One change, three places to see it" description={"Three columns joined by two arrows labelled RUNS and SHOWS. On the left, the edited WORKER.md for researcher, with its last line, Begin every answer with AHOY, highlighted as the line you changed. In the middle, a dashed box for the terminal: fsdev run agent respond prints one JSON object per line and ends with a flow_complete line whose output is AHOY, hello! The dashed outline marks that this output lasts one action run. On the right, a hatched box for the DevTool, opened on the session make-it-yours, listing the stream of items and the trace of blocks, including agent-answer, which wrote AHOY, hello!. The hatching marks what outlives the request. Two notes say that the file, the run and the trace are one change seen three ways, and that the DevTool reads the run back from the app's store."} />
-
-## Rewrite a worker's brief
-
-A worker's brief is its `WORKER.md`: settings between `---` fences, and below the second fence the instructions the worker is given. Open researcher's, at `workforce/teams/teammates/workers/researcher/WORKER.md`, and add a last line to the instructions:
-
-```text
-Begin every answer with AHOY.
-```
-
-Save it, then run it again. A running app read the `workforce/` folder once, when it started, so a running `fsdev dev` needs a restart before researcher follows the new brief, or start it with `fsdev dev --watch`, which restarts on each save. `fsdev run`, used below, is a new process every time, so its next run reads the saved file. Either way, researcher opens its next answer with AHOY.
-
-The edit reaches every user of the app, except one who has edited researcher inside the app: that user keeps their own copy. [Workers](../concepts/workers.md) explains the copies.
+<Figure svg={OneChange} caption="One change, three places to see it" description={"Three columns joined by two arrows labelled RUNS and SHOWS. On the left, the edited WORKER.md for proofreader, with its last line, Begin every answer with AHOY, highlighted as the line you changed. In the middle, a dashed box for the terminal: fsdev run agent respond prints one JSON object per line and ends with a flow_complete line whose output is AHOY, hello! The dashed outline marks that this output lasts one action run. On the right, a hatched box for the DevTool, opened on the session make-it-yours, listing the stream of items and the trace of blocks, including agent-answer, which wrote AHOY, hello!. The hatching marks what outlives the request. Two notes say that the file, the run and the trace are one change seen three ways, and that the DevTool reads the run back from the app's store."} />
 
 ## Add a worker
 
-A folder with a `WORKER.md` in it is a worker. Put one beside researcher:
+A folder with a `WORKER.md` in it is a worker. Its `WORKER.md` is the worker's brief: settings between `---` fences, and below the second fence the instructions the worker is given.
 
-```md title="workforce/teams/teammates/workers/proofreader/WORKER.md"
+Your own workers go in `.flow-state/workforce/`, beside the starter's team. Make one at the root of your clone:
+
+```md title=".flow-state/workforce/teams/teammates/workers/proofreader/WORKER.md"
 ---
+name: Proofreader
 description: Fixes spelling and grammar and says what it changed.
 ---
 
 Return the corrected text, then one line saying what you changed.
 ```
 
-`description` is the only setting the file needs, with instructions below the fences. A worker with no `flow:` setting runs on the built-in `agent` flow, which the next section runs.
+`description` is the only setting the file needs. The [`WORKER.md` reference](../reference/worker-md.md) lists the rest. The app reads this folder only once you trust it, so if you skipped that in [Run a starter](./run-a-starter.md), run it first:
 
-The worker's id is the team folder and its own folder joined by a dot, `teammates.proofreader`. Use that id wherever you name the worker, as `--seed-session` does below. It must match the folders exactly: an id no worker has is refused, and nothing is stored. Restart the app, or run `fsdev dev --watch`, which also restarts when a new `WORKER.md` appears, and the team has a new worker, which every user gets. The [`WORKER.md` reference](../reference/worker-md.md) lists every setting.
+```bash
+pnpm --filter @flow-state-dev/teammates fsdev init --trust
+```
+
+The worker's id is the team folder and its own folder joined by a dot, `teammates.proofreader`. A folder name the starter's team already uses is taken, so pick a new one. Restart the app and the team has a new worker.
+
+## Rewrite its brief
+
+Add a last line to the instructions:
+
+```text
+Begin every answer with AHOY.
+```
+
+Save it. A running app read the workforce folders once, when it started, so restart it before the worker follows the new brief. `fsdev run`, used below, is a new process every time, so its next run reads the saved file. Either way, the proofreader opens its next answer with AHOY.
+
+The edit reaches every user of the app, except one who has edited that worker inside the app: that user keeps their own copy. [Workers](../concepts/workers.md) explains the copies.
 
 ## Look underneath: run one flow from the terminal
 
-A flow is a self-contained part of the app's backend that a worker runs on, and an action is one thing you can ask it to do. `agent` is the built-in flow, and `respond` is its action for a message. From the starter's folder, `labs/teammates`:
+A flow is a self-contained part of the app's backend that a worker runs on, and an action is one thing you can ask it to do. `agent` is the built-in flow, and `respond` is its action for a message. From the root of your clone, pointing at the starter's config:
 
 ```bash
 pnpm fsdev run agent respond \
+  --config packages/teammates/fsdev.config.mts \
   --session make-it-yours \
-  --seed-session '{"workerId":"teammates.researcher"}' \
-  -i '{"message":"Say hello in one short sentence."}'
+  --seed-session '{"workerId":"teammates.proofreader"}' \
+  -i '{"message":"helo!"}'
 ```
 
 `fsdev run` runs the action inside the command, with no server and no browser, and a model call needs your provider key. A session is the record a flow keeps of a run of requests, and `--session` names it so you can find it again. `--seed-session` says which worker the session belongs to. A session of `agent` must name its worker when it is created, and the seed is read only then. Leave it off the first run and the run is refused with exit code 2, nothing stored. So is an id no worker has, such as `teammates.proofreeder`. To send a second message in the same conversation, pass `--session make-it-yours` again.
@@ -66,7 +74,7 @@ Stdout is one JSON object per line, and the last line is the result:
 
 ## Watch the same run in the DevTool
 
-The terminal output is gone once the command ends, but the run is not. `fsdev run` wrote its session and request to the app's own store, the one the DevTool reads. Run `pnpm fsdev dev` and open the address it prints. The `@flow-state-dev/devtool` package must be installed, or the command stops with `DevTool assets not found`.
+The terminal output is gone once the command ends, but the run is not. `fsdev run` wrote its session and request to the app's own store, the one the DevTool reads. Start the app with `pnpm --filter @flow-state-dev/teammates dev` and open the address on the banner's `DevTool:` line. It reads `not served` until `pnpm build:assets` has run.
 
 Work down the navigator: the flow `agent`, then the session `make-it-yours`, then the request. Or add `?session=make-it-yours` to the address. A run made while the page is open appears when you reload.
 

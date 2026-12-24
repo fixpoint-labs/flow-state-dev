@@ -68,8 +68,7 @@
  * - **The pass**. One run of the board, `dispatch`, one at a
  *   time per session (`defer`: a second waits its turn): repairs first
  *   (orchestration's `payBoardDebts`: cancels, cascades, resumes, notices past
- *   due; reports stored before the upgrade; the settles owed down the chain),
- *   then the drain, then the repairs again and a last ready check, before the
+ *   due), then the drain, then the repairs again and a last ready check, before the
  *   session's wake moves to the next debt's due time or clears. That check
  *   reads this request's snapshot, so it can't see a concurrent write. What
  *   keeps such a debt is the wake's version: every writer that can make a row
@@ -102,7 +101,6 @@ import {
   nextHoldDue,
   NOTICE_DUE_MS,
   noticeDueAt,
-  taskFiler,
   resendNowPatch,
 } from "@flow-state-dev/orchestration/internal";
 import { taskToolActions, currentWorkerClaim, taskBoard } from "@flow-state-dev/orchestration/task-board";
@@ -1215,22 +1213,19 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   });
 
   /**
-   * The chain's half of a filing, shared by a task for a delegate and a step:
-   * the row's id, minted now so its place is reserved first, and its entry
-   * reserved under the chain's top. A filing that opens a session (a task for
-   * a delegate) is refused one board past the deepest; a step opens none, so
-   * it adds no depth and skips that check. Call `markAdded` once the add lands.
+   * The chain's half of a filing: the row's id, minted now so its place is
+   * reserved first, and its entry reserved under the chain's top. One board
+   * past the deepest is refused. Call `markAdded` once the add lands.
    */
   const reserveFiling = async (
     ctx: BlockContext,
     ledger: TaskCollectionRef,
     filing: string,
-    init: TaskInit,
-    opensSession: boolean
+    init: TaskInit
   ): Promise<{ id: string; markAdded: () => Promise<void> }> => {
     const id = init.id ?? newTaskId();
     const chain = chainOfFiling(ctx, filing, id);
-    if (opensSession && chain.depth > MAX_TASK_DEPTH) {
+    if (chain.depth > MAX_TASK_DEPTH) {
       // The board one past the deepest takes no task.
       throw new TaskCapExceededError({ cap: "total", limit: MAX_TASK_DEPTH, attempted: chain.depth, collectionId: ledger.collectionId });
     }
@@ -1246,6 +1241,33 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       });
     }
     return { id, markAdded: async () => (top === undefined ? undefined : markAddedInChain(ctx, top, [entry])) };
+  };
+
+  /**
+   * What the server writes on a filed row: its metadata, with a caller's
+   * cut to what a caller may write, and its input. `init` already waits on
+   * what its turn says ({@link heldAsTurnSays}); `root` is a follow-up's.
+   */
+  const stampedFor = async (ctx: BlockContext, init: TaskInit, checked: CheckedInput | undefined, root?: Task): Promise<Pick<TaskInit, "metadata" | "input">> => {
+    // A follow-up runs in its root's session, so it keeps the root's
+    // project even after the conversation's changes (FIX-2161).
+    const { stamp: project, own } = await filedProjectFor(ctx, root, init.input);
+    // A checked input had the session's project written over a named one before its parse.
+    const input = checked === undefined ? ownProjectIn(init.input, own) : checked.input;
+    return {
+      metadata: {
+        ...callerMetadata(init.metadata),
+        ...heldMarker(options.holdsFiling, ctx, init),
+        // The filing turn's hop count, which the task's turn starts at
+        // (FIX-2106); a task held from its filing starts a fresh chain (FIX-2238).
+        [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
+        [FILED_PROJECT]: project,
+        // The links the user typed on this turn, for a coding run's replies (FIX-2831 D2).
+        ...operatorLinksStamp(ctx),
+        ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
+      },
+      ...(input !== undefined ? { input } : {})
+    };
   };
 
   /**
@@ -1376,34 +1398,16 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       // In a task session, the row is a piece of the task it was filed for:
       // server-written, so the task's cascade reaches only its own pieces.
       const owner = await pieceOwnerOf(ctx);
-      const given = callerMetadata(init.metadata);
-      // A follow-up runs in its root's session, so it keeps the root's
-      // project even after the conversation's changes (FIX-2161).
-      const root = init.followUpOf === undefined ? undefined : ref.get(init.followUpOf);
-      const { stamp: project, own } = await filedProjectFor(ctx, root, init.input);
-      // The filing turn's hop count, which the task's turn starts at
-      // (FIX-2106); a task held from its filing starts a fresh chain (FIX-2238).
-      const metadata = {
-        ...(given ?? {}),
-        ...heldMarker(options.holdsFiling, ctx, init),
-        [FILED_HOP]: heldFromFiling(init) ? freshHopMark(ctx) : turnHopMark(ctx),
-        [FILED_PROJECT]: project,
-        // The links the user typed on this turn, for a coding run's replies (FIX-2831 D2).
-        ...operatorLinksStamp(ctx),
-        ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
-      };
-      // A checked input had the session's project written over a named one before its parse.
-      const input = checked === undefined ? ownProjectIn(init.input, own) : checked.input;
+      const stamped = await stampedFor(ctx, init, checked, init.followUpOf === undefined ? undefined : ref.get(init.followUpOf));
       // A start owed has a due time before the row exists (FIX-2078).
       await owePass(ctx);
       const added = await ref.createTask({
         ...init,
-        ...(input !== undefined ? { input } : {}),
+        ...stamped,
         id,
         // A conversation-result task has one attempt (FIX-2080).
         maxAttempts: init.maxAttempts ?? (init.resultTo === "conversation" ? 1 : TASK_ATTEMPTS),
         ...(assignee !== undefined ? { assignee } : {}),
-        metadata,
         // The task it is under: one on this board the filing named, else, in a task session, the
         // session's task, server-written (FIX-2081). `listTasks({ under })` reads it.
         ...((init.parent ?? owner) !== undefined ? { parent: init.parent ?? owner } : {})
@@ -1433,7 +1437,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
       }
       const { init: pinned, checked } = await checkedFor(await targeted(init));
       await refuseUnderCancelledTask();
-      return writeTaskLine(ctx, await fileReserved(pinned, await reserveFiling(ctx, ref, filing, pinned, true), checked));
+      return writeTaskLine(ctx, await fileReserved(pinned, await reserveFiling(ctx, ref, filing, pinned), checked));
     };
     /**
      * The options a write on this board presents: a claim the running
@@ -1442,7 +1446,6 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
      */
     const ownClaim = (guards: unknown): unknown => {
       const claim = (guards as { claim?: { session?: string; collectionId?: string } } | undefined)?.claim;
-      // A step's claim, held by its inline turn (FIX-2076), is on another ledger too.
       return claim !== undefined && (claim.session !== ref.session || claim.collectionId !== ref.collectionId)
         ? { ...(guards as object), claim: undefined }
         : guards;
@@ -1605,7 +1608,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
         assertDepsFileable(batch, (id) => ref.get(id));
         await refuseUnderCancelledTask();
         const reserved: Array<{ id: string; markAdded: () => Promise<void> }> = [];
-        for (const init of batch) reserved.push(await reserveFiling(ctx, ref, filing, init, true));
+        for (const init of batch) reserved.push(await reserveFiling(ctx, ref, filing, init));
         const added: Task[] = [];
         for (const [i, init] of batch.entries()) added.push(await fileReserved(init, reserved[i]!, checked.get(init.id)));
         return added;
@@ -1640,8 +1643,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   // FIX-2076.
   /**
    * The board as `routesSelf`'s caller reaches it, after its touch: the
-   * session's own board, guarded, with its steps beside it when the worker
-   * works steps. `undefined` while the caller may file nothing.
+   * session's own board, guarded. `undefined` while the caller may file nothing.
    */
   const reachBoard = async (ctx: BlockContext, routesSelf: boolean, touch = true): Promise<TaskCollectionRef | undefined> => {
     const filing = await filingSessionIdOf(ctx.session);
@@ -1678,9 +1680,7 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
   const delivery = conversationDelivery();
   const repairs = async (ctx: BlockContext, ref: TaskCollectionRef, filing: string, resend = true): Promise<number | undefined> => {
     const debts = await payBoardDebts(ctx, ref, {
-      noticeEntry: delivery.noticeEntry!,
       onUndeliverable: delivery.onUndeliverable!,
-      filerOf: taskFiler,
       resend
     });
     const rows = ref.list();
@@ -1848,36 +1848,20 @@ export function defineConversationTaskBoard(options: ConversationBoardOptions) {
    * @throws when the conversation keeps no board, or the add is refused (a
    *   full board): the message wasn't handed on.
    */
-  const fileRouted = async (ctx: BlockContext, filing: TaskInit & { id: string }): Promise<"filed" | "exists"> => {
+  const fileRouted = async (ctx: BlockContext, asked: TaskInit & { id: string }): Promise<"filed" | "exists"> => {
     const ref = await conversationLedgerAt(ctx);
     if (ref === undefined) throw new Error("this conversation keeps no board to hand the message on through");
-    if (ref.get(filing.id) !== undefined) return "exists";
-    refuseTarget(filing);
+    if (ref.get(asked.id) !== undefined) return "exists";
+    refuseTarget(asked);
+    const init = heldAsTurnSays(ctx, asked);
+    // The routed filing goes through the same filing check as every other writer (FIX-2894).
     // What a model asked beside the message is a caller's, as on any filing:
     // no board marker in its metadata, and the session's own project in its input.
-    // The filing turn's hop count, which the task's turn starts at (FIX-2106).
-    const { stamp, own } = await filedProjectFor(ctx, undefined, filing.input);
-    // The routed filing goes through the same filing check as every other writer (FIX-2894).
-    const checked = await checkInitInput(ctx, ref, filing, filing.assignee);
-    const metadata = {
-      ...callerMetadata(filing.metadata),
-      ...heldMarker(options.holdsFiling, ctx, filing),
-      [FILED_HOP]: heldFromFiling(filing) ? freshHopMark(ctx) : turnHopMark(ctx),
-      [FILED_PROJECT]: stamp,
-      ...operatorLinksStamp(ctx),
-      ...(checked === undefined ? {} : { [FILLED_FOR]: checked.filledFor })
-    };
-    const input = checked === undefined ? ownProjectIn(filing.input, own) : checked.input;
-    const { metadata: _metadata, input: _input, ...rest } = heldAsTurnSays(ctx, filing);
-    const init: TaskInit & { id: string } = {
-      ...rest,
-      metadata,
-      ...(input !== undefined ? { input } : {})
-    };
+    const stamped = await stampedFor(ctx, init, await checkInitInput(ctx, ref, init, init.assignee));
     await owePass(ctx);
     let added: Task;
     try {
-      added = await ref.createTask(init);
+      added = await ref.createTask({ ...init, ...stamped });
     } catch (error) {
       // Two routings of one message at once: the other's add landed first.
       if (ref.get(init.id) !== undefined) return "exists";

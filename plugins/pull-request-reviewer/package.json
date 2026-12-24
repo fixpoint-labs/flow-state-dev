@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Reviews each pull request a coding task opens, once per push, and the task fixes what the review finds. Turns on the Pull Request workstream in Teammates.",
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.8.0 <0.9.0"
   },
   "flowState": {}
 }
