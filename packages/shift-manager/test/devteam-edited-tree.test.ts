@@ -32,8 +32,8 @@ it("removes the copy of the tree it wrote when the Lab is disposed", async () =>
     harnesses: [readyHarness(harnessStub({}).slot)],
     workspace: { root: workspace, remotes: { allow: ["file"] } },
     coderWorkerId: "eng.coder",
-    // A control that changes the coders' description: the tree is copied.
-    coderHarness: "Cursor",
+    // Written as `harness:` on the coders: the tree is copied.
+    coderHarness: "stub",
   });
   // The control wrote a copy, so its removal below means something.
   expect(copies()).toHaveLength(1);

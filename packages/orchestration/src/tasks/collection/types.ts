@@ -565,11 +565,6 @@ export interface TaskCollectionRef<TInput = unknown, TOutput = unknown> {
    */
   markCancelOwed?(id: string): Promise<TaskWriteOutcome>;
   /**
-   * The session that filed `row` by the ledger's delivery rule; present on a ledger a board hands
-   * rows out from.
-   */
-  filerOf?(row: Task): string | undefined;
-  /**
    * Take the row's wait slot in one conditional write, so of two requests that read it free one
    * wins. A lapsed slot, or a live one this request holds, is taken over; the same gate replayed
    * is `unchanged`. Declines `terminal`, and `disallowed` while another request holds it. Optional.

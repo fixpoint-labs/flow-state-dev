@@ -68,6 +68,65 @@ describe("delegates: all follows the roster as it changes (D2)", () => {
   });
 });
 
+// FIX-3295 D3.
+describe("delegatesExcept takes a worker off whatever the list says", () => {
+  const file = (host: BoardHost, conv: string, assignee: string) =>
+    act(host, conv, "createTask_tasks", { goal: `Work for ${assignee}`, assignee });
+  const edit = async (host: BoardHost, settingsPatch: Record<string, unknown>) => {
+    const edited = await host.act("alice", "roster-alice", "edit", { id: "lead", settingsPatch }, "roster");
+    expect(edited.error, messageOf(edited.error)).toBeUndefined();
+  };
+
+  it("refuses the excepted worker by name under delegates: all, still reaches one hired later, and restores it when the exception goes", async () => {
+    const host = bootBoardHost({ standard: boardWorkers({ lead: { delegates: "all" } }) });
+    try {
+      const conv = await host.conversation("alice", "lead");
+      await edit(host, { delegatesExcept: ["eng.writer"] });
+      expect(await file(host, conv, "eng.writer")).toMatchObject({ ok: false, error: expect.stringMatching(/^unknown_assignee: "eng\.writer"/) });
+      expect(await host.rows("alice")).toEqual([]);
+      expect((await host.hire("alice", { id: "my.tasker", flow: "tasker", instructions: "Mine." })).error).toBeUndefined();
+      expect((await file(host, conv, "my.tasker")).ok).toBe(true);
+      await host.settled();
+      await edit(host, { delegatesExcept: [] });
+      expect((await file(host, conv, "eng.writer")).ok).toBe(true);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("holds in a conversation with its own list, where an add is refused naming the setting, and lifting it restores the worker there", async () => {
+    const host = bootBoardHost();
+    try {
+      const conv = await host.conversation("alice", "lead");
+      await act(host, conv, "addDelegate", { worker: "eng.writer" });
+      await edit(host, { delegatesExcept: ["eng.writer"] });
+      expect(await file(host, conv, "eng.writer")).toMatchObject({ ok: false, error: expect.stringMatching(/^unknown_assignee: "eng\.writer"/) });
+      const other = await host.conversation("alice", "lead");
+      const added = await host.act("alice", other, "addDelegate", { worker: "eng.writer" });
+      expect(messageOf(added.error)).toMatch(/"eng\.writer".*delegatesExcept/);
+      // A change made meanwhile keeps the excepted worker on the stored list: only the read leaves it out.
+      const changed = await host.act("alice", conv, "removeDelegate", { worker: "eng.tasker" });
+      expect(changed.output).toMatchObject({ delegates: [] });
+      await edit(host, { delegatesExcept: [] });
+      expect((await file(host, conv, "eng.writer")).ok).toBe(true);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  it("reaches a conversation whose delegates were already read: a read pins nothing", async () => {
+    const host = bootBoardHost();
+    try {
+      const conv = await host.conversation("alice", "lead");
+      await act(host, conv, "listDelegates", {});
+      await edit(host, { delegates: ["eng.tasker", "eng.writer"] });
+      expect((await file(host, conv, "eng.writer")).ok).toBe(true);
+    } finally {
+      await host.dispose();
+    }
+  });
+});
+
 describe("a screen's cancel is recorded as a public action's", () => {
   it("writes cancelledVia: action on the row", async () => {
     const host = bootBoardHost();

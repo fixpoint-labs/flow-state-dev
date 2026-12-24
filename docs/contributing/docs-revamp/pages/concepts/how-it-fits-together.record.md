@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 715 words. Scenario: A help-desk app: a user 
 
 - Post-review edit (Codex on #5226, same claim as C-10): the 'what it gets you' bullet now limits `expose` to client data. Re-ran check-docs-page.mjs: ok.
 
+- After the release docs pass for 2026-12-23, page sha256 08abdecd76d9: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 d0a69ab845a4.
@@ -59,6 +61,8 @@ No untrue claim found.
 - After the owner-approved edits, page sha256 b4d5379697d6: Owner direction 2026-11-13: the one-line flow definition now matches C-05 (a self-contained system, registered for clients to call).
 
 - Post-review edit: `state_change` deltas carry raw unexposed keys (`react/src/internal/mergeStateChangeIntoSnapshot.ts:8-14`); only `clientData` is filtered.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 08abdecd76d9): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 5 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

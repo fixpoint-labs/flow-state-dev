@@ -47,7 +47,7 @@ import {
   taskUndeliverableHook,
   withoutNoticeMarkers,
 } from "@flow-state-dev/orchestration/internal";
-import { FILED_HOP, FILED_PROJECT, FILED_SERVER_FIELDS, OPERATOR_LINKS, SPLIT_MARKER } from "./board-entries";
+import { FILED_HOP, FILED_PROJECT, OPERATOR_LINKS, SPLIT_MARKER } from "./board-entries";
 import { filedCascadeOver } from "./cascade";
 import { boardSessionFromBirthState } from "./birth-state-board";
 import { conversationDelivery } from "./delivery";
@@ -243,6 +243,6 @@ export function callerMetadata(
 ): Record<string, unknown> | undefined {
   const unmarked = withoutNoticeMarkers(metadata);
   if (unmarked === undefined) return unmarked;
-  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [FILED_SERVER_FIELDS]: _serverFields, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
+  const { [SPLIT_MARKER]: _split, [FILED_HOP]: _hop, [FILED_PROJECT]: _project, [OPERATOR_LINKS]: _links, [INFERRED_FORWARD_METADATA]: _inferred, [FILLED_FOR]: _filledFor, ...rest } = unmarked;
   return rest;
 }

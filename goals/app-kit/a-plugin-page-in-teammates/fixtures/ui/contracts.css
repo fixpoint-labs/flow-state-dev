@@ -1,0 +1,11 @@
+.contracts-table { width: 100%; border-collapse: collapse; color: var(--ink); font-size: 14px; }
+.contracts-table th { position: sticky; top: 0; background: var(--card); color: var(--ink3); font-size: 12px; font-weight: 500; }
+.contracts-table th, .contracts-table td { padding: 10px 24px; border-bottom: 1px solid var(--line); text-align: left; }
+.contracts-table button { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.contracts-one { max-width: 640px; padding: 24px; color: var(--ink); }
+.contracts-one h2 { font-size: 18px; font-weight: 600; }
+.contracts-one blockquote { margin: 16px 0; padding: 12px 16px; border-left: 3px solid var(--line2); background: var(--wash); }
+.contracts-one button { padding: 6px 14px; border: 1px solid var(--line2); border-radius: var(--radius-md); background: var(--card); }
+.contracts-row { display: flex; width: 100%; justify-content: space-between; padding: 8px 10px; border: 1px solid transparent; border-radius: var(--radius-md); color: var(--ink); font-size: 14px; }
+.contracts-row small { color: var(--ink3); }
+.contracts-row[aria-current] { border-color: var(--line); background: var(--card); }

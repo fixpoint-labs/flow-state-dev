@@ -328,7 +328,9 @@ function bundledNodeOnly(leg: string, fail: Fail, appPid: number): string {
   // `node` it or a child runs by name can't be the system's (macOS adds Homebrew's folders).
   for (const { pid } of nodes) {
     const found = firstNodeOn(pathOf(pid));
-    if (found === undefined || realPath(found) !== own) fail("a:bundled-node", `${leg} · on process ${pid}'s PATH, node is ${found ?? "nowhere"}, not the app's own ${BUNDLED_NODE}`);
+    if (found !== undefined && realPath(found) === own) continue;
+    // A short command the server ran can end between the two reads: a process that has gone has no PATH to grade.
+    if (executableOf(pid) !== undefined) fail("a:bundled-node", `${leg} · on process ${pid}'s PATH, node is ${found ?? "nowhere"}, not the app's own ${BUNDLED_NODE}`);
   }
   for (const { pid, executable } of others) fail("a:bundled-node", `${leg} · process ${pid} runs ${executable}, not the app's own ${BUNDLED_NODE}`);
   return `${nodes.length} Node processes, ${others.length === 0 ? "each the bundled one" : `${others.length} not the bundled one`}`;

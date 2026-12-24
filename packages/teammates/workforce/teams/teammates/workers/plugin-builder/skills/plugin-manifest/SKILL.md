@@ -11,6 +11,7 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
 <name>/
   package.json           what the plugin is
   README.md              what it adds, for the user reading the card
+  icon.svg               its picture, when package.json names it
   workforce/             teammates and their skills, as files
     teams/teammates/workers/<id>/WORKER.md
     teams/teammates/workers/<id>/skills/<skill>/SKILL.md
@@ -31,21 +32,26 @@ How to write a `WORKER.md` and its skills is `plugin-workers`.
   "name": "time-teller",
   "version": "0.1.0",
   "description": "A teammate with a tool that says the time.",
-  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+  "peerDependencies": { "@flow-state-dev/core": ">=0.0.0" },
   "flowState": {}
 }
 ```
 
 - `name` is the draft's name, and the folder's: lowercase letters, digits and single hyphens.
 - `version` such as `0.1.0`; raise it each time you change a plugin someone applied.
-- `peerDependencies["@flow-state-dev/core"]` is the npm range of FSD versions it runs on. Read an
-  installed plugin's for the range in use here.
+- `peerDependencies["@flow-state-dev/core"]` is the npm range of FSD versions it runs on.
+  Use `>=0.0.0`, as a new draft does. A draft started from an installed plugin copies its range: if
+  that range no longer holds the version in use here, widen it to `>=0.0.0`.
 - `flowState` is what makes it a plugin: always there, `{}` when it has nothing to say. Under it:
   - `required`, optional: files the plugin needs from the app, by path.
   - `config`, only when `kit/index.ts` takes a `config`: the JSON Schema of the kit's `configSchema`,
     written by hand and matching it key for key (types, required keys, `additionalProperties: false`).
     A `config` that disagrees with the kit fails the start and is put back. No `config` when the
     kit takes none.
+  - `icon`, optional: the plugin's picture, a path such as `icon.svg`. The plugin list and the card
+    that asks to approve it show it, 24 pixels wide. Write a small square SVG with a `viewBox` and
+    `xmlns="http://www.w3.org/2000/svg"`, one simple shape on a colored tile, no text, at most 32 KB.
+    It is drawn as an image, so a script, a link or a font in it does nothing.
   - Any other key under `flowState` is refused.
 - Never write a `plugin.json`: a plugin that has one doesn't load.
 
