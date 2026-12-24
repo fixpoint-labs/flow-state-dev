@@ -702,7 +702,7 @@ export function refusedDeclarationMessage(
  *   second cost, which is why it is refused rather than ignored — an isolated
  *   resource stores under a flow-qualified bucket, so allowing it would make
  *   "where does this reference's content live" a per-file question, and the
- *   migration in `../clear-shadowed-references` could no longer name one place
+ *   migration in `./clear-shadowed-references` could no longer name one place
  *   to look.
  *
  * **Deliberately NOT added to {@link DERIVED_RESOURCE_KEYS}.** A `resources/`

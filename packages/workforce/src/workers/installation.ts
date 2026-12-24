@@ -842,7 +842,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     } catch (error) {
       if (!(error instanceof WorkerTurnRefusedError) || !isBlockContext(ctx)) throw error;
       const detail = error.fired ? "its worker was fired" : `its worker can't run there: ${error.message}`;
-      // The session's message debts, as its pass pays them (`../conversation-board/session-board`).
+      // The session's message debts, as its pass pays them (`../messages/delivery`).
       // This request is refused for good, so a debt it owes counts as ended,
       // whatever its record says (a replay put it back `in_progress`).
       const payMessages = (inner: BlockContext) =>
