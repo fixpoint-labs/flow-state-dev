@@ -163,6 +163,34 @@ describe("the harness kit", () => {
     expect(refused).not.toMatch(/names no flow/);
   });
 
+  /** Start an app whose one coding worker's file carries `lines`, over `filled`: "started", or why it wouldn't. */
+  const startWith = (lines: string, filled: Harness[]) => {
+    const state = start([harnesses({ workspace }), workforce()], { [harnesses.slots.harnesses]: filled }, tree({ "teams/core/workers/coder/WORKER.md": worker("Coder", `flow: coder\n${lines}`) }));
+    return state.ready().then(
+      () => "started",
+      (error: Error) => error.message,
+    );
+  };
+
+  // With two agents installed, a coder that names none would run whichever the app happened to pick.
+  it("refuses a coding worker that names no harness when several are filled, naming the setting and the choices, and takes it when one is", async () => {
+    const refused = await startWith("", [harness("codex", true), harness("cursor", true)]);
+    expect(refused).toMatch(/core\.coder.*"harness": name the coding agent this worker runs in `harness:`, one of codex, cursor/s);
+    expect(await startWith("", [harness("codex", true)])).toBe("started");
+  });
+
+  // A lock that held only the harness says what `harness:` now does alone; one that held a mode or a
+  // model promised something no setting keeps now, so it is never dropped untold.
+  it("takes no `lock`: a file naming one is refused, and a stored one is dropped only when it held the harness alone", async () => {
+    expect(await startWith("harness: codex\nlock:\n  mode: default\n", [harness("codex", true)])).toMatch(/lock/);
+    const flow = harnesses({ workspace }).definition.contributes!({ config: { workspace }, slots: { harnesses: { codex: harness("codex", true) } } } as never) as Record<string, any>;
+    const [lock] = flow[workforce.slots.workerFlows as never].coder.retiredSettings;
+    expect(lock.name).toBe("lock");
+    expect(lock.drops({ harness: "codex" })).toBe(true);
+    expect(lock.drops({ harness: "codex", mode: "default" })).toBe(false);
+    expect(lock.drops({ model: "gpt-6" })).toBe(false);
+  });
+
   it("with logReadiness, logs each harness's entry at start, with what to do for one that can't run", async () => {
     const logged: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((line: unknown) => void logged.push(String(line)));
@@ -225,7 +253,7 @@ describe("the harness kit", () => {
 describe("the harness kit with no workspace", () => {
   const LEAD_ONLY = { "teams/core/workers/lead/WORKER.md": worker("Lead", "") };
 
-  it("serves the coding board alone: no coding flow, readiness view, readiness context or Code with field", async () => {
+  it("serves the coding board alone: no coding flow, readiness view or readiness context", async () => {
     const kit = harnesses({ logReadiness: true });
     const { slow, counts } = stopOnlyHarness();
     const state = start([kit, workforce()], { [harnesses.slots.harnesses]: [slow] }, tree(LEAD_ONLY));
@@ -250,10 +278,7 @@ describe("the harness kit with no workspace", () => {
     expect(board.status, JSON.stringify(board.body)).toBe(200);
     expect(board.body.output).toEqual([]);
     expect((await post(["harnesses", "views", "readiness"], { userId: "alice", input: {} })).status).not.toBe(200);
-    const picked = await post(["agent", conversation, "actions", "setSessionFields"], { userId: "alice", input: { fields: { codeWith: { harness: "claude-code" } } } });
-    // No session field at all, so no action to set one.
-    expect(JSON.stringify(picked.body)).toMatch(/does not define action \\"setSessionFields\\"/);
-    // And no readiness check started, logReadiness or not.
+    // No readiness check started, logReadiness or not.
     await state.dispose();
     expect(counts.started).toBe(0);
   });

@@ -289,7 +289,7 @@ describe("a busy panel stays short", () => {
 describe("a task's line in the conversation", () => {
   it("draws a filed task the moment it is filed and fills it in place from its board row: the same card from filing to done", async () => {
     // The conversation names the filing; the board has no row for it yet.
-    const view: ConversationView = { lines: linesOf([filed("k1", "q1", { taskId: "t1", title: "Fix the typo", assignee: "teammates.coder" })]), running: false, stopping: false, backgroundRunning: 0 };
+    const view: ConversationView = { lines: linesOf([filed("k1", "q1", { taskId: "t1", title: "Fix the typo", assignee: "teammates.cursor" })]), running: false, stopping: false, backgroundRunning: 0 };
     // The scripted server answers the roster and the conversation's other package views; its conversation is this one line.
     const { Follower } = standInFollower("s1", view);
     const server = stubServer({ board: { s1: [] } });
@@ -304,7 +304,7 @@ describe("a task's line in the conversation", () => {
     const card = (await screen.findByRole("button", { name: "Coding task: Fix the typo" }, POPUP_READ)).closest("[data-entry=task]")!;
     expect(card.querySelector("[data-task-status]")?.textContent).toBe("running");
     // The row arrives, then ends: the same card reads it.
-    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo", status: "done" }));
+    server.board.s1!.push(codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "done" }));
     await waitFor(() => expect(card.querySelector("[data-task-status]")?.textContent).toBe("done"), POPUP_READ);
     expect(screen.getByRole("button", { name: "Coding task: Fix the typo, on Cursor" }).closest("[data-entry=task]")).toBe(card);
   });

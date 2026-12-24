@@ -1,7 +1,7 @@
 ---
 title: Generators
 type: reference
-description: "Every generator option and default, the forms the context slot takes, the order the model's input is assembled in, what ends a tool loop, how failed tool calls and output schemas behave, and what a generator records per call."
+description: "Every generator option and default, the forms the context slot takes, the order the model's input is assembled in, what ends a tool loop, how failed model calls, failed tool calls and output schemas behave, and what a generator records per call."
 ---
 
 # Generators
@@ -65,7 +65,7 @@ export const supportAgent = generator({
 });
 ```
 
-`generator` and every other name on this page come from `@flow-state-dev/core`, except the text formatters listed under [Helpers](#helpers), which come from `@flow-state-dev/core/prompt`. The shared block fields, such as `inputSchema` and `onErrored`, are on [Blocks](./blocks.md). Tools are described on [Tools](./tools.md), and the concept behind generators is on [Generators and tools](../concepts/generators-and-tools.md).
+`generator` and every other name on this page come from `@flow-state-dev/core`, except the text formatters listed under [Helpers](#helpers), which come from `@flow-state-dev/core/prompt`. The shared block fields, such as `inputSchema` and `hooks`, are on [Blocks](./blocks.md). Tools are described on [Tools](./tools.md), and the concept behind generators is on [Generators and tools](../concepts/generators-and-tools.md).
 
 ## Options
 
@@ -74,7 +74,7 @@ Required: `name` and `prompt`. `model` is required unless a mixin in `uses` supp
 | Option | Type | Default | What it does |
 |---|---|---|---|
 | `name` | `string` | required | Block id. Also the default `agentName` when `itemVisibility` is set. |
-| `model` | A model id, an array of ids, a model instance, or `(input, ctx) => ` any of those | required unless a mixin supplies one | What to call. An array is a fallback group, tried in order. A call that is not streamed gives each model two attempts at a retryable error, with a delay of 1,000 ms growing to 10,000 ms, and moves on at once after a non-retryable one. A streamed call, made by a text generator with tools or with `itemVisibility` set, tries each model once: a retryable error moves on to the next model, and any other error fails the call. An empty array throws. A function runs once per run, with the block's input. |
+| `model` | A model id, an array of ids, a model instance, or `(input, ctx) => ` any of those | required unless a mixin supplies one | What to call. An array is a fallback group, tried in order. A call that is not streamed gives each model two attempts at a retryable error, with a delay of 1,000 ms growing to 10,000 ms, and moves on at once after a non-retryable one. A streamed call, made by a text generator with tools or with `itemVisibility` set, tries each model once: a retryable error moves on to the next model, and any other error fails the call. See [A model call that fails partway](#a-model-call-that-fails-partway). An empty array throws. A function runs once per run, with the block's input. |
 | `prompt` | A string, `(input, ctx) => string \| null \| undefined`, an array of those, or a prompt file | required | The system prose. In an array, entries resolve in order, `null` and `undefined` are skipped, and the rest are joined with a newline. A whole prompt file supplies `name`, `description`, `user`, `caching`, `maxTokens` and `temperature`; a sibling field set on the config wins. |
 | `context` | A string, a context object, a message, a function, or an array of those | none | Material added to the model's input each turn. See [The `context` slot](#the-context-slot). |
 | `history` | `true`, an `ItemQuery`, or a slot (function or static messages) | none: no history is read | Earlier turns of the session. See [`history` and `user`](#history-and-user). |
@@ -85,18 +85,19 @@ Required: `name` and `prompt`. `model` is required unless a mixin in `uses` supp
 | `agentName` | `string` | the block `name` when `itemVisibility` is set, else none | Name stamped on emitted items. Generators that share one share a conversation; distinct names stay separate. |
 | `search` | `true` or a `GeneratorSearchConfig` | off | Provider web search. See [`search`](#search). |
 | `providerTools` | `ProviderTool[]`, built with `providerTool(name, tool)` | none | Provider-defined tools passed to the model unchanged. The provider runs them. They have no input check, no `tool_output` item and no retry. |
+| `disabledTools` | `(input, ctx) => readonly string[]` | none | Names of tools to turn off for this run. See [Turning tools off](#turning-tools-off). |
 | `loop` | `{ maxIterations?, runTools?, answerOnLastStep? }` | none | The tool-loop policy. See [What ends a tool loop](#what-ends-a-tool-loop). |
 | `maxIterations` | `number` | 8 | The same cap as `loop.maxIterations`, which wins when both are set. Minimum 1. |
 | `maxTokens` | `number` | the model's own limit | Passed to every model call. |
 | `repair` | `{ mode?, maxAttempts?, coerce? }` | `{ mode: "auto", maxAttempts: 1 }` with coercion on | Structured-output repair. See [Output schemas](#output-schemas). |
 | `repairOutput` | `(candidate, error, state, ctx) => unknown` | built-in pass | Replaces the deterministic repair pass. What it returns is validated again. |
-| `flowTools` | `ToolsConfig` | the flow's `tools` | Tool defaults and observers for this generator. `defineFlow({ tools })` merges into it: `defaults` merge field by field with the generator's value winning, and each observer is the generator's if set, else the flow's. |
+| `flowTools` | `ToolsConfig` | the flow's `tools` | Tool defaults for this generator. `defineFlow({ tools })` merges into it: `defaults` merge field by field, with the generator's value winning. |
 | `retry` | `RetryPolicy` | none | Read only when the generator is the block an action runs. It then retries the whole run, covering assembly, loop, tools and repair, not one model call. A generator used as a sequencer step runs once whatever its `retry`. A single tool call is retried only by `tools.defaults.retry`. `{ maxAttempts = 1, baseDelayMs = 0, maxDelayMs = 5000, retryableErrors }`, the delay doubling each attempt. A `FlowError` with `retryable: false` is not retried, so an `OutputValidationError` never is, and a suspension never is. |
 | `providerOptions` | An object, or `(input, ctx) => object \| undefined` | none | Passed to the provider call, resolved once per run. A mixin's value fills it when the block sets none. |
 | `caching` | `{ enabled?, breakpoints?, ttl? }`, or a function returning one | `{ enabled: true, breakpoints: "auto", ttl: "5m" }` | Prompt caching. `breakpoints` is `"auto"` or `"manual"`; `ttl` is `"5m"` or `"1h"`. In `auto`, providers that need a marker get one at the end of a long enough system prefix. OpenAI, Google and DeepSeek cache without one. `{ enabled: false }` turns it off. |
 | `describeTools` | `boolean` | `true` | Adds a `<tools>` list to the model's input: one `- name: description` line per tool that has a description. |
-| `onCompleted` | `(output, ctx, meta: { model: ModelIdentity }) => void` | none | Runs after success. `meta.model` is the model that produced the output. A two-argument callback also works. |
-| `stateSchema` and the scope schemas, `resources`, `connectInput` | as on a handler | none | A generator's `stateSchema` is its own request-scoped state, read in its callbacks as `ctx.self`, so it can accumulate across the tool loop. |
+| `hooks` | `Record<string, Block[]>` | none | Blocks that fill named points, `blockCompleted` and `blockErrored` among them. See [Hooks](./hooks.md). |
+| `stateSchema` and the scope schemas, `resources`, `connectInput` | as on a handler | none | A generator's `stateSchema` is its own request-scoped state, read in its functions as `ctx.self`, so it can accumulate across the tool loop. |
 
 A generator with no `outputSchema` returns a `string`. With one, it returns the parsed value.
 
@@ -222,6 +223,22 @@ What comes back depends on whether the run streams. A run streams when the outpu
 
 `loop.answerOnLastStep: true` (with `runTools` not `false` and a cap above 1) offers the model none of the generator's tools on the last step, so it answers in text. Provider tools stay. Without it the last step offers every tool, and a model that keeps looking things up ends on a tool call with nothing said.
 
+## A model call that fails partway
+
+A streamed reply can fail after part of it has reached the screen.
+
+| Case | What happens |
+|---|---|
+| A retryable provider error before any output, such as an overload event | The AI SDK retries the call, up to its `maxRetries`. |
+| A retryable provider error partway through a step (an overload, a 5xx, a 429) | The step starts again once, after about two seconds or the provider's `retry-after` (at most 30 seconds). The new text replaces the half answer. |
+| A model list moves to its next model partway through a step | The new model's text replaces the half answer in the same way. |
+| Something already ran inside that model call, such as a provider-run tool or a `providerTools` entry with its own `execute` | The step does not start again. The call fails. |
+| An error that is not retried | The call fails with an error that carries the provider's message. The half answer is not returned as the output. |
+
+A client sees the replacement as a second `content.added` for the same part, carrying the text that replaces it. See [Items and the stream](./items.md#an-items-life). Which errors count as retryable is on [Models](./models.md#fallback-and-retry).
+
+A prompt past the model's context window throws `ContextLengthError`; see [Errors](./errors.md#context-overflow).
+
 ## Tools a generator is given
 
 | Topic | Behaviour |
@@ -233,6 +250,32 @@ What comes back depends on whether the run streams. A run streams when the outpu
 | A tool needing flow config | A tool whose `flowConfigSchema` the flow's config does not satisfy throws before the model is offered the list. |
 
 A mixin can also contribute `controlTools`, tools it needs for its own job, such as a skills loader. They reach every generator that uses the mixin whatever `tools:` says, and are valid only on generators. Use them for a tool the block's own configuration already implies and that the mixin never exports; a tool the block did not ask for, such as memory recall, belongs in `tools`. [Mixins](./mixins.md#what-a-preset-can-declare) lists the keys a mixin's presets take.
+
+### Turning tools off
+
+`disabledTools` is applied last, over everything the model would be offered: the block's `tools`, what mixins bring (`controlTools` included), `providerTools` and `search` (named `web_search`, or `google_search` on Google). The model is not offered a named tool, and a call to one is refused. The function is read once, when the run starts. A name that matches no tool turns nothing off and logs a warning.
+
+To let whoever opens a session choose, declare the list in session state and return it:
+
+```ts title="src/flows/support/blocks/limited-agent.ts"
+import { z } from "zod";
+import { generator } from "@flow-state-dev/core";
+import { lookUpOrder } from "../tools/look-up-order";
+import { issueRefund } from "../tools/issue-refund";
+
+export const limitedAgent = generator({
+  name: "limited-agent",
+  model: "openai/gpt-6-luna",
+  inputSchema: z.object({ message: z.string() }),
+  prompt: "You answer order questions for Acme Support.",
+  user: (input) => input.message,
+  sessionStateSchema: z.object({ disabledTools: z.array(z.string()).default([]) }),
+  tools: [lookUpOrder, issueRefund],
+  disabledTools: (_input, ctx) => ctx.session.state.disabledTools,
+});
+```
+
+`createSession({ state: { disabledTools: ["issue-refund"] } })` then opens a session whose model cannot refund. A flow that does not read the state ignores it. Among Workforce's worker flows, only the built-in `agent` flow reads this state, set by `startSession(worker, { disabledTools })`. A worker flow you write ignores it unless it reads it the same way.
 
 ### Tool names and results
 
@@ -248,12 +291,12 @@ A mixin can also contribute `controlTools`, tools it needs for its own job, such
 | Case | What happens |
 |---|---|
 | The tool throws | The run continues. The model's next step receives a tool result of type `error-text` whose value is the error's message and nothing else. |
-| The model's arguments fail the tool's `inputSchema` | `execute` does not run. The model receives `Block "<name>" input validation failed at "<path>": <message>` and may call again, which spends a step. |
+| The model's arguments fail the tool's `inputSchema` | `execute` does not run and the turn goes on. The model receives one result, `Block "<name>" input validation failed at "<path>": <message>`, and may call again, which spends a step. |
 | The model calls a name that is not a tool | Nothing runs. The result is `Model called unknown tool "<name>"` and the loop continues. |
 | The tool suspends | Not a failure. The loop stops. The `tool_output` is `failed` with `error.code === "SUSPENSION"` until the answer arrives. |
 | The tool exceeds `timeoutMs` | A thrown `tool:<name> timed out after <n>ms`, handled as any failed call. |
 
-### Tool retry, timeouts and observers
+### Tool retry and timeouts {/* #tool-retry-timeouts-and-observers */}
 
 Set on `defineFlow({ tools })` or the generator's `flowTools`.
 
@@ -261,11 +304,8 @@ Set on `defineFlow({ tools })` or the generator's `flowTools`.
 |---|---|
 | `defaults.retry` | `{ maxAttempts = 1, baseDelayMs = 0, maxDelayMs = 5000, retryableErrors }`, the same `RetryPolicy` a block's `retry` takes. The delay is `min(maxDelayMs, baseDelayMs * 2^(attempt - 1))`. A non-empty `retryableErrors` narrows retry to instances of those classes. A `FlowError` with `retryable: false` is not retried, and neither is a suspension error. An aborted request stops the retries, before the next attempt or during a delay. The input check runs inside each attempt, so bad input is checked once per attempt and `execute` never runs. |
 | `defaults.timeoutMs` | Bounds each attempt. |
-| `onToolStarted` | `(event, ctx) => void` or a block. Fires once per call. |
-| `onToolCompleted` | Fires after success, with `output`. |
-| `onToolErrored` | Fires once per failed call, after every retry attempt is used up, and before the failed `tool_output` item finishes. With `maxAttempts: 3` and a tool that always throws, the tool runs three times and `onToolErrored` fires once. |
 
-The event is `ToolLifecycleEvent`: `{ toolName, input, output?, error?, cached? }`. For a call served from the tool cache, `onToolStarted` and `onToolCompleted` fire with `cached: true`, and `onToolErrored` never does, because errors are not cached. The generator's own `retry` option never retries one tool call. It repeats the whole run, and only when the generator is the block an action runs.
+To watch tool calls, read their `block_trace` items. To run work around a call, do it in the tool block, or fill one of the block's [hooks](./hooks.md). The generator's own `retry` option never retries one tool call. It repeats the whole run, and only when the generator is the block an action runs.
 
 ## Output schemas
 

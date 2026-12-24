@@ -26,4 +26,8 @@ const manager = harnessManager({
 });
 ```
 
+An app that reads the manager's settings from its own environment can refuse bad ones at its own door with the guards the package exports: `assertCheckoutRootUsable(root)`, `assertBaseRefExists(repo, baseRef)`, `assertDistinctRepository(name, repo, hostPaths)` and `assertPositiveInt(label, value)`, for a timeout in milliseconds.
+
+For Workforce apps, `harnesses()` from `@flow-state-dev/harness-manager/kit` runs each coding task on the harness its coder's `harness:` line names. See [Harnesses](https://flow-state.dev/docs/catalog/harnesses).
+
 Reference: [the `harness-manager` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/harness-manager).

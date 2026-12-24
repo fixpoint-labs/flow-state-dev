@@ -112,7 +112,7 @@ await goal("views › screens read sessions live", { model: "n/a", issue: "FIX-2
   .setup(async ({ defer }) => {
     const host = bootBoardHost({
       plainFlowsOf: (installation) => ({
-        harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation, codingModes({})) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
+        harnesses: defineFlow({ kind: "harnesses", views: { codingBoard: codingBoardView(installation, codingModes({}), []) } } as never)({ id: "harnesses" } as never) as unknown as FlowInstance
       })
     });
     let handle: ServeHandle | undefined;
