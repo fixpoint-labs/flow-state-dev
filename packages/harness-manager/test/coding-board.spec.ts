@@ -254,11 +254,11 @@ describe("the coding board view, for one open task", () => {
     const runSession = created.body.session.id as string;
     const child = { ...entry, id: "child", parent: parentId, holds: [children], status: "waiting" };
     const grandchild = { ...entry, id: "grandchild", parent: "child", holds: undefined, status: "queued" };
-    const put = (row: object & { id: string }) => stores.resourceState.set("session", runSession, `tasks/${row.id}`, row as never, "any");
+    const put = (task: object & { id: string }) => stores.resourceState.set("session", runSession, `tasks/${task.id}`, task as never, "any");
     await put(child);
     await put(grandchild);
     type Seen = { id: string; filedWork?: { leaseUntil: number; statusNote: string | null } | null };
-    const parent = async () => ((await read()) as unknown as Seen[]).find((row) => row.id === parentId)!;
+    const parent = async () => ((await read()) as unknown as Seen[]).find((task) => task.id === parentId)!;
     // Filed work that is only queued or held: nothing works under it.
     expect((await parent()).filedWork).toBeNull();
     // The grandchild's run holds a lease: the parent reads it, with that run's note.
@@ -266,7 +266,7 @@ describe("the coding board view, for one open task", () => {
     await put({ ...grandchild, status: "running", leaseUntil, statusNote: "Reading ui/topics-harness.ts" });
     expect((await parent()).filedWork).toEqual({ leaseUntil, statusNote: "Reading ui/topics-harness.ts" });
     // A row with no children hold is never read for filed work.
-    expect(((await read()) as unknown as Seen[]).filter((row) => row.id !== parentId).every((row) => row.filedWork === null)).toBe(true);
+    expect(((await read()) as unknown as Seen[]).filter((task) => task.id !== parentId).every((task) => task.filedWork === null)).toBe(true);
   });
 
   it("carries the answer of the task its input names, cut as getTask cuts it, and on no other entry or read", async () => {
