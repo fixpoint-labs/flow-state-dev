@@ -54,17 +54,23 @@ export function goalDistArgs(at: { readonly control: string; readonly staged: bo
 }
 
 /**
- * Whether staging leaves `file` out: a source map or a type declaration. Nothing in the app reads
- * either at run time, and every file is one more for the macOS signing pass to open.
+ * Whether staging leaves `file` out, by its path in the staged Teammates: a source map, a type
+ * declaration, or a dependency's TypeScript source, which Node refuses to run from `node_modules`.
+ * Nothing in the app reads one at run time, and every file is one more for the macOS signing pass
+ * to open.
  */
-export const carriesNothingAtRunTime = (file: string) => file.endsWith(".map") || /\.d\.[mc]?ts$/.test(file);
+export const carriesNothingAtRunTime = (file: string) =>
+  file.endsWith(".map") || /\.d\.[mc]?ts$/.test(file) || (/\.[mc]?tsx?$/.test(file) && file.split(/[\\/]/).includes("node_modules"));
 
 /**
- * Whether the installed package `name` is a coding agent's own binary: Codex's and Claude Code's
- * per-platform optional packages (about 400 MB each). The app never carries them; an agent that
- * isn't installed says so on the harness pill.
+ * Whether staging leaves out the installed package `name`, and with it whatever only that package
+ * needs:
+ * - a coding agent's own binary: Codex's and Claude Code's per-platform optional packages (about
+ *   400 MB each). An agent that isn't installed says so on the harness pill.
+ * - `vitest`, which some packages take as an optional peer for their `testing` exports. An install
+ *   from npm has none; `pnpm deploy` copies this checkout's, with the browsers it simulates.
  */
-export const isAgentBinary = (name: string) => /^@openai\/codex-(darwin|linux|win32)-/.test(name) || /^@anthropic-ai\/claude-agent-sdk-(darwin|linux|win32)-/.test(name);
+export const isLeftOut = (name: string) => name === "vitest" || /^@openai\/codex-(darwin|linux|win32)-/.test(name) || /^@anthropic-ai\/claude-agent-sdk-(darwin|linux|win32)-/.test(name);
 
 /**
  * electron-builder's configuration. The app's own code and pages go in the app; Teammates and the
@@ -148,37 +154,49 @@ export function unlockedPackages(staged: readonly StagedPackage[], locked: Reado
   return [...new Set(staged.filter(({ name, version }) => !workspace.has(name) && !locked.has(`${name}@${version}`)).map(({ name, version }) => `${name}@${version}`))];
 }
 
+/** Every link under `dir`, with the package name it stands for. Links aren't followed. */
+function linksUnder(dir: string): Array<{ path: string; name: string }> {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isSymbolicLink()) return [{ path, name: basename(dir).startsWith("@") ? `${basename(dir)}/${entry.name}` : entry.name }];
+    return entry.isDirectory() ? linksUnder(path) : [];
+  });
+}
+
 /**
- * Remove the coding agents' own binaries from a pnpm tree under `root`: each link named for one
- * ({@link isAgentBinary}, the name its SDK depends on it by) and the store folder it points to.
- * Answers the names removed.
+ * Remove the packages staging leaves out ({@link isLeftOut}, by the name a package depends on them
+ * by) from the pnpm tree under `root`: every link to one, then each package in the store that
+ * nothing left in the app leads to. Answers the names left out.
  */
-export function pruneAgentBinaries(root: string): string[] {
-  const links: Array<{ path: string; name: string }> = [];
-  const visit = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const name = basename(dir).startsWith("@") ? `${basename(dir)}/${entry.name}` : entry.name;
-      if (entry.isSymbolicLink()) {
-        if (isAgentBinary(name)) links.push({ path: join(dir, entry.name), name });
-      } else if (entry.isDirectory()) visit(join(dir, entry.name));
+export function prunePackages(root: string): string[] {
+  const store = join(realpathSync(root), "node_modules", ".pnpm");
+  const links = linksUnder(realpathSync(root));
+  /** The store folder `path` is in, or undefined outside the store. */
+  const folderOf = (path: string) => (path.startsWith(store + sep) ? path.slice(store.length + 1).split(sep, 1)[0] : undefined);
+  const leftOut = links.filter(({ name }) => isLeftOut(name));
+  for (const { path } of leftOut) unlinkSync(path);
+
+  const linked = new Map<string | undefined, string[]>();
+  for (const { path } of links) {
+    if (!existsSync(path)) continue;
+    const target = folderOf(realpathSync(path));
+    if (target !== undefined) linked.set(folderOf(path), [...(linked.get(folderOf(path)) ?? []), target]);
+  }
+  // From the app's own links. The store's `node_modules` links every package, so it keeps none.
+  const kept = new Set<string>();
+  const keep = (from: string | undefined) => {
+    for (const folder of linked.get(from) ?? []) {
+      if (kept.has(folder)) continue;
+      kept.add(folder);
+      keep(folder);
     }
   };
-  visit(root);
-  const store = `${sep}node_modules${sep}.pnpm${sep}`;
-  for (const { path } of links) {
-    let target: string | undefined;
-    try {
-      target = realpathSync(path);
-    } catch {
-      target = undefined; // Its folder went with an earlier link.
-    }
-    unlinkSync(path);
-    if (target === undefined || !target.includes(store)) continue;
-    const at = target.indexOf(store) + store.length;
-    const end = target.indexOf(sep, at);
-    rmSync(end === -1 ? target : target.slice(0, end), { recursive: true, force: true });
+  keep(undefined);
+  for (const entry of readdirSync(store, { withFileTypes: true })) {
+    if (entry.isDirectory() && entry.name !== "node_modules" && !kept.has(entry.name)) rmSync(join(store, entry.name), { recursive: true, force: true });
   }
-  return [...new Set(links.map(({ name }) => name))].sort();
+  for (const { path } of links) if (folderOf(path) === "node_modules" && !existsSync(path)) rmSync(path, { force: true });
+  return [...new Set(leftOut.map(({ name }) => name))].sort();
 }
 
 /**
