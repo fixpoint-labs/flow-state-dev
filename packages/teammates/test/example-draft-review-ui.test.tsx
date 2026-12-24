@@ -1,6 +1,6 @@
 /** Draft Review's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -17,18 +17,21 @@ afterEach(async () => {
 const SLOW = { timeout: 8_000 };
 const button = (name: string | RegExp) => screen.findByRole("button", { name }, SLOW);
 type Page = { item?: string; openPage: (key: string, item?: string) => void };
+/** The page as Teammates holds it: which review is open lives outside the page. */
+function Opened({ Page }: { Page: ComponentType<Page> }) {
+  const [item, setItem] = useState<string>();
+  return <Page item={item} openPage={(key, next) => key === SLUG && setItem(next)} />;
+}
 
 describe("draft-review screens", () => {
   it("starts with one thing to do, shows a labelled sample, and removes it in one press", async () => {
-    const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Launch />
-        <Sheet />
+        <Opened Page={Page} />
       </FlowProvider>,
     );
     expect(await button("Paste a document")).toBeTruthy();
-    expect(screen.getByText("Nothing to review")).toBeTruthy();
     fireEvent.click(await button("Show me a sample"));
     expect(await screen.findByText("Sample.")).toBeTruthy();
     expect(screen.getByText("You didn't ask for this")).toBeTruthy();
@@ -41,13 +44,9 @@ describe("draft-review screens", () => {
   it("takes a comment by keyboard, sends it, shows its answer, and approves", async () => {
     const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "changed", note: "Now Thursday." }], changes: [{ action: "replace", paragraph: 2, text: "It goes out on Thursday. Few people read it then.", comments: [1] }] }]);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx")]);
-    function Shell() {
-      const [item, setItem] = useState<string>();
-      return <Page item={item} openPage={(key, next) => key === SLUG && setItem(next)} />;
-    }
     const { container } = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Shell />
+        <Opened Page={Page} />
       </FlowProvider>,
     );
     fireEvent.click(await button("Paste a document"));
@@ -71,11 +70,11 @@ describe("draft-review screens", () => {
   });
 
   it("offers a review under a long reply, not a short one, and then says where it stands", async () => {
-    type Props = { workerId: string; sessionId: string; replyId: string; text: string; openSheet: (key: string, item?: string) => void; ReplyButton: (props: { onClick: () => void; children: React.ReactNode }) => React.ReactNode };
+    type Props = { workerId: string; sessionId: string; replyId: string; text: string; openPage: (key: string, item?: string) => void; ReplyButton: (props: { onClick: () => void; children: React.ReactNode }) => React.ReactNode };
     const [app, Entry] = await Promise.all([openPlugin(SLUG), loadScreen<Props>(SLUG, "reply-button.tsx")]);
-    const openSheet = vi.fn();
+    const openPage = vi.fn();
     const ReplyButton: Props["ReplyButton"] = ({ onClick, children }) => <button onClick={onClick}>{children}</button>;
-    const reply = (replyId: string, text: string) => <Entry workerId="teammates.writer" sessionId="none" replyId={replyId} text={text} openSheet={openSheet} ReplyButton={ReplyButton} />;
+    const reply = (replyId: string, text: string) => <Entry workerId="teammates.writer" sessionId="none" replyId={replyId} text={text} openPage={openPage} ReplyButton={ReplyButton} />;
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
         {reply("m1", `${TEXT}\n\n${"More words here. ".repeat(12)}`)}
@@ -83,7 +82,7 @@ describe("draft-review screens", () => {
       </FlowProvider>,
     );
     fireEvent.click(await button("Review"));
-    await waitFor(() => expect(openSheet).toHaveBeenCalledWith("draft-review/main", expect.any(String)), SLOW);
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("draft-review", expect.any(String)), SLOW);
     expect(await button("In review, version 1")).toBeTruthy();
     expect(screen.getAllByRole("button")).toHaveLength(1);
     expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ by: "Writer", source: { kind: "reply", id: "m1" } }] });

@@ -13,11 +13,6 @@
   width: min(100%, 1080px);
   margin-inline: auto;
 }
-.rv-window .rv-review {
-  flex: 1;
-  width: min(100%, 1080px);
-  margin: 0 auto;
-}
 .rv-head h2,
 .rv-group h3 {
   text-wrap: balance;
@@ -40,9 +35,6 @@
   gap: var(--s1) var(--s2);
   margin: calc(var(--s2) * -1) calc(var(--s3) * -1);
 }
-.rv-window .rv-head {
-  margin-left: 0;
-}
 .rv-head h2 {
   order: -1;
   flex: 1 1 100%;
@@ -55,12 +47,6 @@
   order: 1;
   flex-basis: 100%;
   padding-left: var(--s3);
-}
-.rv-window .rv-review:not([data-wide]) .rv-head p {
-  padding-left: 0;
-}
-.rv-window .rv-back {
-  display: none;
 }
 
 /* Tools over the document */
@@ -446,20 +432,14 @@
 /* Stays in sight: where things stand and what comes next. */
 .rv-bar {
   position: sticky;
-  top: calc(var(--s4) * -1);
+  top: 0;
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s4);
-  margin: 0 calc(var(--s5) * -1);
-  padding: var(--s2) var(--s5);
+  padding-block: var(--s2);
   border-block: 1px solid var(--line);
-  background: var(--card);
-}
-.rv-window .rv-bar {
-  margin-inline: 0;
-  padding-inline: 0;
   background: var(--bg);
 }
 .rv-bar p {
@@ -487,13 +467,6 @@
   50% {
     opacity: 0.25;
   }
-}
-
-.rv-page .rv-bar {
-  top: 0;
-  margin-inline: 0;
-  padding-inline: 0;
-  background: var(--bg);
 }
 
 /* The list */

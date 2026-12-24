@@ -1,4 +1,4 @@
-/** Draft Review's screens: the list of reviews, or the one that is open. The page and the sheet both draw this. */
+/** Draft Review's screens: the list of reviews, or the one that is open. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { type Links, type Start, useList, useReview, useRunner, useSample } from "./api";
 import { useEscape } from "./keys";
@@ -13,19 +13,19 @@ import "./draft-review.css";
 /** Stands in an address where a review's id would. */
 const SAMPLE = "sample";
 
-export function DraftReview({ open, onOpen, links, inSheet }: { open: string | undefined; onOpen: (id?: string) => void; links: Links; inSheet?: boolean }) {
+export function DraftReview({ open, onOpen, links }: { open: string | undefined; onOpen: (id?: string) => void; links: Links }) {
   const back = () => onOpen();
   if (open === undefined) return <Reviews onOpen={onOpen} />;
-  if (open === SAMPLE) return <Sample onLeave={back} links={links} inSheet={inSheet} />;
-  return <Stored key={open} id={open} onBack={back} links={links} inSheet={inSheet} />;
+  if (open === SAMPLE) return <Sample onLeave={back} links={links} />;
+  return <Stored key={open} id={open} onBack={back} links={links} />;
 }
 
-function Sample({ onLeave, links, inSheet }: { onLeave: () => void; links: Links; inSheet?: boolean }) {
+function Sample({ onLeave, links }: { onLeave: () => void; links: Links }) {
   const [first] = useState(sample);
   const held = useSample(first);
-  return <Review held={held} onBack={onLeave} onRemoveSample={onLeave} links={links} inSheet={inSheet} />;
+  return <Review held={held} onBack={onLeave} onRemoveSample={onLeave} links={links} />;
 }
-function Stored({ id, onBack, links, inSheet }: { id: string; onBack: () => void; links: Links; inSheet?: boolean }) {
+function Stored({ id, onBack, links }: { id: string; onBack: () => void; links: Links }) {
   const { held, gone, failed, refresh } = useReview(id);
   return (
     <>
@@ -37,7 +37,7 @@ function Stored({ id, onBack, links, inSheet }: { id: string; onBack: () => void
       ) : held === undefined ? (
         failed === undefined ? <Loading /> : null
       ) : (
-        <Review held={held} onBack={onBack} links={links} inSheet={inSheet} />
+        <Review held={held} onBack={onBack} links={links} />
       )}
     </>
   );
@@ -174,7 +174,7 @@ function Paste({ onStart, onCancel }: { onStart: (from: Start) => Promise<void>;
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus({ preventScroll: true }), []);
   useEffect(() => {
-    // Kept over a reload, which closes the sheet.
+    // Kept over a reload.
     try {
       if (text === "") localStorage.removeItem(PASTED);
       else localStorage.setItem(PASTED, text);

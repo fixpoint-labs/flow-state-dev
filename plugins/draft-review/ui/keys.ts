@@ -1,4 +1,4 @@
-/** Escape for something open inside the sheet, which would otherwise take the key for its own and close. */
+/** Escape for something open inside the page, before anything else in Teammates can take the key for its own. */
 import { useEffect, useRef } from "react";
 
 export function useEscape(active: boolean, onEscape: () => void): void {
@@ -7,7 +7,7 @@ export function useEscape(active: boolean, onEscape: () => void): void {
   useEffect(() => {
     run.current = onEscape;
   });
-  // On the window and before the page's own listeners, so the sheet never sees the key.
+  // On the window and before the page's own listeners, so nothing else sees the key.
   useEffect(() => {
     if (!active) return;
     const onKey = (event: KeyboardEvent) => {

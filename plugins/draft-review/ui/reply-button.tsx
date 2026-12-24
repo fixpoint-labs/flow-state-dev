@@ -1,10 +1,10 @@
 /** The button under a teammate's reply (`teammates.replyButtons`): open it as a document to review. */
 import { type ComponentType, type ReactNode, useState } from "react";
 import { startOf, useList, useRunner } from "./api";
-import { type MainScreenLinks, mainScreenOpener } from "./shared/main-screen";
 import { usePageClient } from "./shared/page";
 
-interface Props extends MainScreenLinks {
+interface Props {
+  readonly openPage: (key: string, item?: string) => void;
   readonly workerId: string;
   readonly sessionId: string;
   readonly replyId: string;
@@ -14,15 +14,14 @@ interface Props extends MainScreenLinks {
 /** Shorter replies are answers, not drafts. */
 const DRAFT_WORDS = 40;
 
-export default function ReplyEntry({ ReplyButton, openPage, openSheet, ...reply }: Props) {
+export default function ReplyEntry({ ReplyButton, openPage, ...reply }: Props) {
   const { reviews } = useList();
   const run = useRunner();
   const client = usePageClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const open = mainScreenOpener({ openPage, openSheet }, "draft-review");
+  const open = (id: string) => openPage("draft-review", id);
   const mine = reviews?.find((one) => one.source?.kind === "reply" && one.source.id === reply.replyId);
-  if (open === undefined) return null;
   if (mine !== undefined) return <ReplyButton onClick={() => open(mine.id)}>{mine.approved === mine.version ? `Approved, version ${mine.version}` : `In review, version ${mine.version}`}</ReplyButton>;
   if (reviews === undefined || reply.text.trim().split(/\s+/).length < DRAFT_WORDS) return null;
   const start = async () => {

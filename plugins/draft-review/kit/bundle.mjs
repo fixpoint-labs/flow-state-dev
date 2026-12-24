@@ -1224,61 +1224,18 @@ var inbox = workerFlow((installation) => ({
   onMessageReceived: takeMessage
 }));
 
-// ../../plugins/draft-review/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/draft-review/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "draft-review",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: (input) => fills(
-    mainScreen(input, {
-      slug: "draft-review",
-      title: "Draft Review",
-      icon: "file-text",
-      waiting: "draft-review/waiting",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    }),
-    { [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } }, [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox } }
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } },
+    [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

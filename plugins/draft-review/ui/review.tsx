@@ -10,8 +10,7 @@ import { type Mark, Paper } from "./paper";
 import { type Block, type Change, changesOf, type Comment, documentOf, type Edit, isChange, isLocked, isOpen, isSettled, isUnasked, latest, openOf, placeOf, quoteFrom, rangeOf, refit, type Span, textOf, type Version, wordsOf } from "./rules";
 import { spanOf } from "./selection";
 import { errorText, newId } from "./shared/page";
-import { mainScreenOpener } from "./shared/main-screen";
-import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
+import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
 
 /** What is being written: a new comment, a reply, a comment's new words, or a paragraph's. One at a time. */
 type Desk =
@@ -99,11 +98,9 @@ export interface ReviewProps {
   readonly onBack: () => void;
   readonly onRemoveSample?: () => void;
   readonly links: Links;
-  /** In a sheet, which can be too small: offer the full window. */
-  readonly inSheet?: boolean;
 }
 
-export function Review({ held, onBack, onRemoveSample, links, inSheet = false }: ReviewProps) {
+export function Review({ held, onBack, onRemoveSample, links }: ReviewProps) {
   const { review, versions, edit, send, problem, clearProblem, sample } = held;
   const now = latest(review);
   const locked = isLocked(review);
@@ -113,14 +110,13 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
   const [active, setActive] = useState<string>();
   const [marked, setMarked] = useState(true);
   const [older, setOlder] = useState<number>();
-  const [full, setFull] = useState(false);
   const [sure, setSure] = useState(false);
   const [said, setSaid] = useState<Said>();
   const [picked, setPicked] = useState<{ span: Span; x: number; y: number }>();
   const [width, setWidth] = useState(0);
   const wide = width >= WIDE;
   const paper = useRef<HTMLDivElement>(null);
-  /** The whole review as drawn, in the full window too. */
+  /** The whole review as drawn. */
   const frame = useRef<HTMLDivElement | null>(null);
   const watch = useRef<ResizeObserver>(undefined);
   const root = useCallback((node: HTMLDivElement | null) => {
@@ -381,14 +377,13 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
 
   const under = (block: Block): ReactNode =>
     wide ? null : notes.filter((one) => one.block === block.id).map(({ id, what }) => <div key={id} className="rv-inline">{cardOf(what)}</div>);
-  const page = (
+  return (
     <div ref={root} className="rv-review" data-wide={wide ? (width >= WIDER ? "more" : "") : undefined}>
       <header className="rv-head">
         <Button look="quiet" className="rv-back" onClick={onBack}>All reviews</Button>
-        {opens || full ? null : <h2>{review.title}</h2>}
+        {opens ? null : <h2>{review.title}</h2>}
         <p>{[review.by === "" ? undefined : `By ${review.by}`, `version ${now.n}`, sample ? undefined : ago(now.at)].filter(Boolean).join(", ")}</p>
         {still || reading ? null : <Button look="quiet" onClick={() => write({ kind: "comment", span: null, quote: "", text: "" })}>{wide ? "Comment on the whole document" : "Comment on all"}</Button>}
-        {full || !inSheet ? null : <Button look="quiet" className="rv-wider" onClick={() => setFull(true)}>Full window</Button>}
       </header>
       {sample ? <SampleNote onRemove={onRemoveSample!}>A made-up memo, after one round of comments. Try everything but sending.</SampleNote> : null}
       {versions.length > 1 || changes.length > 0 || reading ? (
@@ -481,13 +476,6 @@ export function Review({ held, onBack, onRemoveSample, links, inSheet = false }:
       <Announce>{waiting ? "Writing a new version." : arrived ? `Version ${now.n} is ready. ${count(answers, "answer")} to look at.` : ""}</Announce>
     </div>
   );
-  return full ? (
-    <FullWindow title={review.title} onClose={() => setFull(false)}>
-      {page}
-    </FullWindow>
-  ) : (
-    page
-  );
 }
 
 /** An earlier version, to read. */
@@ -570,7 +558,7 @@ function Bar({ held, text, sure, setSure, said, setSaid, links, reading, fresh, 
       try {
         const id = await saveTo(review, text);
         setSaid({ text: "Saved to Artifacts." });
-        mainScreenOpener(links, "artifacts")?.(id);
+        links.openPage("artifacts", id);
       } catch (error) {
         setSaid({ text: errorText(error) });
       } finally {

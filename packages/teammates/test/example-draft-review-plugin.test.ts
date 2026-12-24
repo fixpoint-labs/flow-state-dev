@@ -164,10 +164,10 @@ describe("draft-review plugin", () => {
       if (names.length === 0) return say('{"items":[]}');
       if (last.includes("Write the memo")) return say(written);
       if (!names.includes("createTask") || !first) return say("Done.");
-      if (last.includes("TELL")) return callTool("tell", { to: "teammates.draft-review-inbox", text: sent });
-      if (last.includes("SEND")) return callTool("createTask", { title: "Site moves", goal: sent, assignee: "teammates.draft-review-inbox" });
+      if (last.includes("TELL")) return callTool("tell", { to: "draft-review.inbox", text: sent });
+      if (last.includes("SEND")) return callTool("createTask", { title: "Site moves", goal: sent, assignee: "draft-review.inbox" });
       if (last.includes("WRITE")) return callTool("createTask", { title: "Memo", goal: "Write the memo", assignee: "teammates.writer" });
-      if (last.includes("PASS ON")) return callTool("createTask", { title: "Memo to review", goal: "The memo.", assignee: "teammates.draft-review-inbox", deps: filed });
+      if (last.includes("PASS ON")) return callTool("createTask", { title: "Memo to review", goal: "The memo.", assignee: "draft-review.inbox", deps: filed });
       return say("Done.");
     };
     const model: GeneratorModel = { modelId: "scripted/sender", generate: step, generateStep: step };

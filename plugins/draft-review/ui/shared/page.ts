@@ -95,35 +95,8 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  const release = useRef<() => void>(undefined);
-  return useCallback((node: HTMLElement | null) => {
-    release.current?.();
-    release.current = undefined;
-    if (node === null) return;
-    const toTop = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    };
-    // What a slow read brings in moves the sheet to its end again, so hold it until the user does something.
-    // Not for ever: a screen reader or the browser's own menu can scroll without any of these.
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    const stop = () => {
-      clearTimeout(limit);
-      document.removeEventListener("scroll", toTop, true);
-      for (const act of acts) document.removeEventListener(act, stop, true);
-    };
-    const limit = setTimeout(stop, 10_000);
-    document.addEventListener("scroll", toTop, true);
-    for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
-    toTop();
-    release.current = stop;
-  }, []);
-}
-
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Teammates may hand a page, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
-  readonly openSheet?: (key: string, item?: string) => void;
 };

@@ -1,14 +1,13 @@
 /** Draft Review's data as its screens read and change it. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import type { MainScreenLinks } from "./shared/main-screen";
 import { errorText, type Links as TeammatesLinks, newId, useLive, usePageClient, useRun } from "./shared/page";
 import { apply, type Edit, latest, type Line, Refused, type Review, sending, type Source, type Version } from "./rules";
 
 const FLOW = "draft-review";
 
-/** What the page or the sheet is handed to open other things with. */
-export type Links = TeammatesLinks & MainScreenLinks;
+/** What the page is handed to open other things with. */
+export type Links = TeammatesLinks & { readonly openPage: (key: string, item?: string) => void };
 
 export const useList = () => {
   const { value, failed, refresh } = useLive<{ reviews: readonly Line[] }>(FLOW, "list");
@@ -261,8 +260,7 @@ type Fill = { key: string; error?: string };
 /** Whether the Artifacts plugin is here to keep an approved document. */
 export function useArtifacts(): boolean {
   const pages = useLive<Fill[]>("app-ui", "fills", { slot: "teammates.pages" }).value;
-  const sheets = useLive<Fill[]>("app-ui", "fills", { slot: "teammates.sheets" }).value;
-  return [...(pages ?? []), ...(sheets ?? [])].some((one) => (one.key === "artifacts" || one.key === "artifacts/main") && one.error === undefined);
+  return (pages ?? []).some((one) => one.key === "artifacts" && one.error === undefined);
 }
 export function useSaveToArtifacts() {
   const run = useRun("artifacts");
