@@ -46,7 +46,7 @@ const EXTERNAL_PR = {
   actor: "system",
   openedAt: NOW - MIN,
   source: { kind: "task", closedBy: [{ by: "event", event: "pull-request", key: "github.com/acme/repo/6606" }] },
-  ask: { kind: "external", prompt: "Waiting for pull request #6606 to merge or close.", title: "Waiting on its pull request" },
+  ask: { kind: "external", prompt: "Waiting for pull request #6606 to merge or close. A message in this task's thread wakes it to check.", title: "Waiting on its pull request" },
 } as NonNullable<CodingBoardTask["holds"]>[number];
 
 /** A run holds it now: its lease runs an hour past the test's start. */
@@ -189,9 +189,9 @@ describe("a teammate's tasks in its panel", () => {
     expect(idle.querySelector("[data-elapsed]")).toBeNull();
     expect(idle.querySelector("[data-long-running]")).toBeNull();
     const line = (id: string) => within(idle).getByRole("button", { name: `Asked researcher to task ${id}` }).querySelector("[data-waits-on]")?.textContent ?? null;
-    // With nothing named, an idle card says nothing; a wait outside the board says what it waits on by its own title.
+    // With nothing named, an idle card says nothing; a wait outside the board says what it waits on in its own words.
     expect(line("old-open")).toBeNull();
-    expect(line("old-pr")).toBe("Waiting on its pull request");
+    expect(line("old-pr")).toBe("Waiting for pull request #6606 to merge or close.");
     expect(within(panel).getByRole("tab", { name: "Tasks 2" })).toBeTruthy();
   });
 

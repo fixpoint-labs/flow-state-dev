@@ -121,9 +121,9 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
 /**
  * What an idle task waits on, in one line for its card, when the row says:
  * its pull request ("Waiting on PR #6606"), a run to claim it (*Queued*), the
- * work it filed, or another wait outside the board, by that wait's own title
- * (a row parked before the board read its pull request as `pullRequests` says
- * "Waiting on its pull request"). `""` when nothing names it: an idle card
+ * work it filed, or another wait outside the board, by its prompt's first
+ * sentence (a row parked before the board read its pull request as
+ * `pullRequests` says "Waiting for pull request #6606 to merge or close."). `""` when nothing names it: an idle card
  * says nothing then, never what its last run was doing.
  */
 export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests" | "holds">): string {
@@ -132,9 +132,8 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
   const holds = task.holds ?? [];
   if (holds.some((hold) => hold.source.kind === "board" && hold.ask.kind === "children")) return "Waiting on work it filed";
   const external = holds.find((hold) => hold.ask.kind === "external");
-  if (external === undefined) return "";
-  const title = "title" in external.ask ? external.ask.title : undefined;
-  return plainLine(title ?? external.ask.prompt.split("\n")[0] ?? "");
+  // Its prompt's first sentence: "Waiting for pull request #6606 to merge or close."
+  return external === undefined ? "" : plainLine(external.ask.prompt.split(/(?<=\.)\s/)[0] ?? "");
 }
 
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
