@@ -237,7 +237,7 @@ function AnalystSays({ question, openTeammate }: { question: Question } & Links)
           <strong>Analyst, when it finished:</strong> {heard.said || "Done."}
         </span>
         {openTeammate === undefined ? null : (
-          <Button look="quiet" onClick={() => openTeammate("teammates.evidence-board-analyst")}>
+          <Button look="quiet" onClick={() => openTeammate("evidence-board.analyst")}>
             Open Analyst
           </Button>
         )}

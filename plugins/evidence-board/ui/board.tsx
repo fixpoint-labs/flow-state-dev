@@ -1,5 +1,5 @@
-/** The Evidence Board: the user's questions, one of them opened, or a reply waiting to be put to one. The page and the sheet both draw it. */
-import { type FormEvent, type Ref, useMemo, useState } from "react";
+/** The Evidence Board: the user's questions, one of them opened, or a reply waiting to be put to one. */
+import { type FormEvent, useMemo, useState } from "react";
 import { type Held, useKept, useSampleBoard, useStoredBoard } from "./api";
 import { useEscape, useFocusKept } from "./focus";
 import { heldReply } from "./held-reply";
@@ -13,7 +13,7 @@ import { Button, Loading, Problem } from "./shared/parts";
 import "./evidence-board.css";
 
 /** The whole board. `open` is the id of the question on screen, or of the reply that was brought. */
-export function Board({ open, onOpen, top, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void; top?: Ref<HTMLDivElement> } & Links) {
+export function Board({ open, onOpen, openTeammate }: { open: string | undefined; onOpen: (id: string | undefined) => void } & Links) {
   const held = useStoredBoard();
   const keepsFocus = useFocusKept();
   const reply = useMemo(() => heldReply(open), [open]);
@@ -21,7 +21,7 @@ export function Board({ open, onOpen, top, openTeammate }: { open: string | unde
   return (
     <div ref={keepsFocus}>
       {/* A new element for each screen, so that each starts at its beginning. */}
-      <div key={open ?? ""} className="eb-root" ref={top}>
+      <div key={open ?? ""} className="eb-root">
         {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn't answering." : "The board didn't load."}</Problem>}
         {!held.loaded ? (
           held.failed === undefined ? (

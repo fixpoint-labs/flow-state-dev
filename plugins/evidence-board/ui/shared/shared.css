@@ -1,10 +1,9 @@
 /*
- * The look every plugin of this set shares: spacing, buttons, the icon tile, the first screen,
+ * The look every plugin of this set shares: spacing, buttons, the first screen,
  * loading and error states, the sample note and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
-.eb-root,
-.eb-launch {
+.eb-root {
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -28,8 +27,7 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.eb-root *,
-.eb-launch * {
+.eb-root * {
   box-sizing: border-box;
 }
 .eb-root p,
@@ -40,47 +38,6 @@
 .eb-root :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-
-/* Icon tile. The hairline keeps a pale icon's edge on a pale page. */
-.eb-icon {
-  display: inline-block;
-  flex: none;
-  border-radius: 22%;
-  overflow: hidden;
-  box-shadow: 0 0 0 1px var(--line2);
-}
-.eb-icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* Sidebar row, lined up with the teammates above it. Teammates draws the button around it. */
-.eb-launch {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-.eb-launch-words {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-  line-height: 1.3;
-}
-.eb-launch-name {
-  font-size: 14px;
-  font-weight: 500;
-}
-.eb-launch-line {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--ink3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Buttons */
@@ -196,14 +153,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .eb-root,
-  .eb-launch {
+  .eb-root {
     --quick: 0.01ms;
     --move: 0.01ms;
     --settle: 0.01ms;
   }
-  .eb-root *,
-  .eb-launch * {
+  .eb-root * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

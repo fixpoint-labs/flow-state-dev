@@ -2,7 +2,7 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ComponentType } from "react";
+import { type ComponentType, useState } from "react";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { viewRef } from "@flow-state-dev/client";
@@ -21,12 +21,16 @@ afterEach(async () => {
 });
 
 const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, options), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+  /** The page as Teammates draws it: `openPage` puts the item in the address, which draws it again. */
+  function Opened({ item: first, ...links }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page {...links} item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
+  }
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Launch />
-        <Sheet {...links} />
+        <Opened {...links} />
       </FlowProvider>,
     );
   return { app, show };
@@ -90,43 +94,15 @@ describe("evidence-board screens", () => {
     fill("Why, in a sentence or two", "We write a lot.");
     press("Save decision");
     expect(screen.getByText("Decided: Postgres")).toBeTruthy();
-    // The sidebar row reads for itself.
-    expect(await screen.findByText("Everything is decided", {}, later)).toBeTruthy();
+    // The screen is ahead of the save.
+    await waitFor(async () => expect((await stored(app)).questions[0]?.decision).toBeTruthy(), later);
 
     const [question] = (await stored(app)).questions;
     expect(question).toMatchObject({ evidence: [{ weight: "strong", source: "sqlite.org" }], decision: { note: "We write a lot." } });
     const sqlite = question!.answers[1]!.id;
     await edit(app, ["x", "y"].map((id) => ({ do: "addEvidence", question: question!.id, evidence: { id, text: id, weight: "strong", marks: { [sqlite]: "for", [question!.answers[0]!.id]: "against" } } }) as const));
     expect(await screen.findByText("The evidence now favors “SQLite”. You may want to look at this again.", {}, later)).toBeTruthy();
-    expect(await screen.findByText("1 decision to look at again", {}, later)).toBeTruthy();
   }, 15_000);
-
-  it("stays at its beginning while a slow read brings the board in, and lets go once the user does something", async () => {
-    const { app, show } = await open();
-    await edit(app, AS_STORED);
-    let answer = () => {};
-    const slow = new Promise<void>((done) => (answer = done));
-    const { container } = show(async (...sent: Parameters<typeof app.fetcher>) => {
-      await slow;
-      return app.fetcher(...sent);
-    });
-    // What Teammates does to a sheet that grows: it goes to the end, as a conversation does.
-    const toEnd = () => {
-      container.scrollTop = 500;
-      fireEvent.scroll(container);
-      return container.scrollTop;
-    };
-    await new Promise((done) => setTimeout(done, 400));
-    answer();
-    await screen.findByRole("list", { name: "Your questions" });
-    expect(toEnd()).toBe(0);
-    fireEvent.wheel(container);
-    expect(toEnd()).toBe(500);
-    // A question opened from the list starts at its beginning too.
-    fireEvent.pointerDown(container);
-    await enter();
-    expect(toEnd()).toBe(0);
-  });
 
   it("changes a mark, a weight and the words of evidence, and takes each back", async () => {
     const { app, show } = await open();
@@ -275,13 +251,13 @@ describe("evidence-board screens", () => {
     await edit(app, AS_STORED);
     show();
     await enter();
-    const closesSheet = vi.fn();
-    window.addEventListener("keydown", closesSheet);
+    const appHears = vi.fn();
+    window.addEventListener("keydown", appHears);
     const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
     press("← All questions");
     fill("What do you need to decide or work out?", "Half a thought");
     escape();
-    expect(closesSheet).not.toHaveBeenCalled();
+    expect(appHears).not.toHaveBeenCalled();
     fill("What do you need to decide or work out?", "");
     await enter();
     press("Add evidence");
@@ -293,11 +269,11 @@ describe("evidence-board screens", () => {
     fill("What you found", "");
     escape();
     expect(screen.queryByLabelText("What you found")).toBeNull();
-    expect(closesSheet).not.toHaveBeenCalled();
-    // With no form open, Escape is the sheet's again.
+    expect(appHears).not.toHaveBeenCalled();
+    // With no form open, Escape is the app's again.
     fireEvent.keyDown(screen.getByRole("table"), { key: "Escape" });
-    expect(closesSheet).toHaveBeenCalledTimes(1);
-    window.removeEventListener("keydown", closesSheet);
+    expect(appHears).toHaveBeenCalledTimes(1);
+    window.removeEventListener("keydown", appHears);
   });
 
   it("asks why evidence was set aside, and shows a reply that Analyst was given, with the way to take it out", async () => {
@@ -344,7 +320,7 @@ describe("evidence-board screens", () => {
     expect(calls[1]!.prompt).not.toContain("Find up to four facts");
     expect(screen.queryByText("Found nothing.")).toBeNull(); // One word of Analyst at a time, so the table stays in sight.
     press("Open Analyst");
-    expect(opened).toEqual(["teammates.evidence-board-analyst"]);
+    expect(opened).toEqual(["evidence-board.analyst"]);
   }, 15_000);
 
   it("takes a reply to a new question: Analyst gets it once the question is stored, and the reply is not in the message", async () => {
@@ -353,13 +329,13 @@ describe("evidence-board screens", () => {
     const Weigh = (await loadScreen(SLUG, "reply-button.tsx")) as ComponentType<Record<string, unknown>>;
     const opened: unknown[][] = [];
     const ReplyButton = ({ onClick, children }: { onClick: () => void; children: string }) => <button onClick={onClick}>{children}</button>;
-    const props = { workerId: "teammates.writer", replyId: "r1", text: "Use **Postgres**. See [the docs](https://example.com).", openSheet: (...sent: unknown[]) => opened.push(sent), ReplyButton };
+    const props = { workerId: "teammates.writer", replyId: "r1", text: "Use **Postgres**. See [the docs](https://example.com).", openPage: (...sent: unknown[]) => opened.push(sent), ReplyButton };
     const { unmount } = render(<Weigh {...props} />);
     press("Weigh the evidence");
-    expect(opened).toEqual([["evidence-board/main", "r1"]]);
+    expect(opened).toEqual([["evidence-board", "r1"]]);
     unmount();
     // Analyst's own replies are about the board already.
-    expect(render(<Weigh {...props} workerId="teammates.evidence-board-analyst" />).container.textContent).toBe("");
+    expect(render(<Weigh {...props} workerId="evidence-board.analyst" />).container.textContent).toBe("");
 
     show(app.fetcher, { item: "r1" });
     expect(await screen.findByText("Use Postgres. See the docs.", { selector: "blockquote" })).toBeTruthy();

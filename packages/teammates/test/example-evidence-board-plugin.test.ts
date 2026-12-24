@@ -14,7 +14,7 @@ import { SAMPLE } from "../../../plugins/evidence-board/ui/sample";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "evidence-board";
-const ANALYST = "teammates.evidence-board-analyst";
+const ANALYST = "evidence-board.analyst";
 afterEach(closePlugins);
 
 const OPEN: Edit = { do: "open", id: "q", text: "Which one?" };
@@ -332,8 +332,8 @@ describe("evidence-board plugin", () => {
     await edit(app, [OPEN]);
     const workforce = createWorkforceClient(app.client());
     const { flowKind } = await workforce.ensureWorkerSession({ worker: ANALYST });
-    await app.client().flow(flowKind).createSession({ sessionId: "evidence-q-find", state: { workerId: ANALYST } } as never);
-    await (await workforce.send("evidence-q-find", "Find facts for question q")).requestId;
+    await app.client().flow(flowKind).createSession({ sessionId: "evidence-board-q-find", state: { workerId: ANALYST } } as never);
+    await (await workforce.send("evidence-board-q-find", "Find facts for question q")).requestId;
     await expect.poll(() => calls.length).toBe(2);
     expect(calls[1]!.prompt).toContain("That question is on the board already, as q.");
     expect((await shown(app)).questions).toHaveLength(1);

@@ -168,7 +168,7 @@ export const today = (): string => {
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 };
 
-const ANALYST = "teammates.evidence-board-analyst";
+const ANALYST = "evidence-board.analyst";
 /** What Analyst last said about a question, or why it couldn't. Kept by conversation, so an answer isn't lost when another screen is open. */
 type Heard = { readonly said?: string; readonly failed?: string; readonly again?: () => void };
 const heard = new Map<string, Heard | "sent">();
@@ -193,7 +193,7 @@ export function useAnalyst(question: string) {
   }, []);
   const { value: conversations } = useLive<{ id: string; running?: boolean }[]>("workforce-roster", "workerSessions", { worker: ANALYST });
   const job = (name: "find" | "challenge") => {
-    const session = `evidence-${question}-${name}`;
+    const session = `evidence-board-${question}-${name}`;
     const last = heard.get(session);
     const send = async (message: string, first: Promise<void> = Promise.resolve()): Promise<void> => {
       hear(session, "sent");
