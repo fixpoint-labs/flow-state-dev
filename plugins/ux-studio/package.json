@@ -1,11 +1,11 @@
 {
   "name": "ux-studio",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Turns a picture of your running app into ideas for a better one, drawn as finished screens. Choose the ones to build, or ask for a new set.",
   "files": ["kit", "ui", "workforce", "sample", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
   "flowState": {
     "icon": "icon.svg"
