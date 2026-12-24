@@ -21,27 +21,33 @@ Confirm which charge the customer means, check whether it is a duplicate or came
 ```
 
 ```ts title="src/flows/support/skills.ts"
+import { readFile } from "node:fs/promises";
 import path from "node:path";
-import {
-  createSkillsLibrary,
-  readSkillsDirectory,
-} from "@flow-state-dev/orchestration";
+import { listFiles, openRoot } from "@flow-state-dev/engine/folder";
+import { createSkillsLibrary, skillsFromFiles } from "@flow-state-dev/orchestration";
 
-export const { skills: initialSkills, errors } = await readSkillsDirectory(
-  path.resolve("src/skills"),
+const dir = path.resolve("src/skills");
+await openRoot(dir, "skills folder");
+const { files, refused } = await listFiles(dir);
+for (const { error } of refused) console.warn(error.message);
+
+export const { skills: initialSkills, errors } = skillsFromFiles(
+  await Promise.all(
+    files.map(async (file) => ({ path: file, content: await readFile(path.join(dir, file), "utf8") })),
+  ),
 );
 for (const { name, error } of errors) console.warn(`skill "${name}":`, error.message);
 
 export const skills = createSkillsLibrary({ initialSkills });
 ```
 
-All imports on this page come from `@flow-state-dev/orchestration`.
+`listFiles` and `openRoot` come from `@flow-state-dev/engine/folder`. The other imports on this page come from `@flow-state-dev/orchestration`.
 
 ## Frontmatter fields
 
 The file starts with `---` as its first characters, YAML settings, a closing `---` line, then the body. A leading blank line or byte-order mark, a missing closing fence or an empty block throws ``SKILL.md must begin with YAML frontmatter (--- delimited) including a `description` ``. The skill's name is its folder name.
 
-`parseSkillMd(text)` returns `{ state, body, warnings }`. A wrong type for most fields returns a warning and drops the field. An error throws. `readSkillsDirectory` keeps errors and discards warnings, so call `parseSkillMd` yourself to see them.
+`parseSkillMd(text)` returns `{ state, body, warnings }`. A wrong type for most fields returns a warning and drops the field. An error throws. `skillsFromFiles` keeps errors and discards warnings, so call `parseSkillMd` yourself to see them.
 
 | Key | Type | Rule | Bad value |
 | --- | --- | --- | --- |
@@ -75,25 +81,26 @@ A skill whose stored `SKILL.md` sets `disable-model-invocation: true` renders no
 
 ## Folder rules
 
-`readSkillsDirectory(root, { include?, exclude?, ignore? })` returns `{ skills, errors }`. It is async and Node-only. A skill is `{ name, skillMd, files? }`, and `files` are `{ path, content }`. It reads only the direct children of `root`, as `<root>/<skill>/SKILL.md`.
+`skillsFromFiles(files)` returns `{ skills, errors }`. Each file is `{ path, content }`, with `path` relative to the skills folder, such as `refund-request/SKILL.md`. It reads no disk. A skill is `{ name, skillMd, files? }`.
 
 | Case | Result |
 | --- | --- |
-| `root` missing or unreadable | Throws `Failed to read skills directory "<root>": <reason>` |
-| One skill fails | Added to `errors`; the others load |
-| A child that is a regular file, or any other entry that is not a folder or a symlink | Skipped, no error |
-| Folder name breaks the naming rules (`.git`, `Bad`, `node_modules`) | One error per folder, unless named in `exclude` or `ignore` |
-| Child is a symlink, to a folder or a file | Error `Symlinked skill folder "<name>" — ignored for safety`, even when `include` or `exclude` would have left it out |
-| `SKILL.md` is a symlink | Error `Symlinked SKILL.md in "<name>/" — ignored for safety` |
-| `SKILL.md` absent | Error `Missing SKILL.md in "<name>/"` |
-| `SKILL.md` unreadable, or a directory | Error `SKILL.md in "<name>/" could not be read: <reason>` |
+| A file directly in the skills folder | Passed over |
+| One skill fails to build | Added to `errors` as `{ name, error }`; the others load |
+| Folder name breaks the naming rules | An error for that folder |
+| No `SKILL.md` | Error `Missing SKILL.md in "<name>/"` |
 | Frontmatter does not parse, or `name:` differs from the folder | The parse error |
-| A symlink inside the folder, at any depth | Skipped silently |
-| `include: [names]` | Only those folders |
-| `exclude: [names]` | Those folders are skipped |
-| `ignore: [names]` | Exact file and folder names, at any depth, added to the defaults `.DS_Store` and `Thumbs.db`. Not globs: `"*.swp"` matches nothing. |
 
-Every file under the folder other than the root `SKILL.md` is a supporting file, at any depth, read as UTF-8 and stored by its `/`-separated path. `scripts/`, `references/` and `assets/` are conventional names, and no layout is required. A `..` segment in a path throws. Do not name a supporting file `SKILL.md` in a subfolder: the collection lists it as a skill named after its folder, and it cannot be loaded.
+Every file in a skill's folder other than its root `SKILL.md` is a supporting file, at any depth, stored by its `/`-separated path. `scripts/`, `references/` and `assets/` are conventional names, and no layout is required. Do not name a supporting file `SKILL.md` in a subfolder: the collection lists it as a skill named after its folder, and it cannot be loaded.
+
+To list a folder, use `@flow-state-dev/engine/folder`:
+
+| Call | Does |
+| --- | --- |
+| `openRoot(dir, what)` | Throws when `dir` is missing, unreadable or a symlink |
+| `listFiles(dir)` | Returns `{ files, refused }`: every file under `dir` by relative path. A symlink or an unreadable entry is in `refused`, not `files`. `.DS_Store` and `Thumbs.db` are left out |
+
+To skip a skill, filter `files` before you read them.
 
 ## Which names are refused?
 
@@ -111,7 +118,7 @@ A name is checked in this order, and the first failure is the error. The same ru
 
 Where the refusal shows up:
 
-- `readSkillsDirectory`: an entry in `errors`.
+- `skillsFromFiles`: an entry in `errors`.
 - A `name:` key: `parseSkillMd` throws.
 - Seeding a bundled skill: the skill is skipped, with `console.warn("[skills] skipped initial skill: ...")`.
 - `createSkillsLibrary`: the bundled skill is left out, so `with({ active: ["BadName"] })` fails as an unknown skill.
@@ -120,7 +127,7 @@ Where the refusal shows up:
 
 ## Stored skills
 
-A skill folder is read when your code calls `readSkillsDirectory`. In a running app each skill becomes a copy in a resource collection, and the model reads the copy.
+A skill folder is read when your code reads it. In a running app each skill becomes a copy in a resource collection, and the model reads the copy.
 
 | | |
 | --- | --- |
@@ -134,7 +141,6 @@ Seeding writes the bundled skills into a collection on its first use, once per c
 | Call | Does |
 | --- | --- |
 | `refreshSeededSkills(collection, sources)` | For each name present in the collection, writes the source and deletes every file in that skill's folder the source lacks. A file the holder added there is lost. A deleted skill is skipped. Returns `{ refreshed, skipped, removed, failed }`. |
-| `importSkillsDirectory(root, collection, { overwrite })` | Reads a folder and writes each skill into a collection. A name already there is skipped and reported as `{ name, reason: "already exists" }`; `overwrite: true` replaces it. Returns `{ imported, skipped, errors }`. Does not delete dropped files. |
 
 ## Library options
 
@@ -251,7 +257,7 @@ export const activator = createSkillActivator({
 
 ## Worker skills
 
-A worker's skills come from `SKILL.md` folders at three levels (the org, the team, the worker), and its `skills:` block in `WORKER.md` or a hire sets which are always in context, whether the model gets the load tool, and whether the classifier tier runs. The worker's tiers are slash, which always runs, and the classifier when enabled; there is no keyword tier.
+A worker's skills come from `SKILL.md` folders at three levels (the org, the team, the worker), in the folder or plugin its `WORKER.md` is in, and its `skills:` block in `WORKER.md` or a hire sets which are always in context, whether the model gets the load tool, and whether the classifier tier runs. The worker's tiers are slash, which always runs, and the classifier when enabled; there is no keyword tier.
 
 - Folder levels, and the refusal of the same name at two levels: [The workforce folder](./workforce-folder.md).
 - Skill-set assembly, the `defineAgentWorkerFlow({ skills })` collision and per-user copies: [Workforce](./workforce.md).

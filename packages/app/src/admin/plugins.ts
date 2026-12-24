@@ -9,7 +9,7 @@
  * A folder plugin on a folder the operator hasn't trusted is listed by name
  * only, as `untrusted`: the gate reads nothing there, and neither does this.
  * Elsewhere a plugin is `ready` when the gate passes it, and only then is its
- * `package.json` read, for `flowState.config` and nothing else: the page never loads a
+ * `package.json` read, for `flowState.config` and the icon it names, and nothing else: the page never loads a
  * plugin's code (the epic's ER-10). One the gate refuses is `refused`, with
  * the reason the start gives; an enabled one whose files don't read is
  * `unreadable`, with the problem the start fails on.
@@ -22,6 +22,7 @@ import { errorText, isUnsafeObjectKey, segmentNameProblem } from "@flow-state-de
 import { pluginVerdicts } from "@flow-state-dev/engine/internal";
 import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
+import { shownPluginIcon } from "../host/plugins/icon";
 import { startSources } from "../host/plugins/sources";
 import { getAt, readSettingsFile } from "../settings";
 import { readEnables } from "../trust";
@@ -47,19 +48,22 @@ async function untrustedPluginNames(scopePath: string): Promise<string[]> {
   return entries.filter((entry) => entry.isDirectory() && segmentNameProblem(entry.name) === undefined).map((entry) => entry.name).sort();
 }
 
-/** `package.json` → `flowState.config`: a JSON Schema object, `null` when there is none. @throws Error naming the file when it doesn't read. */
-function readConfig(pluginDir: string): Record<string, unknown> | null {
+/** `package.json` → `flowState`: its `config`, a JSON Schema object (`null` when there is none), and its icon. @throws Error naming the file when it doesn't read. */
+function readShown(pluginDir: string): { config: Record<string, unknown> | null; icon?: string } {
   const file = join(pluginDir, PLUGIN_MANIFEST);
   if (!existsSync(file)) throw new Error(`${file} is missing.`);
-  // Not readPluginManifest: the gate already passed this plugin, and the form needs only its config schema, read with unsafe keys refused.
+  // Not readPluginManifest: the gate already passed this plugin, and the page needs only its config schema and icon, read with unsafe keys refused.
   const manifest: unknown = JSON.parse(readFileSync(file, "utf8"), (key, value: unknown) => (isUnsafeObjectKey(key) ? undefined : value));
   if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) throw new Error(`${file} is not a JSON object.`);
-  const config = ((manifest as { flowState?: unknown }).flowState as Record<string, unknown> | undefined)?.config;
-  if (config === undefined) return null;
+  const flowState = (manifest as { flowState?: Record<string, unknown> }).flowState;
+  const icon = shownPluginIcon(pluginDir, flowState?.icon);
+  const shown = icon === undefined ? {} : { icon };
+  const config = flowState?.config;
+  if (config === undefined) return { config: null, ...shown };
   if (typeof config !== "object" || config === null || Array.isArray(config) || (config as Record<string, unknown>).type !== "object") {
     throw new Error(`${file}: "flowState.config" is not a JSON Schema object.`);
   }
-  return config as Record<string, unknown>;
+  return { config: config as Record<string, unknown>, ...shown };
 }
 
 /** Every plugin in `from`'s scopes, user scope first, each with where it stands and, once `ready`, its `config` and saved value. */
@@ -95,10 +99,10 @@ export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
     ];
     for (const { name, path } of passed) {
       try {
-        const config = readConfig(path);
+        const shown = readShown(path);
         const key = pluginSettingsKey(name);
         const value = fileProblem === null ? getAt(file, key.split(".")) : undefined;
-        scoped.push({ ...entry(name), state: "ready", problem: fileProblem, config, value: value ?? null });
+        scoped.push({ ...entry(name), state: "ready", problem: fileProblem, ...shown, value: value ?? null });
       } catch (error) {
         scoped.push({ ...entry(name), state: "unreadable", problem: errorText(error) });
       }

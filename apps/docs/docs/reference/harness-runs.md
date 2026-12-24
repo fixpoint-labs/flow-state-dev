@@ -16,6 +16,8 @@ A harness run is one coding agent (Claude Code, Codex or Cursor) working on one 
 The tables use the `support` app. Its config installs the kit with a local repository, checks, review and a custom branch prefix:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -23,8 +25,10 @@ import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const workspace = localRepoWorkspaceHost({
-  root: ".fsdev/runs",
+  root: "./runs",
   repo: "/srv/support",
   baseRef: "main",
   setup: { command: ["pnpm", "install", "--frozen-lockfile"] },
@@ -33,8 +37,9 @@ const workspace = localRepoWorkspaceHost({
 const checks = { commands: ["pnpm typecheck", "pnpm test"], timeoutMs: 600_000 };
 
 export const app = createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
-    harnesses({ workspace, defaultHarness: "claude-code", review: true, checks, branchPrefix: "support/" }),
+    harnesses({ workspace, review: true, checks, branchPrefix: "support/" }),
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
   ],
   fill: { [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness()] },
@@ -56,14 +61,22 @@ review: true
 
 ## What the kit adds
 
-`harnesses(config)` requires the `workforce` kit and has one slot, `harnesses`, a keyed slot of harness values. An app fills it with `fill: { [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness(), cursorHarness()] }`. Each run is driven by a harness manager (`harnessManager`), which the kit builds for you. The kit's options, modes, a coding task's input and a worker's lock are on [Kits and slots](./kits.md#the-harness-kit).
+`harnesses(config)` requires the `workforce` kit and has one slot, `harnesses`, a keyed slot of harness values. An app fills it with `fill: { [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness(), cursorHarness()] }`. Each run is driven by a harness manager (`harnessManager`), which the kit builds for you. The kit's options, modes and a coding task's input are on [Kits and slots](./kits.md#the-harness-kit).
 
 | Where | What the kit puts there |
 | --- | --- |
 | Workforce's `workerFlows` slot | `coder`, the one coding worker flow. It serves two session views in a run's own session: `recordedWork` ([What a run records](#what-a-run-records)) and `changes` ([A run's changes](#a-runs-changes)). |
 | Workforce's `uses` slot | The harness-readiness mixin, which puts the [readiness](#readiness) rows in a coordinator's context. |
-| Workforce's `flows` slot | `harnesses`, with three user views: `readiness`, `models` and `codingBoard` ([The coding board](#the-coding-board)). |
+| Workforce's `flows` slot | `harnesses`, with two user views: `readiness` and `codingBoard` ([The coding board](#the-coding-board)). |
 
+A coding task runs on the coding agent of the worker it is assigned to:
+
+- A worker on the `coder` flow names its agent in `harness:`. With one harness filled, the line can be left out. With several, a worker that names none is refused at start.
+- A task may name a model in its input, `input: { model }`: an id, or `{ id, params: { effort: "high" } }`. A model the coder's harness doesn't list is refused at filing, with the ones it does list. A follow-up that names none keeps the model its session last ran on.
+- A task's input can't carry `harness`, `plan` or `harnessFeature`; each is refused by name. A coder on a `read-only` harness plans.
+- The first claim freezes the agent, model and mode for the task. A retry, or a line typed to the run, reaches the same ones.
+
+- Without a `workspace`, coding is off. The kit serves `codingBoard` alone, with no `coder` flow, no `readiness` view or context, and no readiness check, even with `logReadiness`. The `harnesses` slot may then be empty, and anything in it is not checked.
 - `harnesses(...).without(workforce.slots.workerFlows, "coder")` switches the flow off. What the app then refuses at start is on [Kits and slots](./kits.md#at-createflowstate-the-entries).
 - Each run is named by two values that appear in its task output and its branch name: `phase`, always `code`, and `issue`. `issue` is the task id when the id is letters and digits joined by single `-` or `_` and at most 64 characters, and `h-` followed by a hash of the id for any other id, such as one a coordinator routed.
 - The shutdown wait is not a kit option. `codingDrainBudgetMs(...)` returns the number to pass to `createFlowState` as `dispatchDrainTimeoutMs`, which is on [Runtime configuration](./runtime.md). It covers the run, the checks and the screenshots.
@@ -100,7 +113,8 @@ The kit's `workspace` option takes a `WorkspaceHost` from `@flow-state-dev/works
 - **The run's branch** cannot be one already checked out in another worktree, including your own checkout of a listed repository (`checkout-moved`).
 - **A new branch** whose base tracks an upstream is cut after fetching that one upstream branch, from the newer of the two. Local and upstream both moved is refused `base-diverged`. A failed fetch starts from the local base with a warning.
 - **`setup`** runs once per fresh checkout and again on the next provision until it exits 0. It draws on the provision budget. A failure does not fail the provision: the checkout is handed over with `place.setup` saying what went wrong. A new checkout has no installed dependencies unless `setup` ran.
-- **The `.fsdev` directory.** A run's question file and reply drafts live under `<checkout>/.fsdev/`, so every repository must ignore `**/.fsdev/`. A checkout whose repository tracks files there, or does not ignore it, is refused before the agent runs, with `Add **/.fsdev/ to that repository's .gitignore`.
+- **Run files.** A run's question file and reply drafts live in `<checkout>/.flow-state/data/harness-manager/`. The host adds `/.flow-state/data/harness-manager` to the repository's `info/exclude`, so no `.gitignore` line is needed. A repository that tracks a run file there, or whose own `.gitignore` un-ignores the folder, is refused before the agent runs.
+- **`.fsdev/` in a checkout** is refused (`old-layout`).
 - **Git reads and hooks.** The host runs none of the repository's hooks while it makes or hands back a checkout. Its reads of a run's checkout run no command the checkout names (no external diff, textconv, hook or fsmonitor) and take no index lock.
 
 ### The branch and the folder
@@ -112,8 +126,8 @@ A run's name is a slug of the task's title (at most 32 characters), led by the t
 A run is refused when the host's source answers `refused`, the host itself refuses the provision, or the place sets an [access level](#access) the harness does not hold.
 
 - A refused run ends its task and is not retried. It is not an attempt.
-- Under the kit the task ends `errored`. A `harnessManager` you build yourself on one board, named with `boardCollectionId`, cancels the task instead.
-- **A refused project workspace.** A run whose source is `projectWorkspace()` is refused before any file or clone exists, with one reason: `no-project`, `no-such-workstream`, `no-such-project`, `not-the-owner`, `not-a-member` or `other-project`. A task depending on the refused row is cancelled.
+- Under the kit the task ends `failed`. A `harnessManager` you build yourself on one board, named with `boardCollectionId`, cancels the task instead.
+- **A refused project workspace.** A run whose source is `projectWorkspace(runProjectLookup)` (from `@flow-state-dev/projects` and `@flow-state-dev/workforce`) is refused before any file or clone exists, with one reason: `no-project`, `not-a-member` or `other-project`. A task depending on the refused row is cancelled.
 
 ### A live checkout
 
@@ -134,7 +148,7 @@ A host runs the long-running commands its `processes` option declares, such as a
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 
 export const workspace = localRepoWorkspaceHost({
-  root: ".fsdev/runs",
+  root: "./runs",
   repo: "/srv/support",
   processes: { dev: { command: ["pnpm", "dev"], port: true, pass: ["DATABASE_URL"] } },
 });
@@ -196,36 +210,36 @@ A harness is ready when its agent can run on this machine: its SDK is installed 
 - A row has `harness`, `label`, `ready`, `reason` (`null` when ready), `remedy` (`null` when ready or when the check named nothing), `unanswered` (the check got no answer), `credential` (`login` or `api-key`, what a run signs in with; `null` when not ready or when the harness cannot tell) and `checkedAt` (epoch ms).
 - A check never throws. One that throws, rejects or passes its 30 s timeout is a not-ready row with a plain reason and `unanswered: true`.
 - **The `readiness` view** on the kit's `harnesses` flow is user-scoped and needs no session. Its input is `{ refresh?: boolean }`, and it makes no model call. Every user of the machine gets the same rows. With the kit's `exposeAccount: true`, a row's `account` also says who a login is signed in as.
-- **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The refused start is a failed attempt: a task with one attempt ends `errored`, and one with an attempt left is retried. [Attempts](#attempts) says which tasks get one.
-- **With `logReadiness`,** the start logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app.
+- **Before each coding task** the `coder` flow asks about the worker's harness. A ready row answers with no check. A not-ready or missing row gets one fresh check, so a sign-in made since the last read counts. A harness that cannot run fails the task at once: `<Label> isn't set up on this machine: <reason>. <remedy>. Then start the task again.` A check that got no answer says `Couldn't tell whether <Label> is set up on this machine: <reason> Try starting the task again in a moment.` The task is never moved to another harness. The refused start is a failed attempt: a task with one attempt ends `failed`, and one with an attempt left is retried. [Attempts](#attempts) says which tasks get one.
+- **With `logReadiness`,** the kit checks once the app serves and logs `Coding harnesses on this machine:` then one line per harness: `✓ <Label>`, `✗ <Label>: <reason>. <remedy>.`, or `? <Label>: <reason>.` for no answer. It is never awaited, so a missing sign-in never stops the app. A process that only resolves the runtime, such as `fsdev run`, prints no table, and nor does a stopped app.
+- **Stopping an app that is serving** ends every readiness check the kit started, whichever read started it. In a one-off process such as `fsdev run`, a check a task started is not stopped. `harnessReadiness(slots, { signal })` does the same for reads you build: once `signal` aborts, running checks read as unanswered, and so does a check started after.
 - The readiness mixin puts the same rows in a coordinator's context, with guidance to file coding work only on a ready harness, to say what to run for one that is not, and to start the task when the user says they have signed in.
 
 ## A run's states
 
-<Figure svg={States} caption="A run's states" description={"Three boxes across the top: queued, running and done. Running is joined to queued by claim and retry arrows and to done by a done arrow. Below running, a waiting box is highlighted as the state that waits on a user, with hold and answer arrows to and from running. A failed box sits under done and receives a fails arrow from running. A wide cancelled box along the bottom receives cancel arrows from queued, from running and from waiting. Four notes say that a failure with attempts left returns a run to queued, that an answer spends no attempt, that a run with a pull request stays running until the pull request settles, and that a harness that is not set up fails the start with no move to another harness."} />
+<Figure svg={States} caption="A run's states" description={"Three boxes across the top: queued, running and done. Running is joined to queued by claim and retry arrows and to done by a done arrow. Below running, a waiting box is highlighted, with hold and answer arrows to and from running. A failed box sits under done and receives a fails arrow from running. A wide cancelled box along the bottom receives cancel arrows from queued, from running and from waiting. Four notes say that a failure with attempts left returns a run to queued, that an answer spends no attempt, that a run with a pull request waits until the pull request settles, and that a harness that is not set up fails the start with no move to another harness."} />
 
-The figure draws what a user sees, and leaves out `held`, a task filed and not released. The stored task status behind each name is on [Task board](./task-board.md#task-statuses), which also lists the allowed moves:
+A task's status is stored as it is shown. The allowed moves are on [Task board](./task-board.md#task-statuses).
 
-| Shown as | Stored status | Meaning |
-| --- | --- | --- |
-| `queued` | `pending` | Waits to be claimed. |
-| `held` | `held` | Filed and not released. Moves to `pending` when released, or to `cancelled`. |
-| `running` | `in_progress` | A harness is working, or the task waits on something that is not a user's to answer. |
-| `waiting` | `in_progress` with an open hold for a user | Overrides `running` for a task that is not finished. |
-| `done` | `completed` | Final. |
-| `failed` | `errored` | Final. |
-| `cancelled` | `cancelled` | Final. |
+| Status | Meaning |
+| --- | --- |
+| `queued` | Waits to be claimed. |
+| `running` | A harness is working. |
+| `waiting` | An open hold says on what: a user, the run's pull requests, or a release for a task filed `held`. |
+| `done` | Final. |
+| `failed` | Final. |
+| `cancelled` | Final. |
 
 ### Waits
 
-A wait is a hold on an `in_progress` task. What an open hold does to the task's attempt and claim is on [Task board](./task-board.md#task-statuses). While one is open, nothing settles the task or starts another run.
+A wait is an open hold on a `waiting` task. What an open hold does to the task's attempt and claim is on [Task board](./task-board.md#task-statuses). While one is open, nothing settles the task or starts another run.
 
 | Wait | `ask.kind` | Shown as | Ends when |
 | --- | --- | --- | --- |
 | A question (saved work that does not match the record, or a question the run wrote) | `question` | `waiting`, in the Inbox and in the task's open `questions` | Answered, or the task is cancelled |
 | A review of the run's commits (`review` on) | `review`, titled "Review the run's changes" ("The accepted changes didn't land" on a re-ask) | `waiting` | Accepted, changes asked for, the work lands meanwhile, host deadline, or cancel |
 | A tool approval, titled `Allow <tool>?` (with `approveTools`) | `approval` | `waiting` | Allowed, denied, or cancel |
-| Waiting on the run's pull requests | external, one per pull request | `running`: an external wait is never a user's to answer | None is left open and one has merged, all close unmerged, or a message wakes the task to check |
+| Waiting on the run's pull requests | external, one per pull request | `waiting`, with nothing for a user to answer | None is left open and one has merged, all close unmerged, or a message wakes the task to check |
 
 ### Attempts
 
@@ -246,14 +260,17 @@ A task completes when its run passes these steps, in order. A step that fails fa
 | 4. Checks | Every `checks` command passes, run in the checkout. | A command with a non-zero exit, a timeout, a skip (time ran out) or one that could not run makes the attempt not done. The next brief names each red command, why, and the end of its output. Results are kept on the run record whatever the verdict. |
 | 5. Screenshots, when set | Always. | A failed capture gives the review a `problem` and never changes the verdict. See [Screenshots](#screenshots). |
 | 6. Files and held work are saved | They were saved. | The attempt fails, and the next attempt saves them again. |
-| 7. Review, when on | The user accepts, or the work lands while the review waits. | See [Review](#review). |
-| 8. Pull requests, when on | None of the run's pull requests is open and at least one has merged. | See below. |
+| 7. The branch leaves `.flow-state/` alone | No commit of the run's own touches it. | The attempt fails, naming the files. |
+| 8. Review, when on | The user accepts, or the work lands while the review waits. | See [Review](#review). |
+| 9. Pull requests, when on | None of the run's pull requests is open and at least one has merged. | See below. |
 
 Where the table is not enough:
 
 - **Steps 3 to 5 are one completion check.** It is bounded to a minute, plus the checks' time when `checks` is set, plus the screenshots' time when `screenshots` is set. A run that fails it reads `<ended> and the code phase is still not done`, then the reason. `<ended>` is `the run finished cleanly` when the outcome was `finished`, and `the run terminated normally reporting <outcome>` otherwise (`no terminal result` for `null`).
 - **Checks** run only when the run changed files: uncommitted files, or a checkout tree that differs from the commit its branch was cut at. Trees are compared, so a run that committed and moved its branch back counts as unchanged only when the trees match. A missing recorded base, or a git error, counts as changed. The brief names the same commands before the run. Checks are commands the checkout's own scripts run, so a green check does not prove the agent left those scripts alone.
-- **Review** is asked of a run that passed steps 1 to 6 with commits over its base. A verified zero commits skips it. If git could not count the commits, review is asked anyway and says so.
+- **Step 7** reads each commit the run made, after the check commands ran. Changes the base made don't count. Reading a merge's own changes needs git 2.36 or later on the host.
+- **Review** is asked of a run that passed steps 1 to 7 with commits over its base. A verified zero commits skips it. If git could not count the commits, review is asked anyway and says so.
+- **Review and pull requests together.** With both on, a run isn't asked when all of these hold: the repository is listed in the host's `localRepositories`, the run opened a pull request and pushed every commit to it, and that pull request is on the task's record. The task then waits for the pull request. Otherwise you are asked, including for a cloned remote repository with everything pushed, and also when the branch has commits the pull request lacks or the reverse, or when GitHub couldn't be read.
 - **Pull requests.** A run that opened a pull request settles on it: each is read from GitHub. With any open, the task holds on an external wait. With none open and at least one merged, it completes. With all closed unmerged, it is cancelled with `its pull request was closed without merging`. If a pull request cannot be read, the task holds with a status note. A message sent to the task wakes the wait to check. Only a pull request on `github.com` or the server's `GH_HOST` host is asked about; any other is unreadable.
 - **A task with no pull request** completes after the last step, and the run record's `outcome` becomes `succeeded`.
 - **A run that spends its turns or budget** fails at step 1. Claude Code returns its turn and budget limits as `status: "errored"`, so the attempt fails with `the run stopped without finishing: stopped-at-limit`. Codex and Cursor never produce `stopped-at-limit`. Only a harness of your own that returns `completed` with that outcome reaches step 3 with it, and reads `the run stopped at its limit`.
@@ -272,7 +289,7 @@ A completed task's output carries:
 
 ### Screenshots
 
-With the kit's `screenshots` option, or `commandCheck(mode, checks, { screenshots })` on a manager you build, the project's own commands photograph the screens a run changed, before and after.
+With the kit's `screenshots` option, or `commandCheck(mode, checks, { screenshots })` on a manager you build, commands you configure photograph the screens a run changed, before and after. The kit runs its own `screenshots.commands`, with `project: true` too.
 
 | | Behavior |
 | --- | --- |
@@ -324,15 +341,15 @@ It answers `null` for an answer with none of the three headings. The report is t
 
 | | Behavior |
 | --- | --- |
-| Who can raise a question | Held work that does not match the run's record: the place goes `lost`, the task holds on a question saying what could not be brought back, and answering starts the run again from its base. The run itself, by writing a non-blank file at `<checkout>/.fsdev/ask/<attempt>-<run>.md`. The kit's brief does not tell the agent that path, so under the kit an agent does not ask by default. A manager you build yourself passes the path as `run.askMarkerPath`. |
+| Who can raise a question | Held work that does not match the run's record: the place goes `lost`, the task holds on a question saying what could not be brought back, and answering starts the run again from its base. The run itself, by writing a non-blank file at `<checkout>/.flow-state/data/harness-manager/ask/<attempt>-<run>.md`. The kit's brief does not tell the agent that path, so under the kit an agent does not ask by default. To let it ask, name `run.askMarkerPath` in the prompt, from a mode's `instructions` or your own manager's. |
 | File rules | A blank file is not a question. The attempt fails, with the reason, when the file is a link, is reached through a link out of the checkout, is not a regular file, is over 32 KB, or cannot be read. |
-| State while it waits | `in_progress` on the same attempt, with a hold of `ask.kind: "question"` and no deadline unless the host sets one. The checkout is let go and the run's work is saved first. |
+| State while it waits | `waiting` on the same attempt, with a hold of `ask.kind: "question"` and no deadline unless the host sets one. The checkout is let go and the run's work is saved first. |
 | Where it shows | The user's Inbox, the task's open `questions` from `getTask`, and `codingBoard` rows as `waiting` with the questions. |
 | How to answer | The Inbox. `updateTask` with `answers: <hold id>` and `message`. A line typed in the run's own session, which answers the oldest open question or external wait and never a confirm. Only the run's own user can send one. |
 | What an answer does | The task takes one more turn on the same attempt. The turn resumes the same coding session in the same checkout, with the question and its answer in the brief under `Answers to your questions`. An answer spends no retry. A second question holds the task again the same way. |
 | A session the agent cannot find | The run record keeps only a session the harness confirmed. If the agent cannot find the session a run asked to continue, the next run starts a fresh one with the brief, the question and the answer. |
 | Cancel | Closes the question and starts no run. The commits and kept files stay. |
-| A deadline | Exists only if the host sets `userDeadlineMs`. At it the question closes with a "no answer came" message and the next run goes on in the same session. An approval reads as a no, and a review ends with `review: "deadline"`. |
+| A deadline | Exists only if the host sets `userDeadlineMs`. At it the question closes with a "no answer came" message and the next run goes on in the same session. An unanswered tool approval means the call is not run, and a review ends with `review: "deadline"`. |
 
 ### Tool approval
 
@@ -359,7 +376,8 @@ With `approveTools: true` (a kit option, and an option of `harnessManager` and `
 | Talk | A line sent once the task and its follow-ups have finished. One harness run resumes the task's coding session and the reply stays in the session. The task, its output and its attempts do not change. |
 
 - **Who can send a line.** Only the run's own user. A line from anyone else, a colleague included, is refused before it is written, with a 404 `Unknown session`, as if the session did not exist. A colleague who files the same issue as a task of their own gets a separate run, with its own checkout and branch.
-- **A task takes at most 20 steers.**
+- **A task takes at most 20 steers.** A message it has no room for ends `refused` in the message log, with the reason.
+- **While a coding task is open,** every review, comment and check that arrives for it steers it, in order. A flow of your own gets the same from `messageReceivedEntry({ steersOpenTask: true })` in `@flow-state-dev/workforce`.
 - **Refusals** of a line: `not-started`, `cannot-continue` (finished, and its harness confirmed no session), `task-running` (a message, not a line, about an open task), `before-run-settings` (the task ran before its harness was recorded with it, so file a new task), `steer-limit`, `finished` and `not-supported`.
 - **A message from another worker.** A coding worker is refused with `task_sessions_only` when messaged by name. See [Worker messaging](./worker-messaging.md#when-a-message-is-refused).
 - **Stopping a running step for a steer** happens only when the harness's block declares `stopsOnAbort`. Claude Code's does. Codex's and Cursor's do not, so the step finishes first and the next step takes the steer.
@@ -397,7 +415,7 @@ A running task's `statusNote` is one sentence, at most 280 characters. Notes fro
 
 ## Review
 
-Review is on when the kit's `review` is `true` or the worker's `review:` line says so. It needs durable execution: on a host without it, a reviewed manager is refused before any harness step and the task ends `errored` with a message naming durable execution.
+Review is on when the kit's `review` is `true` or the worker's `review:` line says so. It needs durable execution: on a host without it, a reviewed manager is refused before any harness step and the task ends `failed` with a message naming durable execution.
 
 ### The review's data
 
@@ -428,7 +446,7 @@ The hold is `ask.kind: "review"`. `reviewDetail(data)` from `@flow-state-dev/har
 | --- | --- | --- |
 | No pull request holds the work | Every way the host offers | Lands by `land`, or completes the task with none. |
 | A pull request is open from the run's branch and the branch is `ahead` of it | `pull-request` only | Pushes onto that pull request. No second one is opened. |
-| That pull request is `pushed` (it holds the work) or `diverged` (it has commits the branch lacks) | None | A plain accept. The pull request is where the work lands. |
+| That pull request is `pushed` (it holds the work) or `diverged` (it has commits the branch lacks) | None | A plain accept. The pull request is where the work lands. A `pushed` one may not be reviewed at all: see **Review and pull requests together** under [What marks a run's task complete](#what-marks-a-runs-task-complete). |
 | The pull request is open from a branch the run switched to itself (`unreachable: true` on the host's `existingPullRequest`) | None | A plain accept. A landing pushes the run's own branch, so no push reaches it. |
 | The work's pull request has merged or closed | No `pull-request` | No new pull request is offered beside it. |
 
@@ -463,7 +481,7 @@ An accept of work that reached its base since the review was asked lands nothing
 
 ### Landing
 
-`pull-request` pushes the run's branch and opens a pull request, recorded in `observed-pull-requests`. `merge` merges the run's branch into the base branch where you have it checked out. The host's `land(target, request)` does both, only for a run in a listed repository. The run's branch and checkout are kept whatever fails.
+A landing puts only the commit that passed the run's check on the merge or push, so a commit made since never lands. `pull-request` pushes the run's branch and opens a pull request, recorded in `observed-pull-requests`. `merge` merges the run's branch into the base branch where you have it checked out. The host's `land(target, request)` does both, only for a run in a listed repository. The run's branch and checkout are kept whatever fails.
 
 - **A failed landing** asks the review again with the error in `landFailed` and the tries in `landAttempts`. While tries are left and a run could fix the cause, the coding session takes a step to fix it first.
 - **A run that switched branches.** If a run switched its checkout to another branch and committed there, the landing fast-forwards the run's branch to that commit first. It does so only when every added commit was made in that checkout. `LandTarget.ownPullRequests` names the pull requests known to be the run's own.
@@ -477,6 +495,7 @@ A landing refuses with a `WorkspaceRefusedError`:
 | --- | --- |
 | `land-unsupported` | The checkout is not in a listed repository. |
 | `no-commits` | The run made no commits on its branch. Nothing is pushed or merged. |
+| `moved-since-check` | The branch moved since its work was checked (`LandTarget.checkedCommit`). Nothing lands. |
 | `off-branch` | The checkout is on another branch, and it holds commits this checkout did not make, or each branch has commits the other lacks. |
 | `branch-checked-out` | The checkout is on another branch and the run's branch is checked out elsewhere, so it could not be moved up. |
 | `branch-gone`, `moved-branch` | The run's branch is gone and the branch the checkout is on holds no commits over the base, or was not renamed from it. |
@@ -502,7 +521,7 @@ A `ReviewStop` is `{ item, holdId, requestId, review }`: the suspension item, th
 
 ## What happens to the checkout after a run
 
-Nothing removes it. When a run ends, the manager lets go of the checkout and leaves it on disk with its branch and commits, so a retry, an answered question, a typed line or a change request picks up in the same place. The one checkout the host removes by itself is one it made in a provision it then refused, such as a repository that does not ignore `**/.fsdev/`.
+Nothing removes it. When a run ends, the manager lets go of the checkout and leaves it on disk with its branch and commits, so a retry, an answered question, a typed line or a change request picks up in the same place. The one checkout the host removes by itself is one it made in a provision it then refused, such as a repository that tracks a run file.
 
 **Removing one.** `host.remove(target, options)` is the one removal path, and `fsdev worktrees <root> --remove` calls it ([CLI](./cli.md#fsdev-worktrees)). A refusal removes nothing and stops no process.
 
@@ -585,7 +604,7 @@ The readers behind the view are in `@flow-state-dev/workspace`:
 
 | Field | Value |
 | --- | --- |
-| `title`, `state` | What a screen shows for the task, and one of `queued`, `held`, `running`, `waiting`, `failed`, `done` or `cancelled`. |
+| `title`, `status` | What a screen shows for the task, and its [status](#a-runs-states). |
 | `asks` | What holds it for the user, each with where its answer goes. |
 | `harness` | The harness it runs through, `null` for a plain worker's task. |
 | `modelRefused` | Why its first claim refused the model it carried, when the run took its harness's default instead. `null` otherwise. |
@@ -663,7 +682,7 @@ A run answers review comments on its pull request through the host, never by pos
 
 | | Behavior |
 | --- | --- |
-| The folder | The brief names `<checkout>/.fsdev/replies/<attempt>-<run>/`. A prompt builder reads it as `replyFolder` on its run context. |
+| The folder | The brief names `<checkout>/.flow-state/data/harness-manager/replies/<attempt>-<run>/`. A prompt builder reads it as `replyFolder` on its run context. |
 | A draft | One `.md` file per reply: the link to the comment it answers on line one, the reply after. `ReplyDraft` is `{ file, link, body }`. |
 | At turn end | The manager reads the drafts, removes them, and hands them to the poster with the task's pull requests: those its landings touched and the one open from the run's branch, on `github.com` only. |
 | The outcome | Each draft ends as a line in the run's session: `Replied to <link>: <reply link>`, or `Reply to <link> was not posted: <reason>.` |
@@ -706,6 +725,7 @@ Beside the shared fields, Claude Code returns `resultSubtype` (`success`, `error
 | Codex | `CodexAgentRunError`, `CodexAgentConfigError`, `CodexSdkNotInstalledError`, `CodexAgentAbortedError` (carries `sessionId`) |
 | Cursor | `CursorAgentRunError` (also a run passed `contained`), `CursorAgentConfigError`, `CursorSdkNotInstalledError`, `CursorAgentAbortedError` (carries the agent id on `sessionId`) |
 
+- **Claude Code hooks.** `claudeCodeAgent({ hooks: { blockErrored: [block], blockCompleted: [block] } })` takes blocks: `blockErrored` runs in order when the run throws, `blockCompleted` when it returns.
 - **`harnessFailureKind(error)`**, from `@flow-state-dev/core/harness`, reads through wrapped errors. It returns `"unknown-conversation"` when the agent does not know the conversation `resume` named, else `null`. The run throws and the stored id is untouched.
 - **SDK versions.** The three blocks refuse to build against an installed SDK outside the tested range, with one error, `HarnessSdkVersionMismatchError` (code `HARNESS_SDK_VERSION_MISMATCH`). Its message names the SDK, the harness, the installed version (or that it cannot be read) and the range, and gives the install command. An absent SDK is not refused at build: the first run throws the agent's `...SdkNotInstalledError`.
 - **A harness value** is the entry an app puts in the keyed `harnesses` slot. Its fields and what the slot refuses are on [Kits and slots](./kits.md#the-harness-value).
@@ -763,6 +783,8 @@ Import `claudeCodeHarness`, `claudeCodeAgent` and the errors from `@flow-state-d
 | --- | --- | --- |
 | `plan` | `false` | The value is `claude-code-plan` (label "Claude Code (plan)"): permission mode `plan`, and its own level is `read-only` whatever `access` says. Fill both values for an app with workers of each kind. |
 | `access` | none | The value's own level. Ignored with `plan`. |
+| `effort` | Claude Code's own | `low`, `medium`, `high`, `xhigh` or `max`. An effort named on the run's model (`params.effort`) wins. |
+| `userSettings` | `false` | Also loads the operator's `~/.claude` (see `settingSources` below). |
 | `extraAllowedTools` | none | Tools allowed without asking, beside `Read`, `Write`, `Edit` and `Bash`. `Skill`, `Grep` and `Glob` are offered to a run only when named here. |
 | `extraEnv` | none | Variables set on every run. |
 | `disableSkillShellExecution` | `false` | Shell snippets embedded in skill files do not run. |
@@ -774,7 +796,7 @@ What the harness value sets on its block:
 | --- | --- | --- |
 | `allowedTools` | `["Read", "Write", "Edit", "Bash"]` plus `extraAllowedTools` | The SDK adds Claude Code's to-do tools (`TaskCreate`, `TaskUpdate`, `TaskGet`, `TaskList`). |
 | `permissionMode` | `acceptEdits` (`plan` for the plan value) | |
-| `settingSources` | `["project"]` | Loads the working folder's `CLAUDE.md`, skills and `.claude/settings.json`. A `read-only` or `contained` run loads none. |
+| `settingSources` | `["project"]` | Loads the working folder's `CLAUDE.md`, skills and `.claude/settings.json`. With `userSettings`, `["user", "project"]`: also the operator's `CLAUDE.md`, skills, agents, plugins, MCP servers and `settings.json`, with hooks off. A `read-only` or `contained` run loads none. |
 | `settings` | `{ disableAllHooks: true }` | Every hook off, since a turn could write a hook into `.claude/settings.json` that would run by itself on the next one. |
 | `env` | The [variables the harness passes through](./environment.md#coding-harness-variables) for Claude Code, plus `extraEnv` | |
 | `detached` | `true` | See below. |
@@ -804,22 +826,24 @@ Options of `claudeCodeAgent` when you build the block yourself are on the [claud
 | Tool call and result | `tool_output` with the call's id, name and arguments, and a transient status (the Bash `description`, or `Using <tool>…`) |
 | A sub-agent | A `container` with a transient status cut at 120 characters |
 | Run start, API retry, compaction | Transient statuses, cleared on the first output after them |
+| Run loaded | One `data` item of type `claude-code-loaded`: the model, `CLAUDE.md` files, skills and effort |
 | Run end | A kept status `Claude Code agent run completed in <duration>.` or `Claude Code agent run errored (<reason>).` |
 | Failure | An `error` item |
 
 ### Codex
 
-`codexHarness(options?)` fills the slot with id `codex` and label "Codex". `CodexHarnessOptions` is `CodexAgentOptions` less what the manager sets per run (`cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `writableDirectories`, `runConfig`), plus `access` and `extraEnv`.
+`codexHarness(options?)` fills the slot with id `codex` and label "Codex". A run's model may name an effort (`{ id, params: { effort: "high" } }`), which wins over the `effort` option. The model list reports each model's efforts as `variants`. `CodexHarnessOptions` is `CodexAgentOptions` less what the manager sets per run (`cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `writableDirectories`, `runConfig`), plus `access` and `extraEnv`.
 
 - **Prerequisites.** A run needs `CODEX_API_KEY` or a logged-in Codex account, and expects a git repository: pass `thread: { skipGitRepoCheck: true }` to run elsewhere. A different SDK version, or one that cannot be read, throws `HarnessSdkVersionMismatchError` at build. There is no override.
 - **A run passed no level** works under a permission profile built for that run. It reads everything, and writes its checkout, the temp directories, any directories the block's `additionalDirectories` option lists and the git directories the manager passes it, so git works in a worktree whose index, objects and refs live in the primary repository. Network is on unless `thread: { networkAccessEnabled: false }`. It never writes the checkout's `.git` or `.codex`, or an object store's `info` and `pack`.
 - **`thread: { sandboxMode }`** replaces that profile with the mode you name, with those git directories added as writable directories. A run passed a level uses [that level's sandbox](#access) instead of either.
 - **What the harness value sets:** `name: "codex"`, `client.env` from the [variables the harness passes through](./environment.md#coding-harness-variables) for Codex plus `extraEnv` (always, over any `client.env` given), and the manager's `cwd`, `resume`, `onSession`, `onActivity`, `onEvent`, `model` and `access`. It passes no `onSteerable`.
 
-Options of `codexAgent` are on the [codex API reference](/docs/reference/api/codex). Two matter to a block you build for worktree runs:
+Options of `codexAgent` are on the [codex API reference](/docs/reference/api/codex). The ones below matter to a block you build:
 
 | Option | Meaning |
 | --- | --- |
+| `effort` | A level or a resolver. Wins over a `modelReasoningEffort` set in `thread: { ... }`. |
 | `writableDirectories` | A resolver for more directories the run may write, such as a worktree's git directories. Added after the block's `additionalDirectories`. |
 | `runConfig` | `(run, ctx) => string[] \| undefined`: raw `--config` overrides for one run passed no level, such as a permission profile naming the run's directories. Called with `{ workingDirectory, writableDirectories }` once both resolve. The directories then reach Codex only through it. |
 
@@ -858,7 +882,7 @@ These are in `@flow-state-dev/workspace` for an app that builds its own host or 
 | `acquireLock`, `tryAcquireLock`, `refreshLock(lease)`, `releaseLock` | A lock file. `AcquireOptions.onHeld(holder)` is called once with the `LockHolder` when the lock is found held by a live holder. A lock whose holder's process has exited on the same machine is taken at once. |
 | `checkoutGitDirs({ repository, checkout, branch })` | The git directories outside a worktree that git writes when a run commits, fetches or pushes there. The manager feeds them to a harness as `gitDirs`. |
 | `privateTempRoot(name, purpose)` | `<tmpdir>/<name>-<uid>`, made if missing and checked private to this OS user. |
-| `scopeFolder(root, scope, principal)`, `workspacesRoot(root)` | The folder a scope's files go in, `root/.fsdev/workspaces/<scope>/...`, and the folder they all sit under. |
+| `scopeFolder(root, scope, principal)`, `workspacesRoot(root)` | The folder a scope's files go in, `root/workspaces/<scope>/...`, and the folder they all sit under. Pass the app's data root as `root`. |
 | `projectionSession({ place, mounts })` | A projection kept across calls. `ProjectedEntryState` is one entry's state. |
 | `runBytes`, `stopProcessGroups` | Run a command for its raw output, and stop process groups with SIGTERM then SIGKILL. |
 
@@ -892,7 +916,7 @@ Each refusal is a `WorkspaceRefusedError`, and under the manager it refuses the 
 | A review's screenshots | The run's user | That user alone | The user's kept files | At most 12 screens per review, deleted when the review stops waiting |
 | Subscription usage `harness-usage/**` | The user | The user's own rows, through the usage view | The app's store, user scope | One current record per user and harness |
 | Readiness rows | The process | Every user the flow signs in, through `readiness` | Process memory only | One per harness filled |
-| The question file and reply drafts | The run | Anyone with the disk, kept out of git by the required ignore rule | In the checkout, under `.fsdev/` | One question file per run that asks; drafts are removed once read |
+| The question file and reply drafts | The run | Anyone with the disk, kept out of git by the host's `info/exclude` line | In the checkout, under `.flow-state/data/harness-manager/` | One question file per run that asks; drafts are removed once read |
 | Host processes | The host | Anyone with the disk; `host.processes()` and `fsdev worktrees` | A registry and logs under `<root>/.processes/` | One per worktree and declared name |
 | A question, review, approval or pull-request wait | The task | The user (Inbox, `getTask`) | On the task as an open hold | One open hold at a time per wait, oldest first |
 

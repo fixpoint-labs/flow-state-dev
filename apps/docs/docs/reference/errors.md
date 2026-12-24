@@ -68,6 +68,7 @@ The item reaches the client before the stream's `failed` status event. It never 
 | A generator's output fails its `outputSchema` | `output_validation_error` | `false` | `rawOutput` (the model's text as it arrived), `issues` (Zod issues), `phase` (`"stream"` if caught mid-stream, `"final"` after the model finished) |
 | A sequencer's returned value fails its declared `outputSchema` | `sequencer_output_schema_error` | `false` | `sequencerName`, `lastStepName`, `rawOutput`, `issues` |
 | An AI SDK error from a model call | `rate_limit_error`, `context_length_error`, `timeout_error`, `provider_unavailable_error` | see Codes | the original error as `cause` |
+| A provider error reported while a reply streams | `execution_error`, or `context_length_error` for a context overflow | `false` | the original error as `cause`. The `message` carries the provider's. |
 
 Action-input refusal does not make `send` reject. The request is accepted, settles `failed`, and carries the `validation_error`. An unknown action name is not a failed request: the call rejects with `Flow "<kind>" does not define action "<name>"`, and no record or `error` item is written. The HTTP status for a refused route is on [HTTP API](./http-api.md).
 
@@ -77,17 +78,13 @@ Action-input refusal does not make `send` reject. The request is accepted, settl
 |---|---|
 | A tool a generator called throws | The model is handed `Tool "<name>" failed: <message>` and the run continues. The call is recorded as a `tool_output` item with `status: "failed"` and `error: { message, code?, details? }`. |
 | A tool call that suspended | Recorded `failed` with `error.code` `"SUSPENSION"`. It is a pause, not a failure. |
-| A failure a `.rescue()` handled | No `error` item, no `final` event to [`errorCapture`](#errorcapture), no request-level `onErrored` hook. The block's own `onErrored` runs before the rescue. |
+| A failure a `.rescue()` handled | No `error` item, no `final` event to [`errorCapture`](#errorcapture), no `actionErrored` hook. The block's own `blockErrored` hook runs before the rescue. |
 | A step in `.sideChain()` that throws | The main chain goes on. |
 | A cancelled request | Ends `aborted` with an aborted message and no `error` item. Closing the HTTP connection is not a cancel: the stream closes and the run goes on. A request ends `interrupted` when the process running it dies, or when the `signal` passed to a direct `runAction` call aborts with no cancel on record. |
 
-### A hook that throws after the action returned
+### A hook that throws
 
-If an `onCompleted` hook throws after the action has returned, the request fails with the hook's error and keeps the action's return value as `output`. The request's result, as `handle.result()` returns it, is:
-
-```json
-{ "error": { "code": "execution_error", "message": "hook fail" }, "output": "fine" }
-```
+A block in a `requestStarted` hook runs before the action's block, and its throw fails the request. After the action's block has returned, no hook fails the request: a `requestFinished`, `actionErrored` or `blockErrored` block that throws writes a `warn` on the request's logger, and the next one runs. A `blockCompleted` block that throws fails the block it watches. [Hooks](./hooks.md) lists each point.
 
 ### What the record keeps
 
@@ -118,7 +115,7 @@ The client sees `code` on the `error` item and on `result.error`. The runtime ra
 
 | Class | Import from |
 |---|---|
-| `FlowError`, `OutputValidationError`, `SequencerOutputSchemaError`, `SequencerSchemaMismatchError`, `StrictSchemaError`, `SuspensionError`, `SuspensionRejectedError`, `SuspensionTimeoutError`, `RouteUnavailableError`, `RecordedValueOmittedError` | `@flow-state-dev/core` |
+| `FlowError`, `OutputValidationError`, `ContextLengthError`, `SequencerOutputSchemaError`, `SequencerSchemaMismatchError`, `StrictSchemaError`, `SuspensionError`, `SuspensionRejectedError`, `SuspensionTimeoutError`, `RouteUnavailableError`, `RecordedValueOmittedError` | `@flow-state-dev/core` |
 | `UnresolvedIntentError` | `@flow-state-dev/core/errors/unresolved-intent-error` |
 | `ConcurrentModificationError`, `SessionNotFoundError`, `UntrustedReachError`, `AcrossSessionsCursorError` | `@flow-state-dev/engine` |
 | `OrgRequiredError`, `RequestOwnerMismatchError`, `UnattributedOrgError`, `UserBindingMismatchError`, `StoreSubscriptionError` | `@flow-state-dev/engine/host` |
@@ -145,7 +142,11 @@ A thrown AI SDK error is classified by its status or message unless it is alread
 | `rate_limit_error` | Status 429. | `true` |
 | `timeout_error` | Status 408 or 504, or a timeout message. | `true` |
 | `provider_unavailable_error` | Any other status 500 or above. | `true` |
-| `context_length_error` | A message matching context length. | `false` |
+| `context_length_error` | The prompt passed the model's context window. See [Context overflow](#context-overflow). | `false` |
+
+### Context overflow
+
+A generator throws `ContextLengthError` when the provider says the prompt is past the model's window (and, when the error has an HTTP status, it is 400 or 413). A model list throws it when every model in it overflowed. A limit on output tokens is not an overflow. Catch it in the flow with `.rescue([{ when: [ContextLengthError], block: shorten }])`, where `shorten` is a block of yours. Its `firstModelCall` is `true` when the overflow came before any step or tool ran, so answering again repeats nothing. The one exception: a model that runs its own tool loop without streaming may have run a provider tool, and answering again runs it again. [`historySummary`](./utility-blocks.md#historysummary) recovers from it for you.
 
 `unresolved_intent` (`false`) is raised when a generator names a model `intent/<name>` and the app has no mapping for that name and no default model; see [Models](./models.md).
 
@@ -200,16 +201,16 @@ Starting background work in a process that has no runtime host throws `NoRequest
 
 ## Block hooks, rescue and retry
 
-These are set on a block's config, or with `.rescue()`. The action and request hooks are on [Flows and actions](./flows.md).
+`hooks` and `retry` are set on a block's config; rescue is set there or with `.rescue()`. The request and action hooks are on [Flows and actions](./flows.md).
 
-### `onCompleted` and `onErrored`
+### `blockCompleted` and `blockErrored` {/* #oncompleted-and-onerrored */}
 
-| Hook | Called with | Fires | If it throws |
+Every block has these two points. You fill each with an ordered list of blocks: `hooks: { blockCompleted: [...], blockErrored: [...] }`.
+
+| Point | Each block receives | Runs | If it throws |
 |---|---|---|---|
-| `onCompleted` | `(output, ctx)`. A generator's gets a third argument, `meta`, whose `meta.model` is the resolved `ModelIdentity`. | After the output check succeeds, and not on a failed block. Under a retry policy, only for the attempt that succeeded. | The block fails, and `onErrored` runs next. |
-| `onErrored` | `(error, ctx)`, the thrown error as an `Error`. | On any throw from the block: the connector, either schema check, `execute` or `onCompleted`. It also runs when the block throws a suspension signal. Under a retry policy, once per failed attempt. Before a rescue handler of the same block runs. | Ignored. The original error stands. |
-
-`.connectOutput(fn)` drops `onCompleted`. A sequencer has neither hook.
+| `blockCompleted` | The block's output | After the output check succeeds. `.connectOutput(fn)` hands it the output before `fn`. | The block fails, and `blockErrored` runs next. |
+| `blockErrored` | The thrown error, as an `Error` | When the block throws, before its rescue handler. Once per failed attempt under a retry policy. Never for a suspension. | A warning on the request's logger. The original error stands. |
 
 ### Rescue
 
@@ -241,7 +242,7 @@ How the attempts run:
 |---|---|
 | Defaults once a policy exists | `maxAttempts` 1 (a lower value becomes 1), `baseDelayMs` 0, `maxDelayMs` 5000 (never below `baseDelayMs`), `retryableErrors` unset. With neither a block nor a run policy there is no retry. |
 | Backoff | The delay before retry *n* is `baseDelayMs × 2^(n−1)`, capped at `maxDelayMs`. No jitter. |
-| Per attempt | Each failed attempt runs the block's `onErrored` and raises `ctx.attempt` (0-indexed). `ctx.idempotencyKey` is the same across attempts. |
+| Per attempt | Each failed attempt runs the block's `blockErrored` hook and raises `ctx.attempt` (0-indexed). `ctx.idempotencyKey` is the same across attempts. |
 | Logging | A `warn` log, `[flow-state] block execution retry scheduled`, before each retry that will happen, and not before the last failure. |
 | Cancel | A cancel before the first attempt, during a backoff wait or during an attempt ends the loop with `Error("Retry aborted")`. |
 
@@ -261,8 +262,8 @@ Each mechanism below has its own policy.
 | Mechanism | Retried automatically | Details |
 |---|---|---|
 | A block's `retry` policy | Only when the policy sets `maxAttempts` above 1, and then any error except a `FlowError` with `retryable: false`. | [Retry](#retry), [Sequencer methods](./sequencer-methods.md) |
-| A tool's retry | Only when `tools.defaults.retry` is set on the flow, and then any error except a `FlowError` with `retryable: false`. A cancelled request stops the retries. | [Tools](./tools.md#tool-hooks), [Generators](./generators.md) |
-| The model call | `generate` and `generateStep` try each model in the group up to `maxAttemptsPerModel` times with backoff, and go to the next model at once on a non-retryable error or a provider package that fails to load. `stream` and `streamStep` try each model once, go to the next on a retryable error, and rethrow a non-retryable one. | [Models](./models.md) |
+| A tool's retry | Only when `tools.defaults.retry` is set on the flow, and then any error except a `FlowError` with `retryable: false`. A cancelled request stops the retries. | [Generators](./generators.md#tool-retry-timeouts-and-observers) |
+| The model call | `generate` and `generateStep` try each model in the group up to `maxAttemptsPerModel` times with backoff, and go to the next model at once on a non-retryable error or a provider package that fails to load. `stream` and `streamStep` try each model once, go to the next on a retryable error, and rethrow a non-retryable one. A streamed step that fails partway with a retryable error also starts again once on the same model. | [Models](./models.md), [Generators](./generators.md#a-model-call-that-fails-partway) |
 | A BullMQ job | Yes, up to `attempts` (default 3), unless the failed result is marked `retryable: false`. A plain throw is marked `false`, so that job fails at once with no retry. | [Background work](./background-work.md) |
 | The retry route | Never. `handle.retry({ input? })` re-runs a `failed` or `interrupted` request as a new request with a new id, and the response names the old one in `retryOf`. The original record stays `failed`. A request that is `in_progress` answers `409`. A caller who does not own the request gets `404`, the same answer as an unknown id. Only a request that arrived over `http`, `mcp` or `scheduled`, or a source the host names, can be re-run. | [HTTP API](./http-api.md), [React](/docs/reference/api/react) |
 
@@ -321,22 +322,19 @@ Block-level fields, set on per-block events:
 | A block throws | One event for the leaf block. The sequencers and root block above it that re-throw the same error fire nothing. |
 | A block fails under a retry policy | One event per failed attempt, with its `attempt`. A block that recovers on a later attempt reports the attempts that failed and no final event. |
 | A failure a `.rescue()` recovers | The per-block event, and no `final`. |
-| A request settles `failed` | One more event with `final: true` and `scope: "request"`, after the failed record is written and before the `failed` status event and the `onErrored` hooks. It names the leaf block when one threw. |
+| A request settles `failed` | One more event with `final: true` and `scope: "request"`, after the failed record is written and before the `failed` status event and the `actionErrored` and `requestFinished` hooks. It names the leaf block when one threw. |
 | Input refused before any block, or a setup failure on a fresh request | The `final` event only, with no block name. |
-| A hook that throws | An event for the hook block. A failure-path hook (`action.onErrored`, `request.onErrored`, or `request.onFinished` after a failure) leaves the request's outcome unchanged. A success-path hook (`request.onStarted`, `action.onCompleted`, `request.onCompleted`, or `request.onFinished` after success) fails the request with the hook's error, and a `final` event follows. |
+| A hook block that throws | An event for that block. A `requestFinished`, `actionErrored` or `blockErrored` block leaves the request's outcome unchanged. A `requestStarted` block fails the request, and a `final` event follows. A `blockCompleted` block fails the block it watches. |
 
 A call that rejects before a request exists fires nothing. Forwarding every event reports a failed request twice, once for the leaf and once as the final event. Forward only `event.final` for one report per failed request, or skip `event.final` to report each failing block.
 
 ## Hooks
 
-Hooks that run when a request fails are documented where each is declared. Their order, what each receives and what they cannot change are there too.
-
 | Hook | Declared on | Details |
 |---|---|---|
-| Action `onErrored` | An action in `defineFlow({ actions })` | [Flows and actions](./flows.md) |
-| Request `onErrored` and `onFinished` | `defineFlow({ request })` | [Flows and actions](./flows.md) |
-| Block `onErrored` | The block's config | [`onCompleted` and `onErrored`](#oncompleted-and-onerrored) |
-| `onToolErrored` | `defineFlow({ tools })` | [Generators](./generators.md) |
+| `actionErrored` | An action's `hooks` in `defineFlow({ actions })` | [Hooks](./hooks.md) |
+| `requestFinished`, with `status: "failed"` and `error` | `defineFlow({ request: { hooks } })` | [Hooks](./hooks.md) |
+| `blockErrored` | A block's `hooks` | [`blockCompleted` and `blockErrored`](#oncompleted-and-onerrored) |
 | `errorCapture` | `createFlowState` | [`errorCapture`](#errorcapture), above |
 
 ## Next

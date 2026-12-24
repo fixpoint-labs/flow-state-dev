@@ -42,7 +42,7 @@ import type { TaskCollectionRef } from "../collection/types";
 import type { TaskClaimTicket } from "../claim-ticket";
 import { resolveResourceCollection } from "../collection/resolve-resource-collection";
 import { getOrCreateTaskCollection } from "../collection/get-or-create";
-import { deliveredByWait, holdsAnEnding, LAPSED_SLOT_CHECK_CAP_MS, LAPSED_SLOT_CHECK_MS, noticeTakenByAnother } from "../notice/task-notice";
+import { deliveredByWait, holdsAnEnding, LAPSED_SLOT_CHECK_CAP_MS, LAPSED_SLOT_CHECK_MS, noticeTakenByAnother, taskFiler } from "../notice/task-notice";
 // By path, not through the task-board barrel, which imports this module.
 import { currentWorkerClaim } from "../../task-board/flow-policy-wiring";
 import { hasEnded, requestStates } from "./request-states";
@@ -200,7 +200,7 @@ async function check(
   await collection.load?.([taskId]);
   const row = collection.get(taskId);
   if (row === undefined) throw new Error(`[tasks] task "${taskId}" not found`);
-  const filer = collection.filerOf?.(row) ?? row.filer?.sessionId;
+  const filer = taskFiler(row);
   if (options.ownBoard !== true && (filer === undefined || filer !== ctx.session.identity.id)) {
     return refused(
       "wait_not_filer",
@@ -391,8 +391,8 @@ async function waitChecked(
     const outcome: WaitOutcome = await parkOnWait(ctx, park);
     if ("stopped" in outcome) return endStopped(ctx, collection, taskId);
     if (await ownTaskEnded(ctx, drain)) return endQuietly(ctx, collection, taskId, "its own task ended while it waited");
-    // The ending, an error naming one, or (a gate parked by an older build, replayed) the old timeout.
-    if (!("deadline" in outcome) && !isLegacyTimeout(outcome)) return ended(ctx, collection, taskId, planned.gateId);
+    // The ending, or an error naming one.
+    if (!("deadline" in outcome)) return ended(ctx, collection, taskId, planned.gateId);
 
     // The deadline. The slot lapses, unless the ending already won.
     const lapsed = await collection.lapseWait!(taskId, planned.gateId, requestId);
@@ -407,10 +407,6 @@ async function waitChecked(
 
 function refused(error: TaskWaitRefusal, message: string): Extract<TaskWaitResult, { ok: false }> {
   return { ok: false, error, message };
-}
-
-function isLegacyTimeout(outcome: WaitOutcome): boolean {
-  return "error" in outcome && outcome.error.code === "wait_timed_out";
 }
 
 /**
@@ -509,7 +505,7 @@ async function deliverEndedBeforeWait(
   collection: TaskCollectionRef,
   task: Task
 ): Promise<{ arrivesAsNotice: boolean; dropped: boolean }> {
-  const filer = collection.filerOf?.(task) ?? task.filer?.sessionId;
+  const filer = taskFiler(task);
   if (filer === undefined || filer !== ctx.session.identity.id) return { arrivesAsNotice: false, dropped: false };
   let row = task;
   const owed = Object.keys(deliveredByWait(task)).length > 0;
@@ -698,7 +694,7 @@ export async function releaseEndedWaits(
     const state = states?.[requestId];
     // Another session's request reads as parked, so only this session's own slots (the filer's) are
     // released at a park.
-    const own = (collection.filerOf?.(row) ?? row.filer?.sessionId) === ctx.session?.identity?.id;
+    const own = taskFiler(row) === ctx.session?.identity?.id;
     if (state !== "ended" && !(state === "parked" && own)) {
       lookAgain(row, "its request still runs");
       continue;

@@ -73,9 +73,9 @@ How each kind of item moves:
 
 | Item | Events, in order |
 | --- | --- |
-| A generator's `message` or `reasoning` | `item.added` (`in_progress`, text empty), `content.added`, any number of `content.delta`, `content.done`, `item.done` (the whole item, with a terminal status). A `reasoning` item is done when the message text begins. |
+| A generator's `message` or `reasoning` | `item.added` (`in_progress`, text empty), `content.added`, any number of `content.delta`, `content.done`, `item.done` (the whole item, with a terminal status). A `reasoning` item is done when the message text begins. A `content.added` sent again for the same part replaces its text: a model call [started again](./generators.md#a-model-call-that-fails-partway). |
 | A `message`, `data` or `status` item a block emits | `item.added` and `item.done` together, both `completed`. There is no `in_progress` phase. |
-| A keyed `data` item emitted again | Takes the same `id`, and arrives again as `item.added` and `item.done`, both `completed`. The saved copy is one entry per `(requestId, key)`. The event log keeps each emission. |
+| A keyed `data` item emitted again | Takes the same `id`, keeps the first emission's `ts` and `itemIndex`, and arrives again as `item.added` and `item.done`, both `completed`. It stays at its first position in the feed. The saved copy is one entry per `(requestId, key)`. The event log keeps each emission. |
 | `tool_output` | `item.added` before the tool runs, with `toolCall` and `in_progress`. `item.updated` with `status` and `output` when the tool settles. It ends `completed` or `failed`, and a failed one carries `error`. |
 | `block_trace` | `item.added` (`in_progress`, `input` known), any number of `item.updated` patches (connected input, the generator's model call, model usage), then `item.done` with `output` and timing. The `id` stays the same. |
 | `container` | `item.added` when the scope opens, `item.updated` with `status`, `completedAt`, `duration` and `error` when it closes, then `item.done`. |
@@ -160,8 +160,8 @@ The public union, `OutputItem`, has the first thirteen rows. The trace types in 
 
 | Item | Emitted by | Carries |
 | --- | --- | --- |
-| `data` `task-change` | A task board, and every pattern built on one | `{ collectionId, taskId, kind, task, prevStatus? }`, keyed `${collectionId}/${taskId}`, visibility `{ client: true, history: false }`. `task` is the task after the change, without `claimedBy`, `createdBy`, `filer` and `filedUnder`. `kind` is one of `added`, `claimed`, `completed`, `errored`, `retried`, `retry_requested`, `held`, `released`, `settings_changed`, `resumed`, `cancelled`, `label_changed`, `metadata_changed`, `priority_changed`, `assignee_changed`, `run_linked`, `progress_reported`, `resume_settled`, `steered`, `cancel_owed`, `wait_changed`, `asked`, `answered`. |
-| `data` `task-board-meta` | A task board | `{ collectionId, status, counts?, terminationReason?, maxTotalRetries? }`, keyed `collectionId`, same visibility. `status` is `active` at the top of a pass and `completed` at its end, with `counts` (`total`, `pending`, `in_progress`, `held`, `completed`, `errored`, `cancelled`, `retries?`) and `terminationReason`. Reasons include `all-completed`, `blocked-by-failures`, `retry-budget-exhausted`, `dispatched`, `waiting-on-a-user` and `waiting-on-an-event`. Plan and Execute also writes `planning` at plan start, and `replanning` when `enableReplanning` is on and its evaluator returns replan. The type allows `synthesizing`, and no pattern writes it. |
+| `data` `task-change` | A task board, and every pattern built on one | `{ collectionId, taskId, kind, task, prevStatus? }`, keyed `${collectionId}/${taskId}`, visibility `{ client: true, history: false }`. `task` is the task after the change, without `claimedBy`, `createdBy`, `filer` and `filedUnder`. `kind` is one of `added`, `claimed`, `completed`, `errored`, `retried`, `retry_requested`, `held`, `released`, `settings_changed`, `resumed`, `cancelled`, `label_changed`, `metadata_changed`, `priority_changed`, `assignee_changed`, `run_linked`, `progress_reported`, `resume_settled`, `steered`, `cancel_owed`, `wait_changed`, `asked`, `answered`, `parked`. `parked` means a claimed task's turn stopped or was taken up again: its status moved and it did not end. `task.status` is `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. |
+| `data` `task-board-meta` | A task board | `{ collectionId, status, counts?, terminationReason?, maxTotalRetries? }`, keyed `collectionId`, same visibility. `status` is `active` at the top of a pass and `completed` at its end, with `counts` (`total`, `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`, `retries?`) and `terminationReason`. Reasons include `all-completed`, `blocked-by-failures`, `retry-budget-exhausted`, `dispatched`, `waiting-on-a-user` and `waiting-on-an-event`. Plan and Execute also writes `planning` at plan start, and `replanning` when `enableReplanning` is on and its evaluator returns replan. The type allows `synthesizing`, and no pattern writes it. |
 | `data` `task-board-recorder-failure` | A task board | Reports that a task write was saved but the board could not send the `task-change` item for it. Visibility `{ client: false, history: false }`, so it reaches no client and no model. |
 | `data` `goal-seek-loop-termination` | The goal-seek loop | `{ collectionId, reason, iterations }`, keyed `${collectionId}:goalSeekLoop-termination`, visibility `{ client: false, history: false }`. It is on the request's items and never on a client stream. `reason` is the judge's own string on `done`, `converged` when the judge gave none, `max-iterations`, `judge-error`, `waiting-on-a-user` or `waiting-on-an-event`. `iterations` counts the passes the loop completed; a pass that stopped to wait is not counted. |
 | `data` `info-card`, `link-card` | The generative UI tools in `@flow-state-dev/ui` | The shape's fields, keyed from the input. `generativeRenderers` supplies the matching renderers. |
@@ -236,7 +236,7 @@ A request's record keeps its items, except every item with `transient: true` and
 | Stored | Append-only. | One entry per `(requestId, key)`. The latest replays on reload. |
 | `transient: true` | A one-shot. | Live only. The client replaces in place. |
 
-An item's `id` is unique within one request, not within a session. A keyed item emitted again takes the same id, goes back to in progress, then done again. A client that holds items overwrites by id and does not append. A store that holds a whole session's items keys by request id and item id together, as `useSession` does. An overwritten item that changes its `ts` or `itemIndex` is re-sorted into place; one that changes only values stays where it was.
+An item's `id` is unique within one request, not within a session. A keyed item emitted again takes the same id, goes back to in progress, then done again. A client that holds items overwrites by id and does not append. A store that holds a whole session's items keys by request id and item id together, as `useSession` does. An overwritten item that changes its `ts` or `itemIndex` is re-sorted into place; one that changes only values stays where it was. A keyed `data` item keeps both, so it stays where it first appeared.
 
 The `onItem` option of `runAction` is on the [engine API](/docs/reference/api/engine).
 
@@ -323,7 +323,7 @@ data: {"stream":"request","requestId":"req_8","sequence_number":5,"ts":176100000
 | `request.<status>` | `<status>` is `in_progress`, `completed`, `incomplete`, `failed`, `interrupted`, `aborted` or `suspended`. |
 | `item.added`, `item.done` | `item`. |
 | `item.updated` | `itemId`, `patch`. |
-| `content.added`, `content.done` | `itemId`, `contentIndex`, `content`. |
+| `content.added`, `content.done` | `itemId`, `contentIndex`, `content`. A second `content.added` for a part replaces it. |
 | `content.delta` | `itemId`, `contentIndex`, `delta` (a string). |
 | `content.audio.delta` | `itemId`, `contentIndex`, `audio` (base64), `isLast?`. |
 | `resource.changed` | `scope: "request"`, `resourcePath`, `changeType`. Sent only for request-scoped resource changes, beside the `resource_change` item. |
@@ -528,6 +528,7 @@ Trace events are stored apart from the request record, in `stores.traces`. [Stor
 | --- | --- |
 | `item_added`, `item_done` | `item` |
 | `item_updated` | `itemId`, `patch` |
+| `content_added` | `itemId`, `contentIndex`, `content` |
 | `content_delta` | `itemId`, `delta` |
 | `state_change` | `scope`, `resourcePath`, `changeType`. Despite its name, this line carries the request-scoped `resource.changed` event, not a `state_change` item. A `state_change` item arrives as `item_added` and `item_done` with `item.type === "state_change"`. |
 | `flow_complete` | `output`, `durationMs`, `items` |

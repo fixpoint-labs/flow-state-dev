@@ -9,7 +9,7 @@
  * It runs at user scope, so it reaches a conversation on any flow. The input
  * names the conversation; it selects among what the caller may read and never
  * admits. A task's harness is what its run reported, else what it froze, else
- * the server's fill, else its worker's `harness:`. With a `taskId`, that row
+ * its worker's (`harnessOfWorker`). With a `taskId`, that row
  * also carries its answer (`detail`, cut as `getTask` cuts output) and its
  * report (`runReport`); no other row does, so the board stays bounded.
  */
@@ -28,7 +28,7 @@ import {
   rosterResources,
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { isCheckedCodingTask } from "./coding-task-input";
+import { harnessOfWorker, isCheckedCodingTask } from "./coding-task-input";
 import { claimedCodingTask } from "./coder-flow";
 import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
@@ -101,11 +101,11 @@ export type CodingBoardTask = z.infer<typeof codingTaskSchema>;
 /**
  * The coding board view over `installation`'s roster and the conversation
  * ledger. `modes` are the coding flow's, which a task's frozen settings are
- * read under. `defaultHarness` is what a coding worker with no `harness:`
- * setting runs through. Install it in the `harnesses` flow's `views` as
+ * read under. `filled` are the harnesses' ids, the only one of which a
+ * coding worker with no `harness:` setting runs through. Install it in the `harnesses` flow's `views` as
  * `codingBoard`.
  */
-export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, defaultHarness?: string) {
+export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, filled: readonly string[]) {
   return defineView({
     scope: "user",
     key: (task) => task.id,
@@ -149,8 +149,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const roster = await readRosterEntries(ctx, installation);
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
-        // follow-up's chain's, which it continues), then the harness the server filled on it, which its
-        // first claim runs, and only one that carries none takes its worker's setting.
+        // follow-up's chain's, which it continues), then its worker's.
         // Beside it, the model refusal its run froze, whatever reported the harness.
         const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
           const reported = entry.spend?.harness;
@@ -161,17 +160,14 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             const board = { collectionId: BOARD, session: input.sessionId, lookup: (id: string) => full.get(id) };
             // A row its claim refuses runs on nothing frozen; the board falls back as for any other.
             const frozen = await claimedCodingTask(ctx, modes, board, task, (task.input ?? {}) as Record<string, unknown>, stamped).then(
-              (read) => read.frozen,
+              (read) => read.frozen?.settings,
               () => undefined,
             );
             if (frozen !== undefined) return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null };
           }
           if (typeof reported === "string") return { harness: reported, modelRefused: null };
-          const filled = (task.input as { harness?: unknown } | undefined)?.harness;
-          if (stamped && typeof filled === "string") return { harness: filled, modelRefused: null };
           if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
-          const setting = worker.settings.harness;
-          return { harness: typeof setting === "string" ? setting : (defaultHarness ?? null), modelRefused: null };
+          return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
         };
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);

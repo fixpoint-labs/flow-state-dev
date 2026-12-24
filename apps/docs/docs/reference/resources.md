@@ -322,6 +322,7 @@ On `ctx.resources.<name>`. Every method is async, whatever `prefetchMode` is. Th
 | `list(prefix?)` | The entries as handles, optionally under a key prefix |
 | `count()` | The number of entries |
 | `findBy(index, value)` | The entries whose declared index has that value, in key order |
+| `findPage(index, value, { limit, after?, order? })` | One page of `findBy`: `{ entries, next }`. `order` is `"asc"` (default) or `"desc"`. Pass `next` back as `after`; a page can be short, even empty, while `next` is set |
 
 `create` and `upsert` refuse an initial or merged state that fails `stateSchema`, and create or patch nothing. `maxInstances` is checked only when a new entry is added. `create` and the create branch of `upsert` throw at the cap when `eviction` is `"none"`. `onInstanceUpdated` fires on the replace and patch branches and `onInstanceCreated` on the create branch.
 
@@ -349,8 +350,8 @@ The bash tool writes each file it saves into a collection it mounts as one entry
 | Matching | Equality only, and types stay apart: the number `1` is not found by `"1"`. |
 | Versions | A bare function is version 1. `{ version, value }` with a higher version rebuilds the index on the next lookup in each scope. |
 | First lookup | Builds the index from the existing entries: one read of the whole collection in that scope. No backfill step. |
-| Cost | SQLite and Postgres: one index query, then one read per hit. Memory and filesystem: the entries, filtered in memory. |
-| Unknown name | `findBy` throws. |
+| Cost | SQLite, Postgres and in-memory: one index query, then one read per hit; `findPage` reads only its page's rows. Filesystem: the whole collection is scanned. |
+| Unknown name | `findBy` and `findPage` throw. |
 | A function that throws | Fails the write it ran for. |
 | Two collections in one scope whose patterns can match the same keys, declaring one index name at two versions | The server refuses to start. |
 
