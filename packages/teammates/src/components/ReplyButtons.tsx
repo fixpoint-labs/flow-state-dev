@@ -6,10 +6,12 @@
  * doesn't load, or throws while drawing, draws nothing: an error in its place would repeat down the
  * conversation. The console has it once.
  */
-import { Component, createContext, useContext, useEffect, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { Component, createContext, Suspense, useContext, useEffect, useMemo, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { RootOptions } from "react-dom/client";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "../lib/plugin-fills";
+import { useFillLinks } from "./fill-links";
 import type { TeammatesReplyButtonProps } from "./fill-props";
 
 /** The look of a button under a reply, Copy's included. Shown on hover or focus, and always where there is no hover. */
@@ -33,20 +35,20 @@ const unloaded = new Set<string>();
 /** The fills that threw and were reported. A rebuilt fill is a new component, so it is reported again. */
 const threw = new WeakSet<ComponentType<any>>();
 
-/** Draws nothing in place of a fill that throws, and reports that fill the first time. */
+/** Draws nothing in place of a fill that throws, and reports that fill the first time. Nor of one that waits (React's `use`), for as long as it does. */
 class QuietBoundary extends Component<{ fill: UiSlotFill & { state: "ready" }; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
-  override componentDidCatch(error: Error) {
+  override componentDidCatch(error: unknown) {
     const { fill } = this.props;
     if (threw.has(fill.component)) return;
     threw.add(fill.component);
-    report(fill, `stopped: ${error.message}`, error);
+    report(fill, `stopped: ${errorText(error)}`, error);
   }
   override render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed ? null : <Suspense>{this.props.children}</Suspense>;
   }
 }
 
@@ -56,11 +58,12 @@ export const onCaughtError: NonNullable<RootOptions["onCaughtError"]> = (error, 
 };
 
 /** What every reply of one conversation hands its buttons. */
-type Shared = Pick<TeammatesReplyButtonProps, "workerId" | "sessionId" | "openSheet">;
+type Shared = Omit<TeammatesReplyButtonProps, "replyId" | "text" | "ReplyButton">;
 const Buttons = createContext<(Shared & { fills: readonly UiSlotFill[] }) | undefined>(undefined);
 
 /** Reads the slot once for a conversation, so each of its replies draws the fills without a read of its own. */
-export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children }: Shared & { children: ReactNode }) {
+export function ReplyButtonsProvider({ workerId, sessionId, children }: Pick<Shared, "workerId" | "sessionId"> & { children: ReactNode }) {
+  const links = useFillLinks();
   const { fills } = useUiSlot(TEAMMATES_KIT, "replyButtons");
   useEffect(() => {
     for (const fill of fills) {
@@ -69,7 +72,7 @@ export function ReplyButtonsProvider({ workerId, sessionId, openSheet, children 
       report(fill, `didn't load: ${fill.error}`);
     }
   }, [fills]);
-  const value = useMemo(() => ({ workerId, sessionId, openSheet, fills }), [workerId, sessionId, openSheet, fills]);
+  const value = useMemo(() => ({ workerId, sessionId, ...links, fills }), [workerId, sessionId, links, fills]);
   return <Buttons.Provider value={value}>{children}</Buttons.Provider>;
 }
 

@@ -36,8 +36,10 @@
  *   is gone from the remote (its pull request merged and the branch was
  *   deleted), it asks to merge into the remote's default branch instead.
  *
- * Every failure is a `WorkspaceRefusedError` whose message says what
- * happened and, where there is one, what clears it.
+ * Every refusal is a `WorkspaceRefusedError` whose message says what
+ * happened and, where there is one, what clears it. A git read that fails
+ * while the landing is judged is raised as git's own error, and nothing lands.
+ * One that fails after git finished the merge undoes nothing, and says so.
  */
 import { appendGitConfigEnv, GH_TOKEN_CREDENTIAL_HELPER, pullRequestKey, pullRequestRefFromUrl } from "@flow-state-dev/core/harness";
 import { existsSync, rmSync } from "node:fs";
@@ -46,10 +48,11 @@ import { childEnv, HOST_GIT_PASS, HOST_REMOTE_PASS } from "./child-env";
 import { run } from "./exec";
 import { scratchDir } from "./held-work";
 import { WorkspaceRefusedError } from "./refused";
+import { lsRemote, singleRemote } from "./remote-default";
 import { checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { KeptFetchPins } from "./repository";
 import { hostGit, hostGitText, remoteCallConfig } from "./host-git";
-import { firstLine } from "./worktree";
+import { firstLine, isAncestor } from "./worktree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** How long one landing may take, by default: every command in it shares this one deadline. */
@@ -380,7 +383,7 @@ async function branchToLand(git: Git, target: LandTarget): Promise<{ branch: str
   const base = target.baseCommit ?? undefined;
   if (head !== undefined && base !== undefined && (await has(base))) {
     const holds =
-      (await git(target.cwd, ["merge-base", "--is-ancestor", base, `refs/heads/${head}`]).then(() => true, () => false)) &&
+      (await isAncestor(git, target.cwd, base, `refs/heads/${head}`)) &&
       Number(await git(target.cwd, ["rev-list", "--count", `${base}..refs/heads/${head}`]).catch(() => "0")) > 0;
     if (holds) return { branch: head, moved: true };
   }
@@ -482,10 +485,9 @@ async function catchUpTo(git: Git, target: Pick<LandTarget, "cwd" | "branch" | "
   const tip = await rev("HEAD");
   if (from === undefined || tip === undefined || from === tip) return undefined;
   const on = head === undefined ? "a detached HEAD" : `"${head}"`;
-  const isAncestor = (a: string, b: string) => git(target.cwd, ["merge-base", "--is-ancestor", a, b]).then(() => true, () => false);
   // HEAD left behind the branch (a look at the base, a bisect): the branch already holds everything.
-  if (await isAncestor(tip, from)) return undefined;
-  if (!(await isAncestor(from, tip))) {
+  if (await isAncestor(git, target.cwd, tip, from)) return undefined;
+  if (!(await isAncestor(git, target.cwd, from, tip))) {
     throw new WorkspaceRefusedError(
       "off-branch",
       `The run's checkout in ${target.cwd} is on ${on}, not the run's branch "${target.branch}", and each has commits the other lacks, ` +
@@ -592,7 +594,7 @@ async function runOpenedPullRequest(
   const holds =
     open.head === catchUp.tip ||
     ((await git(target.cwd, ["cat-file", "-e", `${open.head}^{commit}`]).then(() => true, () => false)) &&
-      (await git(target.cwd, ["merge-base", "--is-ancestor", catchUp.tip, open.head]).then(() => true, () => false)));
+      (await isAncestor(git, target.cwd, catchUp.tip, open.head)));
   if (!holds) return undefined;
   // Its head being HEAD says nothing of whose it is: the run may have checked out someone else's.
   if ((target.ownPullRequests ?? []).includes(pullRequestKey(ref))) return open.url;
@@ -818,6 +820,13 @@ async function merge(
             `. Nothing changed in that checkout. The run's commits are still on "${from}".`,
     );
   }
+  if (merged.kind === "unconfirmed") {
+    throw new WorkspaceRefusedError(
+      "merge-failed",
+      `Git finished merging "${from}" into "${base}" in ${checkout}, but couldn't be asked whether it took: ${firstLine(merged.error) ?? "git gave no reason"}. ` +
+        `Nothing was undone in that checkout. Land again: a merge that took is found, not made twice.`,
+    );
+  }
   return { kind: "merge", branch: base, commit: merged.commit, checkout, from };
 }
 
@@ -863,7 +872,9 @@ export type CheckoutMerge =
   | { kind: "merged"; commit: string }
   | { kind: "conflict"; files: string[] }
   /** `error` is what git raised, or `null` when it exited 0 and the branch is still not in HEAD. */
-  | { kind: "failed"; error: unknown };
+  | { kind: "failed"; error: unknown }
+  /** Git finished the merge, then `error` stopped the check that it took. Nothing is undone: a reset could take what the person staged since. */
+  | { kind: "unconfirmed"; error: unknown };
 
 /** The files merging `fromCommit` into HEAD conflicts in, from `merge-tree` (which writes nothing to the checkout); none when it can't say. */
 async function conflictedPaths(git: Git, checkout: string, fromCommit: string): Promise<string[]> {
@@ -946,13 +957,15 @@ export async function mergeInCheckout(
       return { kind: "failed", error };
     }
   }
-  const commit = await git(checkout, ["rev-parse", "HEAD"]);
   // Success means `from`'s commit is in HEAD now, whatever git printed.
-  if (!(await git(checkout, ["merge-base", "--is-ancestor", fromCommit, commit]).then(() => true, () => false))) {
-    if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
-    return { kind: "failed", error: null };
+  try {
+    const commit = await git(checkout, ["rev-parse", "HEAD"]);
+    if (await isAncestor(git, checkout, fromCommit, commit)) return { kind: "merged", commit };
+  } catch (error) {
+    return { kind: "unconfirmed", error };
   }
-  return { kind: "merged", commit };
+  if (!(await restore(restoreGit, checkout, before, changes))) throw options.notRestored(before, null);
+  return { kind: "failed", error: null };
 }
 
 /**
@@ -1076,8 +1089,7 @@ function pushRemote(pins: KeptFetchPins | undefined, resolved: Base): PushRemote
     const url = pins!.remotes.get(upstream.remoteName);
     if (url !== undefined) return { remoteName: upstream.remoteName, url, base: upstream.remoteRef.replace(/^refs\/heads\//, "") };
   }
-  const names = [...(pins?.remotes.keys() ?? [])];
-  const remoteName = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+  const remoteName = singleRemote(pins);
   if (remoteName === undefined) return undefined;
   return { remoteName, url: pins!.remotes.get(remoteName)!, base };
 }
@@ -1229,8 +1241,8 @@ async function openPullRequestsFrom(
 /**
  * The branch's tip (`rev`: the branch, or the commit a landing would move it
  * up to) against a pull request's `head` commit, read from git's own
- * objects; `undefined` when the branch can't be read. A head this
- * repository doesn't have is commits the tip lacks, so it is `diverged`.
+ * objects; `undefined` when the branch can't be read, or git can't tell. A
+ * head this repository doesn't have is commits the tip lacks, so it is `diverged`.
  */
 async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Promise<PullRequestTip | undefined> {
   const tip = await commitAt(git, cwd, rev);
@@ -1238,9 +1250,12 @@ async function tipAgainst(git: Git, cwd: string, rev: string, head: string): Pro
   if (tip === head) return "pushed";
   const known = await git(cwd, ["cat-file", "-e", `${head}^{commit}`]).then(() => true, () => false);
   if (!known) return "diverged";
-  const holds = (ancestor: string, of: string) => git(cwd, ["merge-base", "--is-ancestor", ancestor, of]).then(() => true, () => false);
-  if (await holds(tip, head)) return "pushed";
-  return (await holds(head, tip)) ? "ahead" : "diverged";
+  try {
+    if (await isAncestor(git, cwd, tip, head)) return "pushed";
+    return (await isAncestor(git, cwd, head, tip)) ? "ahead" : "diverged";
+  } catch {
+    return undefined;
+  }
 }
 
 // FIX-2973.
@@ -1310,7 +1325,7 @@ async function refuseExistingBranch(
 ): Promise<void> {
   let listed: string;
   try {
-    listed = await lsRemote(host, judged, [`refs/heads/${target.branch}`], left);
+    listed = await refsOnPinned(host, judged, [`refs/heads/${target.branch}`], left);
   } catch (error) {
     throw new WorkspaceRefusedError(
       "foreign-branch",
@@ -1432,7 +1447,7 @@ function remoteConfig(host: LandHost, judged: AllowedRemote): string[] {
 async function remoteHolds(git: Git, host: LandHost, target: LandTarget, judged: AllowedRemote, left: () => number): Promise<boolean> {
   try {
     const local = await git(target.cwd, ["rev-parse", "--verify", `refs/heads/${target.branch}^{commit}`]);
-    const remoteTip = (await lsRemote(host, judged, [`refs/heads/${target.branch}`], left)).trim().split(/\s+/)[0];
+    const remoteTip = (await refsOnPinned(host, judged, [`refs/heads/${target.branch}`], left)).trim().split(/\s+/)[0];
     if (!remoteTip) return false;
     if (remoteTip === local) return true;
     await git(target.cwd, ["merge-base", "--is-ancestor", local, remoteTip]);
@@ -1442,26 +1457,9 @@ async function remoteHolds(git: Git, host: LandHost, target: LandTarget, judged:
   }
 }
 
-/**
- * `git ls-remote --symref` of `refs` on the pinned remote, asked from an empty
- * repository of its own, as `push` is: the run's config is never read.
- */
-async function lsRemote(host: LandHost, judged: AllowedRemote, refs: string[], left: () => number): Promise<string> {
-  let scratch: string | undefined;
-  try {
-    scratch = scratchDir();
-    await hostGit(["init", "--quiet", "--bare", scratch], { cwd: scratch, timeoutMs: left(), env: host.env });
-    const { stdout } = await run(
-      "git",
-      [...remoteConfig(host, judged), "ls-remote", "--symref", "--", judged.url, ...refs],
-      { cwd: scratch, timeoutMs: left(), env: { ...host.env, GIT_DIR: scratch, GIT_ALLOW_PROTOCOL: judged.scheme, GIT_SSH_COMMAND: "ssh" }, pass: host.remotePass ?? HOST_REMOTE_PASS, gitCredentials: true },
-    );
-    return stdout;
-  } finally {
-    try {
-      if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
-    } catch {}
-  }
+/** {@link lsRemote} of `refs` on the pinned remote, with the host's pinned helpers and names, inside the landing's time. */
+async function refsOnPinned(host: LandHost, judged: AllowedRemote, refs: string[], left: () => number): Promise<string> {
+  return await lsRemote(judged, refs, { credentialHelpers: host.pins?.credentialHelpers ?? [], pass: host.remotePass, left });
 }
 
 // FIX-2858.
@@ -1489,7 +1487,7 @@ async function baseOnRemote(
 ): Promise<{ base: string; gone?: string }> {
   let listed: string;
   try {
-    listed = await lsRemote(host, judged, ["HEAD", `refs/heads/${remote.base}`], left);
+    listed = await refsOnPinned(host, judged, ["HEAD", `refs/heads/${remote.base}`], left);
   } catch {
     return { base: remote.base };
   }

@@ -12,16 +12,17 @@ Everything on the three shelves is optional. You can ship a flow without any of 
 
 ## Starters
 
-A starter is a whole app you open, run and reshape. You copy it and change it; you do not install it into another app.
+A starter is a whole app you run and reshape, either by copying its folder or by installing it and configuring it. You do not add it to another app.
 
 | Starter | What it is |
 | --- | --- |
 | `labs/claude-code-style` | A Claude Code-style app on the workforce package: sessions on the left, the main thread in the center, background tasks on the right. |
-| `labs/teammates` | An app on the workforce package: a list of workers on the left, each with one long conversation, and workers that message each other where you can see it. |
 
-Both apps in `labs/` are research software, and parts of each are not wired up. No `fsdev` command scaffolds an app from one: a starter is a folder in the repository to read and copy.
+The app in `labs/` is research software, and parts of it are not wired up. No `fsdev` command scaffolds an app from it: it is a folder in the repository to read and copy.
 
 `@flow-state-dev/shift-manager` is an app you run as it is, not one you copy. It is a browser app for running a team of workers: see what is waiting on you and what is running, watch a worker's task as it happens and stop it, and browse teams, projects and boards. Install it with `npm install @flow-state-dev/shift-manager`, then run `npx shift-manager --config ./fsdev.config.mts`. It is research software too, and some screens are placeholders.
+
+[Teammates](./starters/teammates.md) is also an app you run as it is: a small team you talk to, each worker in one long conversation, that runs coding tasks in the background. Install it with `npm install -g @flow-state-dev/teammates`, then run `teammates init .` and `teammates start` in your repository. You change it with settings, your own workers and plugins.
 
 If you want a smaller app to begin with, `examples/hello-chat` is a chat flow in about 50 lines with a Next.js UI. The [quick start](../start/run-a-starter.md) walks through it.
 
@@ -35,12 +36,15 @@ A kit brings its own flows, and may leave typed openings, called slots, for othe
 | --- | --- | --- |
 | `workforce` | `@flow-state-dev/workforce` | Named workers read from your app's `workforce/` folder, with a roster flow and one flow per worker. |
 | `harnesses` | `@flow-state-dev/harness-manager` | A `coder` worker, and a `harnesses` flow with a `readiness` view listing each coding harness you have added and whether it is ready. Requires `workforce`. |
+| `workstreams` | `@flow-state-dev/workstreams` | A `workstream` flow that runs [work written as milestones](../build/workstreams.md), each done by one block and judged by another. |
+
+A [plugin](../build/plugins.md) is a folder that adds to an app's slots without editing the app.
 
 The coding agents are not kits: `claudeCodeHarness`, `codexHarness` and `cursorHarness` are plain values you put in the `harnesses` slot yourself. [Harnesses](./harnesses/index.md) shows how.
 
 ## From the community
 
-A kit is the value `defineKit` returns, and any package can export one. An app installs it the same way as the two above: install the package, then list the kit in `kits`.
+A kit is the value `defineKit` returns, and any package can export one. An app installs it the same way as a built-in one: install the package, then list the kit in `kits`.
 
 ## Libraries
 
@@ -64,9 +68,9 @@ Install any of them with `npm install` and its package name.
 | A feature to add to an app you already have, with flows of its own and slots for other kits | Kit |
 | A function or block to import and call | Library |
 
-The shelves stack. Both `labs/` starters are built on the `workforce` kit.
+The shelves stack. The `labs/` starter and Teammates are both built on the `workforce` kit.
 
 ## Next
 
 - [Kits and slots](../concepts/kits-and-slots.md): what a kit declares, and how kits fill each other's slots.
-- [Workers](../concepts/workers.md): the named agents both starters are built around.
+- [Workers](../concepts/workers.md): the named agents both of those are built around.

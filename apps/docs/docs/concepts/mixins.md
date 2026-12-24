@@ -158,6 +158,8 @@ A mixin stores nothing itself. Its resource does, and the resource's `scope` dec
 
 ## How it fits with the others
 
+A preset can also fill a [hook](./hooks.md), a named point that a block places, such as "after the agent answers". The [memory](../catalog/memory/index.md) mixin from `system()` records each answer that way.
+
 A kit packages a whole feature, with its flows and screens, that an app installs with one config object. A kit can contain mixins. A mixin never contains a kit, because a block lists a mixin in `uses` and an app installs a kit. Reach for a kit when the feature has screens or flows of its own, and a mixin when you are bundling one ability for blocks.
 
 ## Next

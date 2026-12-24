@@ -12,7 +12,7 @@ This page lists the variables you set, with what reads each and its default. Nam
 
 ## Where values come from
 
-`fsdev run`, `chat`, `dev`, `serve` and `benchmark` load environment files before they import `fsdev.config.ts`, so a config that builds a provider at import time sees the keys.
+`fsdev run`, `chat`, `dev`, `serve` and `benchmark` load environment files before they import `fsdev.config.ts`, so a config that builds a provider at import time sees the keys. The repository's own files are read only once you trust it with `fsdev init --trust` ([CLI](./cli.md#fsdev-init)).
 
 ```bash title=".env.local"
 OPENAI_API_KEY=sk-your-key
@@ -22,20 +22,44 @@ FSD_DB_URL="postgres://localhost:5432/research"
 The first source to set a name wins. Highest first:
 
 1. The shell's own environment. No file overwrites it.
-2. Files named with `--dotenv <path>`, in the order given.
-3. `.env.local` in the working directory, then in each parent folder up to the filesystem root.
+2. Files named with `--dotenv <path>`, in the order given. No trust needed.
+3. In a trusted folder, `.flow-state/.env` in the working directory.
+4. In a trusted folder, `.env.local` in the working directory, then in each parent folder up to the repository root.
 
 | Rule | Detail |
 | --- | --- |
-| File name | Only `.env.local` is found by the walk-up. `.env` is not read. |
-| Walk-up direction | It climbs only. A `.env.local` in a child folder is not found from a parent. In a monorepo, run `fsdev` from the app folder or pass `--dotenv apps/<app>/.env.local`. The walk-up skips a missing or unreadable `.env.local` without a message. |
+| File names | The walk-up finds only `.env.local`. A `.env` at the root of a project is not read; the `.env` inside `.flow-state/` is. |
+| Walk-up direction | It climbs only, and stops at the repository root. Outside a repository it reads only the working directory. In a monorepo, run `fsdev` from the app folder or pass `--dotenv apps/<app>/.env.local`. A missing or unreadable file is skipped without a message. |
+| Untrusted folder | Each file skipped is named on stderr. |
+| `~/.flow-state/.env` | Not read. `~/.flow-state/` holds your own settings, plugins, workers and trust, never keys. A file there that sets anything is named on stderr. |
 | `--dotenv` | Repeatable. Path resolution, the error for a missing file, and the commands that load files (`fsdev block` loads none) are on [CLI](./cli.md). |
 | What counts as set | A name the shell sets, even to the empty string, is set. A file value does not replace it. |
-| Line forms | `KEY=VALUE`, `KEY="quoted"`, `KEY='quoted'`, `# comment` lines and empty lines. Lines split on the first `=`; a line with no `=` is skipped. Quotes are removed only when the value starts and ends with the same kind. There is no `$VAR` expansion, no escape handling, no multi-line value and no `export` prefix. A `#` after a value is part of the value. |
-| When it is read | Once, when the process starts. Changing a variable or file means restarting. Under `fsdev dev --watch`, saving an env file it loaded restarts the child process. |
+| Line forms | Parsed as Node's `util.parseEnv` parses them. A `#` starts a comment in an unquoted value, a quoted value may span lines, an `export` prefix is ignored and `$VAR` is not expanded. |
+| When it is read | Once, when the process starts. Changing a variable or file means restarting. Under `fsdev dev --watch`, saving an env file it loaded restarts the server. |
 | Explicit options | A value passed in code wins over its variable: `createModelResolver({ keys })`, a connection string option, and the debug options below. |
 
-Keep `.env.local` out of version control. Secrets your own app invents, such as a token a resolver checks, are yours to read.
+Keep `.env.local` and `.flow-state/.env` out of version control. Secrets your own app invents, such as a token a resolver checks, are yours to read.
+
+### Names a found file can't set
+
+A file found in a folder (`.flow-state/.env` or a walked `.env.local`) never sets these, in any letter case. Each one skipped is reported with its file. The shell and `--dotenv` files can set them.
+
+| Kind | Names |
+| --- | --- |
+| Where traffic goes | The proxy variables, and every name ending `_BASE_URL` or `_API_BASE` |
+| What a child process loads | `NODE_OPTIONS`, `NODE_PATH`, `PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONHOME`, `PERL5OPT`, `PERL5LIB`, `PERLLIB`, `RUBYOPT`, `RUBYLIB`, and every `LD_*` and `DYLD_*` |
+| Certificates | `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CODEX_CA_CERTIFICATE` |
+| Where a tool finds its config | `HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GH_CONFIG_DIR` |
+| Programs and shell startup | `EDITOR`, `VISUAL`, `PAGER`, `SSH_ASKPASS`, `BASH_ENV`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `BASHOPTS`, `PS4` |
+| Tool families | Every `GIT_*`, `npm_config_*`, `COREPACK_*` and `FSD_TEST_ONLY_*` |
+
+The list is exported as `FOLDER_ENV_REFUSED` from `@flow-state-dev/app/host`.
+
+### Apps run from a folder
+
+An app with its own command made with `@flow-state-dev/app` ([Run an app from a folder](../build/app-from-a-folder.md)) reads keys from the environment it was started in, then `--dotenv` files, then the trusted folder's `.flow-state/.env`. It does not walk up for `.env.local`. Every app run from one folder shares that file.
+
+Its sign-in variables, such as `<APP>_PASSWORD_HASH`, are read only from the environment it was started in, never from a file. They and their rules are on [Apps from a folder](./app-kit.md#sign-in). What each refusal is, and its exit code, are on [Authentication and tenancy](./authentication.md#the-bind-guard).
 
 ## Provider keys
 
@@ -48,6 +72,8 @@ Which variable holds each provider's key:
 | `GOOGLE_GENERATIVE_AI_API_KEY` | Google | `@ai-sdk/google` |
 | `AI_GATEWAY_API_KEY` | Vercel AI Gateway | none to install |
 | `OPENROUTER_API_KEY` | OpenRouter | none to install |
+
+The same names are exported from `@flow-state-dev/core/models` as `PROVIDER_ENV_VARS` and `GATEWAY_ENV_VARS`, keyed by provider or gateway name.
 
 None has a default. `createModelResolver()` with no options detects providers from these variables, and no model config is required. For OpenAI, Anthropic and Google, set the key and install the provider's package. For a gateway, the key is enough: both gateway packages come with `@flow-state-dev/core`.
 

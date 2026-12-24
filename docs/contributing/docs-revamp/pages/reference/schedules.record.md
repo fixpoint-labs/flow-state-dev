@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 2790 words. Scenario: The `digest` flow: stat
 
 - After the release docs pass for 2026-12-07, page sha256 90e26599e015: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 57f6beb6a9e0: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 64a3c744cfbc, and the 15 Reference row(s) pass 6 moved.
@@ -61,6 +63,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 64a
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 90e26599e015): every line the pass added or changed was checked against packages/ by a read-only code reader, about 12 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 57f6beb6a9e0): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

@@ -28,4 +28,4 @@ jobs:
 
       # Reads GITHUB_HEAD_REF for the branch and GITHUB_EVENT_PATH for labels.
       - name: User docs change only at release
-        run: node scripts/validate-user-docs-scope.mjs
+        run: node scripts/validate-user-docs-scope.mjs HEAD^1
