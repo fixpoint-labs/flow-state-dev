@@ -107,7 +107,7 @@ function Added({ kind, content, title, version, onProblem }: BuiltInProps & { ki
   );
 }
 
-/** Another plugin's component that breaks costs its own drawing, not the sheet. */
+/** Another plugin's component that breaks costs its own drawing, not the page. */
 class Guard extends Component<{ content: string; children: ReactNode }, { broken: boolean }> {
   override state = { broken: false };
   static getDerivedStateFromError() {

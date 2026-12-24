@@ -227,16 +227,16 @@ const make = (now: number, id: string, kind: string, title: string, versions: re
 export const sample = (now: number) => [
   make(now, "brief", "document", "Spring launch brief", [
     { ago: 50, by: "teammates.writer", note: "", content: BRIEF_1 },
-    { ago: 27, by: "teammates.artifacts-maker", note: "Added a target for drop-off and the phone requirement", content: BRIEF_2 },
-    { ago: 2, by: "teammates.artifacts-maker", note: "Moved the launch a week to 21 April and replaced the main risk", content: BRIEF_3 },
+    { ago: 27, by: "artifacts.maker", note: "Added a target for drop-off and the phone requirement", content: BRIEF_2 },
+    { ago: 2, by: "artifacts.maker", note: "Moved the launch a week to 21 April and replaced the main risk", content: BRIEF_3 },
   ]),
   make(now, "calculator", "app", "Plan calculator", [
-    { ago: 30, by: "teammates.artifacts-maker", note: "", content: calculator(false) },
-    { ago: 26, by: "teammates.artifacts-maker", note: "Added a switch for paying yearly", content: calculator(true) },
+    { ago: 30, by: "artifacts.maker", note: "", content: calculator(false) },
+    { ago: 26, by: "artifacts.maker", note: "Added a switch for paying yearly", content: calculator(true) },
   ]),
   make(now, "screens", "design", "Booking screens", [
-    { ago: 29, by: "teammates.artifacts-maker", note: "", content: SCREENS(false) },
-    { ago: 28, by: "teammates.artifacts-maker", note: "Added the number of guests to choosing dates", content: SCREENS(true) },
+    { ago: 29, by: "artifacts.maker", note: "", content: SCREENS(false) },
+    { ago: 28, by: "artifacts.maker", note: "Added the number of guests to choosing dates", content: SCREENS(true) },
   ]),
-  make(now, "drawing", "drawing", "How a booking moves", [{ ago: 74, by: "teammates.artifacts-maker", note: "", content: DRAWING }]),
+  make(now, "drawing", "drawing", "How a booking moves", [{ ago: 74, by: "artifacts.maker", note: "", content: DRAWING }]),
 ];

@@ -337,18 +337,18 @@ var make = (now, id2, kind, title, versions) => ({
 var sample = (now) => [
   make(now, "brief", "document", "Spring launch brief", [
     { ago: 50, by: "teammates.writer", note: "", content: BRIEF_1 },
-    { ago: 27, by: "teammates.artifacts-maker", note: "Added a target for drop-off and the phone requirement", content: BRIEF_2 },
-    { ago: 2, by: "teammates.artifacts-maker", note: "Moved the launch a week to 21 April and replaced the main risk", content: BRIEF_3 }
+    { ago: 27, by: "artifacts.maker", note: "Added a target for drop-off and the phone requirement", content: BRIEF_2 },
+    { ago: 2, by: "artifacts.maker", note: "Moved the launch a week to 21 April and replaced the main risk", content: BRIEF_3 }
   ]),
   make(now, "calculator", "app", "Plan calculator", [
-    { ago: 30, by: "teammates.artifacts-maker", note: "", content: calculator(false) },
-    { ago: 26, by: "teammates.artifacts-maker", note: "Added a switch for paying yearly", content: calculator(true) }
+    { ago: 30, by: "artifacts.maker", note: "", content: calculator(false) },
+    { ago: 26, by: "artifacts.maker", note: "Added a switch for paying yearly", content: calculator(true) }
   ]),
   make(now, "screens", "design", "Booking screens", [
-    { ago: 29, by: "teammates.artifacts-maker", note: "", content: SCREENS(false) },
-    { ago: 28, by: "teammates.artifacts-maker", note: "Added the number of guests to choosing dates", content: SCREENS(true) }
+    { ago: 29, by: "artifacts.maker", note: "", content: SCREENS(false) },
+    { ago: 28, by: "artifacts.maker", note: "Added the number of guests to choosing dates", content: SCREENS(true) }
   ]),
-  make(now, "drawing", "drawing", "How a booking moves", [{ ago: 74, by: "teammates.artifacts-maker", note: "", content: DRAWING }])
+  make(now, "drawing", "drawing", "How a booking moves", [{ ago: 74, by: "artifacts.maker", note: "", content: DRAWING }])
 ];
 
 // ../../plugins/artifacts/kit/store.ts
@@ -561,43 +561,6 @@ function allKinds(filled) {
   return [...BUILT_IN, ...added];
 }
 
-// ../../plugins/artifacts/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot2, given] of Object.entries(set)) {
-      const had = all[slot2];
-      all[slot2] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/artifacts/kit/mixin.ts
 import { defineMixin, handler as handler2 } from "@flow-state-dev/core";
 import { z as z4 } from "zod";
@@ -677,7 +640,7 @@ ${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}` },
 });
 
 // ../../plugins/artifacts/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
@@ -685,15 +648,13 @@ var index_default = defineKit({
   name: "artifacts",
   slots: { kinds: kindsSlot },
   requires: [TEAMMATES, WORKFORCE, CARDS],
-  contributes: (input) => fills(
-    {
-      [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],
-      [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", entry: ui("conversation-tab.tsx") } },
-      [TEAMMATES.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
-      [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }
-    },
-    mainScreen(input, { slug: "artifacts", title: "Artifacts", icon: "layers", page: ui("main-page.tsx"), fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") } })
-  ),
+  contributes: (input) => ({
+    [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],
+    [TEAMMATES.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", entry: ui("conversation-tab.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
+    [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }
+  }),
   install: ({ slots }) => ({ flows: [createFlow(allKinds(slots.kinds))] })
 });
 export {

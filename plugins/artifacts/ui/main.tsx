@@ -1,9 +1,8 @@
-/** Artifacts: the list of everything kept, or one of them. The page and the sheet both draw this. */
+/** Artifacts: the list of everything kept, or one of them. */
 import { useCallback, useState } from "react";
 import { useAct, useList } from "./api";
 import { ListView } from "./list-view";
 import { Viewer } from "./viewer";
-import type { MainScreenLinks } from "./shared/main-screen";
 import { errorText, type Links } from "./shared/page";
 import { Loading, Problem } from "./shared/parts";
 import "./artifacts.css";
@@ -13,7 +12,7 @@ const toTop = (node: HTMLElement | null) => {
   for (let up = node?.parentElement; up; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
 };
 
-export function Artifacts({ open, onOpen, page, ...links }: Links & MainScreenLinks & { open?: string; onOpen: (id?: string) => void; page?: boolean }) {
+export function Artifacts({ open, onOpen, ...links }: Links & { open?: string; onOpen: (id?: string) => void }) {
   const { artifacts, failed, refresh } = useList();
   const act = useAct();
   const [problem, setProblem] = useState<string>();
@@ -32,7 +31,6 @@ export function Artifacts({ open, onOpen, page, ...links }: Links & MainScreenLi
       {open !== undefined ? (
         <Viewer
           {...links}
-          page={page}
           id={open}
           onOpen={onOpen}
           onBack={() => {

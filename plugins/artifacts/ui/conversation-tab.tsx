@@ -1,19 +1,18 @@
 /** What came out of the open conversation, in the panel beside it (`teammates.panelTabs`). */
-import { useMemo, type ComponentType, type ReactNode } from "react";
-import { SHEET, useList } from "./api";
+import { useMemo } from "react";
+import { useList } from "./api";
 import { Sign, when } from "./bits";
 import { useKinds } from "./kinds";
-import type { MainScreenLinks } from "./shared/main-screen";
 import { useLive } from "./shared/page";
 import { Loading, Problem } from "./shared/parts";
 import "./artifacts.css";
 
-interface TabProps extends MainScreenLinks {
+interface TabProps {
   readonly sessionId: string;
-  readonly SheetItem: ComponentType<{ sheet: string; item: string; label?: string; children: ReactNode }>;
+  readonly openPage: (key: string, item?: string) => void;
 }
 
-export default function ConversationTab({ sessionId, openPage, SheetItem }: TabProps) {
+export default function ConversationTab({ sessionId, openPage }: TabProps) {
   const { artifacts, failed, refresh } = useList();
   const kinds = useKinds();
   // A task filed here runs in a conversation of its own, and what it made belongs here too.
@@ -29,25 +28,18 @@ export default function ConversationTab({ sessionId, openPage, SheetItem }: TabP
         <p className="af-quiet">Nothing kept from this conversation yet. Point at a longer reply and press Save to Artifacts.</p>
       ) : (
         here.map((one) => {
-          const inside = (
-            <span className="af-tab-item">
-              <Sign kind={one.kind} />
-              <span className="af-title">
-                <span>{one.title}</span>
-                <span className="af-quiet">
-                  {kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"}
-                  {one.n === 1 ? "" : `, version ${one.n}`}, {when(one.at)}
+          return (
+            <button key={one.id} type="button" className="af-open" onClick={() => openPage("artifacts", one.id)}>
+              <span className="af-tab-item">
+                <Sign kind={one.kind} />
+                <span className="af-title">
+                  <span>{one.title}</span>
+                  <span className="af-quiet">
+                    {kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"}
+                    {one.n === 1 ? "" : `, version ${one.n}`}, {when(one.at)}
+                  </span>
                 </span>
               </span>
-            </span>
-          );
-          return openPage === undefined ? (
-            <SheetItem key={one.id} sheet={SHEET} item={one.id} label={one.title}>
-              {inside}
-            </SheetItem>
-          ) : (
-            <button key={one.id} type="button" className="af-open" onClick={() => openPage("artifacts", one.id)}>
-              {inside}
             </button>
           );
         })

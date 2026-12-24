@@ -3,10 +3,10 @@ import { useMemo, useState, type ComponentType, type ReactNode } from "react";
 import { useAct, useList } from "./api";
 import { useKinds } from "./kinds";
 import { oneLine, worthKeeping } from "./rules";
-import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
 import { errorText } from "./shared/page";
 
-interface ReplyProps extends MainScreenLinks {
+interface ReplyProps {
+  readonly openPage: (key: string, item?: string) => void;
   readonly workerId: string;
   readonly sessionId: string;
   readonly replyId: string;
@@ -14,13 +14,13 @@ interface ReplyProps extends MainScreenLinks {
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 
-export default function KeepButton({ workerId, sessionId, replyId, text, openPage, openSheet, ReplyButton }: ReplyProps) {
+export default function KeepButton({ workerId, sessionId, replyId, text, openPage, ReplyButton }: ReplyProps) {
   const { artifacts, refresh } = useList();
   const kinds = useKinds();
   const act = useAct();
   const found = useMemo(() => worthKeeping(text, kinds), [text, kinds]);
   const [state, setState] = useState<"saving" | { failed: string }>();
-  const open = mainScreenOpener({ openPage, openSheet }, "artifacts");
+  const open = (item?: string) => openPage("artifacts", item);
   if (artifacts === undefined) return null;
 
   const kept = artifacts.filter((one) => one.replies.includes(replyId));
@@ -34,7 +34,7 @@ export default function KeepButton({ workerId, sessionId, replyId, text, openPag
   if (kept.length > 0)
     return (
       <>
-        <ReplyButton disabled={state === "saving"} onClick={() => open?.(kept.length === 1 ? kept[0]!.id : undefined)}>
+        <ReplyButton disabled={state === "saving"} onClick={() => open(kept.length === 1 ? kept[0]!.id : undefined)}>
           Open in Artifacts
         </ReplyButton>
         {failed}
@@ -49,8 +49,8 @@ export default function KeepButton({ workerId, sessionId, replyId, text, openPag
       for (const one of found) ({ id } = await act("save", { ...one, artifact, note: "", by: workerId, session: sessionId, reply: replyId }));
       setState(undefined);
       // The document was just read here. An app or a drawing was only code until now.
-      if (several) open?.();
-      else if (found[0]!.kind !== "document" || artifact !== undefined) open?.(id);
+      if (several) open();
+      else if (found[0]!.kind !== "document" || artifact !== undefined) open(id);
     } catch (error) {
       setState({ failed: errorText(error) });
     }

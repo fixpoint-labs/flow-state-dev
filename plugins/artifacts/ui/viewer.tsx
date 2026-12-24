@@ -11,19 +11,16 @@ import { copyFormatted, copyText, download, downloadPng, print } from "./export"
 import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
-import type { MainScreenLinks } from "./shared/main-screen";
 import { errorText, useRun, type Links } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
 import { History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
 
-export interface ViewerProps extends Links, MainScreenLinks {
+export interface ViewerProps extends Links {
   readonly id: string;
   /** The version to open at. Without one, the newest. */
   readonly version?: number;
-  /** Drawn across the main area, not in a sheet. */
-  readonly page?: boolean;
   /** Back to the list, when there is one behind this. */
   readonly onBack?: () => void;
   /** Show another artifact in this one's place. */
@@ -59,7 +56,7 @@ export function Viewer({ id, ...props }: ViewerProps) {
 
 type Panel = "rename" | "join" | "delete";
 
-function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, page = false, openTeammate, openPage, openSheet }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
+function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
@@ -70,7 +67,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   // No number: the newest, whichever that is by then.
   const [picked, setPicked] = useState<number | undefined>(wanted === newest.n ? undefined : wanted);
   const [pair, setPair] = useState<Pair>();
-  const [full, setFull] = useState(false);
   const [panel, setPanel] = useState<Panel>();
   const [said, setSaid] = useState<{ text: string; bad?: boolean }>();
   const [draft, setDraft] = useWords(artifact.id);
@@ -86,7 +82,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const version = artifact.versions.find((one) => one.n === (editing?.from ?? picked)) ?? newest;
   const gone = editing === undefined && picked !== undefined && version.n !== picked;
   const { text: content, failed, retry } = useContent(version.key);
-  const openReview = useOther(REVIEW, { openPage, openSheet });
+  const openReview = useOther(REVIEW, openPage);
   const canReview = openReview !== undefined && artifact.kind === "document";
   const review = useRun(REVIEW);
   const problem = trouble?.key === version.key ? trouble.text : undefined;
@@ -195,11 +191,6 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     setEditing({ ...from, content: content! });
   };
 
-  const inWindow = full || onClose !== undefined;
-  const shut = onClose ?? (() => setFull(false));
-  const escape = inWindow ? shut : undefined;
-  const wide = inWindow || page;
-
   const keepCopy = () =>
     void run(async () => {
       const { id } = await act("save", { title: artifact.title, kind: artifact.kind, content, note: "", by: "" });
@@ -220,7 +211,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   );
   const work = (
     <>
-      {inWindow ? null : back}
+      {back}
       <header className="af-head">
         <Sign kind={artifact.kind} />
         <div>
@@ -241,7 +232,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         {artifact.versions.length === 1 ? (
           <span className="af-quiet">Version {version.n}</span>
         ) : (
-          <select className="af-select" aria-label="Version" data-pick={wide || undefined} value={version.n} disabled={editing !== undefined || pair !== undefined} onChange={(event) => setPicked(Number(event.target.value) === newest.n ? undefined : Number(event.target.value))}>
+          <select className="af-select" aria-label="Version" data-pick value={version.n} disabled={editing !== undefined || pair !== undefined} onChange={(event) => setPicked(Number(event.target.value) === newest.n ? undefined : Number(event.target.value))}>
             {[...artifact.versions].reverse().map((one) => (
               <option key={one.n} value={one.n}>
                 Version {one.n}
@@ -284,13 +275,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             Ask for a change
           </Button>
         )}
-        <Menu
-          label="More"
-          choices={[
-            ...(wide ? [] : [{ label: "Open in full window", run: () => setFull(true) }]),
-            ...(artifact.sample ? [] : [{ label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]),
-          ]}
-        />
+        {artifact.sample ? null : <Menu label="More" choices={[{ label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
@@ -337,7 +322,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           onJoin={(into) =>
             run(async () => {
               await act("moveInto", { id: artifact.id, into });
-              (onOpen ?? shut)(into);
+              (onOpen ?? onClose)?.(into);
             })
           }
         />
@@ -350,7 +335,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             onClick={() =>
               void run(async () => {
                 await act("remove", { id: artifact.id });
-                (onBack ?? shut)();
+                (onBack ?? onClose)?.();
               })
             }
           >
@@ -395,14 +380,14 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </div>
       )}
 
-      <div ref={body} className="af-body" data-fill={wide || undefined}>
+      <div ref={body} className="af-body">
         {editing !== undefined ? (
           <Edit
             id={artifact.id}
             draft={editing}
             content={editing.content}
             newest={newest.n}
-            preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill={wide} onEscape={escape} />}
+            preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={onClose} />}
             onClose={() => {
               stopEditing();
               toHeading();
@@ -413,7 +398,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             })}
           />
         ) : pair !== undefined ? (
-          <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={escape} />
+          <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={onClose} />
         ) : failed !== undefined ? (
           <Problem onRetry={retry}>{failed}</Problem>
         ) : content === undefined ? (
@@ -421,15 +406,14 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         ) : (
           <>
             {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
-            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill={wide} onEscape={escape} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={onClose} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
           </>
         )}
       </div>
-      {wide ? null : asking}
       <Announce>{came !== undefined ? `Version ${came.to} is here.` : ""}</Announce>
     </>
   );
-  const inside = wide ? (
+  const inside = (
     <div className="af-wide">
       <div className="af-work">{work}</div>
       <aside className="af-beside" aria-label="Changes and versions">
@@ -448,15 +432,13 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         )}
       </aside>
     </div>
-  ) : (
-    work
   );
-  return inWindow ? (
-    <FullWindow title={artifact.title} onClose={shut}>
+  return onClose === undefined ? (
+    inside
+  ) : (
+    <FullWindow title={artifact.title} onClose={onClose}>
       {inside}
     </FullWindow>
-  ) : (
-    inside
   );
 }
 

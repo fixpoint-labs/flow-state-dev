@@ -9,19 +9,6 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`af-btn ${rest.className ?? ""}`} />;
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="af-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="af-launch-words">
-        <span className="af-launch-name">{name}</span>
-        <span className="af-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** The first screen: what this is in one line, and one thing to do. */
 export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
   return (
@@ -80,8 +67,8 @@ export function Announce({ children }: { children: string }) {
 }
 
 /**
- * `children` over the whole window, for a view the sheet is too small for. A dialog of the plugin's
- * own: Esc closes it and leaves the sheet open, since Teammates' sheet lets a dialog over it keep its Esc.
+ * `children` over the whole window, for a view the screen beneath is too small for. A dialog of the plugin's
+ * own: Esc closes it and nothing beneath.
  */
 export function FullWindow({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const frame = useRef<HTMLElement>(null);
@@ -110,7 +97,7 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
         }
       }
     };
-    // With the keyboard on the page's body, the sheet beneath would take Escape for its own and close too.
+    // With the keyboard on the page's body, a sheet beneath would take Escape for its own and close too.
     const onLost = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || document.activeElement !== document.body) return;
       event.stopImmediatePropagation();

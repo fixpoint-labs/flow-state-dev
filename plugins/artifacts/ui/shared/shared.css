@@ -3,8 +3,7 @@
  * loading and error states, the sample note, the full-window view and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
-.af-root,
-.af-launch {
+.af-root {
   --s1: 4px;
   --s2: 8px;
   --s3: 12px;
@@ -28,8 +27,7 @@
   font-size: 14px;
   line-height: 1.5;
 }
-.af-root *,
-.af-launch * {
+.af-root * {
   box-sizing: border-box;
 }
 .af-root p,
@@ -62,33 +60,6 @@
   display: block;
   width: 100%;
   height: 100%;
-}
-
-/* Sidebar row, lined up with the teammates above it. Teammates draws the button around it. */
-.af-launch {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-width: 0;
-}
-.af-launch-words {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  flex: 1;
-  line-height: 1.3;
-}
-.af-launch-name {
-  font-size: 14px;
-  font-weight: 500;
-}
-.af-launch-line {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--ink3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Buttons */
@@ -267,14 +238,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .af-root,
-  .af-launch {
+  .af-root {
     --quick: 0.01ms;
     --move: 0.01ms;
     --settle: 0.01ms;
   }
-  .af-root *,
-  .af-launch * {
+  .af-root * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }

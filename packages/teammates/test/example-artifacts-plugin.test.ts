@@ -15,7 +15,7 @@ const SLUG = "artifacts";
 /** As source: its own packages are found through this one's, which is what the packed plugin gets from its host. Named in a variable because the plugin has no packages for the typecheck to follow. */
 const KIT = "../../../plugins/artifacts/kit/index.ts";
 const STORE = "../../../plugins/artifacts/kit/store.ts";
-const MAKER = "teammates.artifacts-maker";
+const MAKER = "artifacts.maker";
 const TOOLS = ["listArtifacts", "readArtifact", "saveArtifact"];
 type Answer = { ok: boolean; said?: string; id?: string; version?: number };
 

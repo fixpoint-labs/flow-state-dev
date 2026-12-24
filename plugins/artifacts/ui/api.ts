@@ -2,12 +2,10 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import type { Artifact, Listed } from "./rules";
-import { mainScreenOpener, type MainScreenLinks } from "./shared/main-screen";
-import { errorText, newId, useLive, usePageClient, useRun, useTeam } from "./shared/page";
+import { errorText, newId, useLive, usePageClient, useRun, useTeam, type Links } from "./shared/page";
 
 const FLOW = "artifacts";
-export const SHEET = "artifacts/main";
-export const MAKER = "teammates.artifacts-maker";
+export const MAKER = "artifacts.maker";
 
 /** Every artifact in short, newest change first. */
 export function useList() {
@@ -113,20 +111,19 @@ export function useNames(): (id: string) => string {
     (id) => {
       if (id === "") return "You";
       const last = id.split(".").at(-1)!;
-      return team?.find((one) => one.id === id)?.name ?? (last === "artifacts-maker" ? "Maker" : last.charAt(0).toUpperCase() + last.slice(1).replace(/-/g, " "));
+      return team?.find((one) => one.id === id)?.name ?? last.charAt(0).toUpperCase() + last.slice(1).replace(/-/g, " ");
     },
     [team],
   );
 }
 
-/** Opens the main screen of another plugin, or nothing when it isn't installed or can't be opened from here. */
-export function useOther(slug: string, { openPage, openSheet }: MainScreenLinks): ((item?: string) => void) | undefined {
-  const paged = openPage !== undefined;
-  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: paged ? "teammates.pages" : "teammates.sheets" });
-  return value?.some((one) => one.key === (paged ? slug : `${slug}/main`)) ? mainScreenOpener({ openPage, openSheet }, slug) : undefined;
+/** Opens the page of another plugin, or nothing when it isn't installed or can't be opened from here. */
+export function useOther(slug: string, openPage: Links["openPage"]): ((item?: string) => void) | undefined {
+  const { value } = useLive<readonly { key: string }[]>("app-ui", "fills", { slot: "teammates.pages" });
+  return openPage !== undefined && value?.some((one) => one.key === slug) ? (item) => openPage(slug, item) : undefined;
 }
 
-// --- Work put to Maker. It goes on when the sheet closes or the page reloads, so it is kept with the page and not a screen.
+// --- Work put to Maker. It goes on when the page closes or the page reloads, so it is kept with the page and not a screen.
 
 /** Something Maker was asked for: a change to artifact `about`, or "" for something new. */
 export interface Order {

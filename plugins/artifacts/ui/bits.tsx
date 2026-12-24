@@ -84,7 +84,7 @@ export function Menu({ label, choices, disabled }: { label: string; choices: rea
     const away = (event: Event) => {
       if (!root.current!.contains(event.target as Node)) setOpen(false);
     };
-    // Before the sheet hears it: Escape closes the menu alone.
+    // Before a window around it hears it: Escape closes the menu alone.
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
