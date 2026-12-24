@@ -66,6 +66,7 @@ async function supervise(plan: string[], extra: { launcher?: LauncherChannel; re
   vi.stubEnv("FIXTURE_LOG", join(dir, "log"));
   vi.stubEnv("FIXTURE_PLAN", JSON.stringify(plan));
   vi.stubEnv("FIXTURE_WRITES", JSON.stringify(extra.writes ?? {}));
+  const launcher = extra.launcher ?? fakeLauncher().channel;
   supervisor = await superviseHost({
     host: "127.0.0.1",
     port: 0,
@@ -75,7 +76,14 @@ async function supervise(plan: string[], extra: { launcher?: LauncherChannel; re
     // Through tsx, as the child imports the restart parent's own source.
     childArgs: ["--import", "tsx", CHILD],
     stopTimeoutMs: extra.stopTimeoutMs ?? 2_000,
-    ...(extra.launcher === undefined ? {} : { launcher: extra.launcher }),
+    launcher: {
+      ...launcher,
+      // The parent's last step in counting a child ready: the fixture waits for the file to ask for its restart.
+      send: (event) => {
+        launcher.send(event);
+        if (event.event === "ready") writeFileSync(join(dir, "counted-ready"), "");
+      },
+    },
     ...(extra.restarts === undefined ? {} : { restarts: extra.restarts }),
     ...(extra.startSecret === undefined ? {} : { startSecret: extra.startSecret }),
   });
