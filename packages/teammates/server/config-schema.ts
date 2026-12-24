@@ -38,7 +38,7 @@ const pass = z
  */
 export const configSchema = z
   .object({
-    name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
+    name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
     coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
