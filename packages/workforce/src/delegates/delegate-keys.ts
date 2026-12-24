@@ -24,10 +24,14 @@ export const DELEGATES_VIEW = "delegates";
  */
 export const ALL_DELEGATES = "all";
 
+// FIX-3295 D3.
+/** The worker settings that say who it can hand work to: every worker's, and shown on its roster row. */
+export const DELEGATE_SETTINGS = ["delegates", "delegatesExcept"] as const;
+
 /** The most delegate records one session holds, and the most a worker's `delegates:` lists. */
 export const MAX_DELEGATES = 25;
 
-/** Server-written session state: the session's delegate records, `null` until first read or changed. */
+/** Server-written session state: the session's delegate records, `null` until changed, or a coordinator's first routed message. */
 export const DELEGATES_STATE = "delegates";
 /** Server-written session state: the session's fallback delegate record, or `null`. */
 export const FALLBACK_STATE = "fallback";

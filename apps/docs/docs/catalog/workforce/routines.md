@@ -24,26 +24,30 @@ A routine is that standing instruction. It belongs to one user, acts through one
 Routines come with the [workforce kit](./index.md). Give the kit a `routines` option: the schedule index clock routines fire from, and the providers whose events a routine can follow.
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { githubSubscriptionProvider } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { githubTokenFor } from "./src/lib/github-tokens";
 import { routineIndex } from "./src/lib/schedule-indexes";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 const github = githubSubscriptionProvider({ token: (ctx) => githubTokenFor(ctx.session.identity) });
 
 export default createFlowState({
   kits: [
     workforce({
-      directory: "./workforce",
       github: { provider: github },
       routines: { index: routineIndex, providers: [github] },
     }),
   ],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
-`githubTokenFor` returns the signed-in user's own GitHub token from your app's store, and `routineIndex` is a SQLite or Postgres [schedule index](../../reference/schedules.md#the-schedule-index), which the tick that fires schedules reads. Each lives in `src/lib/`. Without an index, clock routines fire only when an outside cron calls the dispatch endpoint. If the index file is deleted or reset, the app rebuilds it at start from every user's enabled routines and polls. `github` serves GitHub's webhook; [Hear GitHub reviews in a coding run](../../build/webhooks/github-reviews.md) sets it up.
+Without `folders`, no files are read. `githubTokenFor` returns the signed-in user's own GitHub token from your app's store, and `routineIndex` is a SQLite or Postgres [schedule index](../../reference/schedules.md#the-schedule-index), which the tick that fires schedules reads. Each lives in `src/lib/`. Without an index, clock routines fire only when an outside cron calls the dispatch endpoint. If the index file is deleted or reset, the app rebuilds it at start from every user's enabled routines and polls. `github` serves GitHub's webhook; [Hear GitHub reviews in a coding run](../../build/webhooks/github-reviews.md) sets it up.
 
 ## Use it
 
@@ -100,7 +104,7 @@ Read access is checked when the routine is saved and again on resume, on the use
 
 ### Screen what gets through
 
-`screens` narrows what passes, and every listed screen must pass. `labels`, `words` and `allow` are built in. Two more come from your app.
+`screens` narrows what passes, and every listed screen must pass. `labels`, `words` and `allow` are built in, and your app supplies others.
 
 **Custom screens** are your own code, declared once on the provider by name:
 
@@ -131,16 +135,19 @@ A screen answers `undefined` to pass, or a string that refuses the event and is 
 A session can announce something on a topic your app declares, and every routine of the same user that follows the topic hears it, as a message from `service:internal`. Declare the topics on the kit:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { z } from "zod";
 import { deploysFlow } from "./src/flows/deploys/flow";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
   kits: [
     workforce({
-      directory: "./workforce",
       internalEvents: {
         topics: {
           "deploy.finished": {
@@ -157,6 +164,7 @@ export default createFlowState({
       deploys: (installation: WorkerInstallation) => [deploysFlow(installation)],
     },
   },
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
@@ -204,19 +212,23 @@ Each forward is marked `addressed`, when the event mentions, assigns or asks a r
 A host with no public URL can't receive webhooks, so it polls. Give the kit `routines.poll` with a schedule index of its own, and set `poll: true` on GitHub's service flow:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { github } from "./src/lib/github";
 import { pollIndex, routineIndex } from "./src/lib/schedule-indexes";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
   kits: [
     workforce({
-      directory: "./workforce",
       github: { provider: github, poll: true },
       routines: { index: routineIndex, providers: [github], poll: { index: pollIndex } },
     }),
   ],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
@@ -261,14 +273,17 @@ The view answers `{ routines }`, each with `id`, `name`, `worker`, `paused`, `tr
 `routines.declared` lists routines your app gives every user, or one user with `owner`:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { routineIndex } from "./src/lib/schedule-indexes";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
   kits: [
     workforce({
-      directory: "./workforce",
       routines: {
         index: routineIndex,
         declared: [
@@ -281,6 +296,7 @@ export default createFlowState({
       },
     }),
   ],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 

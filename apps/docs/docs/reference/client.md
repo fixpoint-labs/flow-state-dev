@@ -175,6 +175,7 @@ export function DeskInbox() {
 - **Nesting.** A provider inside another inherits each of `flowKind`, `sessionId`, `userId`, `baseUrl`, `apiPath` and `fetcher` that it does not set. A prop counts as set unless it is `undefined`, so `baseUrl=""` on the inner provider is set, and points its panel at the page's own origin. `apiPath` and `fetcher` can be replaced, never unset. Renderers merge one slot at a time: `renderers={{ message: false }}` on the inner provider turns off the outer `message` renderer and keeps the others, and `component`, `container` and `data` merge by key, the inner provider's entry winning.
 - **Optional.** A hook works without a provider. It uses `"devuser"` when it has no `userId`, and builds its own client.
 - `useFlowContext()` returns the merged `{ flowKind, sessionId, userId, baseUrl, apiPath, fetcher, renderers, clients }`, and `{}` outside a provider. `clients` is the provider's client cache and is not for apps.
+- `useClient(overrides?)`, from `@flow-state-dev/react`, returns the client the component's hooks call through, for a call no hook covers, such as `useClient().sessions.list(...)`. `overrides` takes `userId`, `baseUrl` and `apiPath`. It is the same client from one render to the next.
 - **Server components.** The package declares no `"use client"` boundary. A server component cannot call a hook, so the file that imports hooks or `FlowProvider` starts with `"use client";`. In a server component or route handler, use `createClient` with an absolute `baseUrl` or an in-process `fetcher`.
 
 ## What hooks inherit
@@ -434,6 +435,10 @@ Reads overlap, so an item can come twice. Tell copies apart by `requestId` and `
 | `at?`, `sessionCreatedAt?` | The `since` and `sessionCreatedAt` to start `sessions.changes` from. |
 
 `readSessionEarlier` starts the window over at the session's end when the session was created again under its id, or its older items were dropped by retention.
+
+## Replaced text
+
+A second `content.added` for a part you already hold replaces its text. It happens when a model call fails partway through its answer and is retried, or a fallback list moves to its next model. The session view and `useSession` apply it for you; code that reads stream events itself must replace the text rather than append.
 
 ## Debug reads
 

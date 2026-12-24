@@ -33,8 +33,12 @@ pnpm add @flow-state-dev/workforce
 The kit builds the coordinator flow when you give it a `coordinator` key:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
+
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
 
 export default createFlowState({
   kits: [
@@ -43,10 +47,11 @@ export default createFlowState({
       coordinator: { routeModel: "openai/gpt-6-luna" },
     }),
   ],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
-`routeModel` is the model a coordinator asks to pick a delegate when it routes by best fit. The kit requires it whichever routing you use. The kit reads the `workforce/` folder from disk, so import it only in server code such as `fsdev.config.ts`. Without the `coordinator` key, a worker file that names `flow: coordinator` stops the app from starting. The [workforce reference](../../reference/workforce.md) lists every kit option.
+`routeModel` is the model a coordinator asks to pick a delegate when it routes by best fit. The kit requires it whichever routing you use. `folders` names where the kit looks for `workforce/`, and without it no files are read. The kit reads from disk, so import it only in server code such as `fsdev.config.ts`. Without the `coordinator` key, a worker file that names `flow: coordinator` stops the app from starting. The [workforce reference](../../reference/workforce.md) lists every kit option.
 
 ## Use it
 
@@ -125,7 +130,9 @@ A coordinator opens no slot and fills none in another kit. It serves one view, `
 
 ### Change who it can hand work to
 
-`delegates` and `fallback` in the file are where each new conversation starts. A conversation copies them into its own state the first time its delegates are read or changed, which is its first message or its first delegate action. After that, changes stay in that conversation. Other conversations, including ones already open, don't see them, and the `WORKER.md` is never written. If you later edit `delegates:` in the file yourself, only conversations that haven't had a message or a delegate action yet pick it up.
+`delegates` and `fallback` in the file are where each new conversation starts. A conversation keeps its own copy from its first routed message, or from its first `addDelegate`, `removeDelegate` or `setFallback`, and later edits to the file don't reach it. Reading the list copies nothing. A change stays in that conversation, and the `WORKER.md` is never written. With `delegates: all`, routing copies nothing, so the conversation follows the roster until your first change, which writes the roster as it stands as its list.
+
+`delegatesExcept:` names workers the coordinator can't hand work to, whatever either list says. Adding one of them to a conversation is refused.
 
 ```ts title="src/lib/change-delegates.ts"
 import { createClient } from "@flow-state-dev/client";
@@ -147,17 +154,11 @@ export async function reshuffle(userId: string) {
 
 ### Make your own flow a delegate
 
-A worker on the built-in `agent` flow, and another coordinator, takes a coordinator's tasks with no setup. A worker flow of your own does once it declares the `contributor` role and its `work` task entry is built with `workerTaskEntry`. Like every worker flow, it also needs an `onMessageReceived` entry, built with `messageReceivedEntry`, so other workers can message it. If the flow is missing any of the three, the app does not start.
+A worker on the built-in `agent` flow, and another coordinator, takes a coordinator's tasks with no setup. A worker flow of your own does once it is built with `workerFlow` and declares `onTaskReceived`. It needs `onMessageReceived` too, like every worker flow, so other workers can reach it. Each entry is a block that takes `{ message }`.
 
 ```ts title="src/flows/refunds/flow.ts"
-import { defineFlow, handler } from "@flow-state-dev/core";
-import {
-  messageReceivedEntry,
-  promptedMessageTurn,
-  workerConfigSchema,
-  workerFlow,
-  workerTaskEntry,
-} from "@flow-state-dev/workforce";
+import { handler } from "@flow-state-dev/core";
+import { workerConfigSchema, workerFlow } from "@flow-state-dev/workforce";
 import { z } from "zod";
 
 const inputSchema = z.object({ message: z.string() });
@@ -168,30 +169,18 @@ const turn = handler({
   execute: async ({ message }) => `Refund started for: ${message}`,
 });
 
-export const refunds = workerFlow(
-  (installation) =>
-    defineFlow({
-      kind: "refunds",
-      configSchema: workerConfigSchema(),
-      session: installation.session(),
-      resources: { ...installation.resources },
-      actions: { respond: { inputSchema, block: turn, userMessage: (input) => input.message } },
-      task: { actions: { work: workerTaskEntry({ name: "refunds-task", turn }) } },
-      internal: {
-        actions: {
-          onMessageReceived: messageReceivedEntry({
-            installation,
-            flowKind: "refunds",
-            turn: promptedMessageTurn(turn),
-          }),
-        },
-      },
-    }),
-  { roles: ["contributor"] },
-);
+export const refunds = workerFlow((installation) => ({
+  kind: "refunds",
+  configSchema: workerConfigSchema(),
+  session: installation.session(),
+  resources: { ...installation.resources },
+  actions: { respond: { inputSchema, block: turn, userMessage: (input: { message: string }) => input.message } },
+  onMessageReceived: turn,
+  onTaskReceived: turn,
+}));
 ```
 
-`turn` is one message in, one answer out: each task runs as one turn in a task session of its own, and what it returns is the task's result. Register the flow in the kit as `generated: { workerFlows: { refunds } }`, beside `coordinator`. Then add a worker file with `flow: refunds`, say `support.refunds`, and list it in the coordinator's `delegates`.
+`turn` is one message in, one answer out: each task runs as one turn in a task session of its own, and what it returns is the task's result. Register the flow in the kit's slot, with `fill: { [workforce.slots.workerFlows]: { refunds } }` on `createFlowState`. Then add a worker file with `flow: refunds`, say `support.refunds`, and list it in the coordinator's `delegates`.
 
 To replace the coordinator flow, register your own under the name `coordinator` in `workerFlows` and drop the kit's `coordinator` key. The kit's `coordinator` key also takes `agent`, the built-in agent's options for the coordinator's own turn.
 

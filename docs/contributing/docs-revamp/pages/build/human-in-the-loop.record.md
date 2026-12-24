@@ -36,11 +36,15 @@ Written by `docs-writer` (sonnet), 1560 words. Scenario: The support desk's `sup
 - After the loop (review): the refund button waits for `flow.activeSessionId`; `RefundCard` takes a `SuspensionView`, passes `isResolved` and `resolution` to `useApproval`, and shows `a.error`; step 4 lists `suspensions`, not `pending`, so an answered card stays as its outcome (`packages/react/src/hooks/useApproval.ts:96-112,133-134`; `useSuspensions.ts:68-71`). The components type-check together.
 - After the loop (review, security): the who-may-answer paragraph now says that without sign-in anyone who can reach the API can answer and the log names the request's owner; the 404 for another user holds only with a resolver (`packages/engine/src/routes/route-auth.ts:395-400`, `route-utils.ts:210`, `answer-routes.ts:135`).
 
+- After the release docs pass for 2026-12-23, page sha256 493878b3c08f: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 7061f2e5d839, and the 13 Reference row(s) pass 6 moved.
 
 - The sample output of the second `pnpm fsdev run` shows three `[fsdev]` lines (the waiting line, the ids line, the 'Answer it in fsdev dev, which reads this store' line) and nothing after them. Untrue: A run that ends held waiting for a person prints four `[fsdev]` lines. The fourth is `[fsdev] Its deadline fires only while a server runs on this store.` (describeHeldStop in /home/user/flow-state-dev/packages/fsdev/src/commands/run.ts lines 679-687). The other three match: the waiting line, the ids line, and the answer line with `.fsdev/data/fsdev.db (SQLite)` from /home/user/flow-state-dev/packages/fsdev/src/local-store.ts lines 28 and 78. The exit code is 0 (run.ts lines 566-601). The same sample is shown for the no-config case, so it is the SQLite wording; the filesystem store prints a different answer line. (/home/user/flow-state-dev/docs/contributing/docs-revamp/pages/build/human-in-the-loop.md:129-133)
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 493878b3c08f): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 2 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

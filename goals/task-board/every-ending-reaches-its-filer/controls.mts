@@ -23,6 +23,6 @@ export const PATCHES: Record<string, ModulePatch[]> = {
 export const KILL_AFTER_ENDING: ModulePatch = {
   module: "packages/orchestration/src/tasks/notice/delivery.ts",
   // The first line of the delivery's send half, after the ending's write.
-  from: String.raw`      const notices = owedNotices\(row, board\.collectionId, rows, filerOf\);`,
-  to: '      if (process.env.GOAL_KILL === "after-ending" && Object.keys(row.metadata ?? {}).some((k) => k.startsWith("noticeOwed:"))) process.exit(0); const notices = owedNotices(row, board.collectionId, rows, filerOf);'
+  from: String.raw`      const notices = owedNotices\(row, board\.collectionId, rows\);`,
+  to: '      if (process.env.GOAL_KILL === "after-ending" && Object.keys(row.metadata ?? {}).some((k) => k.startsWith("noticeOwed:"))) process.exit(0); const notices = owedNotices(row, board.collectionId, rows);'
 };

@@ -75,7 +75,7 @@ describe("the page's address", () => {
     const { client } = stubServer({
       board: {
         "conversation:teammates.chief-of-staff": [
-          codingTask({ id: "t1", assignee: "teammates.coder", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", detail: { answer: "Fixed the typo.", answerCut: false } }),
+          codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo in the README's first line", status: "running", detail: { answer: "Fixed the typo.", answerCut: false } }),
         ],
       },
     });
@@ -110,6 +110,13 @@ describe("the page's address", () => {
     await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
     expect(params().has("session")).toBe(false);
     expect(params().has("task")).toBe(false);
+  });
+
+  it("opens the first teammate on a link naming a worker that isn't listed", async () => {
+    window.history.replaceState(null, "", "/?worker=teammates.plugin-builder");
+    render(<ScriptedProvider server={fast()}><App /></ScriptedProvider>);
+    expect(await screen.findByLabelText("Message Lead")).toBeTruthy();
+    await waitFor(() => expect(params().get("worker")).toBe("teammates.chief-of-staff"));
   });
 
   it("closes a task popup whose task is gone, and keeps the teammate", async () => {
@@ -192,7 +199,7 @@ describe("the page's address", () => {
     const missing: string[] = [];
     const draw = (sessionId: string, taskId: string) => (
       <TestProvider server={adapter} client={client}>
-        <PopupView popup={{ kind: "task", sessionId, taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} onMissing={() => missing.push(taskId)} />
+        <PopupView popup={{ kind: "task", sessionId, taskId }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} onMissing={() => missing.push(taskId)} />
       </TestProvider>
     );
     const { rerender } = render(draw("session-a", "task-a"));

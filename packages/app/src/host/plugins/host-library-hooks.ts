@@ -7,7 +7,8 @@
  * Only modules a plugin's bundle loads are touched: `importKit` marks the
  * bundle's URL with {@link PLUGIN_MARK} (the plugin's name), and each file it
  * imports by path carries the mark on. From a marked module, a bare import of
- * one of `HOST_LIBRARIES` resolves from the host's own location, a node
+ * one of `HOST_LIBRARIES` resolves from the host's own location, or from the app's
+ * for a package only the app depends on (a kit it runs), a node
  * builtin as itself, a plugin dependency's package name as the URL the host
  * imported that dependency's gated kit from (carried in {@link PLUGIN_NEEDS_MARK}),
  * so every plugin that needs it shares one instance, a library the plugin's `dependencies` name
@@ -38,6 +39,8 @@ export const PLUGIN_LIBRARIES_MARK = "fsd-libraries";
 export interface HostLibraryHooksData {
   /** A URL inside the host's own package: host libraries resolve from it. */
   readonly hostUrl: string;
+  /** A URL inside the running app's package, when it named one: a host library the host's own package doesn't depend on resolves from it. */
+  readonly appUrl?: string;
   /** The URL of the module exporting `isHostLibrary`. */
   readonly contractUrl: string;
 }
@@ -50,6 +53,7 @@ interface ResolveContext {
 type NextResolve = (specifier: string, context?: Partial<ResolveContext>) => Promise<{ url: string; format?: string | null; shortCircuit?: boolean }>;
 
 let hostUrl = "";
+let appUrl: string | undefined;
 let isHostLibrary: (specifier: string) => boolean = () => false;
 /** Each `fsd-needs` value read, by its text: every module of one plugin carries the same one, so it is parsed once. */
 const parsedNeeds = new Map<string, Readonly<Record<string, string>>>();
@@ -57,6 +61,7 @@ const parsedNeeds = new Map<string, Readonly<Record<string, string>>>();
 /** Called once by `module.register` with the host's {@link HostLibraryHooksData}. */
 export async function initialize(data: HostLibraryHooksData): Promise<void> {
   hostUrl = data.hostUrl;
+  appUrl = data.appUrl;
   ({ isHostLibrary } = (await import(data.contractUrl)) as { isHostLibrary: (specifier: string) => boolean });
 }
 
@@ -89,7 +94,12 @@ export async function resolve(specifier: string, context: ResolveContext, nextRe
     if (!isHostLibrary(specifier)) {
       throw new Error(`plugin "${plugin}" imports "${specifier}", which is not a host library: a plugin imports only the host's libraries (react, react-dom, zod, @flow-state-dev/*), the plugins its peerDependencies name, and the libraries its dependencies name. Name it in dependencies, or pack it again to bundle it.`);
     }
-    return nextResolve(specifier, { ...context, parentURL: hostUrl });
+    try {
+      return await nextResolve(specifier, { ...context, parentURL: hostUrl });
+    } catch (error) {
+      if (appUrl === undefined || (error as NodeJS.ErrnoException).code !== "ERR_MODULE_NOT_FOUND") throw error;
+      return nextResolve(specifier, { ...context, parentURL: appUrl });
+    }
   }
   const resolved = await nextResolve(specifier, context);
   if (!resolved.url.startsWith("file:")) return resolved;
