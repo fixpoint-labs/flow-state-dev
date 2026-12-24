@@ -33,14 +33,10 @@
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
  * - `sessionFields` (keyed by field name): values on every worker session
- *   that only the server writes, each `{ schema, written }`. `written: "open"`
- *   is written once, when the user's conversation opens
- *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
- *   is written again by each of the user's turns (the door's `fields`) and
- *   never carried; `written: "server"` is written only by the app's own code,
- *   never by a request, and reaches each task filed below the session that
- *   wrote it. A create that seeds one is refused, naming it, and the
- *   client reads it off the session. Every field is visible to the session's
+ *   that only the server writes, each `{ schema }`: written once, when the
+ *   user's conversation opens (`setSessionFields`), and carried down each
+ *   hand-over. A create that seeds one is refused, naming it, and the client
+ *   reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
  * - `hooks` (one key per point): blocks to run at `requestStarted`,
  *   `requestFinished` and `taskSettled` (`orchestration.taskSettled`) on

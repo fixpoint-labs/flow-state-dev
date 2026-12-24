@@ -36,7 +36,6 @@ describe("a notice's line carries its notice as data", () => {
   it.each<[string, Partial<TaskNotice>, Record<string, unknown>]>([
     ["a completion, with what came back", { ending: "completed", output: { licenses: 12 } }, { detail: '{"licenses":12}' }],
     ["a final failure, with its error", { ending: "errored", error: "no network" }, { detail: "no network" }],
-    ["a failure that runs again", { ending: "retried", attempt: 2, error: "flaky" }, { attempt: 2, detail: "flaky" }],
     ["a cancel, naming what it cancelled", { ending: "cancelled", cancelled: ["task_b", "task_c"] }, { cancelled: ["task_b", "task_c"] }]
   ])("%s", (_label, patch, expected) => {
     const n = notice(patch);

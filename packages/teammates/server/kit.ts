@@ -9,7 +9,7 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
-import { HARNESSES } from "./harnesses.ts";
+import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 
 /** The model a new folder answers on. */
 const DEFAULT_MODEL = "openai/gpt-6-luna";
@@ -41,7 +41,6 @@ const SETTING_VARIABLES = {
   model: "TEAMMATES_MODEL",
   models: "TEAMMATES_MODELS",
   coding: "TEAMMATES_CODING",
-  harness: "TEAMMATES_HARNESS",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
   pass: "TEAMMATES_PASS",
@@ -52,7 +51,7 @@ const SETTING_VARIABLES = {
 
 /** A setting a variable pins: the Settings screen shows it and doesn't offer to change it. */
 export interface PinnedSetting {
-  readonly setting: keyof TeammatesConfig;
+  readonly setting: keyof typeof SETTING_VARIABLES;
   readonly variable: string;
 }
 
@@ -63,8 +62,6 @@ export interface ResolvedSettings {
   readonly models: readonly string[];
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
-  /** The coding agent the setting names; absent: none is chosen, and each conversation picks one in *Code with*. */
-  readonly harness: (typeof HARNESSES)[number] | undefined;
   readonly setup: string | undefined;
   readonly checks: readonly string[];
   /** The server's variables every coding run is handed by name, beyond its coding agent's own. */
@@ -90,12 +87,13 @@ class VariableError extends Error {
  * `settings` (as `kitSettings(teammates).read` answers them) with each `TEAMMATES_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
- * @throws VariableError naming each variable whose value isn't valid for its setting.
+ * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS`, which is gone.
  */
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
+  if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
   const pinned: PinnedSetting[] = [];
-  for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof TeammatesConfig, string][]) {
+  for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();
     if (value === undefined || value === "") continue;
     pinned.push({ setting, variable });
@@ -113,7 +111,6 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
     coding: s.coding ?? true,
-    harness: s.harness,
     setup: s.setup,
     checks: s.checks ?? [],
     pass: s.pass ?? [],
@@ -145,19 +142,20 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
 }
 
 /**
- * The team's name for `workingRoot`, as `start` resolves it: the kit's settings (the person's, then
- * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
- * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
- * right after.
+ * `workingRoot`'s settings as `start` resolves them: the kit's (the person's, then the folder's once
+ * trusted), with the `TEAMMATES_*` variables in `launchEnv` over them. For what runs before the
+ * server is built: the sign-in page's name, the start banner, `init` and `doctor`. Settings that
+ * don't read count as unset: `start` refuses them, and says why, on its own.
  *
  * @throws VariableError when a `TEAMMATES_*` variable in `launchEnv` isn't valid, as `start` refuses it.
  */
-export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
+export async function folderSettings(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<ResolvedSettings> {
+  let settings: TeammatesConfig = {};
   try {
-    const settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
-    return resolveSettings(settings, launchEnv).name;
+    settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
   } catch {
-    return resolveSettings({}, launchEnv).name;
+    // Unread: the defaults, under the variables.
   }
+  return resolveSettings(settings, launchEnv);
 }
 

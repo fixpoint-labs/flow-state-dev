@@ -103,7 +103,7 @@ pnpm fsdev dev
 DevTool server running at http://localhost:4200
 Flows:  support
 API:    http://localhost:4200/api/flows
-Data:   .fsdev/data/fsdev.db (SQLite)
+Data:   .flow-state/data/fsdev/fsdev.db (SQLite)
 ```
 
 Your browser opens on the DevTool. The `Flows:` line should list `support`. If it exits with `No flows found`, the [CLI reference](../reference/cli.md) lists where it looks for flows and the flags that change that, along with the port and the browser.

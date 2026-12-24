@@ -70,7 +70,7 @@ Put `researchBoard.drain` in a flow as a step.
 | `defaultWorker` | block or task dispatcher | none | The registry fallback for a task whose assignee is unknown or absent. Without it, such a task fails as `onError` says. A task dispatcher here hands each such task over under the assignee the task names. A declared worker never routes through it. |
 | `newSession` | task dispatcher | none | Plan boards only. A task filed with `session: "new"` runs in a session of its own and the drain waits on it. A delegation board that sets it throws. |
 | `concurrency` | `number` | `4` | How many workers run at once. Below 1 throws. |
-| `maxEnqueuedTasks` | `number \| null` | `100`, or the lifetime cap if that is lower | Most tasks that may be added while others are `pending`. `null` is unbounded. |
+| `maxEnqueuedTasks` | `number \| null` | `100`, or the lifetime cap if that is lower | Most tasks that may be added while others are `queued`. `null` is unbounded. |
 | `maxTotalTasks` | `number \| null` | `500` | Most tasks the list may ever hold, finished ones included. `null` is unbounded. |
 | `maxTotalRetries` | `number \| null` | `50` | Failure retries the board may grant across every task. `0` never retries. `null` is unbounded. |
 | `claimOrder` | `"fifo" \| "priority" \| ClaimOrder` | `"fifo"` | How a ready task is picked. See [Concurrency](#concurrency). |
@@ -96,25 +96,29 @@ Put `researchBoard.drain` in a flow as a step.
 
 ## Task statuses
 
-A task has one of six statuses: `pending`, `in_progress`, `held`, `completed`, `errored`, `cancelled`. The last three are final. A status move that the table below does not list throws `IllegalTaskTransitionError`.
+A task has one of six statuses: `queued`, `running`, `waiting`, `done`, `failed`, `cancelled`. The last three are final. A `waiting` task has at least one open hold, which says what it waits on. A status move that the table below does not list throws `IllegalTaskTransitionError`.
 
-<Figure svg={States} caption="A task's states" description={"Three boxes across the top: held, pending and in_progress. Pending is highlighted: it is the status a worker claims, besides an in_progress task whose lease lapsed. Arrows run both ways between held and pending, labelled hold and release, and between pending and in_progress, labelled claim and retry. Below in_progress, arrows labelled fails and done run to errored and completed. A wide cancelled box at the bottom receives cancel arrows from held, pending and in_progress. Dashed arrows, which apply only through the retryTask action, run from errored and from cancelled back to pending. Notes say a failure with attempts left sends in_progress back to pending, that a lapsed lease keeps the task in_progress until the next claim takes it back, that completed, errored and cancelled are final except for retryTask, and that a task waiting on a user keeps its status and gains a hold."} />
+<Figure svg={States} caption="A task's states" description={"Three boxes across the top: waiting, queued and running. Queued is highlighted: it is the status a worker claims, besides a running task whose lease lapsed. Arrows run between waiting and queued, labelled hold and release, and between queued and running, labelled claim and retry. Above them, one arrow runs from running to waiting, labelled needs a hold, and one from waiting back to running, labelled resumes. Below running, arrows labelled fails and done run to failed and done. A wide cancelled box at the bottom receives cancel arrows from waiting, queued and running. Dashed arrows, which apply only through the retryTask action, run from failed and from cancelled back to queued. Notes say a failure with attempts left sends running back to queued, that a lapsed lease keeps the task running until the next claim takes it back, that done, failed and cancelled are final except for retryTask, and that a waiting task has at least one open hold."} />
 
 | From | To | What moves it |
 |---|---|---|
-| `pending` | `in_progress` | A worker claims it. All its `deps` are `completed`, it is not `held`, and it has no open hold. |
-| `pending` | `held` | It was filed with `held: true`, or `updateTask({ status: "held" })` before the first start. |
-| `held` | `pending` | Released with `updateTask({ status: "pending" })`. |
-| `pending`, `held`, `in_progress` | `cancelled` | A cancel, or a cascade. See [What cancels a task?](#what-cancels-a-task) |
-| `in_progress` | `completed` | The worker's turn returns. |
-| `in_progress` | `errored` | The worker throws with no attempts left, the worker ends the task for good, the retry budget refuses a retry, or a claim finds the task's lease lapsed after 3 abandonments. |
-| `in_progress` | `pending` | A failure with attempts left, or the collection's `reclaim()` call on a task whose lease lapsed. A lease is the time a worker's claim on a task stays valid. See [Task collections](./task-collections.md). |
-| `errored`, `cancelled` | `pending` | The `retryTask` action only. The same task, id, messages, output so far and spend, with one more attempt. |
+| `queued` | `running` | A worker claims it. All its `deps` are `done` and it has no open hold. |
+| `queued` | `waiting` | `updateTask({ status: "waiting" })` before the first start. A task filed with `held: true` or `askUser` starts out `waiting`. |
+| `waiting` | `queued` | Its last open hold closes with no turn to resume: a release (`updateTask({ status: "queued" })`) or an answer. |
+| `running` | `waiting` | Its turn asks the user, stops for a review or an approval, or ends while work it filed is open. |
+| `waiting` | `running` | The turn that stopped or filed the work is taken up again. |
+| `queued`, `waiting`, `running` | `cancelled` | A cancel, or a cascade. See [What cancels a task?](#what-cancels-a-task) |
+| `running` | `done` | The worker's turn returns. |
+| `running` | `failed` | The worker throws with no attempts left, the worker ends the task for good, the retry budget refuses a retry, or a claim finds the task's lease lapsed after 3 abandonments. |
+| `running` | `queued` | A failure with attempts left, a message that owes the task another turn, or the collection's `reclaim()` call on a task whose lease lapsed. A lease is the time a worker's claim on a task stays valid. See [Task collections](./task-collections.md). |
+| `failed`, `cancelled` | `queued` | The `retryTask` action only. The same task, id, messages, output so far and spend, with one more attempt. |
 
-- A task waiting on a user keeps its status and gains an open hold, which the claim skips. A hold is an open question or approval for a user, or a wait on something outside the board (`actor: "system"`), which reports `waiting-on-an-event`. `getTask` and `listTasks` show open holds as `holds`. Its shape is in [Task collections](./task-collections.md).
-- The `held` status is separate from a hold. It keeps a task from being claimed until it is released. It is set at filing with `held: true`, or by `updateTask({ status: "held" })` before the first start, from the filer (the block or model that filed the task) or the `updateTask_<suffix>` action, where the suffix is the collection id with every character outside `[a-zA-Z0-9_-]` turned into `_`.
-- A lapsed lease does not change the status. The next claim takes the task where it stands: it stays `in_progress`, `attempts` and `abandonments` each go up by one, no failure is recorded, and the retry budget is not spent. A claim that finds a task already abandoned 3 times settles it `errored` instead, with `error` reading `[tasks] task "<id>" was abandoned by its worker 3 times without completing. Not re-dispatched.`
-- Every status change emits a `task-change` item. Its key, visibility and the kinds of change are in [Items and the stream](./items.md).
+- A [hold](./task-collections.md#holds) is a question or approval for a user, a wait on something outside the board (`actor: "system"`), or one the board keeps itself: a filer's release, open filed work, or a stopped request. `getTask` and `listTasks` show open holds as `holds`.
+- A task filed with `held: true` waits for its filer to release it. The filer (the block or model that filed it) or the `updateTask_<suffix>` action can hold or release a task before its first start, where the suffix is the collection id with every character outside `[a-zA-Z0-9_-]` turned into `_`. `waitsForRelease(task)`, from `@flow-state-dev/orchestration/tasks`, says whether a task waits on that release.
+- A model that releases an unassigned task gives it to the board's one worker. Where the board has several and none claims unassigned tasks, the release is refused `no_taker`, naming who can take it, and the task stays `waiting`.
+- A lapsed lease does not change the status. The next claim takes the task where it stands: it stays `running`, `attempts` and `abandonments` each go up by one, no failure is recorded, and the retry budget is not spent. A claim that finds a task already abandoned 3 times settles it `failed` instead, with `error` reading `[tasks] task "<id>" was abandoned by its worker 3 times without completing. Not re-dispatched.`
+- A task can't be `done` while a task filed under it is open. `fail` and `cancel` don't check. `complete` on a task with an open child on the same board declines `children-open`.
+- A status change emits a `task-change` item. Its key, visibility and the kinds of change are in [Items and the stream](./items.md).
 - Under `onError: "skip"` a task's failure does not fail the run. The drain ends normally and the final `task-board-meta` reports `blocked-by-failures`.
 
 ### What cancels a task?
@@ -122,7 +126,7 @@ A task has one of six statuses: `pending`, `in_progress`, `held`, `completed`, `
 | Cancels the task | Detail |
 |---|---|
 | `updateTask({ id, status: "cancelled" })` | From the filer's tool or the `updateTask_<suffix>` action. Allowed until the task finishes. Sent alone. |
-| A confirm answered No | A confirm question whose `onNo` is `"cancel"` (the default) cancels the task, with the No and its note as the reason. |
+| An approval answered No | An approval whose `onReject` is `"cancel"` (the default) cancels the task, with the No and its note as the reason. A deadline passing is not a No. |
 | `TaskEndsForGoodError(message, { taskId, ending: "cancelled" })` | Thrown by a worker for the task it holds. |
 | A cascade | A task it depends on failed for good or was cancelled. |
 | Stopping the run of a task that waits on a user | The task is cancelled, not failed. |
@@ -132,30 +136,30 @@ A task that has finished cannot be cancelled. The call answers `task_finished`.
 
 ### Cascade rules
 
-- A task that ends `errored` or `cancelled` cancels every open task whose `deps` name it, then every task that depends on those, to the end of the chain. Each is `cancelled`, labelled `"skipped"`, with `causedBy` naming the task that ended and `error` reading `dep <id> failed` or `dep <id> was cancelled`. Every board does this.
+- A task that ends `failed` or `cancelled` cancels every open task whose `deps` name it, then every task that depends on those, to the end of the chain. Each is `cancelled`, labelled `"skipped"`, with `causedBy` naming the task that ended and `error` reading `dep <id> failed` or `dep <id> was cancelled`. Every board does this.
 - A task that fails, retries or is cancelled also cancels the open tasks it filed, on a board whose collection sets `cascadeFiled`. The Workforce conversation board does. A plain board does not.
 - A retry cancels no dependents and sends the filer no notice. A dependent that the failure cancelled stays cancelled until it is retried too.
 - A filing is refused when its `deps` could never be met: `dependency_not_on_board`, `dependency_ended` or `dependency_loop`. Nothing is filed. In a batch, ids in the same batch count. `createTask` answers `{ ok: false, error }`. `createTasks` and `initialTasks` throw `TaskFilingRefusedError` with `rule` and `taskId`. A replan batch differs: a task whose dependency already ended is filed `cancelled` and `skipped`, along with the batch tasks that depend on it, and any other refusal fails the run.
-- A `planAndExecute` plan's output reads `errored` as `failed`, `cancelled` as `skipped` and `in_progress` as `in-progress`. `pending` and `completed` pass through.
+- A `planAndExecute` plan's output uses its own words: `done` reads `completed`, `failed` stays `failed`, `cancelled` reads `skipped`, `running` reads `in-progress`, and `queued` and `waiting` read `pending`.
 
 ## Stop reasons
 
-A drain ends with a `task-board-meta` item. Its `terminationReason` says why the board stopped, and its `counts` holds `total`, one count per status, and `retries`, the failure retries the board has granted. The item's key, visibility and fields are in [Items and the stream](./items.md).
+A drain ends with a `task-board-meta` item. Its `terminationReason` says why the board stopped, and its `counts` holds `total`, one count per status, and `retries`, the failure retries the board has granted. On a stored list, `counts` covers the tasks the request has read, not the whole history. The item's key, visibility and fields are in [Items and the stream](./items.md).
 
 `terminationReason` is one of six values. The board checks the conditions below in order, and the first match sets the value.
 
 | Order | Value | Means |
 |---|---|---|
 | 1 | `retry-budget-exhausted` | A retry was refused because `maxTotalRetries` was spent. Reported when a task has `retryLedger.deniedByBudget: true`. |
-| 2 | `all-completed` | Every task is `completed`, or the board was empty. |
-| 3 | `blocked-by-failures` | A task is `errored`, `cancelled` or `held`. |
+| 2 | `all-completed` | Every task is `done`, or the board was empty. |
+| 3 | `blocked-by-failures` | A task is `failed`, `cancelled`, or waiting on its filer's release. |
 | 4 | `blocked-by-failures` | A remaining task is going nowhere: a dependency no running work will satisfy, or a running task its worker abandoned. A task that only depends on a task waiting on a user does not count. |
-| 5 | `waiting-on-a-user` | The work left waits on a user: a question, a confirm, or a run stopped for a review or an approval. |
+| 5 | `waiting-on-a-user` | The work left waits on a user: a question, an approval, or a run stopped for a review. |
 | 6 | `waiting-on-an-event` | The work left waits on something outside the board, and none of it on a user. |
-| 7 | `dispatched` | Every remaining task is running in a dispatched run. Treat it as a success. `counts.in_progress` is how many are running. Only a `mode: "delegation"` board reports it. |
+| 7 | `dispatched` | Every remaining task is running in a dispatched run. Treat it as a success. `counts.running` is how many are running. Only a `mode: "delegation"` board reports it. |
 | 8 | `blocked-by-failures` | Anything else. |
 
-- A failed, cancelled or `held` task beside a task waiting on a user reports `blocked-by-failures`. A `held` task with an open question is `blocked-by-failures`, not `waiting-on-a-user`.
+- A failed or cancelled task, or one waiting on its filer's release, beside a task waiting on a user reports `blocked-by-failures`. So does a task that waits on both a release and a question.
 - `waiting-on-a-user` and `waiting-on-an-event` mean nothing went wrong and nothing is finished. The next drain after the answer picks the work up. They are stop reasons on the board, not task endings, and a task stopped for a user raises no notice until it ends.
 - In `onIdle: "wait"`, a `shouldExit` that fires with tasks running reports `blocked-by-failures`, though nothing failed. Read `counts` to tell.
 
@@ -169,11 +173,11 @@ A drain ends with a `task-board-meta` item. Its `terminationReason` says why the
 
 | `onIdle` | The pool stops when |
 |---|---|
-| `"complete-or-blocked"` (default) | The board is **drained**: no task is `pending` or `in_progress`. Or **blocked**: no worker is running a task and no `pending` task is claimable, because every remaining one has a dependency that is not `completed` or every running one waits on a user. |
-| `"complete"` | No task is `pending` or `in_progress`. A pending task whose dependency never completes keeps every worker cycling until `maxIterations`. |
+| `"complete-or-blocked"` (default) | The board is **drained**: no task is `queued`, `running` or `waiting`, apart from those waiting on their filer's release. Or **blocked**: no worker holds a task and none is claimable, because every remaining one has a dependency that is not `done` or waits on a hold. |
+| `"complete"` | The board is drained, as above. A task whose dependency never finishes keeps every worker cycling until `maxIterations`. |
 | `"wait"` | `shouldExit(collection)` returns `true`, or `maxIterations` trips. Never on its own. |
 
-A task waiting on a user is `in_progress` but does not occupy a worker. On `"complete-or-blocked"`, a board whose only open tasks wait on a user stops blocked and leaves them as they are. On `"complete"` they keep the loop alive until answered. A plan board counts every `in_progress` task as holding the drain open. On a delegation board, a running task whose lease is live does not keep the drain open. Once its lease lapses, it does until a worker claims the task again.
+A task waiting on a user is `waiting` and does not occupy a worker. On `"complete-or-blocked"`, a board whose only open tasks wait on a user stops blocked and leaves them as they are. On `"complete"` they keep the loop alive until answered. A plan board counts every `running` task as holding the drain open. On a delegation board, a running task whose lease is live does not keep the drain open. Once its lease lapses, it does until a worker claims the task again.
 
 ### What `board.drain` returns
 
@@ -194,7 +198,7 @@ export const compare = handler({
       backing: "state",
       collectionId: "research",
     });
-    return tasks.list({ status: "completed" }).map((task) => task.output);
+    return tasks.list({ status: "done" }).map((task) => task.output);
   },
 });
 ```
@@ -204,7 +208,7 @@ export const compare = handler({
 | Setting or rule | Value |
 |---|---|
 | `concurrency` | Default `4`. The board runs exactly that many workers, each its own claim, run and check loop. |
-| Readiness | A task is claimable when it is `pending`, or `in_progress` with a lapsed lease or a turn owed (a question answered, or a steer not yet taken), has no open hold, and every `deps` entry is a task on the board with status `completed`. A dependency id that names no task is not satisfied. |
+| Readiness | A task is claimable when it is `queued`, or `running` with a lapsed lease, has no open hold, and every `deps` entry is a task on the board with status `done`. A dependency id that names no task is not satisfied. |
 | Idle wake | An idle worker wakes on a `task-change` item for this board, else re-checks on the timer set by `idlePollMs`. A task added mid-drain is taken promptly. |
 | `maxIterations` | A per-worker cap on loop-backs. At `concurrency: 4`, four workers may each spend it. |
 | Dispatched entries | The task entry that a `per-worker`, `{ key }` or `{ by }` dispatcher addresses defaults to `concurrency: "queue"`, so several tasks can land in one session. A `per-task` dispatcher's entry keeps the flow default. An explicit `concurrency` on the entry wins. |
@@ -226,24 +230,24 @@ Neither claims a task with unmet `deps`.
 
 ### What does `maxAttempts` change?
 
-`maxAttempts` is set on a task's `TaskInit`, not on the board. Unset, a failure is final and the task goes to `errored`. Set, a failure puts the task back to `pending` while it has attempts left, `maxAttempts` less the attempts used so far (an attempt lost to a dead worker is not used). A retry clears the task's `error` and keeps the error text as `feedback`, which reaches the next attempt on `TaskWorkerInput.feedback`. Each retry spends one grant of `maxTotalRetries`. Once attempts are spent, the task goes to `errored`.
+`maxAttempts` is set on a task's `TaskInit`, not on the board. Unset, a failure is final and the task goes to `failed`. Set, a failure puts the task back to `queued` while it has attempts left, `maxAttempts` less the attempts used so far (an attempt lost to a dead worker is not used). A retry clears the task's `error` and keeps the error text as `feedback`, which reaches the next attempt on `TaskWorkerInput.feedback`. Each retry spends one grant of `maxTotalRetries`. Once attempts are spent, the task goes to `failed`.
 
 | Rule | Detail |
 |---|---|
 | What counts as an attempt | `attempts` counts every claim, including the one after a worker died. The attempts that spend `maxAttempts` are `attempts` less those recoveries. An answer to a question, and a message, each take a turn on the same attempt and use none. |
 | Editing it | Only before the task first starts. |
 | A conversation-result task | `resultTo: "conversation"` has one attempt. An unset `maxAttempts` reads as 1, and any other value is refused at filing with `conversation_result_one_attempt`. |
-| `TaskEndsForGoodError(message, { taskId, ending? })` | From `@flow-state-dev/orchestration/task-board`. A worker that knows a failure would repeat throws it for the task it holds. The board ends that task on this attempt, `errored` or `cancelled` with `{ ending: "cancelled" }`, with the message as the reason and no retry. Dependents and filed work cascade as for any ending. It counts only for the task it names. |
-| `retryTask` | Action only. Puts an `errored` or `cancelled` task back to `pending`. A task with tries left keeps them, and one with none gets exactly one more. A failure's `error` becomes the next attempt's `feedback`. A cancel's reason does not. |
+| `TaskEndsForGoodError(message, { taskId, ending? })` | From `@flow-state-dev/orchestration/task-board`. A worker that knows a failure would repeat throws it for the task it holds. The board ends that task on this attempt, `failed` or `cancelled` with `{ ending: "cancelled" }`, with the message as the reason and no retry. Dependents and filed work cascade as for any ending. It counts only for the task it names. |
+| `retryTask` | Action only. Puts a `failed` or `cancelled` task back to `queued`. A task with tries left keeps them, and one with none gets exactly one more. A failure's `error` becomes the next attempt's `feedback`. A cancel's reason does not. |
 
 ### `maxTotalRetries`
 
 | Rule | Detail |
 |---|---|
 | Value | A nonnegative integer or `null`. Default `50`. `0` runs every task once and never retries. `null` is unbounded. |
-| What it counts | Failure retries the board grants across every task, the sum of each task's `retryLedger.granted`. A `reclaim()` or release also returns a task to `pending` and does not spend it. |
+| What it counts | Failure retries the board grants across every task, the sum of each task's `retryLedger.granted`. A `reclaim()` or release also returns a task to `queued` and does not spend it. |
 | When it is spent | When the retry is granted, not when it runs. A first attempt is never refused. |
-| At the bound | The next task that fails goes to `errored` with `error` ending `not retried: collection "<id>" has spent its retry budget of <n> (maxTotalRetries). Raise it, or pass null to opt out.` and `retryLedger.deniedByBudget: true`. The drain counts it as resolved and ends normally. |
+| At the bound | The next task that fails goes to `failed` with `error` ending `not retried: collection "<id>" has spent its retry budget of <n> (maxTotalRetries). Raise it, or pass null to opt out.` and `retryLedger.deniedByBudget: true`. The drain counts it as resolved and ends normally. |
 | Per-task record | `task.retryLedger = { granted, deniedByBudget }`, absent on a task that never failed. Read `task.retryLedger?.granted ?? 0`. |
 | Where it applies | Only when the board builds its own collection. On a resource-backed list retries are counted and the bound is not enforced. A direct `getOrCreateTaskCollection({ backing: "state" })` with no `maxTotalRetries` applies no bound. |
 | `retryTask` | Refused `retry_budget_spent` where the budget is enforced and spent. |
@@ -252,12 +256,12 @@ Neither claims a task with unmet `deps`.
 
 | Bound | Default | Counts | Refund |
 |---|---|---|---|
-| `maxEnqueuedTasks` | `100`, or the lifetime cap if that is lower | Tasks added while others are `pending`, checked at creation against the resulting `pending` count. | A slot frees when its task leaves `pending`. |
+| `maxEnqueuedTasks` | `100`, or the lifetime cap if that is lower | Tasks added while others are `queued`, checked at creation against the resulting `queued` count. | A slot frees when its task leaves `queued`. |
 | `maxTotalTasks` | `500` | Every task ever on the list, finished ones included. | Never. |
 
 - Past either bound, creating a task throws `TaskCapExceededError` with `cap` (`"enqueued"` or `"total"`), `limit` and `attempted`, and writes nothing. A batch `createTasks` is all-or-nothing on the request and sequencer backings. The `createTask` tool answers `{ ok: false, error: "enqueued_task_cap_exceeded" }` or `"total_task_cap_exceeded"`. A planned or replanned set that crosses a bound is refused as a whole.
-- On a request-backed board the list ends with the request, so 100 pending and 500 total apply per request.
-- The enqueue bound applies only when a task is created. A task returning to `pending` by retry, release or reclaim is not bounded, so `pending` can exceed `maxEnqueuedTasks`. `maxTotalTasks` is the hard ceiling.
+- On a request-backed board the list ends with the request, so 100 queued and 500 total apply per request.
+- The enqueue bound applies only when a task is created. A task returning to `queued` by retry, release or reclaim is not bounded, so `queued` can exceed `maxEnqueuedTasks`. `maxTotalTasks` is the hard ceiling.
 - An omitted enqueue bound is `min(100, maxTotalTasks)` when the total is a number. An explicit one above the lifetime bound throws, as do `0`, a negative, a fraction, `NaN` and `Infinity`.
 - The bounds belong to the collection reference the board built. A second reference over the same list, made without `board.caps`, enforces none. `createApplyReplan` with `mixin: board.mixin` uses the board's, and with only `name` it enforces none.
 - The cap options exist only on `backing: "state"`. Passing them with `backing: "resource"` is a TypeScript error.
@@ -272,7 +276,7 @@ The `collection` option picks where the list is stored. `board.backing` reads th
 |---|---|---|---|
 | Omitted, `{ collectionId?, stateKey? }` or `{ backing: "request", ... }` | `"request"` | The request. A new request starts empty. It survives every block boundary in the request, including a second `board.drain` (a replan loop) and adds from sibling steps. | Any block in the request that lists `board.mixin`, or resolves it by `collectionId` with `getOrCreateTaskCollection({ ctx, backing: "state", collectionId })`. |
 | `{ backing: "sequencer", collectionId, stateKey? }` | `"sequencer"` | One `board.drain` invocation. Two calls give two lists. The parent sequencer's `stateSchema` needs a `Record<string, Task>` slot at `stateKey` (default `"tasks"`). No public schema for it is exported. | Blocks inside the board's own sequencer. The mixin throws from outside it. |
-| `defineTaskCollection({ id, scope, ... })` | `"resource"` | Stored as resources, so it outlives the request, for the scope named. No cap or retry budget is enforced. | By `scope`. `"session"`: one board per session, and a block reaches another session's by naming it. `"user"`: one board for the user within one organization. `"org"`: one for the organization. |
+| `defineTaskCollection({ id, scope, ... })` | `"resource"` | Stored as resources, so it outlives the request, for the scope named. No cap or retry budget is enforced. A request reads only the [tasks in play](./task-collections.md#reads). | By `scope`. `"session"`: one board per session, and a block reaches another session's by naming it. `"user"`: one board for the user within one organization. `"org"`: one for the organization. |
 | A function `(ctx) => TaskCollectionRef` | `"factory"` | Whatever your store does. `collectionId` is the literal `"factory-supplied"`. The board applies no caps. | Whatever your store allows. |
 
 Which sessions and users reach a stored list is in [Resources](./resources.md).
@@ -296,10 +300,10 @@ A block that lists `board.mixin` in `uses` gets the board at `ctx.fns.<name>`. A
 |---|---|
 | `createTask(init)` | The filed `Task`. |
 | `createTasks(inits)` | The filed `Task[]`. See [Filing a batch](./task-collections.md#filing-a-batch). |
-| `getTask(id)` | The `TaskHandle`, or `undefined`. |
-| `listTasks(filter?)` | `TaskHandle[]`. |
-| `countTasks(filter?)` | `number`. |
-| `tasks()` | The whole `TaskCollectionRef`, for the methods in [Task collections](./task-collections.md#collection-methods). On a stored list each call loads the list, so for several reads in a row call `tasks()` once and keep the ref. |
+| `getTask(id)` | The `TaskHandle`, or `undefined`. On a stored list it reads by id, finished tasks included. |
+| `listTasks(filter?)` | `TaskHandle[]`. On a stored list, the [tasks in play](./task-collections.md#reads). With `limit` or `cursor` in the filter, a [page of finished tasks](./task-collections.md#reads) instead: `{ tasks, next? }`. |
+| `countTasks(filter?)` | `number`, over the same tasks as `listTasks(filter)`. |
+| `tasks()` | The `TaskCollectionRef`, for the methods in [Task collections](./task-collections.md#collection-methods). On a stored list the request's first call reads the tasks in play, and later calls answer from that read and the request's own writes. |
 
 ### A board in another session
 
@@ -331,7 +335,7 @@ export const everySession = handler({
   uses: [storedResearchBoard.mixin],
   execute: async (input, ctx) => {
     const there = ctx.fns.research.at({ session: input.session });
-    const open = await there.countTasks({ status: "pending" });
+    const open = await there.countTasks({ status: "queued" });
 
     const page = await ctx.fns.research.acrossSessions().list();
     return { open, sessions: page.entries.map((entry) => entry.session) };
@@ -374,7 +378,7 @@ A call that starts while an identical one is running in the same generator waits
 
 ## Assignees that dispatch
 
-An assignee that dispatches is a `dispatcher({ name, action, session, flowKind?, state?, wait? })` from `@flow-state-dev/core`, placed where a worker block would go. The drain claims a task, hands it to a dispatched run in another session, and moves on. The task stays `in_progress` until that run settles it. `dispatcher` sets its own `type` to `"task"`; leave it unset.
+An assignee that dispatches is a `dispatcher({ name, action, session, flowKind?, state?, wait? })` from `@flow-state-dev/core`, placed where a worker block would go. The drain claims a task, hands it to a dispatched run in another session, and moves on. The task stays `running` until that run settles it, or `waiting` while something holds it open. `dispatcher` sets its own `type` to `"task"`; leave it unset.
 
 ### Mode
 
@@ -408,7 +412,7 @@ The task tools refuse an assignee that is not on a roster you give them. Without
 | A delegation board has at least one dispatcher | Delegation boards. |
 | `newSession` is a task dispatcher | Plan boards only. |
 
-A board that dispatches freezes the assignee on an `in_progress` task: a change is declined `immutable-assignee`. A pending or held task can change hands.
+A board that dispatches freezes the assignee on a task whose attempt is open (running, waiting after it started, or queued with a turn the attempt owes): a change is declined `immutable-assignee`. A task that has not started can change hands.
 
 `defineFlow` throws for a flow that holds such a board without the internal entry its endings go to (`onTaskSettled`, or on a plan board the pass entry its collection names; a board whose only dispatch is `newSession` needs none), a dispatcher `action` the flow does not declare under `task.actions`, a `task.actions` entry no board dispatches to, two boards dispatching to one entry, and an entry block that declares `sessionStateSchema`.
 
@@ -434,7 +438,7 @@ A board that dispatches freezes the assignee on an `in_progress` task: a change 
 - The dispatch returns `{ dispatched: true, taskId, sessionId, requestId, adopted }`. `adopted` is `false` when the dispatch created the session and `true` when it re-entered one.
 - The entry receives the same `TaskWorkerInput` as an inline worker: `taskId`, `goal`, `title`, `context`, `input`, `deps`, `attempts`, `feedback`, `steers`, `followUpOf`, `metadata`, `priorWork`, `attachments`, `sealed`.
 - The task gains `run: { sessionId, requestId, attempt, startedAt? }` when the run starts. The next claim clears it. It is not set on inline tasks.
-- The run settles its task once, when all its work is over. `keptOpenBy` on the task names what is holding it open until then. [Background work](./background-work.md) has the rules.
+- The run settles its task once, when all its work is over. Until then the task is `running`, `waiting` on a hold that says what, or `queued` for a turn it owes. [Background work](./background-work.md) has the rules.
 - The task's output is the latest `reportProgress` checkpoint. With none, it is the answer from the last turn that counts toward the task, which [Background work](./background-work.md) defines.
 - If the board cannot record the result, the dispatched run's request reports `failed`.
 - `onError: "fail"` fails the dispatched run. `"skip"` leaves it `completed` with the error on the task.
@@ -445,7 +449,7 @@ The flow declares an `onTaskSettled` internal action, which runs once per ending
 
 ## Task tools
 
-The tools a filer's model calls to file and manage work (`createTask`, `getTask`, `listTasks`, `updateTask`), the worker's `reportProgress`, the questions a task asks a user, and the `retryTask` action work on the collection operations in [Task collections](./task-collections.md).
+The tools a filer's model calls to file and manage work (`createTask`, `getTask`, `listTasks`, `updateTask`), the worker's `reportProgress` and `askUser`, and the `retryTask` action work on the collection operations in [Task collections](./task-collections.md).
 
 ## Next
 

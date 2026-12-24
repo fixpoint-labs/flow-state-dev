@@ -18,6 +18,7 @@
     "frozenMode": null,
     "frozenModel": null,
     "frozenModelRefusal": null,
+    "frozenModels": {},
     "frozenPlan": null,
     "frozenReview": null,
     "held": null,

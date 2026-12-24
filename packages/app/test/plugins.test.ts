@@ -361,6 +361,30 @@ describe("pack", () => {
     expect(existsSync(join(box.root, "out"))).toBe(false);
   });
 
+  // FIX-3368: the author hears about a bad icon, since a page only falls back to its own mark.
+  it.each([
+    ["missing", "icon.svg", undefined, /"icon\.svg" is flowState\.icon.*no such file/],
+    ["past 32 KB", "icon.svg", `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(33 * 1024)}</svg>`, /"icon\.svg".*34 KB.*at most 32 KB/],
+    ["of another type", "icon.gif", "GIF89a", /"icon\.gif".*\.svg or a \.png/],
+    ["not the PNG its name says", "icon.png", "<svg></svg>", /"icon\.png".*isn't a PNG/],
+    ["an SVG a browser won't draw as an image", "icon.svg", "<svg></svg>", /"icon\.svg".*xmlns/],
+    ["in a hidden folder", ".art/icon.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>', /"\.art\/icon\.svg".*path in the plugin/],
+    ["outside the plugin", "../icon.svg", undefined, /"\.\.\/icon\.svg".*path in the plugin/],
+  ])("refuses an icon that is %s, naming it, and writes no archive", async (_why, icon, content, message) => {
+    const dir = plugin(content === undefined ? {} : { [icon]: content }, { flowState: { icon } });
+    await expect(packPlugin(dir, join(box.root, "out"))).rejects.toThrow(message);
+    expect(existsSync(join(box.root, "out"))).toBe(false);
+  });
+
+  it("packs the icon, and refuses one that files would leave out", async () => {
+    const icon = { "art/icon.svg": '<svg xmlns="http://www.w3.org/2000/svg"/>' };
+    // A name with `./` isn't how the archive lists it.
+    await expect(packPlugin(plugin(icon, { flowState: { icon: "./art/icon.svg" } }), join(box.root, "out"))).rejects.toThrow(/path in the plugin/);
+    await expect(packPlugin(plugin(icon, { files: ["notes"], flowState: { icon: "art/icon.svg" } }), join(box.root, "out"))).rejects.toThrow(/"art\/icon\.svg" is flowState\.icon.*"files" leaves it out/);
+    const packed = await packPlugin(plugin(icon, { flowState: { icon: "art/icon.svg" } }), join(box.root, "out"));
+    expect(execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" })).toContain("art/icon.svg");
+  });
+
   // Pack moves plugin.json before it lists the folder; a link there must not write or read outside it.
   it("refuses a package.json that is a link before the move writes through it, and leaves the target as it was", async () => {
     const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
@@ -869,10 +893,38 @@ describe("a plugin's import of one of its libraries, under plain node", () => {
   });
 });
 
-/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME`. */
-function runInstalled(): { status: number | null; stdout: string; stderr: string } {
+describe("a plugin's import of a host library only the app depends on, under plain node", () => {
+  /** An app with a kit of its own that this package doesn't depend on, and a plugin that imports it. */
+  async function installed(): Promise<string> {
+    const app = join(box.root, "an-app");
+    box.plant(app, {
+      "server.js": "",
+      "node_modules/@flow-state-dev/only-the-app/package.json": JSON.stringify({ name: "@flow-state-dev/only-the-app", version: "1.0.0", type: "module", exports: "./index.js" }),
+      "node_modules/@flow-state-dev/only-the-app/index.js": `export const from = "the app";\n`,
+    });
+    const dir = join(box.home, ".flow-state/plugins/notes-extra");
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "@flow-state-dev/only-the-app": "^1.0.0" }, flowState: {} }),
+      "kit/bundle.mjs": `import { from } from "@flow-state-dev/only-the-app";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { from } });\n`,
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", "notes-extra", await treeHash(dir));
+    return pathToFileURL(join(app, "server.js")).href;
+  }
+
+  it("loads from the app that named itself, its declared peer included, and doesn't load when none did", async () => {
+    const appUrl = await installed();
+    const host = runInstalled({ APP_URL: appUrl });
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { from: "the app" } }]);
+    // Unnamed, the host doesn't ship the peer the plugin declares, so the plugin isn't loaded.
+    expect(JSON.parse(runInstalled().stdout)).toEqual([]);
+  });
+});
+
+/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME` and `env`. */
+function runInstalled(env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
   const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
-  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home, ...env }, encoding: "utf8" });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 

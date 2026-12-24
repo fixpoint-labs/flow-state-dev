@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 860 words. Scenario: A support desk: handleTi
 - After the loop: the "failed run is kept" bullet names what is stored (status `failed`, the error, the items before the throw, the block's trace) and that the in-memory store loses it on restart while SQLite and Postgres keep it.
 - Closed after the loop: both pass-9 misses (the throwing `onErrored` hook; what a failed run keeps and whether it survives a restart).
 
+- After the release docs pass for 2026-12-23, page sha256 e1c82ad14f4a: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 6b8a733837b8, and the 6 Reference row(s) pass 6 moved.
@@ -51,6 +53,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 6b8
 - Reference row 2: Row 2: `details.cause` carries the cause's name and message only. Untrue: `details.cause` is a serialized cause chain. Each level has `name` and `message`, plus `code` when the cause has a string `code`, and a nested `cause` (up to 4 levels deep). No stack. For a plain throw, the synthetic wrapper layer is unwrapped via `displayCause`, so the entry describes the original error's own cause. (/home/user/flow-state-dev/packages/core/src/errors/serialize-error.ts:18-23, :35-56; /home/user/flow-state-dev/packages/engine/src/errors/normalize-error.ts:103-113) The row is recorded corrected.
 - The callback fires once for each block that failed. Untrue: The per-block event is deduped to the leaf. The runtime keys on the raw thrown value, so only the deepest block that threw fires it. The sequencers and action root that re-throw the same error above it are suppressed, so a nested failure fires once, not once per enclosing block. (/home/user/flow-state-dev/packages/engine/src/context/createExecutionContext.ts:3607-3631; /home/user/flow-state-dev/packages/engine/src/errors/error-capture.ts:8-9 and :59-61 (page line 140))
 - Reference row 5: Row 5: `errorCapture` fires once per failed block. Untrue: It fires once per failing leaf block, deduped on the raw thrown value. Enclosing sequencers that re-throw the same error do not fire. The final event comes only when the request's failed record was written by this run, after rescues and retries, with `scope: "request"` and `final: true`. (/home/user/flow-state-dev/packages/engine/src/context/createExecutionContext.ts:3624-3663; /home/user/flow-state-dev/packages/engine/src/execution/runAction.ts:3291-3294; /home/user/flow-state-dev/packages/engine/src/errors/error-capture.ts:24-56) The row is recorded corrected.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 e1c82ad14f4a): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

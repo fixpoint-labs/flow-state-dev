@@ -6,7 +6,7 @@ description: A worker that turns a failure that stayed failed, or a problem a us
 
 # Error reporter
 
-Failures in a running app get lost. A request fails, a task ends errored, a user notices something wrong, and nobody writes it down. The Error reporter is a worker that writes it down. It turns each failure into one bug report an engineer can reproduce from, shows the report to the operator (the user who runs the app), and files it to Linear once they say yes.
+Failures in a running app get lost. A request fails, a task fails, a user notices something wrong, and nobody writes it down. The Error reporter is a worker that writes it down. It turns each failure into one bug report an engineer can reproduce from, shows the report to the operator (the user who runs the app), and files it to Linear once they say yes.
 
 There is one report per problem. Failures that differ only in their ids, numbers and paths count as the same problem, so a bad deploy that fails the same way a hundred times is one report, and one Inbox card, with a count of 100.
 
@@ -16,7 +16,7 @@ A worker, two flows and an engine option. They ship in `@flow-state-dev/workforc
 
 A report starts from a failure that stayed failed, or from a problem a user describes.
 
-**A failure that stayed failed.** A request is reported only if it ends failed after its retries and error handlers, so a failure a retry fixed is never reported. A task that ends errored on a conversation board is reported too. A cancelled task is not. The [workforce reference](../../reference/workforce.md) lists each trigger.
+**A failure that stayed failed.** A request is reported only if it ends failed after its retries and error handlers, so a failure a retry fixed is never reported. A task that ends `failed` on a conversation board is reported too. A cancelled task is not. The [workforce reference](../../reference/workforce.md) lists each trigger.
 
 **A problem a user describes.** A user messages the reporter in its own conversation: "the board shows a task as done that never ran". They can name a session, a task or a project. The reporter reads a named session only if it belongs to the user who named it.
 

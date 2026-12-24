@@ -1,13 +1,16 @@
 /**
  * `doctor`'s coding row: the coding state `start` resolves (`codingState`), for the folder `doctor`
  * opened. On in a repository with git; off with no git, saying git isn't installed and how to install it.
- * With coding off, `doctor` checks no coding agent and loads none of their packages.
+ * With coding off, `doctor` checks no coding agent and loads none of their packages; with it on, each
+ * agent's row is its own check, with the keys the `pass` setting names.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { grantTrust } from "@flow-state-dev/app/host";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { teammates } from "../../kit.mts";
 import { teammatesReadiness } from "../../server/readiness.ts";
 
 // Each coding agent's package, counted as it is loaded.
@@ -15,6 +18,12 @@ const loaded = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@flow-state-dev/claude-code", async (original) => ((loaded.count += 1), original()));
 vi.mock("@flow-state-dev/codex", async (original) => ((loaded.count += 1), original()));
 vi.mock("@flow-state-dev/cursor", async (original) => ((loaded.count += 1), original()));
+// Claude Code itself, answering its own readiness check: signed in when the environment it is started with holds a gateway's token.
+vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
+  query: ({ options }: { options: { env: Record<string, string> } }) => ({
+    accountInfo: async () => (options.env.ANTHROPIC_AUTH_TOKEN === undefined ? {} : { tokenSource: "ANTHROPIC_AUTH_TOKEN" }),
+  }),
+}));
 
 const roots: string[] = [];
 afterEach(() => {
@@ -53,4 +62,20 @@ describe("doctor's coding row", () => {
     expect(entry?.remedy).toMatch(/xcode-select --install/);
   }, 60_000);
 
+});
+
+describe("doctor's coding agent rows", () => {
+  // A gateway's token reaches a run only through the `pass` setting: checked without it, a setup that works reads as not signed in.
+  it("check each agent with the keys the pass setting names", async () => {
+    vi.stubEnv("HOME", folder());
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "gateway-token");
+    const root = folder();
+    execFileSync("git", ["init", "-q", root]);
+    const claude = async () => (await teammatesReadiness(root)).find((check) => check.harness === "claude-code");
+    expect((await claude())?.reason).toMatch(/Claude Code has no credential/);
+    mkdirSync(join(root, ".flow-state"));
+    writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify({ teammates: { pass: ["ANTHROPIC_AUTH_TOKEN"] } }));
+    await grantTrust(root, [teammates]);
+    expect(await claude()).toMatchObject({ ready: true, reason: null });
+  }, 60_000);
 });
