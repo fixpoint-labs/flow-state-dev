@@ -32,15 +32,17 @@ How to write a `WORKER.md` and its skills is `plugin-workers`.
   "name": "time-teller",
   "version": "0.1.0",
   "description": "A teammate with a tool that says the time.",
-  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+  "peerDependencies": { "@flow-state-dev/core": "<the range startPluginDraft wrote>" },
   "flowState": {}
 }
 ```
 
 - `name` is the draft's name, and the folder's: lowercase letters, digits and single hyphens.
 - `version` such as `0.1.0`; raise it each time you change a plugin someone applied.
-- `peerDependencies["@flow-state-dev/core"]` is the npm range of FSD versions it runs on. Read an
-  installed plugin's for the range in use here.
+- `peerDependencies["@flow-state-dev/core"]` is the npm range of FSD versions it runs on.
+  `startPluginDraft` writes the right one in a new draft: read its `package.json` before you write
+  the file whole, and keep that range. Never copy an installed plugin's. When `checkPluginDraft`
+  answers that a plugin is not compatible, write `^` and the version it says this is.
 - `flowState` is what makes it a plugin: always there, `{}` when it has nothing to say. Under it:
   - `required`, optional: files the plugin needs from the app, by path.
   - `config`, only when `kit/index.ts` takes a `config`: the JSON Schema of the kit's `configSchema`,

@@ -6,7 +6,7 @@
  *
  * ```json
  * { "name": "release-notes", "version": "1.2.0",
- *   "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+ *   "peerDependencies": { "@flow-state-dev/core": "^0.8.0" },
  *   "flowState": {
  *     "required": ["notes/hello.md"],
  *     "icon": "icon.svg",
@@ -82,7 +82,7 @@ const pluginManifestSchema = z.object({
   /** npm's own field: what pack ships, when it names anything. */
   files: z.array(z.string()).optional(),
   peerDependencies: z
-    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, "use an npm range such as ^0.7.0 or >=0.7.0 <0.8.0") })
+    .object({ [HOST_PACKAGE]: z.string().refine((range) => validRange(range) !== null, () => ({ message: `use an npm range such as ${pluginHostRange()}` })) })
     .catchall(z.string())
     .superRefine((peers, ctx) => {
       for (const name of Object.keys(peers)) {
@@ -105,6 +105,15 @@ function fsdVersion(): string {
   const installed = readInstalledSdkVersion("@flow-state-dev/core", import.meta.url);
   if (installed.kind !== "version") throw new Error("the installed @flow-state-dev/core version could not be read.");
   return installed.version;
+}
+
+/**
+ * The host range a plugin written on this FSD names in `peerDependencies["@flow-state-dev/core"]`:
+ * npm's caret on the running version, such as `^0.8.0`. What a new plugin's `package.json` starts
+ * with, so nothing that writes one spells out a version a release leaves behind.
+ */
+export function pluginHostRange(): string {
+  return `^${fsdVersion()}`;
 }
 
 /**

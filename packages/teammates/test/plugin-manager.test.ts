@@ -73,7 +73,7 @@ function scratch() {
 async function installed(s: ReturnType<typeof scratch>, name: string, source: string) {
   const dir = join(s.repo, ".flow-state", "plugins", name);
   mkdirSync(join(dir, "kit"), { recursive: true });
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0" }, flowState: {} }));
   writeFileSync(join(dir, "kit", "index.ts"), "export default 1;\n");
   writeFileSync(join(dir, "kit", "bundle.mjs"), "export default 1;\n");
   writeFileSync(join(dir, ".env"), "SECRET=1\n");
@@ -123,6 +123,19 @@ describe("the drafts place", () => {
     const s = scratch();
     expect((await startDraft(s.repo, s.scopes, "clock")).files).toEqual(["package.json"]);
     expect(await checkPlugin({ name: "clock", path: join(s.drafts, "clock"), scope: "folder" })).toEqual({ fills: true, required: [], needs: [] });
+  });
+
+  // The builder keeps the range the draft starts with. A range written into its instructions names
+  // the last release after the next one, and every plugin it then writes is refused once.
+  it("starts an empty draft on the running version's range, and its instructions name no version of their own", async () => {
+    const s = scratch();
+    await startDraft(s.repo, s.scopes, "clock");
+    const core = JSON.parse(readFileSync(new URL("../../core/package.json", import.meta.url), "utf8")) as { version: string };
+    expect(JSON.parse(readFileSync(join(s.drafts, "clock", "package.json"), "utf8")).peerDependencies).toEqual({ "@flow-state-dev/core": `^${core.version}` });
+    const skill = readFileSync(new URL("../workforce/teams/teammates/workers/plugin-builder/skills/plugin-manifest/SKILL.md", import.meta.url), "utf8");
+    const range = /"peerDependencies": \{ "@flow-state-dev\/core": "([^"]*)" \}/.exec(skill)?.[1];
+    expect(range, "the example's range").toBeDefined();
+    expect(range).not.toMatch(/\d/);
   });
 });
 
@@ -404,7 +417,7 @@ describe("a builder turn", () => {
   // next message while it runs, and the card lands in that conversation once the build has ended.
   it("files the build as a task, takes the next message while it runs, and offers the card when it ends", { timeout: 30_000 }, async () => {
     const s = scratch();
-    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} });
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0" }, flowState: {} });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     // Each prompt of the change's build: whether it carried the first build's goal.

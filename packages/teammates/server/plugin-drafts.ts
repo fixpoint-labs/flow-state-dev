@@ -20,7 +20,7 @@
 import { existsSync, lstatSync, readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
-import { pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
+import { pluginDraftsDir, pluginHostRange, readEnables } from "@flow-state-dev/app/host";
 import { ENV_FILE, PLUGIN_MANIFEST, PLUGINS_DIR, SETTINGS_FILE, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
 import { createHostPlace, type HostPlace } from "@flow-state-dev/workspace";
@@ -147,7 +147,7 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   const place = draftsPlace(workingRoot);
   if (existsSync(join(place.root, draft))) throw new PluginDraftRefused(`A draft named "${draft}" is already here: change its files, or start one under another name.`);
   if (from === undefined) {
-    await place.write(`${draft}/${PLUGIN_MANIFEST}`, `${JSON.stringify({ name: draft, version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }, null, 2)}\n`);
+    await place.write(`${draft}/${PLUGIN_MANIFEST}`, `${JSON.stringify({ name: draft, version: "0.1.0", peerDependencies: { "@flow-state-dev/core": pluginHostRange() }, flowState: {} }, null, 2)}\n`);
     return { name: draft, files: [PLUGIN_MANIFEST] };
   }
   const installed = installedPlace(scopes, from.scope, from.plugin);

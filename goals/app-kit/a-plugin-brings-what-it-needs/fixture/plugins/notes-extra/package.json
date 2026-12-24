@@ -5,7 +5,7 @@
   "files": ["kit/bundle.mjs", "notes"],
   "scripts": { "test": "node --test" },
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0",
+    "@flow-state-dev/core": ">=0.7.0",
     "tally": "^2.1.0",
     "board": "git+__GIT__/board.git#v1",
     "base": "file:../base"

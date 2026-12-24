@@ -15,7 +15,7 @@ import { lockfile, useLibraryRegistry, type LockedLibrary } from "./library-regi
 
 const box = useSandbox();
 const registry = useLibraryRegistry();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0" };
 /** A postinstall that leaves a marker beside the library: present only when its install script ran. */
 const MARKER_SCRIPT = { postinstall: `node -e "require('fs').writeFileSync('installed.txt','ran')"` };
 

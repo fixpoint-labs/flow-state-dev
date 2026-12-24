@@ -2,6 +2,6 @@
   "name": "plain",
   "version": "1.0.0",
   "description": "Names no icon.",
-  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+  "peerDependencies": { "@flow-state-dev/core": ">=0.7.0" },
   "flowState": {}
 }

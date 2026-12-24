@@ -26,7 +26,7 @@ const allow = () => true;
 function plugin(files: Record<string, string> = {}): string {
   const dir = join(box.root, "release-notes");
   box.plant(dir, {
-    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0" }, flowState: {} }),
     "notes/hello.md": "hello from the plugin\n",
     ...files,
   });
