@@ -7,8 +7,8 @@ Say what's broken and paste the error or the log you have. One teammate traces h
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/war-room --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/war-room-1.0.0.fsd-plugin`, approve it and restart.
-3. Open **War Room**: its tab on the left rail, or its row in the sidebar on a Teammates without plugin pages. **Show me a sample** plays a made-up incident in about twelve seconds.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/war-room-1.1.0.fsd-plugin`, approve it and restart.
+3. Open **War Room**: its tab on the left rail. **Show me a sample** plays a made-up incident in about twelve seconds.
 4. Type what's broken in your project, paste an error or a log, and press **Open the room**. Or tell Chief of Staff, "Checkout is down."
 5. When a theory holds up, press **Call it the cause**. The postmortem is there. **Copy as text** takes it with you. Before that, **Copy status update** gives you a few lines for whoever is waiting.
 

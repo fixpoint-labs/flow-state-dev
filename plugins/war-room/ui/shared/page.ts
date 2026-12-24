@@ -92,44 +92,8 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/**
- * Teammates keeps a sheet at its end, as it does a conversation, and follows what is added there. A
- * room adds on top. Put this ref on the sheet's outer element: it starts at the beginning, and
- * after that only the user scrolls it.
- */
-export function useStartAtTop() {
-  const leave = useRef<() => void>(undefined);
-  return useCallback((node: HTMLElement | null) => {
-    leave.current?.();
-    leave.current = undefined;
-    if (node === null) return;
-    const kept = new Map<EventTarget, number>();
-    let until = 0;
-    // The user's own scrolling: a wheel, a finger, a key, or the frame around the sheet.
-    const mine = (event: Event) => {
-      const inside = event.type === "pointerdown" && node.contains(event.target as Node);
-      until = Math.max(until, performance.now() + (inside ? 0 : event.type === "keydown" ? 400 : 1_500));
-    };
-    const onScroll = ({ target }: Event) => {
-      if (!(target instanceof HTMLElement) || !target.contains(node)) return;
-      const was = kept.get(target) ?? 0;
-      if (performance.now() < until || target.scrollTop <= was) kept.set(target, target.scrollTop);
-      else target.scrollTop = was;
-    };
-    const heard = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    for (const type of heard) document.addEventListener(type, mine, { capture: true, passive: true });
-    document.addEventListener("scroll", onScroll, true);
-    for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    leave.current = () => {
-      for (const type of heard) document.removeEventListener(type, mine, true);
-      document.removeEventListener("scroll", onScroll, true);
-    };
-  }, []);
-}
-
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Teammates may hand a page to open other things with. When one is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
-  readonly openSheet?: (key: string, item?: string) => void;
 };

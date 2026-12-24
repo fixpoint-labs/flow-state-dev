@@ -2,11 +2,11 @@
 import { type Room, type Theory, theoryId } from "./rules";
 
 /** Who hands a room's theories out. */
-export const LEAD = "teammates.war-room-lead";
+export const LEAD = "war-room.lead";
 export const TEAM = [
-  { id: "teammates.war-room-tracer", name: "Tracer", does: "follows what fails through the code" },
-  { id: "teammates.war-room-digger", name: "Digger", does: "checks settings, data and records" },
-  { id: "teammates.war-room-lookout", name: "Lookout", does: "checks services and packages outside" },
+  { id: "war-room.tracer", name: "Tracer", does: "follows what fails through the code" },
+  { id: "war-room.digger", name: "Digger", does: "checks settings, data and records" },
+  { id: "war-room.lookout", name: "Lookout", does: "checks services and packages outside" },
 ] as const;
 
 /** A task, as far as the `inbox` view of Teammates' roster is read here. */

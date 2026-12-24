@@ -1,11 +1,11 @@
 {
   "name": "war-room",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Say what's broken. Three teammates check rival causes side by side, and the postmortem is written from the record.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": {}
+  "flowState": { "icon": "icon.svg" }
 }

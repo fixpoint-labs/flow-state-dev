@@ -21,25 +21,16 @@ afterEach(async () => {
 });
 
 type Links = { openTask?: (task: { sessionId: string; taskId: string }) => void };
-const screens = () => Promise.all([loadScreen<Links>(SLUG, "room-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-/** One window of the app. Two of them are two readers of the same rooms. */
-const windowOf = (app: OpenedPlugin, [Sheet, Launch]: Awaited<ReturnType<typeof screens>>, links: Links = {}, fetcher = app.fetcher) => {
-  const { container } = render(
-    <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-      <Launch />
-      <Sheet {...links} />
-    </FlowProvider>,
-  );
-  return within(container as HTMLElement);
-};
-/** The page of the main area, with the address Teammates keeps for it. `address` is what it holds now. */
-type Page = { item?: string; openPage: (key: string, item?: string) => void };
-const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, start?: string, fetcher = app.fetcher) => {
+/** What Teammates hands the page: the room in its address, and the way to change it. */
+type Page = Links & { item?: string; openPage: (key: string, item?: string) => void };
+const screen = () => loadScreen<Page>(SLUG, "main-page.tsx");
+/** One window of the app, with the address Teammates keeps for it. `address` is what it holds now. Two of them are two readers of the same rooms. */
+const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, { start, links, fetcher = app.fetcher }: { start?: string; links?: Links; fetcher?: typeof app.fetcher } = {}) => {
   const address: { now: string | undefined } = { now: start };
   function Address() {
     const [item, setItem] = useState(start);
     address.now = item;
-    return <Main item={item} openPage={(_key, next) => setItem(next)} />;
+    return <Main {...links} item={item} openPage={(_key, next) => setItem(next)} />;
   }
   const { container } = render(
     <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
@@ -48,6 +39,7 @@ const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, start?: string, fe
   );
   return { at: within(container as HTMLElement), address };
 };
+const windowOf = (...of: Parameters<typeof pageOf>) => pageOf(...of).at;
 type Window = ReturnType<typeof windowOf>;
 const card = (at: Window, words: string) => within(at.getByRole("heading", { name: new RegExp(words) }).closest("li")!);
 /** Digger had its say. */
@@ -68,7 +60,7 @@ const model = (play?: (lead: boolean) => GeneratorModelResult | undefined) => {
     if (special !== undefined) return special;
     if (!has) {
       if (!all.includes("A war room is open") || all.includes("taskId")) return say("They are on it.");
-      return { finishReason: "tool-calls", toolCalls: [["tracer", "The release broke coupons"], ["digger", "The database is full"]].map(([who, title]) => ({ toolCallId: who, toolName: "createTask", args: { title, goal: "War room: Checkout is down", assignee: `teammates.war-room-${who}` } })) } as GeneratorModelResult;
+      return { finishReason: "tool-calls", toolCalls: [["tracer", "The release broke coupons"], ["digger", "The database is full"]].map(([who, title]) => ({ toolCallId: who, toolName: "createTask", args: { title, goal: "War room: Checkout is down", assignee: `war-room.${who}` } })) } as GeneratorModelResult;
     }
     if (!all.includes("What is known so far")) return callTool("readWarRoom", { broken: "Checkout is down" });
     const tracer = /failing path yourself through the code/.test(all);
@@ -83,8 +75,8 @@ const model = (play?: (lead: boolean) => GeneratorModelResult | undefined) => {
 
 describe("war-room screens", () => {
   it("plays a labelled sample from open room to postmortem, stores none of it, and hides it in one press", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG), screen()]);
+    const at = windowOf(app, Main);
     fireEvent.click(await at.findByRole("button", { name: "Show me a sample" }, SOON));
     const sample = within(await at.findByRole("region", { name: "Sample" }, SOON));
     expect(sample.getByText("Sample.")).toBeTruthy();
@@ -99,18 +91,17 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("goes from what's broken to a doubted theory, a question answered on its card, the cause and the postmortem", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
     const opened = vi.fn();
-    const at = windowOf(app, built, { openTask: opened });
-    const second = windowOf(app, built);
+    const at = windowOf(app, Main, { links: { openTask: opened } });
+    const second = windowOf(app, Main);
     await openRoom(at);
+    fireEvent.click(await second.findByRole("button", { name: "Go to the room" }, SOON));
     // On screen before anyone answers.
     expect(at.getByRole("heading", { name: "Checkout is down" })).toBeTruthy();
     await doubted(at);
 
     fireEvent.change(await at.findByLabelText("Your answer to Tracer", {}, SOON), { target: { value: "On Friday" } });
-    // The sidebar row says so too.
-    expect(at.getByText("Needs your answer")).toBeTruthy();
     fireEvent.click(at.getByRole("button", { name: "Answer" }));
     expect(await card(at, "The release broke coupons").findByText("Only coupon orders fail.", {}, SOON)).toBeTruthy();
     fireEvent.click(card(at, "The release broke coupons").getByRole("button", { name: "Open task" }));
@@ -136,13 +127,13 @@ describe("war-room screens", () => {
   }, 60_000);
 
   it("rules a theory out in the user's words, stops its teammate, and puts it back", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     await at.findByLabelText("Your answer to Tracer", {}, SOON);
     const mine = () => card(at, "The release broke coupons");
     fireEvent.click(mine().getByRole("button", { name: /^Rule out/ }));
-    // Esc leaves the form, and never reaches the sheet, which would close.
+    // Esc leaves the form, and nothing around it.
     const outside = vi.fn();
     document.addEventListener("keydown", outside);
     fireEvent.keyDown(mine().getByLabelText("Why can’t this be the cause?"), { key: "Escape" });
@@ -162,8 +153,8 @@ describe("war-room screens", () => {
 
   it("says so when Incident Lead hands nothing out, and asks again", async () => {
     let willing = false;
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model((lead) => (lead && !willing ? say("I can't today.") : undefined)) }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model((lead) => (lead && !willing ? say("I can't today.") : undefined)) }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     expect(await at.findByText(/Nobody is on it yet. Incident Lead said: I can't today./, {}, SOON)).toBeTruthy();
     willing = true;
@@ -172,8 +163,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("takes a pasted log with the first sentence, shows it on the timeline, and copies a status update", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     fireEvent.change(await at.findByLabelText(/^Paste an error, a log or a diff/), { target: { value: "TypeError: total is undefined\n  at checkout.js:9" } });
     await openRoom(at);
     fireEvent.click(await at.findByRole("button", { name: "Show “TypeError: total is undefined”" }, SOON));
@@ -186,8 +177,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("keeps every word of a long description, and has a teammate look again at what was added after its verdict", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at, "x".repeat(241));
     expect(at.getByRole("alert").textContent).toContain("under 240 characters");
     expect((at.getByLabelText("What’s broken?") as HTMLInputElement).value).toHaveLength(241);
@@ -207,8 +198,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("puts a teammate on a theory of the user's own", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     fireEvent.click(await at.findByRole("button", { name: "Add a theory" }, SOON));
     fireEvent.change(at.getByLabelText("Your theory"), { target: { value: "Someone changed the prices" } });
@@ -217,10 +208,10 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("stops nobody and hands nothing out when the save behind it fails", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
     let down = false;
     const fetcher: typeof app.fetcher = (input, init) => (down && /\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init));
-    const at = windowOf(app, built, {}, fetcher);
+    const at = windowOf(app, Main, { fetcher });
     const inbox = async () => ((await app.client().view(viewRef("workforce-roster", "inbox"), { done: true } as never)).value as { tasks: { status: string }[] }).tasks;
     down = true;
     await openRoom(at);
@@ -240,12 +231,13 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("closes again after another window reopened, and stops nobody when that second closing isn't stored", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
     let down = false;
     const fetcher: typeof app.fetcher = (input, init) => (down && /\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init));
-    const at = windowOf(app, built, {}, fetcher);
-    const second = windowOf(app, built);
+    const at = windowOf(app, Main, { fetcher });
+    const second = windowOf(app, Main);
     await openRoom(at);
+    fireEvent.click(await second.findByRole("button", { name: "Go to the room" }, SOON));
     await at.findByLabelText("Your answer to Tracer", {}, SOON);
     fireEvent.click(at.getByRole("button", { name: "Close without a cause" }));
     fireEvent.click(await second.findByRole("button", { name: "Reopen" }, SOON));
@@ -269,8 +261,8 @@ describe("war-room screens", () => {
       return made.generateStep!(input);
     };
     const late: GeneratorModel = { modelId: "scripted/war-room", generate: slow!, generateStep: slow };
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => late, { resolveId: (id: string) => id }) }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => late, { resolveId: (id: string) => id }) }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     fireEvent.click(await at.findByRole("button", { name: "Close without a cause" }));
     fireEvent.click(await at.findByRole("button", { name: "All rooms" }));
@@ -288,8 +280,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("keeps the keyboard's place when a button goes away", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     (await at.findByLabelText("What’s broken?")).focus();
     await openRoom(at);
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Checkout is down"));
@@ -309,8 +301,8 @@ describe("war-room screens", () => {
       return made.generateStep!(input);
     };
     const heard: GeneratorModel = { modelId: "scripted/war-room", generate: step!, generateStep: step };
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => heard, { resolveId: (id: string) => id }) }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: Object.assign(() => heard, { resolveId: (id: string) => id }) }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     await doubted(at);
     expect(at.queryByRole("button", { name: "Ask for new theories" })).toBeNull();
@@ -332,8 +324,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("puts a teammate on the cause it found while doubting its own theory", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model() }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at);
     const struck = (await doubted(at), card(at, "The database is full"));
     expect(struck.getByText("The disk got slow")).toBeTruthy();
@@ -345,8 +337,8 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("deletes a past room only when told twice", async () => {
-    const [app, built] = await Promise.all([openPlugin(SLUG, { model: model(() => say("No.")) }), screens()]);
-    const at = windowOf(app, built);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model(() => say("No.")) }), screen()]);
+    const at = windowOf(app, Main);
     await openRoom(at, "The site is slow");
     fireEvent.click(await at.findByRole("button", { name: "Close without a cause" }));
     fireEvent.click(await at.findByRole("button", { name: "All rooms" }));
@@ -357,16 +349,14 @@ describe("war-room screens", () => {
   }, 40_000);
 
   it("keeps the open room in the page's address, and finds it again from there in a second window", async () => {
-    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const [app, Main] = await Promise.all([openPlugin(SLUG, { model: model() }), screen()]);
     const { at, address } = pageOf(app, Main);
     await openRoom(at);
     expect(at.getByRole("heading", { name: "Checkout is down" })).toBeTruthy();
     await doubted(at);
     const { id } = (await rooms(app)).rooms[0]!;
     expect(address.now).toBe(id);
-    // It has the space already.
-    expect(at.queryByRole("button", { name: "Full window" })).toBeNull();
-    const second = pageOf(app, Main, id);
+    const second = pageOf(app, Main, { start: id });
     await doubted(second.at);
 
     fireEvent.click(at.getByRole("button", { name: "All rooms" }));
@@ -379,12 +369,12 @@ describe("war-room screens", () => {
     // The room just closed stays up, with its postmortem.
     expect(at.getByRole("region", { name: "Postmortem" })).toBeTruthy();
     expect(address.now).toBe(id);
-    expect(await pageOf(app, Main, "gone").at.findByText("That room was deleted.", {}, SOON)).toBeTruthy();
+    expect(await pageOf(app, Main, { start: "gone" }).at.findByText("That room was deleted.", {}, SOON)).toBeTruthy();
   }, 40_000);
 
   it("comes back to the page's first screen with everything typed when the room isn't stored", async () => {
-    const [app, Main] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
-    const { at, address } = pageOf(app, Main, undefined, (input, init) => (/\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init)));
+    const [app, Main] = await Promise.all([openPlugin(SLUG), screen()]);
+    const { at, address } = pageOf(app, Main, { fetcher: (input, init) => (/\/war-room\/[^/]+\/actions\/act/.test(String(input)) ? Promise.reject(new Error("no")) : app.fetcher(input, init)) });
     fireEvent.change(await at.findByLabelText(/^Paste an error/), { target: { value: "TypeError: x" } });
     await openRoom(at);
     expect(await at.findByDisplayValue("TypeError: x", {}, SOON)).toBeTruthy();

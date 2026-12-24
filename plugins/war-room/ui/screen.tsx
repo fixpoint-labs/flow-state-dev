@@ -1,7 +1,7 @@
-/** The War Room: what's broken, then the room, then the rooms that were. A page or a sheet draws it. */
+/** The War Room: what's broken, then the room, then the rooms that were. */
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { type Links, useReducedMotion } from "./shared/page";
-import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { type Held, opening, useDesk, type Desk, useKept, usePasted, useRooms, useTasks } from "./api";
 import { type Card, cardsOf, TEAM, type Task } from "./cards";
 import { Clock, CopyText, type Hands, Postmortem, Timeline, Wall } from "./room";
@@ -9,23 +9,16 @@ import { type Act, doubted, freshId, lasted, LONGEST, MOST, openFor, type Room, 
 import { sampleAt, STEPS } from "./sample";
 import "./war-room.css";
 
-/** The room in the page's address, and how to go to another, or to all of them. A sheet has no address. */
+/** The room in the page's address, and how to go to another, or to all of them. */
 interface Place {
   readonly room: string | undefined;
   readonly go: (room?: string) => void;
 }
 
-export function WarRoom({ place, openTask }: Links & { place?: Place }) {
+export function WarRoom({ place, openTask }: Links & { place: Place }) {
   const held = useRooms();
   const tasks = useTasks(true);
-  const live = held.rooms.find((room) => room.closedAt === null);
-  // In a sheet the open room is always up, and one just closed stays up: its postmortem is there without a click.
-  const [chosen, setChosen] = useState<string>();
-  const seen = place === undefined ? (live ?? held.rooms.find((room) => room.id === chosen)) : held.rooms.find((room) => room.id === place.room);
-  const see = place?.go ?? setChosen;
-  useEffect(() => {
-    if (live !== undefined) setChosen(live.id);
-  }, [live?.id]);
+  const seen = held.rooms.find((room) => room.id === place.room);
   const desk = useDesk(seen);
   useKeepFocus();
   const [saving, setSaving] = useState(false);
@@ -36,13 +29,13 @@ export function WarRoom({ place, openTask }: Links & { place?: Place }) {
     const { room, act } = opening(broken);
     if (!held.act(room, act)) return false;
     if (pasted.trim() !== "") held.act(room, { do: "paste", key: freshId("e"), text: pasted });
-    place?.go(room);
+    place.go(room);
     setSaving(true);
     const kept = await held.stored();
     if (kept) {
       setPasted("");
       desk.handOut(act);
-    } else place?.go();
+    } else place.go();
     setSaving(false);
     return kept;
   };
@@ -52,9 +45,9 @@ export function WarRoom({ place, openTask }: Links & { place?: Place }) {
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the room" /> : null
       ) : seen === undefined ? (
-        <Start held={held} pasted={pasted} onPaste={setPasted} onOpen={open} onSee={see} gone={place?.room !== undefined && !saving} />
+        <Start held={held} pasted={pasted} onPaste={setPasted} onOpen={open} onSee={place.go} gone={place.room !== undefined && !saving} />
       ) : (
-        <Inside key={seen.id} held={held} room={seen} tasks={tasks} desk={saving ? { ...desk, busy: true } : desk} page={place !== undefined} onLeave={() => see(undefined)} openTask={openTask} />
+        <Inside key={seen.id} held={held} room={seen} tasks={tasks} desk={saving ? { ...desk, busy: true } : desk} onLeave={() => place.go()} openTask={openTask} />
       )}
     </div>
   );
@@ -201,8 +194,7 @@ function Top({ room, cards, clock, children }: { room: Room; cards: readonly Car
   );
 }
 
-function Inside({ held, room, tasks, desk, page, onLeave, openTask }: { held: Held; page: boolean; room: Room; tasks: readonly Task[] | undefined; desk: Desk; onLeave: () => void } & Links) {
-  const [size, setSize] = useKept("war-room.size", "sheet");
+function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; room: Room; tasks: readonly Task[] | undefined; desk: Desk; onLeave: () => void } & Links) {
   const [peek, setPeek] = useState(false);
   const cards = cardsOf(room, tasks);
   const pasted = usePasted();
@@ -254,27 +246,19 @@ function Inside({ held, room, tasks, desk, page, onLeave, openTask }: { held: He
   const asking = closed ? undefined : cards.find((card) => card.state === "asks");
   const fresh = room.theories.every((one) => one.verdict === "open" && !one.ended);
   const waiting = !closed && fresh && cards.length < TEAM.length && (desk.busy || tasks === undefined);
-  const here = !page && size === "full";
-  const body = (
-    <div className="wr-room" data-wide={here || page || undefined}>
+  return (
+    <div className="wr-room">
       <Top room={room} cards={cards} clock={closed ? <span>{day(room.openedAt)}, open for {lasted(openFor(room, room.closedAt!))}</span> : <Clock room={room} />}>
         <div className="wr-acts">
           {closed ? null : <CopyText label="Copy status update" text={() => update(room, Date.now())} />}
-          {here || page ? null : (
-            <Button className="wr-wide-only" onClick={() => setSize("full")}>
-              Full window
-            </Button>
-          )}
           {closed ? (
             <Button key="reopen" onClick={() => act({ do: "reopen", key: freshId("e") })}>
               Reopen
             </Button>
           ) : null}
-          {closed || page ? (
-            <Button key="all" onClick={onLeave}>
-              All rooms
-            </Button>
-          ) : null}
+          <Button key="all" onClick={onLeave}>
+            All rooms
+          </Button>
         </div>
       </Top>
       {[held.failed === undefined ? held.problem : undefined, desk.problem].map((one, index) => (one === undefined ? null : <Problem key={index}>{one}</Problem>))}
@@ -326,16 +310,6 @@ function Inside({ held, room, tasks, desk, page, onLeave, openTask }: { held: He
       </div>
     </div>
   );
-  return here ? (
-    <>
-      <p className="wr-quiet">The room is open over the whole window.</p>
-      <FullWindow title="War Room" onClose={() => setSize("sheet")}>
-        {body}
-      </FullWindow>
-    </>
-  ) : (
-    body
-  );
 }
 
 const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
@@ -355,7 +329,7 @@ function useKeepFocus() {
     };
     const gone = new MutationObserver(() => {
       if (last === null || last.isConnected || (document.activeElement !== null && document.activeElement !== document.body)) return;
-      const to = around.find((one) => one.isConnected) ?? document.querySelector<HTMLElement>(".wr-window [data-land]") ?? document.querySelector<HTMLElement>(".wr-root [data-land]");
+      const to = around.find((one) => one.isConnected) ?? document.querySelector<HTMLElement>(".wr-root [data-land]");
       to?.focus({ preventScroll: true });
     });
     document.addEventListener("focusin", onFocus);

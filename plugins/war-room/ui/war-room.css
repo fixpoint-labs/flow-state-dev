@@ -429,7 +429,6 @@ a.wr-source {
 }
 
 /* Postmortem */
-.wr-window:focus,
 .wr-top h2:focus,
 .wr-landing:focus {
   outline: none;
@@ -539,12 +538,9 @@ a.wr-source {
   color: var(--ink3);
 }
 
-/* With the space of a page or the whole window: the wall and the timeline side by side */
-.wr-page,
-.wr-window-body {
-  container-type: inline-size;
-}
+/* With the space for it: the wall and the timeline side by side */
 .wr-page {
+  container-type: inline-size;
   padding: 24px 28px 40px;
 }
 .wr-home {
@@ -578,38 +574,35 @@ a.wr-source {
   .wr-page .wr-paste {
     min-height: 220px;
   }
-  .wr-room[data-wide] {
+  .wr-page .wr-room {
     width: 100%;
     max-width: 1500px;
     margin: 0 auto;
   }
-  .wr-room[data-wide] .wr-halves {
+  .wr-page .wr-room .wr-halves {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     align-items: start;
     gap: var(--s6);
   }
-  .wr-room[data-wide] .wr-top h2:not([data-long]) {
+  .wr-page .wr-room .wr-top h2:not([data-long]) {
     font-size: 26px;
   }
-  .wr-room[data-wide] .wr-top p {
+  .wr-page .wr-room .wr-top p {
     font-size: 16px;
   }
-  .wr-room[data-wide] .wr-card {
+  .wr-page .wr-room .wr-card {
     min-height: 230px;
     padding: var(--s4);
   }
-  .wr-room[data-wide] .wr-card h3 {
+  .wr-page .wr-room .wr-card h3 {
     font-size: 18px;
   }
-  .wr-room[data-wide] :is(.wr-why, .wr-how) {
+  .wr-page .wr-room :is(.wr-why, .wr-how) {
     font-size: 15px;
   }
 }
 @media (max-width: 640px) {
-  .wr-wide-only {
-    display: none;
-  }
   .wr-card,
   .wr-wall[data-hands] .wr-card {
     min-height: 0;

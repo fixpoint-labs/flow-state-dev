@@ -15,7 +15,7 @@ const NAMES: Readonly<Record<string, string>> = { tracer: "Tracer", digger: "Dig
 export type Post = { readonly theory: string; readonly text: string; readonly by: string; readonly desk: string };
 export function postOf(ctx: BlockContext): Post | undefined {
   const { workerId, taskId, taskTitle, filingSessionId } = (ctx.session?.state ?? {}) as Record<string, unknown>;
-  const by = typeof workerId === "string" ? NAMES[/\.war-room-(\w+)$/.exec(workerId)?.[1] ?? ""] : undefined;
+  const by = typeof workerId === "string" ? NAMES[/^war-room\.(\w+)$/.exec(workerId)?.[1] ?? ""] : undefined;
   if (by === undefined || typeof taskId !== "string" || typeof filingSessionId !== "string") return undefined;
   // The filing conversation's id, then "~" and a digest.
   return { theory: theoryId(taskId), text: typeof taskTitle === "string" ? taskTitle : "A theory", by, desk: filingSessionId.replace(/~[^~]*$/, "") };
@@ -24,7 +24,7 @@ export function postOf(ctx: BlockContext): Post | undefined {
 /** The conversation Incident Lead runs a room from. `task`: Chief of Staff gave it the incident, so it opens the room itself. */
 function deskOf(ctx: BlockContext): { readonly id: string; readonly task: boolean } | undefined {
   const { workerId, taskId } = (ctx.session?.state ?? {}) as Record<string, unknown>;
-  return typeof workerId === "string" && workerId.endsWith(".war-room-lead") ? { id: ctx.session!.identity.id, task: typeof taskId === "string" } : undefined;
+  return workerId === "war-room.lead" ? { id: ctx.session!.identity.id, task: typeof taskId === "string" } : undefined;
 }
 /** The room this conversation is part of. */
 function hereOf(ctx: BlockContext, all: Rooms): Room | undefined {

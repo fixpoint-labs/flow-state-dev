@@ -150,7 +150,7 @@ function One({ room, card: given, only, free, hands }: { room: Room; card: Card;
   );
 }
 
-/** Why the user rules a theory out. Esc leaves it, and the sheet stays open. */
+/** Why the user rules a theory out. Esc leaves it, and nothing around it hears that key. */
 function Reason({ onDone, back }: { onDone: (why: string | undefined) => void; back: { current: HTMLButtonElement | null } }) {
   const [why, setWhy] = useState("");
   const done = useRef(onDone);
