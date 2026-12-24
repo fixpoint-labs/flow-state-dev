@@ -153,7 +153,7 @@ export function useSampleRun(first: Run): Held {
 /** This window, among the user's others. */
 const WINDOW = newId("window");
 /**
- * Hands each step that is due to its teammate. The sidebar's entry runs it, so any open window keeps every run
+ * Hands each step that is due to its teammate. The list beside the page runs it, so any open window keeps every run
  * moving. A step is reserved in the record first, so of two windows only one files it.
  */
 export function useKeepMoving(shelf: Shelf | undefined, now: number): void {

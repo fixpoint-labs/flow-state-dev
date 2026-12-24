@@ -267,7 +267,7 @@ describe("runbooks plugin", () => {
     expect((await bob.edit({ do: "stop", why: "" })).refused).toContain("gone");
 
     const workforce = createWorkforceClient(app.client());
-    for (const [worker, has] of [["teammates.writer", false], ["teammates.runbooks-clerk", true]] as const) {
+    for (const [worker, has] of [["teammates.writer", false], ["runbooks.clerk", true]] as const) {
       const session = await workforce.ensureWorkerSession({ worker });
       const { requestId } = await workforce.send(session.id, "Hi");
       await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
@@ -282,7 +282,7 @@ describe("runbooks plugin", () => {
     await mine.save({ ...RELEASE, steps: [step("only", "Sign the contract", null)] });
     await mine.start();
     const workforce = createWorkforceClient(app.client());
-    const session = await workforce.ensureWorkerSession({ worker: "teammates.runbooks-clerk" });
+    const session = await workforce.ensureWorkerSession({ worker: "runbooks.clerk" });
     const { requestId } = await workforce.send(session.id, "Where are we?");
     await app.client().flow(session.flowId ?? session.flowKind).request(requestId).result();
     expect(calls[1]!.prompt).toMatch(/step 1 of 1.*Sign the contract.*waiting for the user to do it/);
@@ -290,7 +290,7 @@ describe("runbooks plugin", () => {
 
   it("adds screens that build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/runbooks"], ["sheets", "runbooks/main"], ["replyButtons", "runbooks/from-reply"]] as const) {
+    for (const [slot, key] of [["pages", "runbooks"], ["sidebars", "runbooks"], ["replyButtons", "runbooks/from-reply"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();

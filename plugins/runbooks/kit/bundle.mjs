@@ -550,43 +550,6 @@ var check = sequencer2({ name: "runbooks-check-result", inputSchema: toCheck }).
 }).step(put);
 var hearEnding = sequencer2({ name: "runbooks-hear-ending", inputSchema: settled }).step(keep).forEach((input) => input, check);
 
-// ../../plugins/runbooks/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/runbooks/kit/mixin.ts
 import { defineMixin, handler as handler4 } from "@flow-state-dev/core";
 import { z as z5 } from "zod";
@@ -615,28 +578,19 @@ var readRunbookRuns = handler4({
 var mixin = defineMixin({ name: "runbooks", resources, presets: { tools: { tools: [readRunbookRuns] }, default: ["tools"] } });
 
 // ../../plugins/runbooks/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "runbooks",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: (input) => fills(
-    {
-      [WORKFORCE.slots.uses]: [mixin],
-      [WORKFORCE.slots.taskSettled]: [hearEnding],
-      [TEAMMATES.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", entry: ui("reply-button.tsx") } }
-    },
-    mainScreen(input, {
-      slug: "runbooks",
-      title: "Runbooks",
-      icon: "route",
-      waiting: "runbooks/waiting",
-      page: ui("main-page.tsx"),
-      sidebar: ui("main-list.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [WORKFORCE.slots.taskSettled]: [hearEnding],
+    [TEAMMATES.slots.pages]: { runbooks: { title: "Runbooks", icon: "route", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { runbooks: { title: "Runbooks", icon: "route", waiting: "runbooks/waiting", opens: "runbooks", entry: ui("main-list.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "runbooks/from-reply": { title: "Make a runbook", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

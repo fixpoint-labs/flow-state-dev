@@ -12,13 +12,13 @@ import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
 import { RunScreen } from "./run";
 import { sampleOf } from "./sample";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import type { Links } from "./shared/page";
+import type { RunLinks } from "./shared/page";
 import { count, day, long, sorted, standing } from "./words";
 import "./runbooks.css";
 
 export type Open = (item?: string) => void;
 
-export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: Open; links: Links }) {
+export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: Open; links: RunLinks }) {
   const { value, failed, refresh } = useShelf();
   const hands = useHands() ?? [];
   const now = useNow();
@@ -159,7 +159,7 @@ function Write({ of, ...rest }: { of: Runbook | undefined; hands: readonly Hand[
   );
 }
 
-function StoredRun({ id, runs, links }: { id: string; runs: readonly Run[]; links: Links }) {
+function StoredRun({ id, runs, links }: { id: string; runs: readonly Run[]; links: RunLinks }) {
   const { held, failed, refresh } = useRunOf(id);
   if (held === undefined) return failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This run didn’t load.</Problem>;
   if (held === null) return <p className="rb-aside">This run is no longer kept.</p>;

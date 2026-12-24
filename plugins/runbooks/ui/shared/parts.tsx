@@ -8,19 +8,6 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`rb-btn ${rest.className ?? ""}`} />;
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="rb-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="rb-launch-words">
-        <span className="rb-launch-name">{name}</span>
-        <span className="rb-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** The first screen: what this is in one line, and one thing to do. */
 export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
   return (

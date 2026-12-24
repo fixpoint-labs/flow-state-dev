@@ -3,7 +3,7 @@ import { type Client, viewRef } from "@flow-state-dev/client";
 import { goalOf, labelOf, materialFor, type Run } from "./rules";
 import { errorText, flowOf, openConversation, ROSTER } from "./shared/calls";
 
-export const CLERK = "teammates.runbooks-clerk";
+export const CLERK = "runbooks.clerk";
 
 export type BoardTask = { id: string; labels?: string[]; status: string; run?: { requestId: string } | null };
 type Hold = { id: string; source: { kind: "task" } | { kind: "suspension"; flowId: string | null; requestId: string; suspensionId: string }; ask: { kind: string; prompt: string; title?: string }; answerable: boolean };

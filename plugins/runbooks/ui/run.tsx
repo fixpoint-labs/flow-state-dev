@@ -5,7 +5,7 @@ import { useInbox, useNow } from "./api";
 import { canReopen, currentOf, dayOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
-import { type Links, usePageClient } from "./shared/page";
+import { type RunLinks, usePageClient } from "./shared/page";
 import { Prose } from "./prose";
 import { answerWait, type Wait, waitsOf } from "./work";
 import { dueOf, long, moment, pressWords, runMarkdown, standing, waited, whoOf } from "./words";
@@ -17,12 +17,12 @@ interface At {
   readonly entry: Entry;
   readonly at: number;
   readonly now: number;
-  readonly links: Links;
+  readonly links: RunLinks;
   /** The other runs of this runbook. */
   readonly others: readonly Run[];
 }
 
-export function RunScreen({ held, last, others, links }: { held: Held; /** The finished run before this one. */ last: Run | undefined; others: readonly Run[]; links: Links }) {
+export function RunScreen({ held, last, others, links }: { held: Held; /** The finished run before this one. */ last: Run | undefined; others: readonly Run[]; links: RunLinks }) {
   const { run, problem } = held;
   const now = useNow();
   const [stopping, setStopping] = useState<boolean>();

@@ -14,11 +14,11 @@ Write a process down once, and run it the same way every time: a release, a new 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-1.1.0.fsd-plugin`, approve it and restart.
 3. Open **Runbooks** on the left and press **Show me a sample**. Approve the result, then look at the past runs. **Remove sample** takes it away.
 4. Press **Write the steps**. Give the first step to Researcher, say what proves it's done, and save. **Start a run**.
 
-Runbooks opens in the main area with a list beside it. On a version of Teammates without plugin pages, it opens as a sheet.
+Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate on a team of its own, tells you where a run stands when you ask.
 
 ## Good to know
 
