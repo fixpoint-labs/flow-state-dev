@@ -587,9 +587,37 @@ describe("a client write names only keys its collection's pattern matches", () =
     expect(await stored(ctx)).toEqual({ state: {}, content: {} });
   });
 
-  it("creates no row under a full key no block could address", async () => {
+  it.each([
+    ["path traversal", ".."],
+    ["path traversal in a full key", "notes/.."],
+    ["a control character", "a\u0000b"],
+  ])("answers 400 to a topic with %s, on every verb, and leaves every row as it was", async (_what, topic) => {
     const ctx = await setupCtx();
-    await expect(create(ctx, "notes/..")).rejects.toThrow("path traversal");
+    await create(ctx, "a", "body");
+    const before = await stored(ctx);
+
+    const answers = [await create(ctx, topic), await patchContent(ctx, topic, "x"), await del(ctx, topic)];
+
+    expect(await stored(ctx)).toEqual(before);
+    expect(answers.map((answer) => answer.status)).toEqual([400, 400, 400]);
+  });
+
+  it.each(["notes//a", "/a/", "notes\\a"])("means the same row by %s as a block would, on every verb", async (topic) => {
+    const ctx = await setupCtx();
+
+    expect((await create(ctx, topic, "first")).status).toBe(201);
+    expect(await storedContent(ctx)).toBe("first");
+    expect(await readContent(ctx, topic)).toBe("first");
+    expect((await patchContent(ctx, topic, "second")).status).toBe(200);
+    expect(await storedContent(ctx)).toBe("second");
+    expect((await del(ctx, topic)).status).toBe(200);
     expect(await stored(ctx)).toEqual({ state: {}, content: {} });
+  });
+
+  it("takes a short topic on a pattern with a parameter", async () => {
+    const ctx = await setupCtx(FULL_GRANTS, { pattern: "notes/[id]" });
+
+    expect((await create(ctx, "a", "body")).status).toBe(201);
+    expect(await storedContent(ctx)).toBe("body");
   });
 });
