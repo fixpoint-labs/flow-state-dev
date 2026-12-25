@@ -9,6 +9,11 @@
  * Only the failing child's writes are undone. Never from a file that
  * child could write: not `trust.json`, not a record in a data folder.
  *
+ * When that undoes nothing, the settings saved since the last ready are all
+ * this start had that the last good one didn't, and starting on them again
+ * would fail again. The settings files then go back to the copy taken at that
+ * ready, so a bad save or a bad hand edit doesn't take the app down.
+ *
  * The allow file is copied whole at that same point, and comes back as it
  * stood then (trust the failing child granted is undone; another process's
  * change before then is kept), except the app's own enables, which come back
@@ -84,23 +89,53 @@ interface SettingsCopy {
   readonly text: string | null;
 }
 
+/** Every settings file as it stood `at` one moment, and why each file with no copy has none. */
+interface SettingsCopies {
+  readonly copies: readonly SettingsCopy[];
+  readonly skipped: readonly string[];
+  readonly at: string;
+}
+
+/** Copy `files` as they stand now. A link gets no copy: its target's bytes are never copied into this scope's records. */
+function copySettings(files: readonly StartSettingsFile[]): SettingsCopies {
+  const copies: SettingsCopy[] = [];
+  const skipped: string[] = [];
+  for (const file of files) {
+    const path = join(file.folder, SETTINGS_FILE);
+    if (settingsFileIsLink(file.folder)) {
+      skipped.push(`No undo for ${path}: it is a link`);
+      continue;
+    }
+    try {
+      copies.push({ file, text: readSettingsText(file.folder) });
+    } catch (error) {
+      skipped.push(`No undo for ${path}: ${errorText(error)}`);
+    }
+  }
+  return { copies, skipped, at: new Date().toISOString() };
+}
+
 /**
  * The restart parent's put-back for `app` over `workingRoot`: copy the enables
  * at each ready, every settings file between the old child's exit and the
  * new child's start, and, when
  * that restart's child fails, put both back, record the failure with what was
- * put back, and start once more. A put-back that fails part way is recorded
- * and starts nothing more.
+ * put back, and start once more. With nothing to put back, the settings files go
+ * back to their copy at the last ready. A put-back that fails part way is
+ * recorded and starts nothing more.
  */
 export function restartPutBack(options: PutBackOptions): RestartSupervision {
   const files = startSettingsFiles(options.app, options.workingRoot, options.principals);
   let enables: EnablesCopy | undefined;
   let allowFile: AllowFileCopy | undefined;
-  let settings: { copies: SettingsCopy[]; at: string } | undefined;
+  // The settings the last good server came up with, and those the failing one was started on.
+  let atReady: SettingsCopies | undefined;
+  let atExit: SettingsCopies | undefined;
 
   return {
     readyTimeoutMs: READY_TIMEOUT_MS,
     async onReady() {
+      atReady = copySettings(files);
       try {
         enables = await copyEnables(files.map((file) => file.folder));
       } catch (error) {
@@ -116,20 +151,8 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
         allowFile = undefined;
         process.stderr.write(`Couldn't copy the allow file before this start: ${errorText(error)}\n`);
       }
-      const copies: SettingsCopy[] = [];
-      for (const file of files) {
-        // A link gets no copy: its target's bytes are never copied into this scope's records.
-        if (settingsFileIsLink(file.folder)) {
-          process.stderr.write(`No undo for ${join(file.folder, SETTINGS_FILE)}: it is a link\n`);
-          continue;
-        }
-        try {
-          copies.push({ file, text: readSettingsText(file.folder) });
-        } catch (error) {
-          process.stderr.write(`No undo for ${join(file.folder, SETTINGS_FILE)}: ${errorText(error)}\n`);
-        }
-      }
-      settings = { copies, at: new Date().toISOString() };
+      atExit = copySettings(files);
+      for (const line of atExit.skipped) process.stderr.write(`${line}\n`);
     },
     async onRestartFailed(reason) {
       const rolledBack: RolledBackFile[] = [];
@@ -137,7 +160,7 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
       const scopeOf = new Map(files.map((file) => [file.folder, file.scope]));
       const errors: unknown[] = [];
       try {
-        const off = await putBackEnables(
+        const { off, changed } = await putBackEnables(
           enables,
           allowFile,
           async (scopePath, name, enable) => {
@@ -145,9 +168,11 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
             if (outcome !== "kept") plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome });
             return outcome === "kept";
           },
-          () => putBackSettings(settings, rolledBack, errors),
+          () => putBackSettings(atExit, rolledBack, errors),
         );
         for (const [scopePath, names] of off) for (const name of names) plugins.push({ scope: scopeOf.get(scopePath)!, name, outcome: "off" });
+        // Nothing went back, so the next start would be this one again: the settings saved since the last ready are what it couldn't run on.
+        if (rolledBack.length === 0 && !changed && errors.length === 0) await putBackSettings(atReady, rolledBack, errors);
       } catch (caught) {
         errors.push(caught);
       }
@@ -184,7 +209,7 @@ async function treeOutcome(path: string, enable: { readonly hash: string }): Pro
  * `rolledBack` as it goes, and each file that fails onto `errors`, so one file
  * stops neither the others nor the enables.
  */
-async function putBackSettings(settings: { copies: SettingsCopy[]; at: string } | undefined, rolledBack: RolledBackFile[], errors: unknown[]): Promise<void> {
+async function putBackSettings(settings: SettingsCopies | undefined, rolledBack: RolledBackFile[], errors: unknown[]): Promise<void> {
   for (const { file, text } of settings?.copies ?? []) {
     try {
       const linked = settingsFileIsLink(file.folder);
