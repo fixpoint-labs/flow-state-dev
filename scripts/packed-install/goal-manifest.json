@@ -153,6 +153,7 @@
   },
   "control": {
     "commit": "ebec5326b1a1fbb8090705154de1ef58fb0be59a",
+    "quickstart": "apps/docs/docs/getting-started/quick-start.md",
     "packages": [
       {
         "name": "@flow-state-dev/bullmq",
