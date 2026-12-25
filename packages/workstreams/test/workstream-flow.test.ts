@@ -92,6 +92,35 @@ async function boot(maxRounds = 1) {
 const open = { workstream: "review-loop", key: "acme/app#42", title: "PR 42", input: { head: "abc" } };
 
 describe("the workstream flow", () => {
+  // A judge can only ask the person why its act came to nothing when it is told what the act said.
+  it("hands each round's judge the line that round's act returned, and null to one with no act", async () => {
+    const saw: Array<[string, number, string | null]> = [];
+    const seen = (name: string, verdicts: [string, ...string[]], decide: (input: MilestoneInput) => string) =>
+      judge(name, verdicts, (input) => {
+        saw.push([input.milestone, input.round, input.did]);
+        return decide(input);
+      });
+    const tried = handler({ name: "tried", inputSchema: milestoneInputSchema, outputSchema: actOutputSchema, execute: (input) => `try ${input.round}, told ${String(input.did)}` });
+    const app = await bootApp([
+      defineWorkstream({
+        name: "told",
+        milestones: {
+          tried: { act: tried, judge: seen("tried-judge", ["again", "good"], (input) => (input.round === 1 ? "again" : "good")), verdicts: { again: { to: "tried", maxRounds: 3 }, good: "next" } },
+          checked: { judge: seen("checked-judge", ["good"], () => "good"), verdicts: { good: "done" } },
+        },
+      }),
+    ]);
+    apps.push(app);
+    const recording = await app.session("alice", "recorder");
+    const opened = await app.act("alice", "recorder", recording, "record", { ...open, workstream: "told" });
+    await app.quiet("alice", opened.sessionId);
+    expect(saw).toEqual([
+      ["tried", 1, "try 1, told null"],
+      ["tried", 2, "try 2, told null"],
+      ["checked", 1, null],
+    ]);
+  });
+
   it("opens by key, asks at the cap, keeps an event while asked, and is done only on a verdict", async () => {
     const app = await boot(1);
     const recording = await app.session("alice", "recorder");

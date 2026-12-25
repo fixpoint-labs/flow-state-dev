@@ -45,6 +45,8 @@ describe("githubTrustedReviewersScreen", () => {
     "stranger": { status: 404, body: { message: "Not Found" } },
     "flaky": { status: 502, body: {} }
   };
+  /** What the host says of any event but a review the app posted. */
+  const OTHERS = { appReview: false };
   const asked: string[] = [];
   const fakeFetch = (async (url: string, init?: RequestInit) => {
     asked.push(`${url} ${(init?.headers as Record<string, string>).authorization}`);
@@ -56,7 +58,7 @@ describe("githubTrustedReviewersScreen", () => {
   const screen = githubTrustedReviewersScreen({ reviewers: () => listed, token: () => "operator-token", apiUrl: "https://gh.test/", fetch: fakeFetch });
   const from = (id: string, role: "member" | "collaborator" | "bot" = "member") =>
     event({ threads: ["github:acme/api", "github:acme/api#412"], sender: { id, name: id, role } });
-  const run = (id: string, role?: "member" | "collaborator" | "bot") => screen.screen(from(id, role), {} as never, {} as never);
+  const run = (id: string, role?: "member" | "collaborator" | "bot") => screen.screen(from(id, role), {} as never, {} as never, OTHERS);
 
   it("passes a listed login that can write, asking GitHub with the token for this repository", async () => {
     expect(await run("jhoffner")).toBeUndefined();
@@ -92,7 +94,7 @@ describe("githubTrustedReviewersScreen", () => {
   it("throws when GitHub can't be asked, so the event is refused as failed, never passed", async () => {
     await expect(run("flaky")).rejects.toThrow(/502/);
     const tokenless = githubTrustedReviewersScreen({ reviewers: () => ["jhoffner"], token: () => undefined, fetch: fakeFetch });
-    await expect(tokenless.screen(from("jhoffner"), {} as never, {} as never)).rejects.toThrow(/no token/);
+    await expect(tokenless.screen(from("jhoffner"), {} as never, {} as never, OTHERS)).rejects.toThrow(/no token/);
   });
 
   it("stops the permission lookup when the request is cancelled", async () => {
@@ -103,7 +105,7 @@ describe("githubTrustedReviewersScreen", () => {
       fetch: (async (url: string, init?: RequestInit) => (signals.push(init?.signal), fakeFetch(url, init))) as typeof fetch,
     });
     const stop = new AbortController();
-    await screen.screen(from("jhoffner"), { userId: "operator" } as never, { signal: stop.signal } as never);
+    await screen.screen(from("jhoffner"), { userId: "operator" } as never, { signal: stop.signal } as never, OTHERS);
     expect(signals).toEqual([stop.signal]);
   });
 
@@ -116,8 +118,8 @@ describe("githubTrustedReviewersScreen", () => {
       apiUrl: "https://gh.test/",
       fetch: fakeFetch,
     });
-    expect(await operatorOnly.screen(from("jhoffner"), { userId: "operator" } as never, {} as never)).toBeUndefined();
-    await expect(operatorOnly.screen(from("jhoffner"), { userId: "someone-else" } as never, {} as never)).rejects.toThrow(/no token/);
+    expect(await operatorOnly.screen(from("jhoffner"), { userId: "operator" } as never, {} as never, OTHERS)).toBeUndefined();
+    await expect(operatorOnly.screen(from("jhoffner"), { userId: "someone-else" } as never, {} as never, OTHERS)).rejects.toThrow(/no token/);
     expect(owners).toEqual(["operator", "someone-else"]);
   });
 });

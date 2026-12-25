@@ -5,9 +5,11 @@
  * `pullRequestWorkstream({ review, github })` is a workstream of three milestones, each named for
  * what it achieves:
  *
- * - **`reviewed`**: the app's reviewer (`review`, an act) reviews the pull request's current head
- *   and posts one GitHub review on it. Its judge passes once GitHub holds a review on the current
- *   head; with none there after the act ran, the head moved, so it goes again.
+ * - **`reviewed`**: the app's reviewer (`review`) judges the pull request's current head, and the
+ *   workstream posts what it says as one GitHub review (`./pull-request-review`). Its judge passes
+ *   once the app's own review is on the current head: nobody else's counts. When the review
+ *   couldn't be made, or GitHub can't be read, the user is asked at once, with the reason; when the
+ *   head moved while it was reviewed, it goes again.
  * - **`checksGreen`**: its judge reads the current head's required checks as a whole, on entry and
  *   on each event (what the base branch requires by classic protection and by rulesets, each by
  *   every page of the head's check runs and commit statuses): it passes only when every one has
@@ -17,7 +19,7 @@
  *   conclusion is never its verdict.
  * - **`merged`**: its judge waits for the merge, and the workstream is done.
  *
- * From any of them, a head with no review on it (a push) goes back to `reviewed`, three rounds at
+ * From any of them, a head the app hasn't reviewed (a push) goes back to `reviewed`, three rounds at
  * most ({@link REVIEW_ROUNDS}); past them the user is asked: one more round, or stop. A close
  * unmerged ends it not done. Every judge reads GitHub as the workstream's user, never an event's
  * words: a delivered event only says when to look again.
@@ -32,6 +34,7 @@
  * `pullRequestWorkstreamKit` is the workstream with the workstreams kit that serves it, for a host.
  */
 import { handler, sequencer } from "@flow-state-dev/core";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { dispatchThroughSeam, requestHostOf } from "@flow-state-dev/core/internal";
 import type { BlockContext, BlockDefinition } from "@flow-state-dev/core/types";
 import { tasksInSession } from "@flow-state-dev/orchestration/internal";
@@ -42,7 +45,6 @@ import {
   milestoneInputSchema,
   WORKSTREAM_FLOW,
   workstreams,
-  type ActBlock,
   type DefinedWorkstream,
   type MilestoneInput,
   type WorkstreamAnswer,
@@ -54,8 +56,11 @@ import { startOwedEventTurn } from "../../conversation-board/steer-turn-start";
 import { messageReceivedEntry, messageReceivedSchema, type MessageReceived } from "../../messages/message-received-entry";
 import { sha256Hex } from "../../sha256-hex";
 import type { WorkerInstallation } from "../../workers/installation";
+import { appReviewResources } from "../../subscriptions/app-reviews";
 import { subscriptionsOf } from "../../subscriptions/rows";
 import { lastPageOf, MAX_PAGES, type GitHubCall } from "./poll";
+import { appReviewed, pullRequestReviewAct, readPullRequest, reviewFailed, type PullRequestReviewer, type PullRequestReviewGitHub } from "./pull-request-review";
+import { patientCall } from "./request";
 
 /** The Pull Request workstream's name. */
 export const PULL_REQUEST_WORKSTREAM = "pull-request";
@@ -86,20 +91,21 @@ export type PullRequestWorkstreamInput = z.infer<typeof pullRequestWorkstreamInp
 /** What {@link pullRequestWorkstream} is built with. */
 export interface PullRequestWorkstreamOptions {
   /**
-   * The app's reviewer: an act that reviews the pull request's current head (its input's `input`
-   * is a {@link PullRequestWorkstreamInput}) and posts one GitHub review on that head. Who posts
-   * it decides whether the task's own follow hears it.
+   * The app's reviewer: a block that reads a pull request's diff and returns a summary and findings.
+   * The workstream reads the diff, posts the review and records it, so the coding task hears it.
    */
-  readonly review: ActBlock;
-  /** GitHub, read as the workstream's user: `githubSubscriptionProvider`'s or `operatorGitHub`'s. */
-  readonly github: { readonly call: GitHubCall };
+  readonly review: PullRequestReviewer;
+  /** What the review's first line calls the reviewer. Default the block's name. */
+  readonly reviewer?: string;
+  /** GitHub, as the workstream's user: `githubSubscriptionProvider`'s or `operatorGitHub`'s. */
+  readonly github: PullRequestReviewGitHub;
 }
 
 /** The pull request as a judge reads it from GitHub. */
 interface PullRequestRead {
   readonly head: string;
   readonly state: "open" | "closed" | "merged";
-  /** Whether GitHub holds a submitted review on the current head. */
+  /** Whether the app has reviewed the current head. */
   readonly reviewedHead: boolean;
   /** The head's checks that count ({@link checksOf}), as a whole: `green` when every one passed, `running` while any runs or none has reported, `red` when one failed, `unknown` when what the base branch requires, or the head's checks, can't be read. Read only for the judge that asks (`checksGreen`). */
   readonly checks?: "green" | "running" | "red" | "unknown";
@@ -111,25 +117,11 @@ const list = (value: unknown): Array<Record<string, unknown>> => (Array.isArray(
 const PASSED = new Set(["success", "neutral", "skipped"]);
 
 /** Read the pull request in `input` from GitHub, as the running user, its checks only `withChecks`. @throws when GitHub can't be read. */
-async function readPullRequest(call: GitHubCall, ctx: BlockContext, input: PullRequestWorkstreamInput, withChecks: boolean): Promise<PullRequestRead> {
-  const repo = `/repos/${input.owner}/${input.name}`;
-  const get = async (path: string): Promise<unknown> => {
-    const res = await call(ctx, path);
-    if (res === undefined) throw new Error("no GitHub token for this user");
-    if (!res.ok) throw new Error(`GitHub ${path} answered ${res.status}`);
-    return res.json();
-  };
-  const pr = (await get(`${repo}/pulls/${input.number}`)) as { head?: { sha?: unknown }; base?: { ref?: unknown }; state?: unknown; merged?: unknown; merged_at?: unknown };
-  const head = typeof pr.head?.sha === "string" ? pr.head.sha : "";
-  const state = pr.merged === true || typeof pr.merged_at === "string" ? "merged" : pr.state === "closed" ? "closed" : "open";
-  let reviewedHead = false;
-  for (let page = 1; page <= MAX_PAGES && !reviewedHead; page += 1) {
-    const got = list(await get(`${repo}/pulls/${input.number}/reviews?per_page=100&page=${page}`));
-    reviewedHead = got.some((review) => review.commit_id === head && review.state !== "PENDING");
-    if (got.length < 100) break;
-  }
+async function readForJudge(call: GitHubCall, ctx: BlockContext, input: PullRequestWorkstreamInput, withChecks: boolean): Promise<PullRequestRead> {
+  const { head, base, state } = await readPullRequest(call, ctx, input);
+  const reviewedHead = await appReviewed(call, ctx, input, head);
   if (!withChecks) return { head, state, reviewedHead };
-  return { head, state, reviewedHead, checks: state === "open" && head !== "" ? await checksOf(call, ctx, repo, head, typeof pr.base?.ref === "string" ? pr.base.ref : undefined) : "running" };
+  return { head, state, reviewedHead, checks: state === "open" && head !== "" ? await checksOf(call, ctx, `/repos/${input.owner}/${input.name}`, head, base) : "running" };
 }
 
 /** Every page of the list at `path` (the body itself, or its items under `key`), or `undefined` past {@link MAX_PAGES} or when GitHub won't answer. */
@@ -227,6 +219,8 @@ function steerText(input: PullRequestWorkstreamInput, told: WorkstreamQuestion |
     if (told.cap === undefined) return undefined;
     return `The review loop on ${pr} reached its cap of ${told.cap.maxRounds} rounds, and the user is asked: one more round, or stop. Keep the pull request as it is until they answer.`;
   }
+  // The task was never told the review failed, so it isn't woken to hear that it is tried again.
+  if (told.cap === undefined && told.verdict !== "stop") return undefined;
   const note = told.note === null ? "" : ` Their note: ${told.note}`;
   if (told.verdict === "stop") return `The user stopped the review of ${pr}. It stays open, and merging it is theirs.${note}`;
   return `The user asked for one more round of review on ${pr}.${note}`;
@@ -264,15 +258,30 @@ async function tell(ctx: BlockContext, told: WorkstreamQuestion | WorkstreamAnsw
  * `reviewed` from any of them, {@link REVIEW_ROUNDS} rounds at most.
  */
 export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): DefinedWorkstream {
-  const { call } = options.github;
-  const judge = <const V extends readonly [string, ...string[]]>(name: string, verdicts: V, decide: (pr: PullRequestRead) => { verdict: V[number] | "wait"; reason: string }, withChecks = false) =>
+  const call = patientCall(options.github.call);
+  type Decision<V extends string> = { verdict: V | "wait" | "ask"; reason: string };
+  const judge = <const V extends readonly [string, ...string[]]>(
+    name: string,
+    verdicts: V,
+    decide: (pr: PullRequestRead, milestone: MilestoneInput) => Decision<V[number]>,
+    options: { readonly withChecks?: boolean; readonly unread?: (reason: string) => Decision<V[number]> } = {}
+  ) =>
     handler({
       name: `pull-request-${name}-judge`,
       inputSchema: milestoneInputSchema,
-      outputSchema: judgementSchema.extend({ verdict: z.enum([...verdicts, "wait"] as [string, ...string[]]) }),
+      outputSchema: judgementSchema.extend({ verdict: z.enum([...verdicts, "wait", "ask"] as [string, ...string[]]) }),
       // The steers this workstream sends go to the task's board, which its flow then declares.
-      resources: conversationLedgerResources,
-      execute: async (milestone: MilestoneInput, ctx) => decide(await readPullRequest(call, ctx, pullRequestWorkstreamInputSchema.parse(milestone.input), withChecks)),
+      resources: { ...conversationLedgerResources, ...appReviewResources },
+      execute: async (milestone: MilestoneInput, ctx) => {
+        let pr: PullRequestRead;
+        try {
+          pr = await readForJudge(call, ctx, pullRequestWorkstreamInputSchema.parse(milestone.input), options.withChecks === true);
+        } catch (error) {
+          if (options.unread === undefined) throw error;
+          return options.unread(errorText(error));
+        }
+        return decide(pr, milestone);
+      },
     });
   /** What every milestone reads first: the merge, the close, and a head with no review on it. */
   const ended = (pr: PullRequestRead) =>
@@ -281,7 +290,7 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
       : pr.state === "closed"
         ? ({ verdict: "closed", reason: "it closed unmerged" } as const)
         : undefined;
-  const pushed = (pr: PullRequestRead) => (pr.reviewedHead ? undefined : ({ verdict: "push", reason: `head ${pr.head.slice(0, 7)} has no review` } as const));
+  const pushed = (pr: PullRequestRead) => (pr.reviewedHead ? undefined : ({ verdict: "push", reason: `head ${pr.head.slice(0, 7)} isn't reviewed` } as const));
   /** The verdicts every milestone shares: a push back to `reviewed`, and the close or a stop ending it. */
   const shared = { push: { to: "reviewed", maxRounds: REVIEW_ROUNDS }, closed: "end", stop: "end" } as const;
   const asks = ["push", "stop"] as const;
@@ -289,8 +298,20 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
     name: PULL_REQUEST_WORKSTREAM,
     milestones: {
       reviewed: {
-        act: options.review,
-        judge: judge("reviewed", ["reviewed", "push", "merged", "closed"], (pr) => ended(pr) ?? pushed(pr) ?? { verdict: "reviewed", reason: `head ${pr.head.slice(0, 7)} is reviewed` }),
+        act: pullRequestReviewAct(options),
+        judge: judge(
+          "reviewed",
+          ["reviewed", "push", "merged", "closed"],
+          (pr, { did }) => {
+            const first = ended(pr);
+            if (first !== undefined) return first;
+            if (pr.reviewedHead) return { verdict: "reviewed", reason: `head ${pr.head.slice(0, 7)} is reviewed` };
+            // Rounds loop with no delay, so another try now would fail the same way: the user decides.
+            return reviewFailed(did) ? { verdict: "ask", reason: `The app ${did}. Try one more round of review, or stop?` } : pushed(pr)!;
+          },
+          // Nothing else would look again until the next event, which may never come.
+          { unread: (reason) => ({ verdict: "ask", reason: `The app can't read the pull request on GitHub, so it isn't reviewed: ${reason}. Try one more round of review, or stop?` }) }
+        ),
         verdicts: { reviewed: "next", merged: { to: "merged" }, ...shared },
         answers: asks,
       },
@@ -301,7 +322,7 @@ export function pullRequestWorkstream(options: PullRequestWorkstreamOptions): De
           if (pr.checks === "green") return { verdict: "green", reason: "its checks passed" };
           if (pr.checks === "unknown") return { verdict: "wait", reason: "its required checks can't be read: waiting for the merge" };
           return { verdict: "wait", reason: pr.checks === "red" ? "a check failed: waiting for the push" : "a check is still running, or none has reported yet" };
-        }, true),
+        }, { withChecks: true }),
         verdicts: { green: "next", merged: { to: "merged" }, ...shared },
         answers: asks,
       },

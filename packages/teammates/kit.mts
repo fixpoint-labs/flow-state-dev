@@ -1,5 +1,5 @@
 /**
- * `@flow-state-dev/teammates/kit`: `teammates`, its UI slots (`server/slots.ts`), filled only by a kit that requires it,
+ * `@flow-state-dev/teammates/kit`: `teammates`, its slots (`server/slots.ts`), filled only by a kit that requires it,
  * `coder`, the coding part of the teammate forms, and `teammatesSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
  * `teammatesSidebar().without(teammates.slots.sections, key)`.
  */
