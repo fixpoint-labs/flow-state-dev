@@ -9,7 +9,6 @@ import type {
   BlockCacheableConfig,
   BlockContext,
 } from "../../types/block";
-import { asRuntime } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
 import type { ToolsConfig } from "../../types/flow";
 import type { GeneratorTool } from "../generator";
@@ -17,7 +16,7 @@ import { toError } from "./utils";
 import { withTimeout } from "../../helpers/with-timeout";
 import { mergeRetryPolicy, runWithRetryPolicy } from "../../helpers/retry-policy";
 import { emitToolOutputAround } from "./emit-tool-output";
-import { runEvaluatorCapturingModelResult } from "./evaluator-model-result";
+import { runRecordingModelResult } from "./record-model-result";
 import {
   buildCacheKey,
   getInFlightMap,
@@ -127,17 +126,8 @@ export function buildToolExecutor(
           // eslint-disable-next-line no-console
           console.error(`[fsd-tool] start ${tool.name} callId=${options?.toolCallId ?? "-"}`);
         }
-        // An evaluator tool reports its usage and model identity onto its
-        // own trace row. Only inside an execution scope: without one,
-        // `scopedCtx` is the generator's own ctx and there is no row.
-        const runTool = (): Promise<unknown> =>
-          tool.kind === "evaluator" && scopedCtx !== ctx
-            ? runEvaluatorCapturingModelResult(scopedCtx, (execCtx) =>
-                Promise.resolve(asRuntime(tool).run(args, execCtx)),
-              )
-            : Promise.resolve(asRuntime(tool).run(args, scopedCtx));
         const output = await runWithRetryPolicy(
-          () => withTimeout(runTool(), timeoutMs, `tool:${tool.name}`),
+          () => withTimeout(runRecordingModelResult(tool, args, scopedCtx), timeoutMs, `tool:${tool.name}`),
           retryPolicy,
           { signal: scopedCtx.signal },
         );
