@@ -139,13 +139,13 @@ await goal("teammates-lab › a PR task waits for its merge", { model: "n/a", is
     if (pr === undefined || !pushed.includes(pr.branch ?? "\0")) fail("pushed", `no pull request 7 opened from a branch pushed to the remote (stub: ${JSON.stringify(github.pullRequests())}; remote branches: ${pushed.trim()})`);
     const wait = externalOf(accepted);
     if (accepted?.status !== "waiting" || wait === undefined) {
-      fail("open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not in_progress waiting on its pull request`);
+      fail("open", `after Open a PR the row reads ${accepted?.status}${wait === undefined ? ", with no external hold" : ""}, not waiting on its pull request`);
     } else if (!(wait.source?.closedBy ?? []).some((r: any) => r.by === "event" && r.event === "pull-request" && String(r.key).endsWith("/7"))) {
       fail("open", `the wait names no pull request 7: ${JSON.stringify(wait.source)}`);
     } else {
       state.waiting = true;
       state.wait = wait;
-      evidence(`Open a PR pushed ${pr?.branch} and opened #7; in_progress on attempt ${accepted.attempts}, hold ${wait.id}`);
+      evidence(`Open a PR pushed ${pr?.branch} and opened #7; waiting on attempt ${accepted.attempts}, hold ${wait.id}`);
     }
     const landed = (await act(GET_TASK, { id }))?.task?.output?.landed;
     if (state.waiting && landed !== undefined && landed !== null) evidence(`output.landed ${JSON.stringify(landed)}`);
@@ -159,7 +159,7 @@ await goal("teammates-lab › a PR task waits for its merge", { model: "n/a", is
     const branch = github.pullRequest(7)?.branch ?? "";
     const tipBefore = github.remoteTip(branch);
     await board.steer(id, fixture.steer);
-    const again = await until(id, (r) => r.status !== "waiting" || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
+    const again = await until(id, (r) => !["queued", "running", "waiting"].includes(r.status) || reviewOf(r) !== undefined || (externalOf(r) !== undefined && externalOf(r).id !== wait.id));
     const runs = (await runsIn(runSession)) - runsBefore;
     const hold = externalOf(again);
     const opened = Object.keys(github.pullRequests());
@@ -182,7 +182,7 @@ await goal("teammates-lab › a PR task waits for its merge", { model: "n/a", is
       evidence(`${runs} run, attempt ${again.attempts}, session kept, no review; pushed ${branch} ${tipBefore.slice(0, 8)} → ${tipAfter.slice(0, 8)}, waiting on #7 (${hold.id}), ${opened.length} PR`);
     }
   })
-  .leg("c", "once GitHub says merged, a steer completes the task with PR 7 on its output, and runs nothing", async ({ github, act, until, board, id, runSession, runsIn, state, fail, evidence }) => {
+  .leg("c", "once GitHub says merged, a steer is answered by one run, and the task completes with PR 7 on its output", async ({ github, act, until, board, id, runSession, runsIn, state, fail, evidence }) => {
     if (!state.waiting) return void fail("reached", "not reached, the task was not waiting");
     github.set(7, "merged");
     const runsBefore = await runsIn(runSession);
@@ -195,8 +195,9 @@ await goal("teammates-lab › a PR task waits for its merge", { model: "n/a", is
     else if (!((task.output?.pullRequests ?? []) as any[]).some((p) => p.number === 7 && p.state === "merged" && p.url === stubPullRequestUrl(7))) {
       fail("completed", `the output names no merged PR 7: ${JSON.stringify(task.output?.pullRequests)}`);
     }
-    if (runs !== 0) fail("no-run", `${runs} harness runs after the merge, not 0`);
-    if (task?.status === "done" && runs === 0) evidence(`completed with ${JSON.stringify(task.output?.pullRequests)}, no run`);
+    // The message is a person's, so a run answers it (FIX-2884).
+    if (runs !== 1) fail("one-answer", `${runs} harness runs after the merge, not the 1 that answers the steer`);
+    if (task?.status === "done" && runs === 1) evidence(`completed with ${JSON.stringify(task.output?.pullRequests)}, one run answered the steer`);
     evidence(`gh: ${github.ghCalls().length} calls, ssh: ${github.sshCalls().length}`);
   })
   .run();

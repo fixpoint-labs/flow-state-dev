@@ -11,6 +11,9 @@
  *   branch listing a run's end makes, and one pull request's state, from a
  *   state file {@link githubStub}'s `set` writes, logging every call.
  *
+ * A host starts git and gh with a filtered environment, so each stub's own
+ * settings are written into the program on `PATH`, not the environment.
+ *
  * ```ts
  * const github = githubStub(scratch);
  * const repo = github.checkout(join(scratch, "repo"), { "NOTES.md": "# Notes\n" });
@@ -57,6 +60,14 @@ export function githubStub(scratch: string) {
   writeFileSync(sshLog, "");
   writeFileSync(stateFile, JSON.stringify({ prs: {} }));
 
+  const bin = join(scratch, "github-stub-bin");
+  mkdirSync(bin, { recursive: true });
+  const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+  const program = (name: "ssh" | "gh", settings: Record<string, string>) =>
+    writeFileSync(join(bin, name), `#!/bin/sh\n${Object.entries(settings).map(([key, value]) => `${key}=${quoted(value)} `).join("")}exec ${quoted(join(BIN, name))} "$@"\n`, { mode: 0o755 });
+  program("ssh", { GOAL_SSH_ROOT: sshRoot, GOAL_SSH_LOG: sshLog });
+  program("gh", { GOAL_GH_STATE: stateFile, GOAL_GH_LOG: ghLog });
+
   const read = (): { prs: Record<string, StubPullRequest>; next?: number; fail?: boolean } => JSON.parse(readFileSync(stateFile, "utf8"));
   const write = (state: ReturnType<typeof read>) => writeFileSync(stateFile, JSON.stringify(state));
   const lines = (file: string) =>
@@ -66,13 +77,9 @@ export function githubStub(scratch: string) {
       .map((line) => JSON.parse(line) as { args: string[]; code: number });
 
   return {
-    /** The server's environment: the stubs first on `PATH`, and where they read and log. */
+    /** The server's environment: the stubs first on `PATH`. */
     env: {
-      PATH: `${BIN}:${process.env.PATH ?? ""}`,
-      GOAL_GH_STATE: stateFile,
-      GOAL_GH_LOG: ghLog,
-      GOAL_SSH_ROOT: sshRoot,
-      GOAL_SSH_LOG: sshLog,
+      PATH: `${bin}:${process.env.PATH ?? ""}`,
       // No `url.*.insteadOf` from the environment (a sandbox may rewrite github.com to https): the push must reach the stub ssh.
       GIT_CONFIG_COUNT: "0",
     } as Record<string, string>,

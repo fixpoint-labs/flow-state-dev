@@ -47,3 +47,4 @@
 | 2026-12-02 | same | same | control `keep-images`: *dropped* FAIL alone, as required | "after Accept the task is completed and the read route answers [200,200,200]" |
 | 2026-12-04 | d63fa064 + main e82ff389 merged (judge removed, loopback lab has no credential) | scripted harness | PASS (1 of 1) | *dropped*: reads [200,200,200] while waiting, [404,404,404] after Accept; other legs as on the FIX-3075 row |
 | 2026-12-04 | same | same | control `keep-images`: *dropped* FAIL alone, as required | "after Accept the task is completed and the read route answers [200,200,200]" |
+| 2026-12-23 | 1c5ea52281 (PR 6817) + this change | n/a | PASS | Reads 200 while it waits, 404 once `done`; page and still drawn before and after; 0 runs on the quiet leg. Red before: it compared the task with the old word `completed` |
