@@ -36,7 +36,7 @@ export function sidebarGroups(everyone: readonly RosterEntry[], context: AppCont
 }
 
 /** A list as it is said aloud: "a", "a and b", "a, b and c". */
-function spoken(names: readonly string[]): string {
+export function spoken(names: readonly string[]): string {
   return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 

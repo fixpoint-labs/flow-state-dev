@@ -109,13 +109,13 @@ describe("the status line puts what needs you first", () => {
 describe("the tab's title", () => {
   it("counts the teammates that have something for you, each once", () => {
     expect(titleFor({})).toBe("Teammates");
-    expect(titleFor({ a: { asks: true, loaded: true, alerts: [{ key: "1", text: "" }, { key: "2", text: "" }] }, b: { asks: false, loaded: true, alerts: [{ key: "3", text: "" }] }, c: { asks: true, loaded: true, alerts: [] } })).toBe("(2) Teammates");
+    expect(titleFor({ a: { asks: true, unread: 0, loaded: true, alerts: [{ key: "1", text: "" }, { key: "2", text: "" }] }, b: { asks: false, unread: 0, loaded: true, alerts: [{ key: "3", text: "" }] }, c: { asks: true, unread: 0, loaded: true, alerts: [] } })).toBe("(2) Teammates");
   });
 
   it("counts a teammate with only unread lines, though it needs nothing and notifies nothing", () => {
     // D3: the title counts unread or needing you; the badge and notifications are needs only.
     const unreadOnly = teammateAttention("writer", true, 2, [], []);
-    expect(unreadOnly).toEqual({ asks: true, loaded: true, alerts: [] });
+    expect(unreadOnly).toEqual({ asks: true, unread: 2, loaded: true, alerts: [] });
     expect(titleFor({ writer: unreadOnly, researcher: teammateAttention("researcher", true, 0, [], []) })).toBe("(1) Teammates");
   });
 });
@@ -148,7 +148,7 @@ describe("Notify me", () => {
 
 describe("the notifier", () => {
   /** One loaded teammate holding these alerts. */
-  const row = (...keys: string[]) => ({ writer: { asks: true, loaded: true, alerts: keys.map((key) => ({ key, text: key })) } });
+  const row = (...keys: string[]) => ({ writer: { asks: true, unread: 0, loaded: true, alerts: keys.map((key) => ({ key, text: key })) } });
 
   it("fires once per new alert, only while on and with the tab hidden", () => {
     const sent: string[] = [];
@@ -171,12 +171,12 @@ describe("the notifier", () => {
     const sent: string[] = [];
     const observe = createNotifier({ enabled: () => true, hidden: () => true, notify: (text) => sent.push(text) });
     // Rows report before their watches load, then load one by one.
-    observe({ writer: { asks: false, loaded: false, alerts: [] }, researcher: { asks: false, loaded: false, alerts: [] } });
-    observe({ writer: { asks: true, loaded: true, alerts: [{ key: "old-w", text: "old-w" }] }, researcher: { asks: false, loaded: false, alerts: [] } });
-    observe({ writer: { asks: true, loaded: true, alerts: [{ key: "old-w", text: "old-w" }] }, researcher: { asks: true, loaded: true, alerts: [{ key: "old-r", text: "old-r" }] } });
+    observe({ writer: { asks: false, unread: 0, loaded: false, alerts: [] }, researcher: { asks: false, unread: 0, loaded: false, alerts: [] } });
+    observe({ writer: { asks: true, unread: 0, loaded: true, alerts: [{ key: "old-w", text: "old-w" }] }, researcher: { asks: false, unread: 0, loaded: false, alerts: [] } });
+    observe({ writer: { asks: true, unread: 0, loaded: true, alerts: [{ key: "old-w", text: "old-w" }] }, researcher: { asks: true, unread: 0, loaded: true, alerts: [{ key: "old-r", text: "old-r" }] } });
     expect(sent).toEqual([]);
     // What arrives after a teammate loaded is new.
-    observe({ writer: { asks: true, loaded: true, alerts: [{ key: "old-w", text: "old-w" }, { key: "new-w", text: "new-w" }] }, researcher: { asks: true, loaded: true, alerts: [{ key: "old-r", text: "old-r" }] } });
+    observe({ writer: { asks: true, unread: 0, loaded: true, alerts: [{ key: "old-w", text: "old-w" }, { key: "new-w", text: "new-w" }] }, researcher: { asks: true, unread: 0, loaded: true, alerts: [{ key: "old-r", text: "old-r" }] } });
     expect(sent).toEqual(["new-w"]);
   });
 

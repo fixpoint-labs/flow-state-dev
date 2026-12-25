@@ -1,5 +1,6 @@
-import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SunIcon } from "lucide-react";
+import { MoonIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, SettingsIcon, SparklesIcon, SunIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { behindOf, CATCH_UP_FROM } from "../lib/catch-up";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import { useAppClient, useConversation, useTasks } from "../app";
@@ -89,6 +90,7 @@ export function WorkersList({
   pins = [],
   rail = true,
   openSidebar,
+  catchUp,
   navigation = NO_NAVIGATION,
 }: {
   /** The teammates: the workers you can talk to. */
@@ -129,6 +131,8 @@ export function WorkersList({
   openSidebar?: { readonly tabs: readonly RailTab[]; readonly open: string; readonly onPick: (tab: RailTab) => void };
   /** What a plugin's sidebar, section or item opens in the main area, and the page open there now. */
   navigation?: TeammatesSidebarProps;
+  /** Catch me up: the lead, and what asks it about the teammates you are behind on. None without a lead. */
+  catchUp?: { readonly lead: string; readonly onCatchUp: (behind: ReturnType<typeof behindOf>) => void };
 }) {
   const [seen, markSeen] = useSeen();
   const setHiring = onHiring;
@@ -142,6 +146,7 @@ export function WorkersList({
   // Something waits on you while notifications are off: point at the switch, so the next one isn't missed.
   const waiting = workers.some((w) => waitsOn(w.id));
   const nudge = waiting && !notify.on && supported();
+  const behind = catchUp === undefined ? [] : behindOf(workers, current, catchUp.lead);
   const teamName = teamNameOf(workers);
   const { delegates, team, plugins } = groups ?? { delegates: [], team: workers, plugins: [] };
   // A section with nobody in it isn't drawn. Folded, it hides its entries' pills: its header carries one for them.
@@ -320,6 +325,20 @@ export function WorkersList({
           <div className="flex-1 overflow-y-auto px-2 pt-1 pb-4">
             {/* Every section, the team list and Experts included, is a fill of the teammates kit's slots; the rail picks the sidebar. */}
             <div hidden={open !== DEFAULT_SIDEBAR} data-default-sidebar>
+              {catchUp === undefined || behind.length < CATCH_UP_FROM ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    catchUp.onCatchUp(behind);
+                    if (overlay) onClose?.();
+                  }}
+                  title={`Ask ${nameOf(catchUp.lead)} what ${behind.length} teammates did while you were away`}
+                  className="mb-2 flex w-full items-center gap-2 rounded-md border border-border-strong bg-card px-3 py-1.5 text-sm text-foreground shadow-(--shadow-card) hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  <SparklesIcon aria-hidden className="size-4 text-text-2" />
+                  Catch me up
+                </button>
+              )}
               <SidebarBodiesContext.Provider value={bodies}>
                 <SidebarSections
                   frames={{ contributors: frame(delegates), plugins: frame(plugins.flatMap((each) => each.workers)) }}

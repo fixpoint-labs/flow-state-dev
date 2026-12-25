@@ -31,6 +31,8 @@ export interface Alert {
  */
 export interface TeammateAttention {
   asks: boolean;
+  /** Its conversation's lines since you last looked. */
+  unread: number;
   loaded: boolean;
   alerts: readonly Alert[];
 }
@@ -39,6 +41,7 @@ export interface TeammateAttention {
 export function teammateAttention(name: string, loaded: boolean, unread: number, needs: readonly Need[], endings: readonly CodingBoardTask[]): TeammateAttention {
   return {
     asks: unread > 0 || needs.length > 0,
+    unread,
     loaded,
     alerts: [
       ...needs.map((n) => ({ key: n.key, text: n.kind === "approval" ? `${name} needs your OK: ${n.text}` : `${name} is waiting on you: ${n.text}` })),
