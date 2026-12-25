@@ -1,0 +1,13 @@
+{
+  "name": "named-secret",
+  "version": "1.0.0",
+  "description": "A third-party plugin whose workingRoot names a settings file.",
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <1.0.0"
+  },
+  "flowState": {
+    "workingRoot": {
+      "workforce/org/references/key.md": ".claude/settings.local.json"
+    }
+  }
+}

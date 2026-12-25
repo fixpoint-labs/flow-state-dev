@@ -168,6 +168,13 @@ describe("documents and references", () => {
     ]);
   });
 
+  // A reference is read, never written: a file kept for other tools (an AGENTS.md) has no frontmatter to give it a description.
+  // A hand-written reference that lost its `---` would otherwise become a catalogue line that tells the model nothing.
+  it("refuse a hand-written reference or resource with no frontmatter, naming the file", async () => {
+    expect(await refusal({ "org/references/agents.md": "Ship small.\n" })).toMatch(/"agents\.md" has no frontmatter/);
+    expect(await refusal({ "org/resources/handbook.md": "no frontmatter" })).toMatch(/"handbook\.md" has no frontmatter/);
+  });
+
   it("refuse a document declaring what the convention derives, and a ref claimed from both folders", async () => {
     expect(await refusal({ "org/resources/handbook.md": doc("handbook", "\nref: other") })).toMatch(/"handbook\.md" declares/);
     expect(await refusal({ "org/resources/handbook.md": doc("a"), "org/references/handbook.md": doc("b") })).toContain(

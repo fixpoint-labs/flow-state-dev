@@ -13,6 +13,11 @@
  *   no `enables` or no `plugin`, no plugin is read. The gate reads each of its
  *   files once and keeps the bytes it hashed, and the walk fills the plugin
  *   from those bytes, so what fills is exactly what was hashed.
+ * - a plugin whose `package.json` names `flowState.workingRoot` paths (in a folder scope
+ *   only) takes in those files of the folder holding the `.flow-state/`, by
+ *   the allow-list `workingRootRefusal` keeps, read once into the same bytes
+ *   and under the same hash (`readPluginTree`), so a changed file stops the
+ *   plugin until it is enabled again. A path off the list refuses it, named.
  * - a plugin that needs other plugins (the host's answer names them) passes
  *   only once each of them passed too; otherwise it is reported with the
  *   dependency and why that one didn't load, and the rest of the start runs.
@@ -55,7 +60,7 @@ import {
   SETTINGS_FILE,
   TRUST_FILE,
 } from "@flow-state-dev/core/flow-state-dir";
-import { DEVELOPER_SKIP, developerFolderProblem, listFiles, readTree, type ReadTree } from "./tree";
+import { DEVELOPER_SKIP, developerFolderProblem, listFiles, PluginRefused, readPluginTree, type PluginTree } from "./tree";
 import { classify, ignoredEntry, openRoot, openStructuralDirectory, refusedIgnoredName, refusedSymlink } from "./walk";
 
 /** One scope's folder, as the host resolved it: a `.flow-state/` path, and which scope it is. */
@@ -170,6 +175,8 @@ interface OpenRoot {
   readonly needs?: PluginAnswer["needs"];
   /** A plugin's files as the gate read and hashed them: the walk fills from these bytes, never from disk again. */
   readonly contents?: ReadonlyMap<string, Buffer>;
+  /** The files of `contents` its `workingRoot` named, each with its path from the working root. */
+  readonly named?: ReadonlyMap<string, string>;
   /** Set for a plugin loaded in developer mode. */
   readonly developer?: true;
 }
@@ -260,8 +267,10 @@ export async function fillFromFiles(slots: readonly FileSlot[], sources: FolderS
         const label = labelOf(root, file);
         try {
           const origin = { path: file, scope: root.scope.scope, ...(root.plugin !== undefined ? { plugin: root.plugin } : {}) };
+          const fromWorkingRoot = root.named?.get(file);
           const handed: SlotFile = {
             ...origin,
+            ...(fromWorkingRoot === undefined ? {} : { workingRoot: fromWorkingRoot }),
             text: await textOf(file),
             neighbour: async (asked) => {
               try {
@@ -607,15 +616,17 @@ async function gatedRoot(
   // No larger tree was ever enabled (`add` refuses one), so reading stops at the cap. Its installed libraries
   // are hashed, so a changed one fails the gate, but their bytes aren't kept: no slot reads them.
   const tooLarge = new Error("over the cap");
-  let tree: ReadTree;
+  // A plugin whose package.json names working-root paths takes them in here, under the same hash and cap: the folder holding this `.flow-state/`.
+  let tree: PluginTree;
   try {
-    tree = await readTree(
-      pluginPath,
-      { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) },
-      enabled.developer === undefined ? new Set() : DEVELOPER_SKIP,
-    );
+    tree = await readPluginTree(pluginPath, {
+      ...(scope.scope === "folder" ? { workingRoot: path.dirname(scope.path) } : {}),
+      cap: { maxBytes: PLUGIN_INSTALLED_MAX_BYTES, tooLarge: () => tooLarge, retain: (file) => !file.startsWith(`${PLUGIN_LIBRARIES_DIR}/`) },
+      ...(enabled.developer === undefined ? {} : { skip: DEVELOPER_SKIP }),
+    });
   } catch (err) {
     if (err === tooLarge) return refuse(`its files total more than ${PLUGIN_INSTALLED_MAX_BYTES / 1024 / 1024} MB, more than any plugin add enables`);
+    if (err instanceof PluginRefused) return refuse(err.message);
     const reason = `plugin "${name}": ${(err as Error).message}`;
     problems.push(reason);
     unreadable.push({ name, path: pluginPath, scope: scope.scope, reason });
@@ -626,7 +637,7 @@ async function gatedRoot(
   }
   const answer = await sources.plugin({ name, path: pluginPath, scope: scope.scope });
   if (!answer.fills) return refuse(answer.reason ?? "the host refused its manifest");
-  return { path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents };
+  return { path: pluginPath, scope, scopeIndex, plugin: name, skip: PLUGIN_LAYOUT, required: answer.required ?? [], needs: answer.needs ?? [], contents: tree.contents, named: tree.named };
 }
 
 /** How a file is named in a message: its path under its scope, and the scope's folder. */

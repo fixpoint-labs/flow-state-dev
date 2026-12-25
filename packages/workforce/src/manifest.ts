@@ -386,15 +386,20 @@ export const REFUSED_SKILL_SCOPE_KEY_MESSAGE =
  * the paths: the fix is a rename or a deletion, and an author can only make it
  * if they are told which two files are in play. It says there is no precedence
  * rule outright, because the reading most authors arrive with is that the
- * nearer level quietly wins.
+ * nearer level quietly wins. When every copy is lent by a different plugin
+ * (`plugins`, one per path), the fix is a plugin turned off, and it says so.
  */
 export const duplicateSkillNameMessage = (
   name: string,
   worker: string,
   paths: string[],
+  plugins: readonly (string | undefined)[] = [],
 ): string =>
   `Skill "${name}" reaches worker "${worker}" from ${paths.length} levels — ` +
-  `${paths.join(" and ")}. Remove one: there is no precedence rule.`;
+  `${paths.join(" and ")}. ` +
+  (plugins.length === paths.length && plugins.every((plugin) => plugin !== undefined) && new Set(plugins).size === plugins.length
+    ? `Turn one of the plugins off: there is no precedence rule.`
+    : `Remove one: there is no precedence rule.`);
 
 /**
  * `workerTools` — imposed by the worker factory on every record, and where the

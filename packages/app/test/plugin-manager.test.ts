@@ -113,7 +113,7 @@ describe("PluginManager", () => {
   // FIX-3368: as an image, never as markup, so what is in the file can't run in the page.
   it("draws a plugin's own icon as an image on its row and on each change to it, and one mark for every plugin without", async () => {
     const icon = "data:image/svg+xml;base64,PHN2Zy8+";
-    answers = { turnPluginOn: { enabled: false, name: "off-one", icon, files: [], hash: "h" } };
+    answers = { turnPluginOn: { enabled: false, name: "off-one", icon, files: [], workingRootFiles: [], hash: "h" } };
     const { container } = render(createElement(PluginManager, { settings: settings({ plugins: [{ ...plugin("ready-one", "ready"), icon }, plugin("plain", "ready"), plugin("off-one", "refused")] }) }));
     const drawn = (within: Element | null) => within?.querySelector("[data-plugin-icon]");
     expect(drawn(drawnPlugin(container, "ready-one"))?.tagName).toBe("IMG");
@@ -131,7 +131,7 @@ describe("PluginManager", () => {
   });
 
   it("stages a picked pack through the upload route, shows its files and hash, applies nothing until approved, then one Apply by that hash and one restart", async () => {
-    const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "package.json"], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin", replaces: { folder: "h-old" } };
+    const preview = { ok: true, name: "release-notes", version: "1.2.0", files: ["kit/bundle.mjs", "package.json"], workingRootFiles: [], hash: "h-shown", source: "release-notes-1.2.0.fsd-plugin", replaces: { folder: "h-old" } };
     answers = { previewPlugin: preview, applyPlugin: { ok: true, name: "release-notes", hash: "h-shown", scope: "folder" } };
     routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "release-notes-1.2.0.fsd-plugin" }), { status: 200 });
     const onRestart = vi.fn(async () => {});
@@ -171,12 +171,13 @@ describe("PluginManager", () => {
       name: "notes-extra",
       version: "1.0.0",
       files: ["package.json"],
+      workingRootFiles: [],
       hash: "h-top",
       source: "notes-extra-1.0.0.fsd-plugin",
       replaces: {},
       dependencies: [
-        { name: "tally", version: "2.1.3", files: ["kit/bundle.mjs", "package.json"], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"] },
-        { name: "board", version: "1.0.0", files: ["package.json"], hash: "h-board", turnsOn: true, pulledInBy: ["notes-extra"] },
+        { name: "tally", version: "2.1.3", files: ["kit/bundle.mjs", "package.json"], workingRootFiles: [], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"] },
+        { name: "board", version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-board", turnsOn: true, pulledInBy: ["notes-extra"] },
       ],
       waiting: [{ name: "base", from: "file:../base", by: "notes-extra" }],
     };
@@ -208,6 +209,7 @@ describe("PluginManager", () => {
       name: "notes-extra",
       version: "1.0.0",
       files: ["package-lock.json", "package.json"],
+      workingRootFiles: [],
       hash: "h-top",
       source: "notes-extra-1.0.0.fsd-plugin",
       replaces: {},
@@ -216,7 +218,7 @@ describe("PluginManager", () => {
         { name: "plain", version: "2.0.0", installScript: false },
       ],
       dependencies: [
-        { name: "tally", version: "2.1.3", files: ["package.json"], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"], libraries: [{ name: "beep", version: "3.0.0", installScript: true }], scriptsAllowed: true },
+        { name: "tally", version: "2.1.3", files: ["package.json"], workingRootFiles: [], hash: "h-tally", source: "npm:tally@2.1.3", turnsOn: false, pulledInBy: ["notes-extra"], libraries: [{ name: "beep", version: "3.0.0", installScript: true }], scriptsAllowed: true },
       ],
       safeMode: true,
     };
@@ -247,7 +249,7 @@ describe("PluginManager", () => {
   });
 
   it("collects off, remove and on into one batch, the on by the tree it showed, and approving makes each in order, then one restart", async () => {
-    answers = { turnPluginOn: (input: { hash?: string }) => (input.hash === undefined ? { enabled: false, name: "dormant", files: ["package.json"], hash: "h-dormant" } : { enabled: true, name: "dormant", files: ["package.json"], hash: input.hash }) };
+    answers = { turnPluginOn: (input: { hash?: string }) => (input.hash === undefined ? { enabled: false, name: "dormant", files: ["package.json"], workingRootFiles: [], hash: "h-dormant" } : { enabled: true, name: "dormant", files: ["package.json"], workingRootFiles: [], hash: input.hash }) };
     const onRestart = vi.fn(async () => {});
     const listed = settings({ plugins: [plugin("noisy", "ready"), plugin("old", "ready", "user"), plugin("dormant", "refused")] });
     const { container } = render(createElement(PluginManager, { settings: listed, onRestart }));
@@ -302,7 +304,7 @@ describe("PluginManager", () => {
   });
 
   it("stops at a change the server refuses, says why, keeps what wasn't made, and restarts nothing", async () => {
-    answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["package.json"], hash: "h1", source: "p.fsd-plugin", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
+    answers = { previewPlugin: { ok: true, name: "p", version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: "h1", source: "p.fsd-plugin", replaces: {} }, applyPlugin: new Error("The staged tree changed since its preview.") };
     routeAnswer = () => new Response(JSON.stringify({ ok: true, source: "p.fsd-plugin" }), { status: 200 });
     const onRestart = vi.fn(async () => {});
     const listed = settings({ plugins: [plugin("noisy", "ready")] });
@@ -336,7 +338,7 @@ describe("PluginManager", () => {
     const hidden = render(createElement(PluginManager, { settings: settings({ canStageGit: false }) }));
     expect(hidden.container.querySelector('input[name="git"]')).toBeNull();
     hidden.unmount();
-    answers = { previewPlugin: { ok: true, name: "g", version: "1.0.0", files: ["package.json"], hash: "h-git", source: "https://example.test/g.git", replaces: {} } };
+    answers = { previewPlugin: { ok: true, name: "g", version: "1.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-git", source: "https://example.test/g.git", replaces: {} } };
     const { container } = render(createElement(PluginManager, { settings: settings({ canStageGit: true }) }));
     fireEvent.change(container.querySelector('input[name="git"]')!, { target: { value: "https://example.test/g.git" } });
     fireEvent.click(screen.getByRole("button", { name: "Stage" }));
@@ -416,7 +418,7 @@ describe("PluginManager", () => {
   // Another window (the desktop's drop) stages a pack and opens this screen on it: the screen previews
   // what is staged and offers it behind the same one Approve, so nothing installs without the operator.
   it("opened at a preview, shows what is staged as the batch's install and runs nothing more", async () => {
-    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["package.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
     const { container } = render(createElement(PluginManager, { settings: settings(), openPreview: true }));
     await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
     expect(ran).toEqual([{ action: "previewPlugin", input: {} }]);
@@ -424,7 +426,7 @@ describe("PluginManager", () => {
 
   // Teammates renders under StrictMode: its remount aborts the first preview's wait, so the remounted effect must ask again.
   it("opened at a preview under StrictMode, still shows the staged install and no problem", async () => {
-    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["package.json"], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
+    answers = { previewPlugin: { ok: true, name: "dropped", version: "2.0.0", files: ["package.json"], workingRootFiles: [], hash: "h-dropped", source: "dropped-2.0.0.fsd-plugin", replaces: {} } };
     const { container } = render(createElement(StrictMode, null, createElement(PluginManager, { settings: settings(), openPreview: true })));
     await vi.waitFor(() => expect(container.querySelector('[data-plugin-approval] [data-plugin="dropped"] [data-hash]')?.getAttribute("data-hash")).toBe("h-dropped"));
     expect(container.querySelector("[data-plugin-problem]")).toBeNull();
@@ -458,7 +460,7 @@ describe("PluginManager", () => {
       reach,
     };
     answers = {
-      previewPlugin: { ok: true, name: "weather", version: "0.2.0", files: ["kit/bundle.mjs", "kit/index.ts", "package.json"], hash: "h-draft", source: "draft weather", replaces: { user: "h-installed" }, draft },
+      previewPlugin: { ok: true, name: "weather", version: "0.2.0", files: ["kit/bundle.mjs", "kit/index.ts", "package.json"], workingRootFiles: [], hash: "h-draft", source: "draft weather", replaces: { user: "h-installed" }, draft },
       applyPlugin: { ok: true, name: "weather", hash: "h-draft", scope: "user" },
     };
     const onRestart = vi.fn(async () => {});
@@ -492,7 +494,7 @@ describe("PluginManager", () => {
   it("says a draft reaching nothing outside the app does, with no tick to press", async () => {
     const reach = { network: [], machine: [], env: [], libraries: [{ what: "uses @flow-state-dev/core", file: "kit/index.ts", line: 1 }] };
     answers = {
-      previewPlugin: { ok: true, name: "time-teller", version: "0.1.0", files: ["package.json"], hash: "h-time", source: "draft time-teller", replaces: {}, draft: { name: "time-teller", scope: "folder", base: null, changes: [], reach } },
+      previewPlugin: { ok: true, name: "time-teller", version: "0.1.0", files: ["package.json"], workingRootFiles: [], hash: "h-time", source: "draft time-teller", replaces: {}, draft: { name: "time-teller", scope: "folder", base: null, changes: [], reach } },
     };
     const { container } = render(createElement(PluginManager, { settings: settings(), onRestart: vi.fn(async () => {}), openPreview: true, appName: "Teammates" }));
     await vi.waitFor(() => expect(container.querySelector("[data-reach-none]")?.textContent).toBe("Reaches nothing outside Teammates"));

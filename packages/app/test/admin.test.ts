@@ -848,7 +848,7 @@ describe("plugins from the page", () => {
     expect(existsSync(folder)).toBe(true);
 
     const shown = await op.change("turnPluginOn", { scope: "folder", name: "release-notes" });
-    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], hash });
+    expect(shown.output).toEqual({ enabled: false, name: "release-notes", files: ["notes/hello.md", "package.json"], workingRootFiles: [], hash });
     expect(await readEnables(folderScope())).toEqual({});
     // Its files changed since it was shown: the hash named is no longer the tree's.
     box.plant(folder, { "notes/extra.md": "added by hand\n" });

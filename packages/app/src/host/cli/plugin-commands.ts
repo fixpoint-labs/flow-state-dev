@@ -146,12 +146,17 @@ export function pluginCommands({ app, defaultFolder, principals }: PluginCommand
 }
 
 /**
- * The trees `add` asks about, on one yes: the plugin's files, where it lands, its hash and the one
- * it replaces; then each plugin it pulls in, the same way, and each folder dependency it waits on.
+ * The trees `add` asks about, on one yes: the plugin's files, the working-root files it reads,
+ * where it lands, its hash and the one it replaces; then each plugin it pulls in, the same way,
+ * and each folder dependency it waits on.
  */
 function writeShown(shown: PluginShown, io: AppCliIo): void {
   io.write(`${shown.name} ${shown.version}: ${shown.files.length} file${shown.files.length === 1 ? "" : "s"}, to ${shown.path}`);
   for (const file of shown.files) io.write(`  ${file}`);
+  if (shown.workingRootFiles.length > 0) {
+    io.write(`With ${shown.workingRootFiles.length} file${shown.workingRootFiles.length === 1 ? "" : "s"} of this folder it reads, hashed with it (a change turns it off until it is added again):`);
+    for (const file of shown.workingRootFiles) io.write(`  ${file}`);
+  }
   io.write(`Hash: ${shown.hash}`);
   if (shown.replaces !== undefined) io.write(`Replaces the enabled tree: ${shown.replaces}`);
   writeLibraries(shown, "", io);
