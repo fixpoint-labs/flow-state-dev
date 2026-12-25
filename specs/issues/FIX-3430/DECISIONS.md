@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Three decisions are the sign-off. Everything else is context for them.
+Three decisions are the sign-off. The owner chose all three as recommended on 2026-12-24. Everything else is context for them.
 
 ## The tree
 

@@ -149,6 +149,6 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 2. **[D1](DECISIONS.md#d1) · A harness never uses a direct key.** If wrong: people who relied on one Anthropic key, in any of our apps, set up Claude Code once for nothing.
 3. **[D2](DECISIONS.md#d2) · We ship the model list, everything on, and each install turns models off.** If wrong: a new, expensive model can be picked before anyone chose to allow it.
 
-**Open: none.** D3 is the one to weigh. What lost, and why: [DECISIONS.md](DECISIONS.md).
+**Open: none.** The owner chose D1, D2 and D3 as recommended on 2026-12-24. What lost, and why: [DECISIONS.md](DECISIONS.md).
 
 Feature · `core`, `contracts`, `engine`, `claude-code`, `orchestration`, `workforce`, `teammates` · large, four parts · no epic · blocked by FIX-3418 (#6902) and, for `stalled`, FIX-861 (#6776)
