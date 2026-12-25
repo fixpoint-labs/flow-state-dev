@@ -13,14 +13,16 @@ A plugin is a folder. Teammates reads it the way it reads its own `.flow-state/`
   README.md              what it adds, for the user reading the card
   icon.svg               its picture, when package.json names it
   workforce/             teammates and their skills, as files
-    teams/teammates/workers/<id>/WORKER.md
-    teams/teammates/workers/<id>/skills/<skill>/SKILL.md
+    teams/<team>/TEAM.md                           when the team is the plugin's own
+    teams/<team>/workers/<id>/WORKER.md
+    teams/<team>/workers/<id>/skills/<skill>/SKILL.md
   kit/index.ts           only when it needs code: a tool, a hook, a sidebar, section or panel tab (load plugin-kit)
   ui/                    a sidebar's, section's, panel tab's or sheet's component, when it has one
 ```
 
-**Files first.** A new teammate is a `WORKER.md` under `workforce/teams/teammates/workers/<id>/`,
-which joins the team as `teammates.<id>`; its knowhow is a skill folder beside it. Reach for
+**Files first.** A new teammate is a `WORKER.md` under `workforce/teams/<team>/workers/<id>/`,
+which joins as `<team>.<id>`; its knowhow is a skill folder beside it. `<team>` is the plugin's
+own team (plugin-workers says when a plugin joins another team instead). Reach for
 `kit/index.ts` only for what a file can't say: a tool that computes, a hook, a screen.
 
 How to write a `WORKER.md` and its skills is `plugin-workers`.
