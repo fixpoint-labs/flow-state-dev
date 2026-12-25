@@ -14,6 +14,7 @@ import {
   harnessItemBase,
   harnessItemFields,
   harnessItemProvenance,
+  harnessToolErrorText,
   openHarnessTextItem,
   openHarnessToolItem,
   settleHarnessToolItem,
@@ -237,7 +238,7 @@ async function emitToolResult(
     blockName,
     callId: event.callId,
     output: event.output,
-    ...(event.isError ? { error: String(event.output) } : {}),
+    isError: event.isError,
     ...(ownedBy !== undefined ? { ownedBy } : {}),
     orphan: { name: blockName, arguments: "{}" },
   });
@@ -291,7 +292,7 @@ async function emitSubagentClose(
       label: open.label,
       startedAt: open.startedAt,
       completedAt: Date.now(),
-      ...(event.isError ? { error: { message: String(event.output) } } : {}),
+      ...(event.isError ? { error: { message: harnessToolErrorText(event.output) } } : {}),
     },
   });
   state.openSubagents.delete(event.callId);
