@@ -360,7 +360,14 @@ describe("start's secret", () => {
       }
     };
     const canStageGit = async () => ((await as(null).view(viewRef(contract.APP_ADMIN_FLOW, contract.APP_ADMIN_SETTINGS_VIEW))).value as { canStageGit: boolean }).canStageGit;
-    return { preview, canStageGit, dispose: () => state!.dispose() };
+    /** The status a key write answers: 400 is past the sign-in and the secret (this folder isn't trusted), 401 is refused by them. */
+    const setKey = async (secret: string | null) =>
+      (await fetcher(contract.APP_ADMIN_KEYS_PATH, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(secret === null ? {} : { [contract.APP_START_SECRET_HEADER]: secret }) },
+        body: JSON.stringify({ keys: { OPENAI_API_KEY: "sk-test" } }),
+      })).status;
+    return { preview, canStageGit, setKey, dispose: () => state!.dispose() };
   }
 
   it("is written to the app's data root, where the host makes it", async () => {
@@ -375,6 +382,17 @@ describe("start's secret", () => {
     expect(await app.preview("another")).toBe("refused");
     expect(await app.preview(null)).toBe("refused");
     await app.dispose();
+  });
+
+  it("guards a settings write with no password set, and leaves it to the sign-in with one", async () => {
+    const open = await served();
+    expect(await open.setKey(null)).toBe(401);
+    expect(await open.setKey("handed-secret")).toBe(400);
+    await open.dispose();
+    launched = { NOTE_APP_PASSWORD_HASH: await hashPassword("a long enough password") };
+    const signedIn = await served();
+    expect(await signedIn.setKey(null)).toBe(400);
+    await signedIn.dispose();
   });
 
   it("offers git only on loopback, for one person, with no trusted proxy", async () => {

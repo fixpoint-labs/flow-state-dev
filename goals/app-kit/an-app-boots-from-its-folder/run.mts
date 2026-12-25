@@ -285,7 +285,9 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     const browser = await launchChromium();
     defer(() => browser.close());
     const page = await browser.newPage();
-    await page.goto(started.origin);
+    // At the address `start` prints: the secret it wrote for this account, which the page sends with each admin change.
+    const secret = readFileSync(join(dataRoot, "start-secret"), "utf8").trim();
+    await page.goto(`${started.origin}/?fsd-start-secret=${encodeURIComponent(secret)}`);
     const line = page.getByText(`pinned for ${OPERATOR}`).first();
     await line.waitFor({ timeout: 15_000 }).catch(() => undefined);
     const drawn = await page.locator("main").innerText();
@@ -302,8 +304,6 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     await section.getByRole("button", { name: "Save" }).click({ timeout: 5_000 }).catch(() => undefined);
     const saved = await until(() => (JSON.parse(readFileSync(settingsFile, "utf8")) as { plugins?: { pinned?: { greeting?: string } } }).plugins?.pinned?.greeting, (v) => v === greeting, { ms: 10_000 });
     await page.close();
-    // A guarded action: it takes the start secret `start` wrote for this account (FIX-3227), as the page sends it.
-    const secret = readFileSync(join(dataRoot, "start-secret"), "utf8").trim();
     await action(started.origin, "app-admin-guarded", "restart", {}, { userId: OPERATOR, headers: { "x-fsd-start-secret": secret } });
     const after = await until(
       async () => (await action(started.origin, "boot", "info", {}, { userId: OPERATOR }).catch(() => ({ output: undefined }))).output,
@@ -321,7 +321,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     const userBefore = readFileSync(userFile, "utf8");
     rmSync(settingsFile);
     symlinkSync(userFile, settingsFile);
-    const linkedSave = await action(started.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "a linked save" } }, { userId: OPERATOR });
+    const linkedSave = await action(started.origin, "app-admin", "saveSettings", { scope: "folder", value: { title: "a linked save" } }, { userId: OPERATOR, headers: { "x-fsd-start-secret": secret } });
     const stillLink = lstatSync(settingsFile).isSymbolicLink();
     const leaked = regularFiles(join(root, ".flow-state")).filter((file) => !file.startsWith(dataRoot) && readFileSync(file, "utf8").includes(userBytes));
     check("link", linkedSave.output === undefined && stillLink && leaked.length === 0 && readFileSync(userFile, "utf8") === userBefore, `the save through a linked folder settings.json answered ${JSON.stringify(linkedSave.output ?? linkedSave.error).slice(0, 200)}; still a link ${stillLink}; the user's bytes in ${JSON.stringify(leaked)}; user file unchanged ${readFileSync(userFile, "utf8") === userBefore}`);
