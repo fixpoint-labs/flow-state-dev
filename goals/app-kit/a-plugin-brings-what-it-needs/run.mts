@@ -574,8 +574,9 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     check("one", typeof tally?.instance === "string" && notes?.tally === tally.instance, `in developer mode notes-extra's tally is ${JSON.stringify(notes?.tally)}, the kit's ${JSON.stringify(tally?.instance)}`);
     check("dev", existsSync(join(source, "node_modules", "stamp", MARKER)), "the author's plain npm install didn't run stamp's script");
     const tsx = pathToFileURL(createRequire(repoPath("package.json")).resolve("tsx")).href;
+    // Node's own summary line: `# pass 1` in its TAP report, `ℹ pass 1` in the one newer versions print by default.
     const tested = await sh("npm", ["test"], { cwd: source, env: { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${tsx}`.trim() } });
-    check("dev", tested.status === 0 && /# pass 1/.test(tested.out), `npm test in the source folder: ${tested.out.slice(-1200)}`);
+    check("dev", tested.status === 0 && /^(#|ℹ) pass 1$/m.test(tested.out), `npm test in the source folder: ${tested.out.slice(-1200)}`);
     const entries = execFileSync("tar", ["-tzf", packs["notes-extra"]!], { encoding: "utf8" }).split("\n").map((entry) => entry.replace(/^\.\//, "")).filter(Boolean);
     check("dev", entries.includes("package-lock.json") && !entries.some((entry) => entry.startsWith("test/") || entry.startsWith("node_modules/")), `the pack holds ${JSON.stringify(entries)}`);
     evidence(`linked from ${source}: stamp ${JSON.stringify(notes?.stamp)}, drawn developer; npm test passed; the pack holds ${JSON.stringify(entries)}`);

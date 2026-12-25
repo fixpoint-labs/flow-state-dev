@@ -43,9 +43,10 @@ const model = scriptedModels(
   {
     "agent-answer": async ({ said, signal }) => {
       if (/You are researcher[,.]/i.test(said)) {
-        // A task's brief, from Chief of Staff's filing: done in words, which ends the task.
-        if (said.includes(TASK_GOAL)) return { text: "Fixed the typo." };
-        return said.includes('"role":"tool"') ? { text: "Answered." } : { call: { name: "tell", args: { to: CHIEF, text: ANSWER } } };
+        // A task's brief, from Chief of Staff's filing: news for its filer, which lands in the conversation
+        // that filed it, then done in words, which ends the task. A plain message goes on the pair's own board.
+        if (!said.includes(TASK_GOAL)) return { text: "Noted." };
+        return said.includes('"role":"tool"') ? { text: "Fixed the typo." } : { call: { name: "tell", args: { to: CHIEF, text: ANSWER } } };
       }
       // A message landing from researcher: a turn of its own, answered in words.
       if (said.lastIndexOf(ANSWER) > Math.max(...Object.values(ASK).map((a) => said.lastIndexOf(`${a}-`)))) return { text: "Thanks, noted." };
