@@ -5,6 +5,7 @@
  */
 import { useCallback, useState } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import { readRecord, writeEntry } from "./stored";
 
 const KEY = "teammates.cleared";
 
@@ -16,37 +17,14 @@ export function clearMark(t: Pick<CodingBoardTask, "id" | "completedAt">): strin
   return `${t.id}@${t.completedAt ?? ""}`;
 }
 
-/** Per viewer, so it lives in browser storage, and a blocked store only forgets. */
-function load(): Record<string, string[]> {
-  try {
-    return JSON.parse(window.localStorage.getItem(KEY) ?? "{}") as Record<string, string[]>;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * One conversation's cleared marks, a call that clears more, and one that
- * restores them all.
- */
-export function useCleared(sessionId: string): [ReadonlySet<string>, (marks: readonly string[]) => void, () => void] {
-  const [all, setAll] = useState(load);
-  const save = useCallback(
-    (marks: string[]) =>
-      setAll((prev) => {
-        const next = { ...prev, [sessionId]: marks };
-        if (marks.length === 0) delete next[sessionId];
-        try {
-          window.localStorage.setItem(KEY, JSON.stringify(next));
-        } catch {
-          // Storage blocked: cleared rows come back on reload.
-        }
-        return next;
-      }),
+/** One conversation's cleared marks, and a call that clears more. */
+export function useCleared(sessionId: string): [ReadonlySet<string>, (marks: readonly string[]) => void] {
+  const [all, setAll] = useState(() => readRecord<string[]>(KEY));
+  const clear = useCallback(
+    (marks: readonly string[]) =>
+      // With this conversation's stored marks: another tab may have cleared more of it since.
+      setAll(() => writeEntry(KEY, sessionId, [...new Set([...(readRecord<string[]>(KEY)[sessionId] ?? []), ...marks])])),
     [sessionId],
   );
-  const mine = all[sessionId] ?? [];
-  const clear = useCallback((marks: readonly string[]) => save([...new Set([...mine, ...marks])]), [save, mine]);
-  const restore = useCallback(() => save([]), [save]);
-  return [new Set(mine), clear, restore];
+  return [new Set(all[sessionId]), clear];
 }
