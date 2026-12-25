@@ -22,6 +22,7 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
+import { directProviders } from "./direct-providers.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
 
 // A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
@@ -112,7 +113,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
     utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
-    modelResolver: overrides.modelResolver ?? opened.models(),
+    modelResolver: overrides.modelResolver ?? opened.models({ providers: directProviders(process.env) }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }
