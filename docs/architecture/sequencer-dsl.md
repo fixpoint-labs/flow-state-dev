@@ -434,7 +434,7 @@ pipeline.race([
 // Output: result from whichever block succeeds first
 ```
 
-All blocks start concurrently (bounded by `maxConcurrency` if specified). The first block to complete successfully wins. Remaining blocks are signaled for cancellation via abort signal. If all blocks fail, throws an `AggregateError` with all individual errors.
+All blocks start concurrently (bounded by `maxConcurrency` if specified). The first block to complete successfully wins. Then `ctx.signal` aborts in every other block, and in the blocks and background work it started; the winner's own `.sideChain()` work goes on. The step returns once every started block has settled, so one that ignores its signal holds the step up. If all blocks fail, throws an `AggregateError` with all individual errors.
 
 ### `exitIf(condition)` — Conditional Early Exit
 

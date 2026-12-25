@@ -292,3 +292,42 @@ describe("FIX-1005: step abortSignal reaches BACKGROUND work", () => {
     expect(marker.abortedWhenDone).toBe(false);
   });
 });
+
+describe("a race stops the blocks that lost", () => {
+  // Same reason these run through `runAction`: the losing block reads the
+  // signal its execution scope hands it.
+  const fast = () => handler({ name: "fast", inputSchema: z.unknown(), execute: () => "fast" });
+
+  it.each([undefined, { maxConcurrency: 2 }])("aborts a loser's nested descendant (options: %o)", async (options) => {
+    const marker: Marker = { ran: false, abortedWhenDone: false };
+    const loser = sequencer({ name: "loser", inputSchema: z.unknown() }).step(slowLeaf("deep-loser", marker));
+    const root = sequencer({ name: "root", inputSchema: z.unknown() }).race([fast(), loser], options);
+
+    const result = await runWith(root);
+
+    expect(result.error).toBeUndefined();
+    expect(result.output).toBe("fast");
+    expect(marker).toEqual({ ran: true, abortedWhenDone: true });
+  });
+
+  it("aborts a loser's background work and leaves the winner's running", async () => {
+    const winnerBackground: Marker = { ran: false, abortedWhenDone: false };
+    const loserBackground: Marker = { ran: false, abortedWhenDone: false };
+    const loserStep: Marker = { ran: false, abortedWhenDone: false };
+    const winner = sequencer({ name: "winner", inputSchema: z.unknown() })
+      .sideChain(slowLeaf("winner-bg", winnerBackground))
+      .step(fast());
+    const loser = sequencer({ name: "loser", inputSchema: z.unknown() })
+      .sideChain(slowLeaf("loser-bg", loserBackground))
+      .step(slowLeaf("loser-step", loserStep));
+    const root = sequencer({ name: "root", inputSchema: z.unknown() }).race([winner, loser]);
+
+    const result = await runWith(root);
+
+    expect(result.error).toBeUndefined();
+    expect(result.output).toBe("fast");
+    expect(winnerBackground).toEqual({ ran: true, abortedWhenDone: false });
+    expect(loserBackground).toEqual({ ran: true, abortedWhenDone: true });
+    expect(loserStep).toEqual({ ran: true, abortedWhenDone: true });
+  });
+});
