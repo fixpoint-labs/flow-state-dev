@@ -76,6 +76,10 @@ as `viewRef("notes", "list")` and calls the action by `flowKind: "notes"` (plugi
 - A view is a read: no writes, and its `scope` matches the resource's.
 - An action changes state and answers with something small: an id, a found flag, the changed record.
 - The flow's kind is the plugin's name or close to it, and never one of Teammates' own flows.
+- A model call of the plugin's own is a `generator` with `model: "intent/chat"`, the model the team runs on, or
+  the type of work it does: `"intent/utility"` (a title, a label), `"intent/plan"`, `"intent/synthesize"`,
+  `"intent/code"` or `"intent/reason"`. The user picks the model for each in Settings. Never name a provider's
+  model or look for a key.
 
 ## Tools and context (kit/mixin.ts)
 
