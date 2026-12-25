@@ -28,7 +28,7 @@ import {
   projectResourceStateSchema,
   projectRef
 } from "@flow-state-dev/projects";
-import { isMember, PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
+import { mayWorkOn, PROJECT_ENTRY_RESOURCES } from "@flow-state-dev/projects/internal";
 import {
   FILING_PROJECT_STATE_KEY,
   FILING_SESSION_STATE_KEY,
@@ -114,8 +114,7 @@ export function defineSetWorkProjectBlock(otherSession: (sessionId: string) => s
         );
       }
       const row = projectResourceStateSchema.parse(stored.state);
-      const allowed = visibility === "private" ? row.ownerUserId === user : isMember(row, user);
-      if (!allowed) refuse(`not-a-member: "${user}" is not a member of project "${id}", so this conversation can't work in it.`);
+      if (!mayWorkOn(visibility, row, user)) refuse(`not-a-member: "${user}" is not a member of project "${id}", so this conversation can't work in it.`);
       await ctx.session.patchState({ [WORK_PROJECT_STATE_KEY]: projectRef(input.project) });
       return { project: input.project };
     }
