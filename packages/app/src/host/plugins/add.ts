@@ -37,9 +37,9 @@ import { copyFile, cp, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DATA_DIR, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
-import { resolveScopes } from "../../scopes";
+import { resolveScopes, scopeFolderOf, startWhere } from "../../scopes";
 import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from "../../trust";
-import type { FolderTrust } from "../../where";
+import type { FolderTrust, Where } from "../../where";
 import { createDependencyFetchers } from "./dependency-fetchers";
 import { resolveDependencies, type InstalledPlugin, type PlannedDependency, type ResolvedDependencies } from "./dependencies";
 import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
@@ -180,7 +180,7 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     const resolved =
       from === undefined
         ? await stagedDependencies((source as StagedPlugin).dependencies ?? [], work)
-        : await resolvePluginDependencies(manifest, { workingRoot: options.workingRoot, scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
+        : await resolvePluginDependencies(manifest, { where: startWhere(options.workingRoot, options.principals), scope, work: join(work, "dependencies"), ...(options.registry === undefined ? {} : { registry: options.registry }) });
     const path = join(scopePath, PLUGINS_DIR, manifest.name);
     const enabled = (await readEnables(scopePath))[manifest.name];
     const registry = options.registry ?? defaultRegistry();
@@ -223,19 +223,22 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
 }
 
 /**
- * The plugins `manifest`'s plugin needs that a `scope` add to the folder at `workingRoot` would
- * install or turn on, each fetched tree written under `work` (made here), and the folder
+ * The plugins `manifest`'s plugin needs that a `scope` add would install or turn on for the start
+ * `where` names, each fetched tree written under `work` (made here), and the folder
  * dependencies it waits on: what `add` shows, and what the Plugins page's preview shows.
  *
  * @throws Error as `resolveDependencies` does, or naming a fetch that fails or breaks a rule.
  */
 export async function resolvePluginDependencies(
   manifest: PluginManifest,
-  { workingRoot, scope, work, registry = defaultRegistry() }: { readonly workingRoot: string; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
+  { where, scope, work, registry = defaultRegistry() }: { readonly where: Where; readonly scope: "user" | "folder"; readonly work: string; readonly registry?: string },
 ): Promise<ResolvedDependencies> {
-  const scopes = resolveScopes({ workingRoot });
-  const pluginsDirs = { user: join(scopes.find((entry) => entry.scope === "user")!.path, PLUGINS_DIR), folder: join(scopes.find((entry) => entry.scope === "folder")!.path, PLUGINS_DIR) };
-  return resolveDependencies(manifest, scope, pluginsDirs, await installedPlugins(workingRoot, scope), createDependencyFetchers(work, registry));
+  const pluginsDir = (at: "user" | "folder") => {
+    const folder = scopeFolderOf(where, at);
+    if (folder === undefined) throw new Error("This server reads no person's own folder, so no plugin is added there. Add it to the folder everyone shares.");
+    return join(folder, PLUGINS_DIR);
+  };
+  return resolveDependencies(manifest, scope, pluginsDir, await installedPlugins(where, scope), createDependencyFetchers(work, registry));
 }
 
 /**
@@ -281,13 +284,13 @@ function dependencyShown(dependency: PlannedDependency): Omit<DependencyShown, "
 }
 
 /**
- * The plugins installed where a plugin added to `scope` would read them: the user scope's, and for
- * a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable;
+ * The plugins installed where a plugin added to `scope` would read them: the user scope's, when
+ * `where` has one, and for a folder-scope add the folder's too, each with its `package.json` (when it reads) and its enable;
  * one linked in developer mode at its source folder.
  */
-export async function installedPlugins(workingRoot: string, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
+export async function installedPlugins(where: Where, scope: "user" | "folder"): Promise<InstalledPlugin[]> {
   const found: InstalledPlugin[] = [];
-  for (const entry of resolveScopes({ workingRoot })) {
+  for (const entry of resolveScopes(where)) {
     if (scope === "user" && entry.scope !== "user") continue;
     const enables = await readEnables(entry.path);
     let names: string[];

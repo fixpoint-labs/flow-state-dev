@@ -25,7 +25,7 @@ import { errorText, isUnsafeObjectKey } from "@flow-state-dev/core/helpers";
 import { atomicWriteFile } from "@flow-state-dev/engine/host";
 import { treeHash } from "@flow-state-dev/engine/folder";
 import { realOrResolved } from "../../real-path";
-import { resolveScopes } from "../../scopes";
+import { resolveScopes, startWhere } from "../../scopes";
 import { readSettingsText, replaceSettingsText, settingsFileIsLink } from "../../settings";
 import { copyAllowFile, copyEnables, putBackEnables, type AllowFileCopy, type EnablesCopy } from "../../trust";
 import type { SettingsScope } from "../../where";
@@ -52,7 +52,7 @@ interface StartSettingsFile {
  * home folder both are one file: it is the user's.
  */
 function startSettingsFiles(app: string, workingRoot: string, principals: "single" | "multi"): StartSettingsFile[] {
-  const scopes = resolveScopes({ workingRoot, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) });
+  const scopes = resolveScopes(startWhere(workingRoot, principals));
   // Checks `app` names a data folder, before it is joined under either scope.
   const folderData = flowStateDataPath(workingRoot, app);
   const seen = new Set<string>();
