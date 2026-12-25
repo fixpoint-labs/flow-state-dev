@@ -13,6 +13,7 @@ import type { ScopeType } from "./scope";
 import type { ModelResolver } from "./model";
 import type { TokenCounter } from "./tokens";
 import type { RequestHost } from "./request-host";
+import type { ToolsConfig } from "./flow";
 import type { DispatchAddress, DispatchSeam } from "./dispatch";
 import { DISPATCH_SEAM } from "./dispatch";
 import type { RequestEndSeam, RequestSpendSeam } from "./request-end";
@@ -965,6 +966,9 @@ export interface InternalBlockContext extends BlockContext {
    * TypeScript said it did not have.
    */
   requestHost?: RequestHost;
+
+  /** The running flow's `tools.defaults`, for the tool calls of every generator in it. */
+  _flowToolDefaults?: ToolsConfig["defaults"];
 
   /**
    * The runtime's dispatch operation, attached under a symbol key so
