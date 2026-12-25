@@ -1,0 +1,49 @@
+<svg viewBox="0 0 940 300" role="img" aria-label="Today a tool repeats a plain TypeError and a block does not. After, both fail once. A dropped connection still retries in both places."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --prose:#A8761C; --prose-soft:#F3E8D2; --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --prose:#D9A44B; --prose-soft:#332612; --gone:#DE8A84; } }
+    .n-box { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .bad { fill:var(--surface); stroke:var(--gone); stroke-width:1.4; }
+    .good { fill:var(--code-soft); stroke:var(--code); stroke-width:1.4; }
+    .same { fill:var(--surface-2); stroke:var(--rule); stroke-width:1.2; }
+    .t-lbl { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+             font-size:9.5px; letter-spacing:.1em; }
+    .t-b   { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif;
+             font-weight:600; font-size:13px; }
+    .t-s   { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:12px; }
+    .gone-t { fill:var(--gone); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+    .good-t { fill:var(--code); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:13px; }
+  </style>
+  <text class="t-lbl" x="24" y="22">TODAY</text>
+  <text class="t-lbl" x="492" y="22">AFTER</text>
+
+  <rect class="bad" x="24" y="36" width="424" height="64" rx="5"/>
+  <text class="t-s" x="40" y="60">A tool throws a plain TypeError</text>
+  <text class="gone-t" x="40" y="82">It runs again</text>
+
+  <rect class="good" x="492" y="36" width="424" height="64" rx="5"/>
+  <text class="t-s" x="508" y="60">A tool throws a plain TypeError</text>
+  <text class="good-t" x="508" y="82">It fails on that throw</text>
+
+  <rect class="good" x="24" y="116" width="424" height="64" rx="5"/>
+  <text class="t-s" x="40" y="140">A block throws that TypeError</text>
+  <text class="good-t" x="40" y="162">It fails on that throw</text>
+
+  <rect class="good" x="492" y="116" width="424" height="64" rx="5"/>
+  <text class="t-s" x="508" y="140">A block throws that TypeError</text>
+  <text class="good-t" x="508" y="162">It fails on that throw</text>
+
+  <rect class="same" x="24" y="196" width="424" height="64" rx="5"/>
+  <text class="t-s" x="40" y="220">The connection drops (fetch failed)</text>
+  <text class="t-b" x="40" y="242">It tries again, tool or block</text>
+
+  <rect class="same" x="492" y="196" width="424" height="64" rx="5"/>
+  <text class="t-s" x="508" y="220">The connection drops (fetch failed)</text>
+  <text class="t-b" x="508" y="242">It tries again, tool or block</text>
+</svg>
