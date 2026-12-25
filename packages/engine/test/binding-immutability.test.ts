@@ -31,6 +31,7 @@ import {
 import {
   createResponseEmitter,
   OrgBindingMismatchError,
+  OrgRequiredError,
   UserBindingMismatchError
 } from "../src/host";
 
@@ -223,6 +224,65 @@ describe("createExecutionContext binding immutability", () => {
           stores
         })
       ).rejects.toThrow(/org_a/);
+    });
+
+    it("rejects a request that omits orgId for an org-bound session with OrgBindingMismatchError", async () => {
+      const flow = createTestFlow();
+      const stores = createInMemoryStores();
+
+      await createExecutionContext({
+        flow,
+        actionName: "run",
+        requestId: "req_init",
+        sessionId: "sess_org_missing",
+        userId: "alice",
+        orgId: "org_a",
+        stores
+      });
+
+      await expect(
+        createExecutionContext({
+          flow,
+          actionName: "run",
+          requestId: "req_missing_org",
+          sessionId: "sess_org_missing",
+          userId: "alice",
+          // Untyped callers can reach this path with no orgId at runtime.
+          orgId: undefined as unknown as string,
+          stores
+        })
+      ).rejects.toBeInstanceOf(OrgBindingMismatchError);
+    });
+
+    it("rejects a new session with no orgId before writing a session record", async () => {
+      const flow = createTestFlow();
+      const stores = createInMemoryStores();
+
+      await expect(
+        createExecutionContext({
+          flow,
+          actionName: "run",
+          requestId: "req_new_missing_org",
+          sessionId: "sess_new_missing_org",
+          userId: "alice",
+          orgId: undefined as unknown as string,
+          stores
+        })
+      ).rejects.toBeInstanceOf(OrgRequiredError);
+
+      expect(await stores.session.list()).toEqual([]);
+
+      // A retry with a valid org creates the session normally.
+      const ctx = await createExecutionContext({
+        flow,
+        actionName: "run",
+        requestId: "req_new_valid_org",
+        sessionId: "sess_new_missing_org",
+        userId: "alice",
+        orgId: "org_a",
+        stores
+      });
+      expect(ctx.session.identity.id).toBe("sess_new_missing_org");
     });
 
     it("still admits a later request that names the session's own organization", async () => {
