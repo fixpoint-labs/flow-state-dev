@@ -51,6 +51,8 @@ async function openHost({ data, repo }: ReturnType<typeof folder>) {
   const modelResolver = scriptedModels({
     "agent-answer": ({ said }) => {
       const messages = JSON.parse(said) as Array<{ role?: string; content?: unknown }>;
+      // A coding task that ended wakes its filer with a `getTask` result. That turn isn't one the test asked for: file nothing, record nothing.
+      if (JSON.stringify(messages.at(-1)).includes('"toolName":"getTask"')) return { text: "Done." };
       told = JSON.stringify(messages.filter((m) => m.role === "system"));
       // The turn's own answer to its filing; an earlier turn's is further back.
       if (messages.at(-1)?.role === "tool") {
