@@ -60,7 +60,7 @@ describe("who a request is on the lab's host", () => {
   it("takes every request as the lab's own user: a second caller can't make a conversation", async () => {
     const as = await openHost();
     await as("alice").chief();
-    await expect(as("bob").chief()).rejects.toThrow(/403/);
+    await expect(as("bob").chief()).rejects.toMatchObject({ status: 403 });
   });
 
   it("with `user`, takes each request as the user it names, and each lists only their own", async () => {

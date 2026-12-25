@@ -475,7 +475,7 @@ describe("useResource's failure and refresh()", () => {
     const client = { resource: real.resource.bind(real) as typeof real.resource, subscribe: () => ({ close() {} }) };
     const pins = { scope: "user" as const, ref: "pins", ClientType: { pinned: [] as string[] } };
     const { result } = renderHook(() => useResource(pins, { client, pollIntervalMs: 60_000 }));
-    await waitFor(() => expect(result.current.failure).toEqual({ message: "not_readable", httpStatus: 403 }));
+    await waitFor(() => expect(result.current.failure).toEqual({ message: 'State read not permitted for "pins"', httpStatus: 403 }));
     expect(result.current.stale).toBe(true);
 
     refuse = false;
