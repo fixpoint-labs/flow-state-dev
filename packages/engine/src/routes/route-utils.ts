@@ -771,17 +771,19 @@ export async function parseJsonBody(request: Request): Promise<Record<string, un
  * One outcome per refusal: an owner this process cannot resolve is the same
  * `404 Unknown flow` the route always returned for an unregistered kind, and
  * ambiguous legacy history is a `409 migration-required` so an operator sees
- * the cutover they owe rather than a missing flow. No route resolves a
- * record's flow by its stored kind on its own.
+ * the cutover they owe rather than a missing flow. A record with no
+ * organization gets that `409` too, and it is checked first, since such a
+ * record can still name its flow. No route resolves a record's flow by its
+ * stored kind on its own.
  */
 export function resolveOwnerFlow(
   registry: Pick<FlowRegistry, "get" | "list">,
-  record: OwnedRecord
+  record: OwnedRecord & OrgAttributedRecord
 ): { flow: FlowInstance; denied?: undefined } | { flow?: undefined; denied: Response } {
-  const owner = resolveRecordOwner(registry, record);
-  if (owner.ok) return { flow: owner.flow };
   const refused = refuseUnattributedRecord(registry, record);
   if (refused !== undefined) return { denied: refused };
+  const owner = resolveRecordOwner(registry, record);
+  if (owner.ok) return { flow: owner.flow };
   return {
     denied: jsonResponse(404, { error: `Unknown flow "${record.flowId ?? record.flowKind}"` })
   };

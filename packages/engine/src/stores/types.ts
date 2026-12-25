@@ -193,8 +193,7 @@ export type RequestRecord<TState extends JsonObject = JsonObject> = ScopeRecordB
    * Provenance of the inbound transport that produced this request.
    * Set from `InboundRequestEnvelope.source`. Open string —
    * documented known-set: `http` | `mcp` | `webhook` | `scheduled` |
-   * `notification`. Reads of records persisted before this field existed
-   * default to `"http"` in the store implementations.
+   * `notification`.
    */
   source: string;
   status: RequestStatus;

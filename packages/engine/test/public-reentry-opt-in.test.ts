@@ -22,16 +22,22 @@
  *   Re-opening any of them hands an HTTP caller `inputOverride` on a handler
  *   that was never caller-addressed, which is the vulnerability the allow-list
  *   closed.
+ *
+ * A stored request that names no source at all is refused with the rest, on
+ * every store: nothing says which transport it came through.
  */
-import { describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import { z } from "zod";
 import { defineFlow, handler } from "@flow-state-dev/core";
-import { createFlowApiRouter, createFlowRegistry } from "../src";
-import { createInMemoryStores } from "../src/host";
+import { createFlowApiRouter, createFlowRegistry, disposeFlowApiRouter } from "../src";
+import { createFilesystemStores, createInMemoryStores } from "../src/host";
 import { isPublicReentryAllowed } from "../src/routes/public-reentry";
 import { INTERNAL_SOURCE, TASK_SOURCE } from "../src/execution/transport-sources";
-import type { StoreRegistry } from "../src/stores/types";
+import type { RequestRecord, StoreRegistry } from "../src/stores/types";
 
 /** The source an out-of-tree `InboundTransportAdapter` stamps on its requests. */
 const CUSTOM_SOURCE = "echo";
@@ -77,20 +83,20 @@ async function seedFailedRequest(
   );
 }
 
-async function retry(
+async function reenter(
   router: ReturnType<typeof createFlowApiRouter>,
-  requestId: string
+  requestId: string,
+  verb: "retry" | "continue" | "resume"
 ): Promise<Response> {
+  const session = verb === "resume" ? [] : ["sessions", "sess_1"];
+  const path = ["custom-transport", ...session, "requests", requestId, verb];
   return router.POST(
-    new Request(
-      `http://localhost/api/flows/custom-transport/sessions/sess_1/requests/${requestId}/retry`,
-      { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({}) }
-    ),
-    {
-      params: {
-        path: ["custom-transport", "sessions", "sess_1", "requests", requestId, "retry"]
-      }
-    }
+    new Request(`http://localhost/api/flows/${path.join("/")}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({})
+    }),
+    { params: { path } }
   );
 }
 
@@ -133,7 +139,7 @@ describe("createFlowApiRouter — publicReentrySources", () => {
 
     await seedFailedRequest(stores, "req_custom", CUSTOM_SOURCE);
 
-    expect((await retry(router, "req_custom")).status).toBe(202);
+    expect((await reenter(router, "req_custom", "retry")).status).toBe(202);
   });
 
   it("OTHER DIRECTION: the same request is refused when the host declares nothing", async () => {
@@ -144,7 +150,7 @@ describe("createFlowApiRouter — publicReentrySources", () => {
 
     await seedFailedRequest(stores, "req_custom", CUSTOM_SOURCE);
 
-    expect((await retry(router, "req_custom")).status).toBe(404);
+    expect((await reenter(router, "req_custom", "retry")).status).toBe(404);
   });
 
   it("refuses at construction when a host names an excluded source", () => {
@@ -158,5 +164,37 @@ describe("createFlowApiRouter — publicReentrySources", () => {
         publicReentrySources: ["webhook", CUSTOM_SOURCE]
       })
     ).toThrow(/webhook/);
+  });
+});
+
+describe("a stored request that names no source", () => {
+  const STORES: Array<[string, () => Promise<StoreRegistry>]> = [
+    ["memory", async () => createInMemoryStores()],
+    [
+      "filesystem",
+      async () => {
+        const rootDir = await mkdtemp(join(tmpdir(), "fsdev-no-source-"));
+        onTestFinished(() => rm(rootDir, { recursive: true, force: true }));
+        return createFilesystemStores({ rootDir });
+      }
+    ]
+  ];
+
+  it.each(
+    STORES.flatMap(([store, open]) => (["retry", "continue", "resume"] as const).map((verb) => [store, verb, open] as const))
+  )("is not found by the public routes: %s, %s", async (_store, verb, open) => {
+    const registry = createFlowRegistry();
+    registry.register(makeFlow());
+    const stores = await open();
+    const router = createFlowApiRouter({ registry, stores, staleSweepIntervalMs: 0 });
+    onTestFinished(() => disposeFlowApiRouter(router));
+    await seedFailedRequest(stores, "req_old", "http");
+    const { source: _source, ...unsourced } = (await stores.request.get("req_old"))!;
+    await stores.request.set("req_old", { ...unsourced, status: "interrupted" } as RequestRecord, "any");
+
+    const response = await reenter(router, "req_old", verb);
+
+    expect(response.status).toBe(404);
+    expect((await stores.request.list()).map((r) => [r.id, r.status])).toEqual([["req_old", "interrupted"]]);
   });
 });
