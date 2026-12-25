@@ -33,7 +33,7 @@
  * This module never assigns `process.env`. A host that wants the keys in its
  * process applies the result itself, once, after the launch snapshot.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
@@ -290,6 +290,7 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
  * @throws Error naming the user scope for a `"user"` write, and the install's file to use instead.
  * @throws Error for an app opened on the home folder: `~/.flow-state/` is the personal layer, never keys.
  * @throws Error naming the folder and `init --trust` for a write to an untrusted install.
+ * @throws Error naming the install's file when it is a link: its target may be outside the folder.
  * @throws Error naming a key that isn't a variable name, or whose value
  *   wouldn't read back as written; nothing is written.
  */
@@ -313,6 +314,8 @@ export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string,
   await mkdir(dirname(file), { recursive: true });
   const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKeys", what: file });
   try {
+    // The rename would replace the link with a plain file holding its target's other keys.
+    if (lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error(`Not writing ${file}: it is a link. Replace it with a regular file to save keys here.`);
     const existing = existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
     if (existing.at(-1) === "") existing.pop();
     const written = new Set<string>();

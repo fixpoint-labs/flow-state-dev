@@ -2,7 +2,7 @@
 // repository's env files must never replace the person's key, set the proxy
 // every child goes through, or redirect prompts — and must not be read at all
 // until the operator trusts the folder.
-import { existsSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveScopes, resolveTrust, writeKey, writeKeys } from "../src/host/index";
@@ -311,6 +311,17 @@ describe("writeKey", () => {
     const file = join(box.root, ".flow-state/.env");
     expect(readFileSync(file, "utf8")).toBe("# mine\nA=one\nC=3\n");
     expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  it("refuses a linked key file, leaves the link, and copies none of the other file's keys into the folder", async () => {
+    // The link points at a file outside the folder: replacing it with a plain file would carry that file's keys along.
+    box.plant(box.home, { "private.env": "PERSONAL_TOKEN=mine\n" });
+    mkdirSync(join(box.root, ".flow-state"), { recursive: true });
+    const file = join(box.root, ".flow-state", ".env");
+    symlinkSync(join(box.home, "private.env"), file);
+    await expect(writeKey({ workingRoot: box.root, trust: trusted }, "folder", "OPENAI_API_KEY", "sk-new")).rejects.toThrow(`${file}: it is a link`);
+    expect(lstatSync(file).isSymbolicLink()).toBe(true);
+    expect(readFileSync(join(box.home, "private.env"), "utf8")).toBe("PERSONAL_TOKEN=mine\n");
   });
 
   it("refuses a value that wouldn't read back, before writing", async () => {
