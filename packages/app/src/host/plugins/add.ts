@@ -42,7 +42,7 @@ import { enablePlugins, readEnables, resolveTrust, type PluginEnableWrite } from
 import type { FolderTrust } from "../../where";
 import { createDependencyFetchers } from "./dependency-fetchers";
 import { resolveDependencies, type InstalledPlugin, type PlannedDependency, type ResolvedDependencies } from "./dependencies";
-import { hostNpm, installLibraries, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
+import { hostNpm, installLibraries, onRegistry, readLibraries, safeModeOn, type LibraryPlan, type PluginLibrary } from "./libraries";
 import { readPluginManifest, type PluginManifest } from "./manifest";
 import { PLUGIN_PACK_EXTENSION, type DependencyShownAnswer } from "../../admin/contract";
 import { NOT_PACKED } from "./pack";
@@ -207,12 +207,13 @@ export async function addPlugin(source: string | StagedPlugin, options: AddPlugi
     // and enabled at the installed tree's hash.
     const installed: SetEntry[] = [];
     for (const entry of entries) {
-      if (plans.get(entry.name) === undefined) {
+      const plan = plans.get(entry.name);
+      if (plan === undefined) {
         installed.push(entry);
         continue;
       }
       const label = `"${entry.name}"`;
-      const done = await installLibraries({ tree: entry.tree ?? entry.path, files: entry.files, hash: entry.hash }, { work, label, registry, scripts: !safeMode || switched.has(entry.name) });
+      const done = await installLibraries({ tree: entry.tree ?? entry.path, files: entry.files, hash: entry.hash, libraries: plan.libraries }, { work, label, registry, scripts: !safeMode || switched.has(entry.name) });
       installed.push({ ...entry, ...done, ...(switched.has(entry.name) ? { scripts: entry.hash } : {}) });
     }
     await installPluginSet(installed, { workingRoot: options.workingRoot, trust });
@@ -437,10 +438,8 @@ function librariesOf(dir: string, files: readonly string[], label: string, regis
   const plan = readLibraries(dir, files, manifest, label);
   if (plan === undefined) return undefined;
   hostNpm(label);
-  const { host, protocol } = new URL(registry);
   for (const { name, url } of plan.resolved) {
-    const at = URL.canParse(url) ? new URL(url) : undefined;
-    if (at === undefined || at.protocol !== protocol || at.host !== host) {
+    if (!onRegistry(url, registry)) {
       throw new Error(`${label}'s lockfile resolves library "${name}" to ${url}, not the registry ${registry}, so nothing is installed: a plugin's libraries install from the registry only.`);
     }
   }

@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { create } from "tar";
 import { afterAll, beforeAll } from "vitest";
 
@@ -48,7 +48,10 @@ export function useLibraryRegistry(): LibraryRegistry {
       const pkg = join(dir, "package");
       mkdirSync(pkg);
       writeFileSync(join(pkg, "package.json"), JSON.stringify({ name, version, main: "index.js", ...(scripts === undefined ? {} : { scripts }) }));
-      for (const [file, text] of Object.entries(files)) writeFileSync(join(pkg, file), text);
+      for (const [file, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(pkg, file)), { recursive: true });
+        writeFileSync(join(pkg, file), text);
+      }
       const file = join(dir, "package.tgz");
       await create({ gzip: true, file, cwd: dir, portable: true }, ["package"]);
       const bytes = readFileSync(file);
