@@ -45,6 +45,7 @@ import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx
 import { FoldTrigger, withBrief, workforceLineRenderers } from "@flow-state-dev/ui/components/workforce-lines.tsx";
 import { PluginChangeCard } from "./PluginChangeCard";
 import { PluginDraftCard } from "./PluginDraftCard";
+import { PullRequestLink } from "./PullRequestLink";
 import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
 import { CompactReport } from "./TaskReview";
@@ -385,12 +386,10 @@ function TaskLanded({ taskId }: { taskId: string | undefined }) {
   if (landed.kind !== "pull-request") return <span className="shrink-0 text-xs text-text-2" data-task-landed={landed.kind}>{landedLabel(landed)}</span>;
   const url = landed.url === undefined ? null : safePullRequestUrl(landed.url);
   const label = landedLabel(landed, (url === null ? undefined : states.get(url)) ?? landed.state);
-  return url === null ? (
-    <span className="shrink-0 text-sm font-medium text-text-2" data-task-landed="pull-request">{label}</span>
-  ) : (
-    <a href={url} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-brand underline-offset-2 hover:underline" data-task-landed="pull-request">
+  return (
+    <PullRequestLink url={url} className="shrink-0 text-sm font-medium text-text-2" linkClassName="text-brand underline-offset-2 hover:underline" data-task-landed="pull-request">
       {label}
-    </a>
+    </PullRequestLink>
   );
 }
 

@@ -17,6 +17,7 @@ import {
 import { coderLabel, useDelegates } from "../lib/coders";
 import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
+import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { runPatchReader } from "../lib/run-patch";
 import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
@@ -310,11 +311,15 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
   const pinned = task && waiting === "question" ? <QuestionPopup task={task} answer={actions.answer} /> : null;
   const pullRequestOpen = task !== undefined && waitsOnPullRequest(task);
-  // The task's pull requests, each with its address from its run session's record, which the board's row carries: the meta line links them.
+  // The task's pull requests, each from its run session's record, which the board's row carries: the meta line links them.
+  // The row names them by number alone, so every recorded one of that number draws, each with its own link.
   // While its run waits on one (PR open, in the status), the compose at the foot wakes it to check for a merge.
-  const prNumbers = (task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n]));
-  const prLinks = new Map((task?.recordedPullRequests ?? []).map((pr) => [pr.number, pr.url]));
-  const pullRequests = prNumbers.map((n) => ({ number: n, ...(prLinks.has(n) ? { url: prLinks.get(n)! } : {}) }));
+  const prNumbers = new Set((task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n])));
+  const recorded = task === undefined ? [] : teammatePullRequests([task]);
+  const pullRequests = [...prNumbers].flatMap((number): { number: number; url: string | null }[] => {
+    const found = recorded.filter((pr) => pr.number === number);
+    return found.length > 0 ? found : [{ number, url: null }];
+  });
   const answer = task?.detail?.answer ?? undefined;
   // The compose box's words, kept per task: Back can move the popup to another, and a send that ends after
   // the move clears only its own task's words.
@@ -400,7 +405,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
             {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
             <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
             {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
-            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
+            {task.landed == null ? null : task.landed.kind === "pull-request" && safePullRequestUrl(task.landed.url) === null ? (
+              // The shared line links whatever address it is handed, so a pull request elsewhere is named here instead.
+              <p data-landed={task.landed.kind} className="mt-1 text-xs">{landedLabel(task.landed, task.landed.state)}</p>
+            ) : (
+              <LandedOutcome landed={task.landed} />
+            )}
           </div>
         </section>
       ) : task && status === "done" ? (

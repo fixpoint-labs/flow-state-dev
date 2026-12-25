@@ -13,16 +13,16 @@
  * everywhere. Answered here, it keeps one line saying what you answered.
  */
 import { Fragment, useState } from "react";
-import { ArrowUpRightIcon } from "lucide-react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import type { InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { useTaskActions } from "../app";
-import { pullRequestLabel } from "../lib/pull-requests";
+import { pullRequestLabel, safePullRequestUrl } from "../lib/pull-requests";
 import { useReviewStop } from "../lib/review-stop";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { reportCheckLines } from "@flow-state-dev/ui/components/run-report.tsx";
 import { AttentionDot, TerminalIcon } from "./marks";
+import { PullRequestLink } from "./PullRequestLink";
 import { TaskRow } from "./TaskCard";
 import { checkCounts, ReviewNote } from "./TaskReview";
 import { errorText } from "@flow-state-dev/core/helpers";
@@ -140,11 +140,10 @@ function ReviewLine({ task, holdId, onOpen }: { task: CodingBoardTask; holdId: s
       }
       trailing={
         <>
-          {pr === null ? null : (
-            <a href={pr.url} target="_blank" rel="noreferrer" aria-label={`View pull request #${pr.number}`} className={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>
+          {pr === null || safePullRequestUrl(pr.url) === null ? null : (
+            <PullRequestLink url={pr.url} arrow aria-label={`View pull request #${pr.number}`} linkClassName={cn(BUTTON, "inline-flex shrink-0 items-center gap-0.5 leading-8")}>
               View PR
-              <ArrowUpRightIcon aria-hidden className="size-3" />
-            </a>
+            </PullRequestLink>
           )}
           <button type="button" onClick={onOpen} aria-label={`Open review: ${task.title}`} className={cn(PRIMARY, "shrink-0")}>
             Open
