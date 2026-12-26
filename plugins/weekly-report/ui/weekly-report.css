@@ -1,0 +1,515 @@
+/* The report. Every class starts with "wk-"; colours are Teammates' variables. */
+.wk-root {
+  container-type: inline-size;
+}
+.wk-step path,
+.wk-remove path,
+.wk-source path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.wk-meta,
+.wk-root small {
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.wk-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+/* In the main content area: a document's width, in the middle. */
+.wk-page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--s5, 24px) 20px 48px;
+}
+
+/* Which week */
+.wk-weeks {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.wk-weeks h2 {
+  flex: 1;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.wk-weeks h2 small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.wk-weeks select {
+  width: auto;
+  margin-right: var(--s1);
+}
+.wk-step,
+.wk-remove {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink3);
+  cursor: pointer;
+  transition: background var(--quick), color var(--quick);
+}
+.wk-step svg,
+.wk-remove svg {
+  width: 16px;
+  height: 16px;
+}
+.wk-step:hover:not(:disabled),
+.wk-remove:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.wk-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.wk-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+
+/* The report itself */
+.wk-doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+  padding: 0 var(--s5) var(--s5);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.wk-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin: 0 calc(-1 * var(--s5));
+  padding: var(--s3) var(--s5);
+  border-bottom: 1px solid var(--line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--card);
+}
+/* A sheet scrolls with this much space above. */
+[data-sheet] .wk-bar {
+  top: -16px;
+}
+.wk-bar small {
+  display: block;
+}
+.wk-state {
+  font-size: 15px;
+  font-weight: 600;
+}
+[data-status="approved"] .wk-state {
+  color: var(--done);
+}
+.wk-doc h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.wk-doc ul {
+  display: flex;
+  flex-direction: column;
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.wk-line {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.wk-line-top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.wk-words {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* The field lies over its own text, which gives it its height. */
+.wk-words[data-grow] {
+  display: grid;
+}
+.wk-words[data-grow]::after {
+  content: attr(data-grow);
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+.wk-words[data-grow]::after,
+.wk-words textarea {
+  grid-area: 1 / 1;
+  min-width: 0;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border: 0;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.wk-words textarea {
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  resize: none;
+  transition: background var(--quick);
+}
+.wk-words textarea:hover {
+  background: var(--wash);
+}
+.wk-words textarea:focus {
+  background: var(--bg);
+}
+.wk-remove {
+  width: 28px;
+  height: 28px;
+  margin: -3px 0;
+  opacity: 0;
+}
+.wk-line:hover .wk-remove,
+.wk-line:focus-within .wk-remove {
+  opacity: 1;
+}
+
+.wk-source {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 100%;
+  margin: 2px 0 0 -6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.wk-source > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-source svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  transition: transform var(--quick);
+}
+.wk-source[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.wk-source:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.wk-source[data-warn] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.wk-source[data-warn] > span {
+  white-space: normal;
+}
+.wk-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-size: 13px;
+}
+.wk-evidence dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--s4);
+  margin: 0;
+}
+.wk-evidence dt {
+  color: var(--ink3);
+}
+.wk-evidence dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.wk-evidence mark {
+  border-radius: 2px;
+  background: var(--bluebg);
+  color: inherit;
+}
+.wk-changed {
+  margin-top: var(--s1) !important;
+  font-size: 12.5px;
+  color: var(--warning-text);
+}
+.wk-doc:focus {
+  outline: none;
+}
+.wk-field-of {
+  flex: 1;
+  min-width: 0;
+}
+.wk-why {
+  margin-top: var(--s1);
+  font-size: 13.5px;
+}
+.wk-why .wk-words {
+  font-size: inherit;
+  color: var(--ink2, var(--ink));
+}
+.wk-why textarea {
+  background: var(--wash);
+}
+.wk-again {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-top: var(--s1);
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.wk-found {
+  font-weight: 600;
+}
+.wk-unsaved {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--warning-soft);
+  color: var(--warning-text);
+  font-size: 13px;
+}
+.wk-unsaved > span {
+  flex: 1;
+}
+.wk-gone {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  color: var(--ink3);
+}
+
+/* What became of each promise */
+.wk-outcomes {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.wk-outcomes[data-wanted] {
+  border-color: var(--red);
+}
+.wk-outcomes button {
+  /* Clear of the bar that stays at the top. */
+  scroll-margin-top: 140px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-left: 1px solid var(--line2);
+  background: transparent;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wk-outcomes button:first-child {
+  border-left: 0;
+}
+.wk-outcomes button:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.wk-outcomes button:focus-visible {
+  outline-offset: -2px;
+}
+.wk-outcomes button[aria-pressed="true"] {
+  background: var(--wash2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.wk-outcomes button[aria-pressed="true"]:first-child,
+[data-outcome="done"] .wk-outcome {
+  color: var(--done);
+}
+.wk-outcomes button[aria-pressed="true"]:first-child {
+  background: var(--donebg);
+}
+[data-outcome="not"] .wk-outcomes button[aria-pressed="true"] {
+  background: var(--warning-soft);
+  color: var(--warning-text);
+}
+.wk-outcome {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-outcome="not"] .wk-outcome {
+  color: var(--warning-text);
+}
+.wk-age {
+  font-size: 12.5px;
+  color: var(--warning-text);
+}
+.wk-carry {
+  margin-top: var(--s2);
+}
+
+/* Adding */
+.wk-own {
+  display: flex;
+  gap: var(--s2);
+}
+.wk-own input {
+  flex: 1;
+  min-width: 0;
+}
+.wk-own select {
+  width: auto;
+}
+.wk-next .wk-own {
+  margin-top: var(--s2);
+}
+.wk-offers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s3);
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.wk-offers button {
+  max-width: 100%;
+}
+.wk-offers button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wk-left summary {
+  width: fit-content;
+  padding: 2px 0;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.wk-left summary:hover {
+  color: var(--ink);
+}
+.wk-flag {
+  margin-left: var(--s2);
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--redbg);
+  color: var(--red);
+}
+.wk-left .wk-words {
+  font-size: 14px;
+}
+.wk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin: 0 -12px;
+}
+.wk-byhand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.wk-byhand textarea {
+  padding: var(--s2);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+@container (max-width: 520px) {
+  .wk-doc {
+    padding: 0 var(--s4) var(--s4);
+  }
+  .wk-bar {
+    margin: 0 calc(-1 * var(--s4));
+    padding: var(--s2) var(--s4);
+  }
+  /* The dates are above it, and both buttons stay in reach. */
+  .wk-bar [data-extra] {
+    display: none;
+  }
+  .wk-past .wk-line-top {
+    gap: var(--s2);
+    margin-bottom: var(--s2);
+  }
+  .wk-past .wk-line-top {
+    flex-direction: column;
+  }
+  .wk-own {
+    flex-wrap: wrap;
+  }
+  .wk-own input {
+    flex-basis: 100%;
+  }
+  .wk-own select {
+    flex: 1;
+  }
+}
+@media (pointer: coarse) {
+  .wk-remove {
+    opacity: 1;
+  }
+  .wk-step,
+  .wk-remove {
+    width: 44px;
+    height: 44px;
+  }
+  .wk-outcomes button {
+    min-height: 44px;
+  }
+}
