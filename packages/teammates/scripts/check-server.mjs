@@ -6,8 +6,9 @@
  *     node scripts/check-server.mjs <url> <password>
  *
  * Waits for `/healthz`, then checks that nothing passes without signing in, that the password
- * signs in, and that the page and the flow API answer once signed in. Prints `server: ok` or the
- * first thing that failed, and exits non-zero then. No dependencies: plain Node.
+ * signs in, and that once signed in the page and the flow API answer, the page names its user, and
+ * the server takes that user as the caller. Prints `server: ok` or the first thing that failed, and
+ * exits non-zero then. No dependencies: plain Node.
  */
 const [url, password] = process.argv.slice(2);
 if (url === undefined || password === undefined) {
@@ -43,4 +44,11 @@ const html = await app.text();
 if (app.status !== 200 || !html.includes('name="teammates-sign-in"')) fail("page", `answered ${app.status}${app.status === 200 ? " without the sign-in meta tag" : ""}`);
 const flows = await fetch(at("api/flows"), { headers: { cookie } });
 if (flows.status !== 200) fail("api", `/api/flows answered ${flows.status}`);
-console.log(`server: ok (${url} signs in, then serves the page and /api/flows)`);
+// The page calls as the user it was served for. A page that names none, or someone the server doesn't
+// take the caller to be, opens on "Can't reach the lab" with every request refused (FIX-3245).
+const config = /window\.__FSD_DEVTOOL_CONFIG__ = (\{.*?\});<\/script>/.exec(html)?.[1];
+const user = config === undefined ? undefined : JSON.parse(config).userId;
+if (typeof user !== "string" || user === "") fail("page user", "the page names no user, so it calls as the DevTool's default one");
+const own = await fetch(at(`api/flows/users/${encodeURIComponent(user)}/interrupted-requests`), { headers: { cookie } });
+if (own.status !== 200) fail("page user", `the server answered ${own.status} to "${user}", the user its own page names`);
+console.log(`server: ok (${url} signs in, then serves the page as "${user}" and /api/flows)`);

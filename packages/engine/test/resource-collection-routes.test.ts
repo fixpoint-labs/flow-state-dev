@@ -539,3 +539,85 @@ describe("create collection item route — the seeded row clears the write bar",
     expect((await storedState(ctx))?.state).toEqual({ title: "untitled", n: 0 });
   });
 });
+
+// ---------------------------------------------------------------------------
+// The grants reach only the keys the collection's pattern matches
+// ---------------------------------------------------------------------------
+
+/**
+ * A collection's `client` grants cover the keys its pattern matches. `notes/*`
+ * is one level deep, so `notes/secret/a` belongs to some other collection, with
+ * grants of its own or none.
+ */
+describe("a client write names only keys its collection's pattern matches", () => {
+  /** Every state and content row of the session. */
+  async function stored(ctx: Ctx) {
+    return {
+      state: await ctx.stores.resourceState.getAll("session", ctx.sessionId),
+      content: await ctx.stores.content.getAll("session", ctx.sessionId),
+    };
+  }
+
+  it.each([
+    ["PATCH", (ctx: Ctx) => patchContent(ctx, "secret/a", "client body")],
+    ["DELETE", (ctx: Ctx) => del(ctx, "secret/a")],
+    ["POST", (ctx: Ctx) => create(ctx, "secret/b", "client body")],
+  ])("refuses a %s of another collection's key and leaves every row as it was", async (_method, write) => {
+    const ctx = await setupCtx();
+    await ctx.stores.resourceState.set("session", ctx.sessionId, "notes/secret/a", { title: "server" }, 0);
+    await ctx.stores.content.set("session", ctx.sessionId, "notes/secret/a", "server body");
+    const before = await stored(ctx);
+    expect(before.content).toEqual({ "notes/secret/a": "server body" });
+
+    const response = await write(ctx);
+
+    expect(await stored(ctx)).toEqual(before);
+    expect(response.status).toBe(400);
+  });
+
+  it("creates, reads, updates and deletes one row when the topic is the full storage key", async () => {
+    const ctx = await setupCtx();
+
+    expect((await create(ctx, KEY, "first")).status).toBe(201);
+    expect(await storedContent(ctx)).toBe("first");
+    expect(await readContent(ctx, KEY)).toBe("first");
+    expect((await patchContent(ctx, KEY, "second")).status).toBe(200);
+    expect(await storedContent(ctx)).toBe("second");
+    expect((await del(ctx, KEY)).status).toBe(200);
+    expect(await stored(ctx)).toEqual({ state: {}, content: {} });
+  });
+
+  it.each([
+    ["path traversal", ".."],
+    ["path traversal in a full key", "notes/.."],
+    ["a control character", "a\u0000b"],
+  ])("answers 400 to a topic with %s, on every verb, and leaves every row as it was", async (_what, topic) => {
+    const ctx = await setupCtx();
+    await create(ctx, "a", "body");
+    const before = await stored(ctx);
+
+    const answers = [await create(ctx, topic), await patchContent(ctx, topic, "x"), await del(ctx, topic)];
+
+    expect(await stored(ctx)).toEqual(before);
+    expect(answers.map((answer) => answer.status)).toEqual([400, 400, 400]);
+  });
+
+  it.each(["notes//a", "/a/", "notes\\a"])("means the same row by %s as a block would, on every verb", async (topic) => {
+    const ctx = await setupCtx();
+
+    expect((await create(ctx, topic, "first")).status).toBe(201);
+    expect(await storedContent(ctx)).toBe("first");
+    expect(await readContent(ctx, topic)).toBe("first");
+    expect((await patchContent(ctx, topic, "second")).status).toBe(200);
+    expect(await storedContent(ctx)).toBe("second");
+    expect((await del(ctx, topic)).status).toBe(200);
+    expect(await stored(ctx)).toEqual({ state: {}, content: {} });
+  });
+
+  it("takes a short topic on a pattern with a parameter", async () => {
+    const ctx = await setupCtx(FULL_GRANTS, { pattern: "notes/[id]" });
+
+    expect((await create(ctx, "a", "body")).status).toBe(201);
+    expect(await storedContent(ctx)).toBe("body");
+  });
+});

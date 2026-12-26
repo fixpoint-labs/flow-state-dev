@@ -275,7 +275,7 @@ Cancelling the run aborts the request in flight: `fetch_transport_error`, `error
 
 ### Errors
 
-Structured fetch failures are `FlowError`s; the shared shape is on [Errors](./errors.md). `details.errorType` is one of `http`, `network`, `timeout`, `abort`, `parse`, `blocked`, `too_large`, `unknown`. `retryable` is what a retry policy reads; see [Tool hooks](#tool-hooks).
+Structured fetch failures are `FlowError`s; the shared shape is on [Errors](./errors.md). `details.errorType` is one of `http`, `network`, `timeout`, `abort`, `parse`, `blocked`, `too_large`, `unknown`. `retryable` is what a retry policy reads; see [Tool retry and timeout](#tool-retry-and-timeout).
 
 | Failure | `code` | `errorType` | `retryable` | `details` |
 | --- | --- | --- | --- | --- |
@@ -370,7 +370,7 @@ import { createBashMixin } from "@flow-state-dev/tools/bash";
 export const bashMixin = createBashMixin({ collections: ["artifacts"], provider: { type: "local", scope: "run" } });
 ```
 
-`uses: [bashMixin]` on the generator gives it the tools. `request: { onFinished: bashMixin.cleanupBlock }` on the flow releases the sandbox when the request ends.
+`uses: [bashMixin]` on the generator gives it the tools. `request: { hooks: { requestFinished: [bashMixin.cleanupBlock] } }` on the flow releases the sandbox when the request ends.
 
 `createBashMixin` and `createBashBlocks` options:
 
@@ -420,7 +420,7 @@ With `createBashTool` the file tools are `readFile` and `writeFile`.
 ### Mounts, hydrate and flush
 
 - A collection ref on `ctx.resources` mounts at its pattern's directory (`artifacts/**` mounts at `<destination>/artifacts/`). The longest matching prefix owns a path.
-- Hydrate: before the first command, the sandbox gets an empty `.fsdev-keep` marker under `tmp/` and under each mount, and every entry of every mount. The marker is never listed or saved.
+- Hydrate: before the first command, the sandbox gets an empty `.flow-state-keep` marker under `tmp/` and under each mount, and every entry of every mount. The marker is never listed or saved.
 - Flush, after `bash` only: the mount directories and the files directly in the workspace root are listed. A file under a writable mount is saved to its collection with the prefix stripped. A file under a read-only mount is skipped. A file under `tmp/` is skipped and never persisted. A root-level file under no mount is dropped with a console warning. A file in an unmounted subdirectory is dropped without one. `node_modules` and `.git` trees under a mount are never listed or saved.
 - A file the run deleted is deleted from its collection only if this run laid it down or saved it earlier and nobody else changed it. A file another run added is never deleted by this one.
 - Only files whose SHA-256 differs from what was laid down are written.
@@ -480,7 +480,7 @@ A `custom` sandbox implements `executeCommand(command)`, `readFile(path)`, `writ
 
 ### Workspace scope
 
-The `local` provider takes a `scope`. The directory is `<process.cwd()>/.fsdev/workspaces/<scope>/<components>`, each component encoded as `enc-<id, unsafe characters replaced with "-", first 40 characters>-<12 hex of the id's SHA-256>`; an absent component is `enc-none`. With `cwd` set, that directory is used and shared by all.
+The `local` provider takes a `scope`. The directory is `<dataRoot>/workspaces/<scope>/<components>`, where `<dataRoot>` is the app's data folder (`ctx.dataRoot`, `.flow-state/data/app/` under the working directory by default), each component encoded as `enc-<id, unsafe characters replaced with "-", first 40 characters>-<12 hex of the id's SHA-256>`; an absent component is `enc-none`. With `cwd` set, that directory is used and shared by all.
 
 | `scope` | One workspace per | Carries the tenant |
 | --- | --- | --- |
@@ -510,7 +510,7 @@ When a workspace directory is removed:
 
 One sandbox exists per scope instance, held in the server process. It is created at the first command, is not persisted and is lost when the server restarts. A sandbox no command has used for 30 minutes is released. A command in flight is never released, and the clock restarts when it finishes.
 
-`bashMixin.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { onFinished: bashMixin.cleanupBlock }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
+`bashMixin.cleanupBlock` is a handler named `bash-cleanup`, returned for every provider. Wire it with `request: { hooks: { requestFinished: [bashMixin.cleanupBlock] } }` to release the sandbox when the request ends. It is optional everywhere, because idle release happens anyway. Releasing stops a local sandbox's background jobs and a Vercel sandbox, stops a MOAT container only when `persist` is `false`, calls the optional `stop()` of a `custom` sandbox if it defines one, and does nothing for `just-bash`, which has none. Errors on release are logged, never thrown.
 
 ### MOAT
 
@@ -685,19 +685,11 @@ A `Place` has `read(path): Promise<string | null>`, `write(path, content): Promi
 
 `recordBranchPullRequests(ctx, options)` records the pull requests a checkout's branch has. Its options and results are on [Harness runs](./harness-runs.md).
 
-## Tool hooks
+## Tool retry and timeout
 
-`defineFlow({ tools: { onToolStarted, onToolCompleted, onToolErrored } })`, or a generator's `flowTools`. Each is a function `(event, ctx) => void` or a block.
+`defineFlow({ tools: { defaults: { retry, timeoutMs } } })` sets a retry policy and a timeout for every tool call; the options are on [Generators](./generators.md). A tool retry skips a `FlowError` with `retryable: false`, so `fetch_blocked_url` and `fetch_response_too_large` are never retried and a fetch timeout is. The backoff is capped at 5 seconds unless the policy sets `maxDelayMs`, and an aborted request stops the retries.
 
-| Hook | Fires | Event |
-|---|---|---|
-| `onToolStarted` | Once per tool call, before the tool runs | `{ toolName, input }` |
-| `onToolCompleted` | After a successful call, after any retries | `{ toolName, input, output }` |
-| `onToolErrored` | Once per call that ends in a throw, after every retry attempt is used and before the error propagates | `{ toolName, input, error }` |
-
-The event type is `ToolLifecycleEvent`: `{ toolName, input, output?, error?, cached? }`. A cache hit fires started and completed with `cached: true`. `onToolErrored` never fires on a hit, because errors are not cached.
-
-`defineFlow({ tools: { defaults: { retry, timeoutMs } } })` sets a retry policy and a timeout for every tool call; the options are on [Generators](./generators.md#tool-retry-timeouts-and-observers). A tool retry skips a `FlowError` with `retryable: false`, so `fetch_blocked_url` and `fetch_response_too_large` are never retried and a fetch timeout is. The backoff is capped at 5 seconds unless the policy sets `maxDelayMs`, and an aborted request stops the retries.
+To see what a tool was called with and what it returned, read its `block_trace` item. To run work around a tool, do it in the tool block, or [fill](./hooks.md) a hook it declares.
 
 ## Caching a tool's result
 
@@ -715,7 +707,7 @@ A task board caches the results of tools that declare `cacheable`, for the lengt
 - **Turning it off.** `taskBoard({ toolCache: false })`. `toolCache` is a boolean.
 - **An entry lives as long as the board's run.** Each run gets a fresh store, dropped when the run ends or errors.
 - **A call that starts while an identical one is running** in the same generator waits for it and gets its result, or its error. Identical calls a model issues together in one step both run, and the later result replaces the earlier entry.
-- **A hit** emits the tool's `tool_output` with `cached: true` and `cacheAgeMs` (the entry's age in milliseconds), plus `sourceTask: { collectionId, taskId }` when the entry came from another task on the board, and fires `onToolStarted` and `onToolCompleted` with `cached: true`. The output is served verbatim from the store.
+- **A hit** emits the tool's `tool_output` with `cached: true` and `cacheAgeMs` (the entry's age in milliseconds), plus `sourceTask: { collectionId, taskId }` when the entry came from another task on the board. The output is served verbatim from the store.
 
 ## What is stored
 
@@ -724,7 +716,7 @@ Search, fetch and crawl store nothing; results are returned to the generator.
 | Part | Owner | Visible to | Stored in | How many |
 | --- | --- | --- | --- | --- |
 | File entries synced from a mount | The collection's own scope; bash is a view | Whoever can read the collection, and the model through the tools | The collection's store | One per file key per collection |
-| Local workspace directory | The scope instance (`run`, `session`, `user` or `org`) | Any run in that scope, and the server's OS user | `<process.cwd()>/.fsdev/workspaces/<scope>/<...>/`, or `cwd`. A `run` directory is removed when its request ends; the others never | One per scope instance |
+| Local workspace directory | The scope instance (`run`, `session`, `user` or `org`) | Any run in that scope, and the server's OS user | `<dataRoot>/workspaces/<scope>/<...>/`, or `cwd`. A `run` directory is removed when its request ends; the others never | One per scope instance |
 | Live sandbox | The server process | In-process | A process-wide map. Lost on restart; released after 30 idle minutes | One per scope instance, per session for every provider but `local` |
 | `bashSession` singleton (`sandboxId`, `provider`, `lastSyncedAt`, `workingDirectory`) | The resource you pass to `createBashTool` | Whoever can read that resource | That resource's store, written only with `persist: true` and a provider that returns an id (Vercel: the sandbox id; MOAT: the run name) | One |
 | Projection ownership and claims | The projection and the operation | In-process | Memory. Claims are released at the end of each flush or put | One ownership record per projection |

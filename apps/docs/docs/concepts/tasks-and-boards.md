@@ -13,7 +13,7 @@ Some work is a list. Research three competitors, then write the comparison. The 
 
 A board is that list, stored, plus the loop that works through it, called the drain. You add tasks and say which ones depend on which. The drain takes whatever is ready and runs it. It stops when every task is done or nothing left can run.
 
-<Figure svg={Board} caption="A board is a list and a loop, the list on a resource" description={"On the left, the list of tasks, drawn as the resource-stored variant from \"How long the list lasts\", so it is hatched: it outlives the request. The smallest board below keeps the default instead, which lives on the request. acme is completed, globex and initech are in progress, and compare is pending because it waits on the other three; that row is highlighted as the one that cannot start yet. On the right, the drain, board.drain, drawn with a dashed outline because it lasts one action run. It claims a ready task, runs its block, records the result, and does that again until nothing is ready. Two arrows run from the drain to the list, one for the claim and one for the recorded result. When the drain ends the list stays, and a task added later waits for the next drain. Stored on the request instead, which is the default, the list ends when that request does."} />
+<Figure svg={Board} caption="A board is a list and a loop, the list on a resource" description={"On the left, the list of tasks, drawn as the resource-stored variant from \"How long the list lasts\", so it is hatched: it outlives the request. The smallest board below keeps the default instead, which lives on the request. acme is done, globex and initech are running, and compare is queued because it waits on the other three; that row is highlighted as the one that cannot start yet. On the right, the drain, board.drain, drawn with a dashed outline because it lasts one action run. It claims a ready task, runs its block, records the result, and does that again until nothing is ready. Two arrows run from the drain to the list, one for the claim and one for the recorded result. When the drain ends the list stays, and a task added later waits for the next drain. Stored on the request instead, which is the default, the list ends when that request does."} />
 
 ## The smallest board
 
@@ -80,14 +80,14 @@ Here both are plain functions, so the page runs without a model. A block that ca
 | `id` | A name for the task, unique on its board |
 | `goal` | What to do, in words |
 | `assignee` | Which block does it |
-| `deps` | The tasks that must be `completed` first |
-| `status` | `pending`, then `in_progress`, then `completed` or `errored`; `cancelled` for a task that will not run. [Every status and what moves a task between them](../reference/task-board.md) is in the reference |
+| `deps` | The tasks that must be `done` first |
+| `status` | `queued`, then `running`, then `done` or `failed`; `waiting` while something holds it, such as a question for a user; `cancelled` for a task that will not run. [Every status and what moves a task between them](../reference/task-board.md) is in the reference |
 
-A task is ready when every task in its `deps` is `completed`. The drain runs up to four ready tasks at a time unless you set another limit, and a task never runs in two places at once.
+A task is ready when every task in its `deps` is `done`. The drain runs up to four ready tasks at a time unless you set another limit, and a task never runs in two places at once.
 
 ## When a task fails
 
-A failed task is marked `errored` and the board carries on with whatever else is ready. Tasks that depended on it are cancelled, and so are the tasks that depend on those, so none of them runs. A failed task is not retried unless you allow it; [Retries](../reference/task-board.md) covers how.
+A failed task is marked `failed` and the board carries on with whatever else is ready. Tasks that depended on it are cancelled, and so are the tasks that depend on those, so none of them runs. A failed task is not retried unless you allow it; [Retries](../reference/task-board.md) covers how.
 
 When nothing else is ready, the drain stops and says why. It ends by emitting an item, the unit a flow streams to its caller, that carries a `terminationReason`: `all-completed` when every task finished, `blocked-by-failures` when some could not. Your flow reads that and decides what to tell the user. The [other stop reasons](../reference/task-board.md) are in the reference.
 
@@ -163,7 +163,7 @@ Use `taskBoard` directly when tasks arrive from outside while the board is worki
 
 Plain code could run the three researchers with `Promise.all` and then call the writer. A board adds what that leaves out:
 
-- **The comparison never starts on partial research.** `compare` waits until `acme`, `globex` and `initech` are all `completed`, and the three run together.
+- **The comparison never starts on partial research.** `compare` waits until `acme`, `globex` and `initech` are all `done`, and the three run together.
 - **A failed competitor stops the writer.** If `initech` fails, `compare` is cancelled and its block never runs. `acme` and `globex` finish, and the flow is told why the drain stopped.
 - **Results arrive handed over.** `compare` reads the three outputs on `input.deps`, with no query to write.
 - **A stored board can be picked up later.** On a resource, a later request runs the drain over the same list, and a task added in between is worked then.

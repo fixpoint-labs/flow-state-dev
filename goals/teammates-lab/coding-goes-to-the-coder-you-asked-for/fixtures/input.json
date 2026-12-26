@@ -1,0 +1,25 @@
+{
+  "lead": "teammates.chief-of-staff",
+  "leadName": "Chief of Staff",
+  "coders": {
+    "claude-code": { "id": "teammates.claude-code", "name": "Claude Code" },
+    "codex": { "id": "teammates.codex", "name": "Codex" },
+    "cursor": { "id": "teammates.cursor", "name": "Cursor" }
+  },
+  "parts": [
+    { "named": "codex", "preferred": "claude-code", "off": "cursor" },
+    { "named": "claude-code", "preferred": "cursor", "off": "codex" }
+  ],
+  "named": [
+    "Have {coder} fix the typo in the README's first line.",
+    "The README's first line has a typo. Get {coder} to correct it, please."
+  ],
+  "then": [
+    "Also have {coder} add a MEETINGS.md that says the team meets on Thursdays. It needn't wait for the README fix.",
+    "Separately, get {coder} to add a CONTACT.md with one line: \"Questions go to the #team channel.\" No need to wait for the typo."
+  ],
+  "unnamed": [
+    "Fix the typo in the README's first line.",
+    "The README's first line has a typo. Correct it, please."
+  ]
+}

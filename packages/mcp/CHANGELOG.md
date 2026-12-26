@@ -1,5 +1,49 @@
 # @flow-state-dev/mcp
 
+## 0.2.1
+
+### Patch Changes
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [ffe148d]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [57c5dfa]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [ae65366]
+- Updated dependencies [fde45a5]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [37bebff]
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [cd6ac04]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [0f58984]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [09f5364]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [f2f4217]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [dda56eb]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/engine@0.8.0
+
 ## 0.2.0
 
 ### Minor Changes

@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 1014 words. Scenario: Asking Chief of Staff "
 
 - After the release docs pass for 2026-12-07, page sha256 a089d9b2a756: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 3594d6a45047: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1eed80dbf747, and the 11 Reference row(s) pass 6 moved.
@@ -50,6 +52,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 1ee
 - Re-run after the review edit: the app reads its variables in labs/teammates/fsdev.config.mts; the Environment reference (reference/environment.md) lists the provider and search keys. True.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 a089d9b2a756): every line the pass added or changed was checked against packages/ by a read-only code reader, about 25 claims. None untrue. The contained Codex line now names the git directories a run also writes (packages/codex/src/access.ts:12-17). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 3594d6a45047): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 25 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

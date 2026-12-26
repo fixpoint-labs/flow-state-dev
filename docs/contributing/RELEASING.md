@@ -65,6 +65,8 @@ This is the normal path. No manual steps beyond merging PRs.
 3. Run `/release-docs` (fresh Claude session, or Actions > **Release docs**) and review and merge its docs PR. Until then the Version Packages PR's **Release docs cover this release** check is red. See [release-docs.md](./release-docs.md).
 4. Merge the Version Packages PR. `release.yml` runs again, this time publishing all changed packages to npm with provenance and creating GitHub Releases from the generated changelogs. After a successful publish it triggers the docs production deploy; until then the docs site holds the previous release.
 
+Merges can go on while a release publishes: `release.yml` runs wait in line, one per push. If the run on the merged Version Packages PR fails or is cancelled, re-run **that run**. A run on a later commit finds the changesets merged since, so it opens the next Version Packages PR and publishes nothing.
+
 ### Snapshot releases
 
 For pre-merge testing in consuming projects:

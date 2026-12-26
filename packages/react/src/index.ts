@@ -165,6 +165,9 @@ export {
   type SentLineMark
 } from "./hooks/useJumpToLatest";
 
+// The client the hooks call through, for a call no hook covers.
+export { useClient } from "./internal/useClient";
+
 export { useDraft, clearDraft, readDraft, saveDraft } from "./hooks/useDraft";
 export {
   useDraftSend,

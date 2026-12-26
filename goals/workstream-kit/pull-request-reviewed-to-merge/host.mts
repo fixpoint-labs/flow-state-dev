@@ -145,7 +145,7 @@ const state = await openTeammates({
   model: UTILITY_MODEL,
   userId: need("GOAL_OWNER"),
   user: signedInUser,
-  harness: "goal-coder",
+  folders: { scopes: [{ path: need("GOAL_FOLDER"), scope: "folder" }], trusted: () => true },
   moreHarnesses: [coder],
   scriptedHarnessStepMs: 50,
   github: { token: OPERATOR_TOKEN, source: "GITHUB_TOKEN" },

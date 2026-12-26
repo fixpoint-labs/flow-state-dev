@@ -21,13 +21,13 @@ import { baseImage, buildImage, docker, dockerAnswers, Machine, removeRunArtifac
 import { startStubModel, stubAnswer } from "./stub-model.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-/** Who the page acts as on a fresh install: the kit's default operator. */
-const USER = "you";
+/** Who the served page acts as, read from the page itself once a server answers (`pageUser`): never a name the goal knows. */
+let USER = "";
 /** The person's home on the clean machine, and the team folder `init` makes there. */
 const HOME = "/home/node";
 const TEAM = `${HOME}/my-team`;
 /** The starter team, as the roster names it. */
-const STARTER = ["teammates.chief-of-staff", "teammates.coder", "teammates.researcher", "teammates.writer"];
+const STARTER = ["teammates.chief-of-staff", "teammates.claude-code", "teammates.codex", "teammates.cursor", "teammates.researcher", "teammates.writer"];
 const LEAD = "teammates.chief-of-staff";
 /** The worker the "your own team" leg adds, where FIX-3207's spec puts a folder's own workers. */
 const ADDED = "teammates.proofreader";
@@ -48,6 +48,16 @@ function tarballs(scratch: string, say: (line: string) => void): string {
   execFileSync(process.execPath, [repoPath("packages", "teammates", "scripts", "pack-install.mjs"), dest], { cwd: REPO_ROOT, stdio: "inherit" });
   return join(dest, "tarballs");
 }
+
+/** The user the page `origin` serves names itself as, the way its script reads it; `""` when it names none. */
+async function pageUser(origin: string): Promise<string> {
+  const html = await (await fetch(`${origin}/`)).text();
+  const config = /window\.__FSD_DEVTOOL_CONFIG__ = (\{.*?\});<\/script>/.exec(html)?.[1];
+  return config === undefined ? "" : ((JSON.parse(config) as { userId?: string }).userId ?? "");
+}
+
+/** Whether the server at `origin` takes its caller to be `user`: a per-user read answers 200, and 403 for anyone else. */
+const servesAs = (origin: string, user: string) => fetch(`${origin}/api/flows/users/${encodeURIComponent(user)}/interrupted-requests`).then((r) => r.status);
 
 const answers = (origin: string) => waitFor(() => fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(3_000) }).then((r) => r.ok || undefined), 2_000);
 
@@ -129,6 +139,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
         return { log: run.log };
       }
       Object.assign(server, { origin, stop, log: run.log });
+      USER = await pageUser(origin);
       return { origin, log: run.log };
     };
     defer(() => server.stop());
@@ -155,6 +166,10 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const script = /<script[^>]*\ssrc="([^"]+\.js)"/.exec(html)?.[1];
     const asset = script === undefined ? undefined : await fetch(new URL(script, origin));
     check("page", page.ok && asset?.ok === true, `/ answered ${page.status}, its script ${script ?? "(none)"} ${asset?.status ?? "-"}`);
+    // Every later call acts as the user the page names (FIX-3245), so a page that names someone else fails here.
+    if (!check("page-user", USER !== "", "the served page names no user, so it calls as the DevTool's default one")) return;
+    const own = await servesAs(origin, USER);
+    check("user-served", own === 200, `the server answered ${own} to "${USER}", the user its own page names`);
     const ids = over("roster", await roster(origin));
     for (const id of STARTER) check("starter-team", ids.includes(id), `the roster has no ${id}: ${ids.join(", ")}`);
     const before = stub.calls.length;
@@ -237,9 +252,9 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
   .leg("c", "server: off loopback `serve` refuses no password and plain HTTP unless allowed; the Docker image and install.sh + systemd each serve it behind the sign-in", async ({ machine, npx, dir, scratch, server: team, check, includes, evidence, say }) => {
     // One server on the folder at a time: `serve` opens the same store.
     await team.stop();
-    // `start` binds loopback only.
+    // `start` with no password hash binds loopback only.
     const wide = machine.run(`${npx} start ${TEAM} --host 0.0.0.0 --port ${await freePort()} --no-open`, { timeout: 120_000 });
-    check("start-loopback", wide.status !== 0 && /teammates serve/.test(wide.out), `start --host 0.0.0.0 exited ${wide.status}: ${tail(wide.out)}`);
+    check("start-loopback", wide.status !== 0 && /TEAMMATES_PASSWORD_HASH[\s\S]*loopback only/.test(wide.out), `start --host 0.0.0.0 exited ${wide.status}: ${tail(wide.out)}`);
     const port = await freePort();
     const serveCmd = `${npx} serve ${TEAM} --host 0.0.0.0 --port ${port}`;
     const noPassword = machine.run(serveCmd, { timeout: 120_000 });
@@ -327,6 +342,7 @@ await goal("teammates-install › it installs and runs on a clean machine", { mo
     const store = machine.run(`test -f ${repo}/.flow-state/data/teammates/teammates.sqlite && git -C ${repo} status --porcelain`);
     check("store", store.status === 0, `no store at ${repo}/.flow-state/data/teammates/: ${tail(store.out)}`);
     check("clean-tree", store.status === 0 && store.out.trim() === "", `the run left the tree dirty: ${tail(store.out)}`);
+    USER = await pageUser(origin);
     const view = await settingsView(origin);
     check("its-settings", (view?.app?.folder as { name?: string } | undefined)?.name === "flow-state-dev", `the Settings screen's folder settings aren't the repository's: ${JSON.stringify(view?.app)}`);
     // Offline, or an origin the machine can't reach: start still serves (FIX-3218 found this in a first run).

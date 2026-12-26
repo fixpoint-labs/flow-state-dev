@@ -35,6 +35,8 @@ Written by `docs-writer` (sonnet), 2988 words. Scenario: A `billing` flow receiv
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `recordPayment` marks the invoice paid through a `markInvoicePaid` stand-in, passing `deliveryId` as the page advises for idempotency, instead of echoing the invoice id. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 3171 words. Page sha256 d0b850815725.
 
+- After the release docs pass for 2026-12-23, page sha256 1a04c644ca11: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 a0a4e965a065, and the 13 Reference row(s) pass 6 moved.
@@ -46,6 +48,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 a0a
 Final fact check of the page as it closed, sha256 34d9d49b3adf: no untrue claim found.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 1a04c644ca11): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 
