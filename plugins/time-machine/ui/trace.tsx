@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "./shared/parts";
 import type { Names } from "./list";
 import { type Failure, type History, type Lead, saidBefore, short, type Tie } from "./rules";
-import { releaseScroll } from "./scroll";
 import { capital, contextOf, later, quoteOf, when } from "./words";
 
 const TIES: Readonly<Record<Tie, (of: string) => string>> = {
@@ -60,7 +59,6 @@ export function Trace({
     if (!focus || !arrived) return;
     // Again on arrival: opening a day in a page takes the keyboard to the page.
     card.current?.focus({ preventScroll: true });
-    releaseScroll();
     card.current?.scrollIntoView?.({ block: "nearest" });
   }, [focus, arrived]);
   return (

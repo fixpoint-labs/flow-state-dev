@@ -2,12 +2,8 @@
 .tm-root {
   /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
   --tm-line: #1f7f84;
-  /* What the screen stands on: a sheet's own ground here, the page's below. */
-  --tm-ground: var(--card);
+  --tm-ground: var(--bg);
   container-type: inline-size;
-}
-.tm-root:focus {
-  outline: none;
 }
 :root[data-theme="night"] .tm-root {
   --tm-line: #6cc9cc;
@@ -618,7 +614,7 @@
   }
 }
 
-/* A sheet on a phone is a narrow strip between Teammates' own rails. */
+/* On a phone the page is a narrow strip beside Teammates' own rails. */
 @container (max-width: 260px) {
   .tm-entry {
     grid-template-columns: minmax(0, 1fr);
@@ -639,7 +635,6 @@
   padding: 0 var(--s5, 24px) 40px;
 }
 .tm-page .tm-root {
-  --tm-ground: var(--bg);
   padding-top: 20px;
 }
 @container (min-width: 860px) {
@@ -686,7 +681,7 @@
   }
 }
 
-/* A narrow sheet: last, so it wins over the rules above. */
+/* A narrow page: last, so it wins over the rules above. */
 @container (max-width: 460px) {
   .tm-key {
     column-gap: var(--s2);

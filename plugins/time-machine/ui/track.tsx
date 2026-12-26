@@ -63,7 +63,7 @@ export function Track({
   const ticks = useMemo(() => ticksOf(from, now, wide), [from, now, wide]);
   const inRange = <T extends { readonly at: number }>(all: readonly T[]) => all.filter((one) => one.at >= from);
 
-  // Dragging. The page's sheet would close on a press that ends outside it, so the pointer is captured.
+  // Dragging, with the pointer captured, so it goes on outside the slider.
   const dragged = useRef<number | null>(null);
   const finished = useMemo(() => history.tasks.flatMap((task) => (task.steps.at(-1)!.state === "done" ? [task.steps.at(-1)!] : [])), [history.tasks]);
   const marks = useMemo(() => [...decided, ...history.failures].filter((one) => one.at >= from), [decided, history.failures, from]);
@@ -79,7 +79,7 @@ export function Track({
   }, [onDragging]);
   useEffect(() => {
     if (!dragging) return;
-    // Esc puts the handle back, and must not reach the sheet, which would close.
+    // Esc puts the handle back.
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || dragged.current === null) return;
       event.preventDefault();

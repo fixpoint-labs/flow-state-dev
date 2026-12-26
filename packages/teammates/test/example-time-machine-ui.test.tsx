@@ -1,5 +1,6 @@
 /** The `time-machine` example plugin's screens, built as the page builds them, over the real host and work it really did. Dragging needs a real layout, so it is tried in a browser. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -62,13 +63,18 @@ async function failTheMove(app: OpenedPlugin) {
   await waitFor(async () => expect((await inbox(app)).tasks.map((task) => task.status)).toContain("failed"), later);
 }
 
+type Given = { item?: string; openTask?: (task: unknown) => void };
 const open = async (options: Parameters<typeof openPlugin>[1] = {}) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, options), loadScreen<Record<string, unknown>>(SLUG, "time-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const show = (props: Record<string, unknown> = {}, fetcher = app.fetcher) =>
+  const [app, Page] = await Promise.all([openPlugin(SLUG, options), loadScreen<Given & { openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+  /** The page as Teammates draws it: its item is held outside it. */
+  function Opened({ item: first, openTask = () => undefined }: Given) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page, next) => setItem(next)} openTask={openTask} />;
+  }
+  const show = (props: Given = {}, fetcher = app.fetcher) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Launch />
-        <Sheet {...props} />
+        <Opened {...props} />
       </FlowProvider>,
     );
   return { app, show };
@@ -88,7 +94,6 @@ describe("time-machine screens", () => {
     const { app, show } = await open();
     show();
     await screen.findByText("Sample.", {}, later);
-    expect(screen.getByText("What changed, and when")).toBeTruthy();
     expect(screen.getByRole("button", { name: "7 days" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByText("2 decisions, 3 finished, 1 failed, 1 stopped, 2 under way, 1 waiting on you.")).toBeTruthy();
     // Open work is counted, and listed only in the copy: Teammates shows it itself.
@@ -108,6 +113,8 @@ describe("time-machine screens", () => {
     // The day itself: the failed task is under way again, and what came later is marked as later.
     expect(part("Work").getByText("Move the customer list")).toBeTruthy();
     expect(part("Work").getByText("Failed 8 days later")).toBeTruthy();
+    // A sample task can't be opened, so its name is plain text.
+    expect(part("Work").queryByRole("button", { name: "Move the customer list" })).toBeNull();
 
     fireEvent.click(trace.getByRole("button", { name: "Choose something else" }));
     fireEvent.click(trace.getByRole("button", { name: /Move the customer list over this week/ }));
@@ -137,18 +144,10 @@ describe("time-machine screens", () => {
     expect(screen.getByText("You said: The yearly plan.")).toBeTruthy();
     expect(part("Work").getByText("Finished 27 hours later")).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("slider"));
-    // Escape clears the search, and doesn't reach the sheet, which would close.
-    const heard: string[] = [];
-    const listen = (event: KeyboardEvent) => void heard.push(event.key);
-    document.addEventListener("keydown", listen, true);
     fireEvent.change(search, { target: { value: "writer pricing" } });
     expect(part("Found").getByText("Rewrite the pricing page")).toBeTruthy();
     fireEvent.keyDown(search, { key: "Escape" });
     expect((search as HTMLInputElement).value).toBe("");
-    expect(heard).toEqual([]);
-    fireEvent.keyDown(search, { key: "Escape" });
-    expect(heard).toEqual(["Escape"]);
-    document.removeEventListener("keydown", listen, true);
     fireEvent.change(search, { target: { value: "zebra" } });
     expect(screen.getByText(/Nothing in the last 30 days has those words/)).toBeTruthy();
   });
@@ -220,7 +219,6 @@ describe("time-machine screens", () => {
     show({ openTask: (task: unknown) => opened.push(task) });
     expect(await screen.findByText("1 decision, 1 failed.", {}, later)).toBeTruthy();
     expect(screen.queryByText("Sample.")).toBeNull();
-    expect(await screen.findByText("1 failed since yesterday", {}, later)).toBeTruthy();
     expect(part("Failed").getByText("No backup to restore from.")).toBeTruthy();
     expect(part("Decided").getByText(/You answered (?!Writer).+: Take a backup first\?/)).toBeTruthy();
 
@@ -285,8 +283,6 @@ describe("time-machine screens", () => {
     expect(part("Decided").queryByText("“The old list is slow.”")).toBeNull();
     press("Remove link");
     expect(await screen.findByText("Answered in this task before it failed")).toBeTruthy();
-    // No way to open a task was handed over, so its name is plain text.
-    expect(part("Work").queryByRole("button", { name: "Move the list" })).toBeNull();
     await waitFor(async () => expect(await stored(app)).toEqual([]), later);
   }, 30_000);
 

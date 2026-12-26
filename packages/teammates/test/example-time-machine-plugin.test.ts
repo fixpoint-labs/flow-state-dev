@@ -408,13 +408,11 @@ describe("time-machine plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("adds one page with its own rail tab, and no sidebar row or sheet beside it", async () => {
+  it("adds one page with its own rail tab, that builds", async () => {
     const app = await openPlugin(SLUG);
     const page = (await app.fills("pages")).find((one) => one.key === "time-machine");
     expect(page).toBeDefined();
     expect(page!.error).toBeUndefined();
-    expect((await app.fills("sectionItems")).some((one) => one.key === "workers/time-machine")).toBe(false);
-    expect((await app.fills("sheets")).some((one) => one.key === "time-machine/main")).toBe(false);
   });
 
   it("reads what Teammates itself recorded: the message, the task it led to, and the question left open", async () => {

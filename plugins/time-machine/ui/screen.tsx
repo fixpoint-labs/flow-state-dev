@@ -1,6 +1,6 @@
-/** Time Machine itself, for its page and its sheet: a sample month until there is a real one, then the user's own. */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { type Openers, useHeld, useReducedMotion, useStartAtTop } from "./shared/page";
+/** Time Machine itself, a sample month until there is a real one, then the user's own. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Openers, useHeld, useReducedMotion } from "./shared/page";
 import { PluginIcon } from "./shared/icon";
 import { Announce, Button, Loading, Problem, Welcome } from "./shared/parts";
 import { type HeldLinks, usePageLinks, usePast, useStoredLinks } from "./api";
@@ -9,42 +9,28 @@ import { Day } from "./day";
 import type { Names } from "./list";
 import { causesOf, type Failure, find, firstDay, type History, isEmpty, keyTarget, lastBy, ledTo, momentAt, since, startOfDay, stopsOf } from "./rules";
 import { sampleMonth, sampleName } from "./sample";
-import { holdScroll, releaseScroll } from "./scroll";
 import { Results } from "./search";
 import { Trace } from "./trace";
 import { Track } from "./track";
 import { clock, fullDate, summaryOf } from "./words";
 import "./time-machine.css";
 
-/** The day kept in the page's address, and a way to change it. A sheet has none. */
+/** The day kept in the page's address, and a way to change it. */
 export interface Address {
   readonly day?: number;
-  readonly onDay?: (at: number | undefined) => void;
+  readonly onDay: (at: number | undefined) => void;
 }
 
-export function Screen({ sheet = false, openTask, ...address }: { sheet?: boolean } & Address & Openers) {
+export function Screen({ openTask, ...address }: Address & Openers) {
   const past = usePast();
   const links = useStoredLinks();
   const [sample, setSample] = useState<boolean>();
   const { history, progress } = past;
   const showing = history === undefined ? "loading" : (sample ?? (isEmpty(history) && !sampleHidden())) ? "sample" : isEmpty(history) ? "nothing" : "real";
-  const top = useStartAtTop(showing);
-  const root = useRef<HTMLDivElement>(null);
-  // Teammates leaves the keyboard on the sidebar, far from the sheet it opened.
-  useEffect(() => {
-    if (sheet) root.current?.focus({ preventScroll: true });
-  }, [sheet]);
-  const place = useCallback(
-    (node: HTMLDivElement | null) => {
-      root.current = node;
-      top(node);
-    },
-    [top],
-  );
   const missing = `${past.unread === 1 ? "1 conversation" : `${past.unread} conversations`} couldn’t be read, so some days may miss things.`;
   const gaps = [past.unread === 0 ? "" : missing, past.failed === undefined ? "" : "This may be out of date: Teammates wasn’t answering."].filter(Boolean).join(" ");
   return (
-    <div className="tm-root" ref={sheet ? place : undefined} tabIndex={sheet ? -1 : undefined}>
+    <div className="tm-root">
       {past.failed === undefined ? null : <Problem onRetry={past.refresh}>{history === undefined ? "Your history didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
       {history === undefined ? (
         past.failed === undefined ? (
@@ -100,7 +86,7 @@ const hideSample = () => {
   try {
     localStorage.setItem(HIDDEN, "1");
   } catch {
-    // Without storage it is back the next time the sheet opens.
+    // Without storage it is back the next time the page opens.
   }
 };
 
@@ -264,10 +250,9 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
   const sent = useRef(linked);
   const seen = useRef(linked);
   const machine = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => holdScroll(machine.current), [at, reading, query]);
   const shown = reading === "then" && past ? at : undefined;
   useEffect(() => {
-    if (onAddress === undefined || dragging || gliding || shown === sent.current) return;
+    if (dragging || gliding || shown === sent.current) return;
     const timer = setTimeout(() => {
       sent.current = shown;
       const release = keepFocus(machine.current);
@@ -287,20 +272,6 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
     if (linked === undefined) setPicked(usual.name);
     move(linked ?? usual.at);
   });
-  const search = useRef<HTMLInputElement>(null);
-  const searching = query !== "";
-  useEffect(() => {
-    if (!searching) return;
-    // Esc clears the search first, and must not reach the sheet, which would close.
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.target !== search.current) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      setQuery("");
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [searching]);
   const slot = useHeld<HTMLDivElement>(dragging || gliding);
   /** What was pressed goes away, so the keyboard goes to the slider. */
   const toSlider = () => machine.current?.querySelector<HTMLElement>("[role=slider]")?.focus({ preventScroll: true });
@@ -322,7 +293,6 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
     setReading("then");
     setQuery("");
     toSlider();
-    releaseScroll();
     machine.current?.scrollIntoView?.({ block: "nearest" });
   };
 
@@ -343,7 +313,7 @@ function Machine({ history, links, nameOf, sample = false, gaps, openTask, day: 
             {found !== undefined ? "The last 30 days" : `${reading === "since" ? "Since " : ""}${past ? day : reading === "since" ? "now" : "Now"}`}
             {midnight || !past || found !== undefined ? null : <span className="tm-clock">{clock(at)}</span>}
           </h2>
-          <input ref={search} type="search" className="tm-search" aria-label="Find a decision, question or task" placeholder="Find a decision, question or task" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <input type="search" className="tm-search" aria-label="Find a decision, question or task" placeholder="Find a decision, question or task" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => event.key === "Escape" && setQuery("")} />
         </header>
         <div>
           <Track

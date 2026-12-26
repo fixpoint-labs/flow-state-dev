@@ -8,14 +8,7 @@ import { type History, historyOf, MONTH, recordOfRow, type Records, recordsOf, r
 
 type Row = Record<string, unknown> & { id: string; ownerSessionId: string; owner: string; createdAt: number | null; run: { sessionId: string } | null };
 /** Every task the user's conversations hold, live, ended ones too. */
-const useRows = (every: number) => useLive<{ tasks: Row[]; items: Record<string, unknown>[] }>(ROSTER, "inbox", { done: true }, every);
-
-/** How many tasks finished and failed since `at`, for the sidebar. That row is always there, so it looks once a minute. `undefined` until read. */
-export function useEndedSince(at: number): { readonly done: number; readonly failed: number } | undefined {
-  const { value } = useRows(60_000);
-  const count = (status: string) => value!.tasks.filter((task) => task.status === status && Number(task.completedAt ?? 0) >= at).length;
-  return value === undefined ? undefined : { done: count("done"), failed: count("failed") };
-}
+const useRows = () => useLive<{ tasks: Row[]; items: Record<string, unknown>[] }>(ROSTER, "inbox", { done: true }, 10_000);
 
 /** `began`: when the read started, so it can be told whether something moved during it or since. `status`: of its latest turn then. */
 type Read = { readonly updatedAt: number; readonly began: number; readonly status: string | undefined; readonly records: Records };
@@ -23,7 +16,7 @@ type Read = { readonly updatedAt: number; readonly began: number; readonly statu
 const SETTLES = 5_000;
 /** A message from another teammate can add to a conversation and move none of its times, so even a settled one is read again after this. */
 const HOLDS = 5 * 60_000;
-/** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
+/** What was read of each conversation, by user, kept while the page is open so it opens at once the next time. */
 const kept = new Map<string, Map<string, Read>>();
 const PAGE = 2_000;
 const AT_ONCE = 4;
@@ -69,7 +62,7 @@ export interface Past {
 
 export function usePast(): Past {
   const client = usePageClient();
-  const rows = useRows(10_000);
+  const rows = useRows();
   const team = useLive<Listed[]>(ROSTER, "roster", {}, 10_000);
   const reads = useMemo(() => {
     if (!kept.has(client.userId)) kept.set(client.userId, new Map());
