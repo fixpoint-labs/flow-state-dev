@@ -278,3 +278,13 @@ export type { SplitHookMixins } from "../mixin/split";
  * The pattern is exported for the goal check that grades a real overflow.
  */
 export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";
+
+// FIX-861.
+/**
+ * The one recognizer of a model call that passed a limit on it (`timeout` on a
+ * generator): the AI SDK adapter names the limit from it, the fallback list
+ * moves past a model that sent nothing with it, and the engine's
+ * provider-error classifier gives the turn `timeout_error` through it.
+ */
+export { describeModelStall, modelStallOf } from "../errors/model-stall";
+export type { ModelStall, ModelStallLimit } from "../errors/model-stall";

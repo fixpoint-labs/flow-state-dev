@@ -153,7 +153,7 @@ item. No item is delivered twice; no item is silently skipped.
 ## Context
 
 - Architecture: `docs/architecture/streaming.md`
-- Best practices: BP-007 (file/export documentation)
+- Best practices: BP-007 (doc-comment published exports)
 ```
 
 ### Enhancement
@@ -203,7 +203,7 @@ with that string at emission time. Existing mixins without
 ## Context
 
 - Architecture: `docs/architecture/mixins.md`
-- Best practices: BP-007 (doc-comment exports), BP-016 (no impact —
+- Best practices: BP-007 (doc-comment published exports), BP-016 (no impact —
   contextPrefix isn't on a generator output schema)
 ```
 

@@ -11,6 +11,7 @@
 - **reversed**: `openai/gpt-6-luna` with the order reversed. Vercel is spent, OpenRouter answers, OpenAI's own key is never asked.
 - **backup**: Anthropic and both gateways answer 402. `openai/gpt-6.1-sol` answers on the OpenAI key, and the answer lists all three.
 - **spent**: Anthropic's spend cap (429), own limit and no credit (400s), OpenAI's two 429 codes, and OpenRouter's three budget 403s each move on after one call.
+- **stalled**: Anthropic takes the request and never answers it, first on the helper's call, then on the streamed answer. With the no-reply limit at 500 ms, OpenRouter answers both times and Anthropic is not asked again.
 - **refused**: a 400 bad request, a 403 policy block and two 401s that name a rule, not the key (an address that isn't allowed, data that must stay in its region), each fail the turn after one call in total.
 - **real**: Anthropic is the stand-in and spent; OpenRouter is the real one. It answers for `anthropic/claude-haiku-5-5` with the nonce the tool found.
 
@@ -19,7 +20,7 @@
 **Run:** from the repository root, `node --import tsx goals/model-providers/a-spent-account-hands-the-call-on/run.mts` (about 10 seconds). Not from `goals/`: its `tsconfig.json` points `@ai-sdk/gateway` at a type file, which tsx then tries to run. Plain `node` keeps `NODE_PATH` unset.
 **Controls:** `GOAL_CONTROL=any-403-moves` treats every 403 as a spent account and must fail `refused:policy:one-call`. `GOAL_CONTROL=first-provider-only` never moves on and must fail `limit:nonce`.
 
-Not here yet: `stalled` (a provider that accepts and never replies) needs the no-reply limit from FIX-861. The rule for its error is covered in `packages/core/test/models/move-on.test.ts`. Settings and the line on the turn are Teammates' half.
+Settings and the line on the turn are Teammates' half.
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -27,3 +28,4 @@ Not here yet: `stalled` (a provider that accepts and never replies) needs the no
 | 2026-12-26 | cd95f82b3 + this change | stand-ins; Claude Haiku 5.5 through OpenRouter for `real` | PASS | all eight legs |
 | 2026-12-26 | same | stand-ins | FAIL (expected), CONTROL HELD | `any-403-moves`: `refused:policy:one-call` red (also red: `refused:policy:failed`) |
 | 2026-12-26 | same | stand-ins | FAIL (expected), CONTROL HELD | `first-provider-only`: `limit:nonce` red (also red: `limit:calls`, `limit:names-both`) |
+| 2026-12-26 | with main's no-reply limit (#6776) | stand-ins; Claude Haiku 5.5 through OpenRouter for `real` | PASS | all nine legs, `stalled` added |
