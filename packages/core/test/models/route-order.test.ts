@@ -231,6 +231,15 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(await resolveModel.resolveEvaluationModel!("typesafe-ai/jev")).toMatchObject({ provider: "vercel", modelId: "typesafe-ai/jev" });
   });
 
+  // OpenRouter answers `typesafe-ai/jev` with "Model typesafe-ai/jev does not exist": it lists Jev under its own id.
+  it("asks OpenRouter for Jev by OpenRouter's id, and every other gateway by the model string", async () => {
+    const evaluates = (provider: string) => ({ evaluationModel: (modelId: string) => ({ specificationVersion: "v4", provider, modelId, supportedQuestionTypes: ["boolean"], doEvaluate: async () => ({}) }) });
+    const gateways = { openrouter: evaluates("openrouter"), vercel: evaluates("vercel") } as unknown as CreateModelResolverOptions["gateways"];
+    const jevOn = (routeOrder: string[]) => createModelResolver({ env: {}, routeOrder, gateways }).resolveEvaluationModel!("typesafe-ai/jev");
+    expect(await jevOn(["direct", "openrouter", "vercel"])).toMatchObject({ provider: "openrouter", modelId: "~typesafe/jev-latest" });
+    expect(await jevOn(["direct", "vercel", "openrouter"])).toMatchObject({ provider: "vercel", modelId: "typesafe-ai/jev" });
+  });
+
   it("refuses an order that names no route, one twice, or an intent as a backup", () => {
     expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "acme"] })).toThrow('names "acme"');
     expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "direct"] })).toThrow("twice");
