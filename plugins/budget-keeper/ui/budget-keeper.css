@@ -1,0 +1,765 @@
+/* The plugin's own styles. Every class starts with "bk-"; colours are Teammates' variables. */
+.bk-root {
+  container: bk / inline-size;
+}
+.bk-overview,
+.bk-blind,
+.bk-setup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.bk-overview,
+.bk-blind {
+  animation: bk-appear var(--move) both;
+}
+.bk-root h2 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+.bk-root h2:focus-visible {
+  outline: none;
+}
+.bk-root h3 {
+  margin: var(--s3) 0 var(--s1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.bk-dim {
+  color: var(--ink3);
+}
+.bk-wrong {
+  color: var(--red);
+  font-size: 13px;
+}
+.bk-small {
+  font-size: 12.5px;
+}
+.bk-num {
+  font-variant-numeric: tabular-nums;
+}
+.bk-num small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ink3);
+}
+.bk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.bk-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.bk-link:hover {
+  text-decoration-color: currentColor;
+}
+.bk-sample {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.bk-sample > span {
+  flex: 1;
+}
+.bk-sample strong {
+  color: var(--ink);
+}
+
+/* On a page: beside each other where there is room, under each other where there isn't. */
+.bk-page {
+  padding: 20px 24px 40px;
+}
+.bk-split,
+.bk-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+
+/* Head */
+.bk-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+.bk-head b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.bk-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  width: 100%;
+}
+section > .bk-toolbar {
+  align-items: baseline;
+}
+.bk-head .bk-toolbar {
+  margin-bottom: var(--s2);
+}
+.bk-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.bk-tabs button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background var(--quick), color var(--quick);
+}
+.bk-tabs button:hover {
+  color: var(--ink);
+}
+.bk-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* Something to act on */
+.bk-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3) var(--s4);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+}
+.bk-panel > p {
+  flex: 1 1 260px;
+}
+.bk-panel strong,
+.bk-offers strong {
+  font-weight: 600;
+}
+.bk-moved ul {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bk-moved li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.bk-moved li + li {
+  margin-top: var(--s3);
+}
+.bk-moved > p {
+  font-size: 13px;
+}
+/* Quiet buttons at an edge line their words up with it. */
+.bk-end,
+.bk-sample > .bk-btn {
+  margin-right: calc(-1 * var(--s3));
+}
+.bk-grow {
+  flex: 1 1 200px;
+}
+
+/* Budget */
+.bk-budget {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.bk-budget > p {
+  flex: 1 0 100%;
+}
+.bk-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.bk-inline .bk-field {
+  width: 96px;
+}
+.bk-setbudget {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s3));
+}
+.bk-meter {
+  flex: 1 1 120px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--line3);
+}
+.bk-meter i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ink3);
+  transition: width var(--settle) var(--ease);
+}
+.bk-budget[data-over] b {
+  color: var(--red);
+  font-weight: 600;
+}
+.bk-budget[data-over] .bk-meter i {
+  background: var(--red);
+}
+
+/* Teammates */
+.bk-costs,
+.bk-tasks,
+.bk-options {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.bk-costs > li {
+  border-bottom: 1px solid var(--line);
+}
+.bk-cost {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px 132px 76px 12px;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  padding: 10px var(--s2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--quick);
+}
+.bk-cost > .bk-num:not(.bk-share) {
+  text-align: right;
+}
+.bk-columns {
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line2);
+  border-radius: 0;
+  color: var(--ink3);
+  font-size: 12px;
+  cursor: default;
+}
+.bk-columns > :nth-child(2),
+.bk-columns > :nth-child(4) {
+  text-align: right;
+}
+button.bk-cost:hover {
+  background: var(--wash);
+}
+.bk-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+}
+.bk-who > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bk-who > :first-child {
+  font-weight: 500;
+}
+.bk-who .bk-dim {
+  font-size: 12.5px;
+}
+.bk-share {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.bk-share > i {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--wash2);
+}
+.bk-share > i > i {
+  display: block;
+  height: 100%;
+  background: var(--ink3);
+}
+.bk-offers {
+  margin: var(--s1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bk-offers li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: 10px var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.bk-offers .bk-grow {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.4;
+}
+.bk-offers .bk-dim {
+  font-size: 13px;
+}
+.bk-usd {
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+.bk-usd .bk-more {
+  display: block;
+  font-weight: 400;
+}
+.bk-chevron {
+  flex: none;
+  color: var(--ink4);
+  transition: transform var(--quick);
+}
+[aria-expanded="true"] > .bk-chevron,
+details[open] > summary > .bk-chevron {
+  transform: rotate(180deg);
+}
+.bk-inside {
+  padding: 0 var(--s2) var(--s4) var(--s4);
+  animation: bk-appear var(--move) both;
+}
+.bk-root table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.bk-root th,
+.bk-root td {
+  padding: 5px var(--s2) 5px 0;
+  font-weight: 400;
+  text-align: right;
+}
+.bk-root th:first-child {
+  text-align: left;
+}
+.bk-root td:last-child,
+.bk-root th:last-child {
+  padding-right: 0;
+}
+.bk-root thead th {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.bk-options {
+  margin-top: var(--s2);
+}
+.bk-options li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+/* Tasks */
+.bk-tasks li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.bk-tasks .bk-num {
+  flex: none;
+  font-weight: 600;
+}
+.bk-tasks + p {
+  padding: var(--s2) var(--s2) 0;
+}
+
+/* Prices */
+.bk-prices summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  color: var(--ink3);
+  font-size: 13px;
+  list-style: none;
+  cursor: pointer;
+}
+.bk-prices summary::-webkit-details-marker {
+  display: none;
+}
+.bk-prices p {
+  max-width: 62ch;
+  margin-bottom: var(--s2);
+  font-size: 13px;
+}
+.bk-prices td:last-child {
+  width: 1%;
+  white-space: nowrap;
+}
+.bk-prices td .bk-field {
+  width: 72px;
+  text-align: right;
+}
+.bk-prices td.bk-actions {
+  display: table-cell;
+}
+.bk-prices > .bk-btn {
+  margin-top: var(--s3);
+}
+
+/* A comparison */
+.bk-back {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s3));
+}
+.bk-setup > p {
+  max-width: 60ch;
+}
+.bk-setup > .bk-btn {
+  align-self: flex-start;
+}
+.bk-models {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s3);
+}
+.bk-models > :nth-child(2) {
+  padding-bottom: 8px;
+  color: var(--ink4);
+}
+.bk-models > :first-child,
+.bk-models label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.bk-models > :first-child b {
+  padding: 8px 0;
+  font-weight: 600;
+}
+.bk-models .bk-dim {
+  font-size: 12.5px;
+}
+.bk-models select {
+  min-width: 220px;
+}
+.bk-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.bk-ask > label {
+  font-weight: 500;
+}
+.bk-ask textarea {
+  resize: vertical;
+  line-height: 1.5;
+}
+.bk-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bk-chips button {
+  max-width: 100%;
+  min-height: 30px;
+  overflow: hidden;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: 15px;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bk-chips button:hover {
+  border-color: var(--line3);
+}
+.bk-chips button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.bk-job {
+  padding-left: var(--s3);
+  border-left: 3px solid var(--accent);
+}
+.bk-job .bk-dim {
+  font-size: 12.5px;
+}
+.bk-job p {
+  max-height: 96px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bk-answers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+}
+.bk-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--move);
+}
+.bk-answer header {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 60px;
+  margin: calc(-1 * var(--s4)) calc(-1 * var(--s4)) 0;
+  padding: var(--s3) var(--s4);
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+  background: var(--wash2);
+}
+.bk-letter {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--card);
+  font-size: 14px;
+  font-weight: 600;
+}
+.bk-text {
+  flex: 1;
+  max-height: 380px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.bk-words {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.bk-words ul,
+.bk-words ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.bk-words ul {
+  list-style: disc;
+}
+.bk-words ol {
+  list-style: decimal;
+}
+.bk-words li > p + *,
+.bk-words li > * + p {
+  margin-top: var(--s1);
+}
+.bk-words pre {
+  margin: 0;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  white-space: pre-wrap;
+}
+.bk-words blockquote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line3);
+  color: var(--ink2);
+}
+.bk-words hr {
+  width: 100%;
+  margin: var(--s1) 0;
+  border: 0;
+  border-top: 1px solid var(--line2);
+}
+.bk-root .bk-words :is(th, td) {
+  padding-right: var(--s3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.bk-root .bk-words th {
+  font-weight: 600;
+}
+.bk-words code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.bk-same {
+  align-self: center;
+}
+.bk-answer[data-mine] {
+  border-color: var(--ink3);
+}
+/* As tall as the button it takes the place of, so nothing moves while the names turn over. */
+.bk-mine {
+  min-height: 32px;
+  font-weight: 600;
+  line-height: 32px;
+  text-align: center;
+}
+.bk-reveal {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.bk-model {
+  font-weight: 600;
+}
+.bk-reveal .bk-dim {
+  font-size: 13px;
+}
+.bk-reveal b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.bk-verdict {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.bk-verdict .bk-actions {
+  margin: var(--s2) 0 var(--s3);
+}
+.bk-onit {
+  color: var(--done);
+  font-weight: 500;
+}
+.bk-writing i {
+  height: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  animation: bk-breathe 1.4s ease-in-out infinite alternate;
+}
+.bk-writing b {
+  color: var(--ink3);
+}
+
+@container bk (max-width: 520px) {
+  .bk-answers {
+    grid-template-columns: 1fr;
+  }
+  .bk-root h2 {
+    font-size: 22px;
+  }
+  .bk-cost {
+    grid-template-columns: minmax(0, 1fr) 44px 64px 12px;
+  }
+  .bk-share > i,
+  .bk-wide {
+    display: none;
+  }
+  .bk-tasks .bk-who > :first-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+  .bk-prices td .bk-field {
+    width: 54px;
+  }
+  .bk-prices td.bk-actions {
+    white-space: normal;
+  }
+  .bk-prices td .bk-btn {
+    padding-inline: 6px;
+  }
+  .bk-tabs button {
+    padding-inline: var(--s2);
+    white-space: nowrap;
+  }
+  .bk-toolbar {
+    flex-wrap: wrap;
+  }
+  .bk-budget .bk-end {
+    margin-left: calc(-1 * var(--s3));
+  }
+  .bk-options li {
+    flex-wrap: wrap;
+  }
+  .bk-options li > span {
+    flex: 1 1 100%;
+  }
+  .bk-inside {
+    padding-left: var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .bk-tabs button,
+  .bk-chips button {
+    min-height: 40px;
+  }
+}
+@keyframes bk-breathe {
+  from {
+    opacity: 0.45;
+  }
+}
+@container bk (min-width: 880px) {
+  .bk-split {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    gap: var(--s6);
+    align-items: start;
+  }
+  .bk-setup {
+    max-width: 720px;
+  }
+  .bk-budget {
+    max-width: 640px;
+  }
+  .bk-text {
+    max-height: none;
+  }
+}
