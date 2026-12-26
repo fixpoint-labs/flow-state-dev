@@ -1,0 +1,11 @@
+{
+  "name": "security-review",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Finds the security holes in your own project, keeps them on record, and helps you check that each one is closed.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
