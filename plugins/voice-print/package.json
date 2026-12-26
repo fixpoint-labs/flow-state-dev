@@ -1,0 +1,11 @@
+{
+  "name": "voice-print",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A style guide learned from your own writing. Your teammates follow it, and any text can be checked against it.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
