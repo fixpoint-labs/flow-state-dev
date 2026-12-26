@@ -16,6 +16,7 @@ import type { GeneratorModel, ModelResolver } from "../src/types/model";
 import { selectModel } from "../src/models/selectModel";
 import { defineMixin } from "../src/mixin/define-mixin";
 import { defineResource } from "../src/types/resource";
+import { modelStallOf } from "../src/errors/model-stall";
 import { createMockContext, runForTest } from "./helpers";
 
 type DoEvaluateOptions = {
@@ -431,7 +432,121 @@ describe("evaluator — failures (BR-14, BR-20, BR-21)", () => {
       "x",
       spyContext({ signal: controller.signal }).ctx
     );
-    expect(calls[0]!.abortSignal).toBe(controller.signal);
+    // The call's signal also carries its time limit, so it is not the block's
+    // own: the block's stop still reaches the provider through it.
+    controller.abort();
+    expect(calls[0]!.abortSignal?.aborted).toBe(true);
+  });
+});
+
+describe("evaluator — the call's time limit (timeout.stepMs)", () => {
+  /** A model that never answers and ignores its abort signal: the worst provider. */
+  function hangingModel() {
+    return mockEvaluationModel({ respond: () => new Promise(() => {}) });
+  }
+
+  it("fails a call that takes longer than stepMs with a named stall, and aborts the provider call", async () => {
+    const { model, calls } = hangingModel();
+    const started = Date.now();
+    const error = await runForTest(
+      evaluator({ name: "triage", model, questions: ticketQuestions, timeout: { stepMs: 100 } }),
+      "x",
+      spyContext().ctx
+    ).catch((e: unknown) => e);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(String((error as Error).message)).toMatch(/The model sent no answer within 100ms \(timeout\.stepMs\)\./);
+    // The engine reads a stall off the cause chain to type the turn's error.
+    expect(modelStallOf(error)).toEqual({ limit: "stepMs", ms: 100 });
+    expect(calls[0]!.abortSignal?.aborted).toBe(true);
+  });
+
+  it("bounds a call the author set no limit on, at 4 minutes", async () => {
+    vi.useFakeTimers();
+    try {
+      const { model } = hangingModel();
+      let settled: unknown = "pending";
+      const run = runForTest(
+        evaluator({ name: "triage", model, questions: ticketQuestions }),
+        "x",
+        spyContext().ctx
+      ).then(
+        () => (settled = "answered"),
+        (e: unknown) => (settled = e)
+      );
+      await vi.advanceTimersByTimeAsync(239_999);
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(1);
+      await run;
+      expect(modelStallOf(settled)).toEqual({ limit: "stepMs", ms: 240_000 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("sets no limit for timeout: false", async () => {
+    vi.useFakeTimers();
+    try {
+      let answer: (value: unknown) => void = () => {};
+      const { model } = mockEvaluationModel({
+        respond: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      });
+      const run = runForTest(
+        evaluator({ name: "triage", model, questions: ticketQuestions, timeout: false }),
+        "x",
+        spyContext().ctx
+      );
+      await vi.advanceTimersByTimeAsync(600_000);
+      answer({ answers: ticketAnswers, usage: {}, warnings: [] });
+      await expect(run).resolves.toMatchObject({ answers: { team: { choice: "billing" } } });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not read a person's stop as a stall", async () => {
+    const { model } = mockEvaluationModel({
+      respond: (call) =>
+        new Promise((_, reject) => {
+          call.abortSignal?.addEventListener("abort", () => reject(call.abortSignal!.reason));
+        }),
+    });
+    const controller = new AbortController();
+    const run = runForTest(
+      evaluator({ name: "triage", model, questions: ticketQuestions, timeout: { stepMs: 5_000 } }),
+      "x",
+      spyContext({ signal: controller.signal }).ctx
+    ).catch((e: unknown) => e);
+    controller.abort();
+    const error = await run;
+    expect(error).toBeDefined();
+    expect(modelStallOf(error)).toBeUndefined();
+  });
+
+  it("leaves no clock running once the call has answered", async () => {
+    vi.useFakeTimers();
+    try {
+      const { model } = mockEvaluationModel({ answers: ticketAnswers });
+      await runForTest(
+        evaluator({ name: "triage", model, questions: ticketQuestions }),
+        "x",
+        spyContext().ctx
+      );
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a limit an evaluator call doesn't have, or a length that isn't a positive number", () => {
+    expect(() =>
+      evaluator({ name: "triage", model: "typesafe-ai/jev", questions: ticketQuestions, timeout: { chunkMs: 1_000 } as never })
+    ).toThrow(/Evaluator "triage": `timeout\.chunkMs` is not a model-call limit\. Use `stepMs`\./);
+    expect(() =>
+      evaluator({ name: "triage", model: "typesafe-ai/jev", questions: ticketQuestions, timeout: { stepMs: 0 } })
+    ).toThrow(/`timeout\.stepMs` must be a positive number of milliseconds/);
   });
 });
 

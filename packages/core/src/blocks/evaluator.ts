@@ -40,6 +40,7 @@ import type {
   EvaluationModel,
   EvaluatorOutput,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreQuestion
 } from "../types/evaluation";
 import type {
@@ -54,6 +55,7 @@ import type {
 } from "../mixin/types";
 import { parseModelString } from "../models/providerDetection";
 import { runEvaluation } from "../models/evaluate";
+import { assertModelTimeout, DEFAULT_MODEL_CALL_LIMIT_MS } from "../errors/model-stall";
 import { isPlainObject } from "@flow-state-dev/contracts/helpers/deep-equal";
 import { buildBlock } from "./internal/build-block";
 import { resolveMixins } from "./internal/resolve-mixins";
@@ -353,6 +355,12 @@ export interface EvaluatorConfig<
     >
   >;
   /**
+   * The limit on the model call ({@link EvaluatorTimeout}): a call that takes
+   * longer than `stepMs` fails with a named error. Omitted, it is 4 minutes;
+   * `false` sets none.
+   */
+  timeout?: EvaluatorTimeout | false;
+  /**
    * What the model evaluates: a string, an array or a plain object. Defaults
    * to the block's input.
    */
@@ -469,6 +477,9 @@ export function evaluator<
 ): EvaluatorDefinition<TInputSchema, TInput, TQuestions> {
   const blockName = config.name;
   checkModelConfig(blockName, config.model);
+  assertModelTimeout(config.timeout, `Evaluator "${blockName}"`, ["stepMs"]);
+  const stepMs =
+    config.timeout === false ? undefined : (config.timeout?.stepMs ?? DEFAULT_MODEL_CALL_LIMIT_MS);
   if (typeof config.questions !== "function") {
     checkQuestions(blockName, config.questions);
   }
@@ -516,6 +527,7 @@ export function evaluator<
       state,
       questions,
       signal: ctx.signal,
+      stepMs,
       requested: requestedModel,
     });
 
