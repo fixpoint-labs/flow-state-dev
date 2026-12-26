@@ -1,0 +1,498 @@
+/* Focus Group. Every class starts with "fg-"; colours are Teammates' variables. */
+/* The sheet's own padding, so scrolling here shows all of it. */
+.fg-root {
+  scroll-margin-top: 24px;
+}
+.fg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.fg-head > div:first-child {
+  flex: 1 1 260px;
+}
+.fg-head h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.fg-head p,
+.fg-hint {
+  color: var(--ink3);
+}
+.fg-head p {
+  max-width: 60ch;
+  text-wrap: pretty;
+}
+.fg-hint {
+  font-size: 13px;
+  font-weight: 400;
+}
+.fg-hint:empty {
+  display: none;
+}
+.fg-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.fg-line > .fg-field {
+  flex: 1 1 200px;
+  width: auto;
+}
+.fg-none {
+  padding: var(--s5) 0;
+  color: var(--ink3);
+}
+
+/* Forms */
+.fg-card {
+  display: grid;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.fg-card label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.fg-card textarea,
+.fg-letter textarea {
+  min-height: 120px;
+  resize: vertical;
+  line-height: 1.5;
+}
+.fg-fields {
+  display: grid;
+  grid-template-columns: 1fr minmax(150px, 0.5fr);
+  gap: var(--s3);
+}
+.fg-fields label {
+  display: block;
+  min-width: 0;
+}
+.fg-fields .fg-field {
+  margin-top: var(--s1);
+}
+.fg-over {
+  font-size: 13px;
+  color: var(--red);
+}
+.fg-pick {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.fg-pick input {
+  accent-color: var(--blue);
+}
+
+/* Undo */
+.fg-undo {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: 6px 6px 6px var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-size: 13px;
+  animation: fg-appear var(--move) both;
+}
+
+/* Tabs */
+.fg-tabs {
+  display: flex;
+  gap: var(--s4);
+  border-bottom: 1px solid var(--line);
+}
+.fg-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: var(--s2) 2px;
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.fg-tabs button:hover {
+  color: var(--ink);
+}
+.fg-tabs [aria-selected="true"] {
+  border-bottom-color: var(--ink);
+  color: var(--ink);
+}
+.fg-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fg-panel {
+  display: grid;
+  gap: var(--s3);
+}
+
+/* Which ones, in what order */
+.fg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+}
+.fg-bar > p {
+  flex: 1 1 240px;
+  color: var(--ink3);
+}
+.fg-bar .fg-pick button {
+  padding: var(--s1) 0;
+  border: 0;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.fg-bar .fg-pick button span {
+  font-variant-numeric: tabular-nums;
+}
+.fg-bar .fg-pick button:hover {
+  color: var(--ink);
+}
+.fg-bar .fg-pick [aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.fg-order {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+/* A list of requests or releases */
+.fg-list,
+.fg-voices,
+.fg-found {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.fg-list > li {
+  border-top: 1px solid var(--line);
+}
+.fg-list > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.fg-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  padding: var(--s3) var(--s1);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fg-entry:hover {
+  background: var(--wash);
+}
+.fg-many {
+  flex: none;
+  width: 32px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  color: var(--ink2);
+  font-weight: 600;
+  line-height: 32px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.fg-many[data-many] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.fg-what {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.fg-what strong {
+  font-weight: 600;
+}
+.fg-what > span {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fg-wait {
+  display: grid;
+  flex: none;
+  max-width: 34%;
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.fg-wait > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fg-wait > span + span {
+  color: var(--ink3);
+}
+.fg-detail {
+  display: grid;
+  gap: var(--s4);
+  padding: var(--s1) var(--s1) var(--s4) 48px;
+  animation: fg-appear var(--move) both;
+}
+.fg-list > li:not(:has(.fg-many)) > .fg-detail {
+  padding-left: var(--s1);
+}
+.fg-voices {
+  display: grid;
+  gap: var(--s3);
+}
+.fg-root blockquote {
+  margin: 0;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+.fg-voices p,
+.fg-found p,
+.fg-to {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+}
+.fg-voices p {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.fg-voices strong {
+  font-weight: 500;
+  color: var(--ink2);
+}
+.fg-found span,
+.fg-to span {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.fg-found {
+  display: grid;
+  gap: var(--s2);
+}
+.fg-found strong {
+  font-weight: 500;
+}
+.fg-detail section,
+.fg-open section section {
+  display: grid;
+  gap: var(--s2);
+}
+.fg-root h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink3);
+}
+.fg-root .fg-proof {
+  display: block;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--accent);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.fg-small {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.fg-small:hover {
+  color: var(--ink);
+}
+.fg-small[data-danger] {
+  color: var(--red);
+}
+.fg-sure {
+  display: inline-flex;
+  gap: var(--s2);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.fg-more {
+  flex-basis: 100%;
+  gap: var(--s1) var(--s3);
+}
+.fg-hand {
+  display: grid;
+  gap: var(--s2);
+}
+.fg-hand pre {
+  max-height: 180px;
+  margin: 0;
+  padding: var(--s3);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font: inherit;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+/* The page: the list, and beside it what is open */
+.fg-page {
+  padding: 20px 24px 40px;
+}
+.fg-first {
+  display: grid;
+  gap: var(--s4);
+}
+.fg-page > .fg-first,
+.fg-page > .fg-card {
+  width: 100%;
+  max-width: 760px;
+}
+.fg-page > .fg-first {
+  margin: 0 auto;
+  padding-top: var(--s5);
+}
+.fg-beside {
+  display: grid;
+  grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr);
+  align-items: start;
+  gap: var(--s5);
+}
+.fg-open {
+  position: sticky;
+  top: 20px;
+  max-height: calc(100vh - 88px);
+  overflow: auto;
+  padding: var(--s4) var(--s5) var(--s5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.fg-open > section {
+  display: grid;
+  gap: var(--s4);
+  animation: fg-appear var(--move) both;
+}
+.fg-open h3 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fg-standing {
+  margin-top: calc(-1 * var(--s3));
+  color: var(--ink3);
+}
+.fg-entry[aria-current="true"] {
+  background: var(--wash2);
+}
+.fg-page[data-wide] .fg-entry {
+  padding-inline: var(--s2);
+}
+.fg-page[data-wide] .fg-letters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+  gap: 0 var(--s5);
+}
+
+/* To tell */
+.fg-letter {
+  align-content: start;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+  padding: var(--s4) var(--s1);
+}
+.fg-letter > :not(.fg-line) {
+  grid-column: 1 / -1;
+}
+.fg-letter > .fg-line:last-child {
+  grid-column: 2;
+}
+.fg-moderator {
+  display: grid;
+  gap: var(--s3);
+  max-width: 64ch;
+}
+@media (pointer: coarse) {
+  .fg-small,
+  .fg-bar .fg-pick button {
+    min-height: 44px;
+  }
+}
+@media (max-width: 520px) {
+  .fg-fields {
+    grid-template-columns: 1fr;
+  }
+  .fg-tabs {
+    gap: var(--s3);
+  }
+  .fg-tabs button {
+    font-size: 14px;
+  }
+  .fg-entry {
+    flex-wrap: wrap;
+    gap: 0 var(--s3);
+  }
+  .fg-entry .fg-many {
+    margin-bottom: auto;
+  }
+  .fg-what {
+    flex-basis: 60%;
+  }
+  .fg-wait {
+    display: flex;
+    flex: 1 0 100%;
+    gap: var(--s2);
+    max-width: none;
+  }
+  .fg-many ~ .fg-wait {
+    padding-left: 44px;
+  }
+  .fg-detail {
+    padding-left: var(--s1);
+  }
+}
