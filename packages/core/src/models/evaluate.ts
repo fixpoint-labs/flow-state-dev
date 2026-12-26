@@ -11,6 +11,9 @@
  * - exactly one provider call: the SDK's transient retry is off
  *   (`maxRetries: 0`) and nothing here retries or falls back;
  * - the request's abort signal reaches the provider call;
+ * - with `stepMs`, the call fails after that long with the named stall error
+ *   (`timeout.stepMs`), and the provider call is aborted. The SDK's `decide`
+ *   takes no `timeout`, so the clock runs here;
  * - an answer carries `confidence` only when the model reported one, read
  *   from Jev's `providerMetadata.typesafe.confidence[questionId]`. No number
  *   is ever defaulted, and a boolean's `probability` is never copied into it;
@@ -28,6 +31,7 @@ import type {
 } from "../types/evaluation";
 import type { GeneratorModelUsage } from "../types/model";
 import { evaluationModelGateway } from "./evaluationModelGateway";
+import { modelStallError, modelStallReason } from "../errors/model-stall";
 
 type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
 
@@ -37,6 +41,8 @@ export interface RunEvaluationOptions {
   state: EvaluationInput;
   questions: EvaluatorQuestions;
   signal?: AbortSignal;
+  /** The longest the call may take, in milliseconds. Omitted, it has no limit. */
+  stepMs?: number;
   /**
    * The model the author asked for: the block's model string, or
    * `provider/modelId` for an instance. Recorded as `requested` on the
@@ -101,13 +107,15 @@ function toFsdAnswer(raw: Record<string, unknown>, confidence: unknown): Evaluat
  * partial answer set.
  */
 export async function runEvaluation(options: RunEvaluationOptions): Promise<EvaluationCallResult> {
-  const result = await experimental_decide({
-    model: options.model as unknown as SdkEvaluationModel,
-    state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
-    questions: options.questions,
-    maxRetries: 0,
-    abortSignal: options.signal,
-  });
+  const result = await withStepLimit(options.stepMs, options.signal, (abortSignal) =>
+    experimental_decide({
+      model: options.model as unknown as SdkEvaluationModel,
+      state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
+      questions: options.questions,
+      maxRetries: 0,
+      abortSignal,
+    })
+  );
 
   const confidence = reportedConfidence(
     result.providerMetadata as Record<string, Record<string, unknown>> | undefined
@@ -145,4 +153,36 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
   if (gateway !== undefined) identity.gateway = gateway;
 
   return { answers, usage, identity };
+}
+
+/**
+ * Runs `call` with the request's signal, or, with `stepMs`, with a signal that
+ * also aborts once `stepMs` has passed. The call then fails with the named
+ * stall error at that moment, whether or not the provider heeds the abort. A
+ * person's stop is never read as a stall.
+ */
+async function withStepLimit<T>(
+  stepMs: number | undefined,
+  signal: AbortSignal | undefined,
+  call: (signal: AbortSignal | undefined) => Promise<T>
+): Promise<T> {
+  if (stepMs === undefined) return call(signal);
+  const limit = new AbortController();
+  const stall = { limit: "stepMs", ms: stepMs } as const;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const reason = modelStallReason("stepMs", stepMs);
+      limit.abort(reason);
+      reject(modelStallError(stall, reason, "ModelCallError"));
+    }, stepMs);
+  });
+  try {
+    return await Promise.race([
+      call(signal === undefined ? limit.signal : AbortSignal.any([signal, limit.signal])),
+      timedOut,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
