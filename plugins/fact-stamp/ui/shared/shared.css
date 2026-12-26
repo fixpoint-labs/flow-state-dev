@@ -1,0 +1,173 @@
+/*
+ * The look every plugin of this set shares: spacing, buttons,
+ * loading and error states, and motion. Colour comes only
+ * from Teammates' theme variables, so Paper and Night both work.
+ */
+.fs-root {
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 40px;
+  --accent: var(--team-rose-tile);
+  --accent-soft: var(--team-rose-surface);
+  --quick: 120ms;
+  --move: 240ms;
+  --settle: 420ms;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --spring: cubic-bezier(0.3, 1.5, 0.5, 1);
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+.fs-root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.fs-root * {
+  box-sizing: border-box;
+}
+.fs-root p,
+.fs-root h2,
+.fs-root h3 {
+  margin: 0;
+}
+.fs-root :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.fs-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Buttons */
+.fs-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--quick), border-color var(--quick), transform var(--quick);
+}
+.fs-btn:hover:not(:disabled) {
+  border-color: var(--line3);
+  background: var(--wash2);
+}
+.fs-btn:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.fs-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.fs-btn[data-look="primary"] {
+  border-color: transparent;
+  background: var(--blue);
+  color: var(--bg);
+}
+.fs-btn[data-look="primary"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--blue) 88%, var(--ink));
+}
+.fs-btn[data-look="quiet"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--ink3);
+}
+.fs-btn[data-look="quiet"]:hover:not(:disabled) {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.fs-btn[data-look="danger"] {
+  color: var(--red);
+}
+@media (pointer: coarse) {
+  .fs-btn {
+    min-height: 44px;
+  }
+}
+
+/* Fields */
+.fs-field {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.fs-field::placeholder {
+  color: var(--ink4);
+}
+
+/* A quiet band */
+.fs-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.fs-note > span {
+  flex: 1 1 200px;
+}
+.fs-note[data-tone="problem"] {
+  border-color: transparent;
+  background: var(--redbg);
+  color: var(--red);
+}
+
+/* Loading. Held back, so a quick read never flashes. */
+.fs-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  animation: fs-appear var(--move) 200ms both;
+}
+.fs-loading i {
+  display: block;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+}
+
+@keyframes fs-appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-root {
+    --quick: 0.01ms;
+    --move: 0.01ms;
+    --settle: 0.01ms;
+  }
+  .fs-root * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
