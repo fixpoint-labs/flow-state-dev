@@ -1,0 +1,24 @@
+/** What a reply says when another account, or a backup model, answered in place of the first choice. */
+import type { MessageItem } from "@flow-state-dev/core/items";
+
+type Identity = NonNullable<MessageItem["model"]>;
+
+const GATEWAYS: Readonly<Record<string, string>> = { openrouter: "OpenRouter", vercel: "Vercel" };
+const MAKERS: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google" };
+
+/** A model id without its maker, in one spelling: the gateways write `5.6` where a maker writes `5-6`. */
+const bare = (model: string) => model.slice(model.lastIndexOf("/") + 1).replaceAll(".", "-");
+const makerOf = (model: string) => MAKERS[model.split("/")[0]!] ?? model.split("/")[0]!;
+
+/**
+ * "Answered through OpenRouter. Your Anthropic key: out of budget (402)." for a reply that moved,
+ * naming the model too when a backup answered; `undefined` for one that didn't.
+ */
+export function movedLine(model: Identity | undefined): string | undefined {
+  const moved = model?.fellBackFrom ?? [];
+  if (model === undefined || moved.length === 0) return undefined;
+  const through = model.gateway === undefined ? "your own key" : (GATEWAYS[model.gateway] ?? model.gateway);
+  const backup = !moved.some((from) => bare(model.actual).startsWith(bare(from.model)));
+  const why = moved.map(({ model: asked, via, reason }) => `${via === undefined ? asked : via === "direct" ? `Your ${makerOf(asked)} key` : (GATEWAYS[via] ?? via)}: ${reason}.`);
+  return [`Answered ${backup ? `by the backup model ${model.actual} ` : ""}through ${through}.`, ...why].join(" ");
+}

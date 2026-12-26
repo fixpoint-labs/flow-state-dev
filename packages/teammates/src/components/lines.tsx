@@ -34,6 +34,7 @@ import { UiRenderers } from "@flow-state-dev/app/react";
 import { useAppClient } from "../app/provider";
 import type { Look } from "../lib/looks";
 import { PLUGIN_CHANGE_DATA_TYPE, PLUGIN_MANAGER_WORKER, PLUGIN_DRAFT_DATA_TYPE } from "../lib/plugin-draft";
+import { movedLine } from "../lib/model-moves";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
@@ -123,10 +124,12 @@ function MessageLine({ item, line }: { item: MessageItem; line?: ItemLine }) {
   }
   const incomplete = line?.kind === "assistant" && line.incomplete === true;
   const text = textOf(item);
+  const moved = movedLine(item.model);
   return (
     <div className="group/reply py-1 text-base leading-[1.65]" data-entry="assistant" data-incomplete={incomplete ? "true" : undefined}>
       <MarkdownText compact={compact} text={text} />
       {incomplete ? <span className="mt-1 block text-xs text-text-3">Incomplete</span> : null}
+      {moved === undefined ? null : <span className="mt-1 block text-xs text-text-3" data-part="model-moved">{moved}</span>}
       {/* A popup's run has its own Copy for the result; a conversation's reply gets one each. */}
       {compact || text.trim() === "" ? null : (
         <div className="mt-1 flex flex-wrap items-center">

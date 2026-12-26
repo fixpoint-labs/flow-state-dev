@@ -1,6 +1,6 @@
 /**
  * Runs as its own process (`direct-providers.test.ts`): opens Teammates on the folder in `argv[2]`, says one line to the
- * researcher, and prints each model call that left, as `<host> <model>`. Every call is refused here, so none is billed.
+ * researcher, and prints each model call that left, as `<host> <model>`. Every call is refused here (as out of budget for a host in `SPENT_HOSTS`), so none is billed.
  */
 import { openAppFolder } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
@@ -13,6 +13,8 @@ globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
   const { host } = new URL(url instanceof Request ? url.url : url);
   const model = new Headers(init?.headers).get("ai-language-model-id") ?? (typeof init?.body === "string" ? (JSON.parse(init.body) as { model?: string }).model : undefined);
   if (model !== undefined) console.log(`CALL ${host} ${model}`);
+  // A provider with no budget left, by host (`SPENT_HOSTS`).
+  if (process.env.SPENT_HOSTS?.split(",").includes(host)) return Response.json({ error: { message: "out of budget" } }, { status: 402 });
   return Response.json({ error: { message: "stop here", type: "invalid_request_error" } }, { status: 400 });
 }) as typeof fetch;
 

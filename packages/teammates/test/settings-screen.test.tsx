@@ -108,6 +108,20 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-5" }), LOAD);
   });
 
+  it("saves whose account is asked first and the backup model, and refuses a name that is neither", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const order = (await screen.findByLabelText("Who to ask first", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(order.placeholder).toBe("direct\nopenrouter\nvercel");
+    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "When an account runs out" })).getByRole("button", { name: "Save" }));
+    fireEvent.change(order, { target: { value: "direct\nopen-router" } });
+    save();
+    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toContain("openrouter");
+    fireEvent.change(order, { target: { value: "direct\nopenrouter" } });
+    fireEvent.change(screen.getByLabelText("Backup models"), { target: { value: "openai/gpt-6.1-sol" } });
+    save();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
+  });
+
   it("says a saved check applies only once init confirms it", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.change(await screen.findByLabelText("Checks", undefined, LOAD), { target: { value: "pnpm test" } });
