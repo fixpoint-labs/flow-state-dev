@@ -108,10 +108,8 @@ export type WaitGateBinding = TaskAddress | { readonly requestId: string };
  *
  * - `wait_task_failed` — the waited-on work failed for good.
  * - `wait_task_cancelled` — the waited-on work was cancelled.
- * - `wait_timed_out` — only on a gate parked before gates carried a deadline, whose deadline
- *   was the suspension's expiry: the durability sweep resumes it with this.
  */
-export type WaitEndingErrorCode = "wait_timed_out" | "wait_task_failed" | "wait_task_cancelled";
+export type WaitEndingErrorCode = "wait_task_failed" | "wait_task_cancelled";
 
 /**
  * How a wait ended: the answer, an error naming the ending, the deadline with
@@ -133,7 +131,6 @@ export type WaitOutcome =
 export const WAIT_DEADLINE_OUTCOME: WaitOutcome = { answered: false, deadline: true };
 
 const WAIT_ENDING_CODES: ReadonlySet<string> = new Set<WaitEndingErrorCode>([
-  "wait_timed_out",
   "wait_task_failed",
   "wait_task_cancelled"
 ]);
@@ -211,8 +208,7 @@ export type WaitGateData = {
 /**
  * Read a wait gate's data back from its suspension record: what it waits on,
  * the waiting request's own row, and its deadline. `undefined` for a record
- * that carries no binding. A gate parked before gates carried a deadline has
- * none in its data (its expiry is its deadline) and no own row.
+ * that carries no binding.
  */
 export function waitGateDataOf(record: { readonly data?: Record<string, unknown> | undefined }): WaitGateData | undefined {
   const data = record.data;

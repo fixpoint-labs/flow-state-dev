@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — root check script, plain .mjs with no type declarations.
-import { findPublishable, findUnversionable, loadChangesets, neverPublish } from "../../../scripts/validate-publish-set.mjs";
+import { findPastPreOne, findPublishable, findUnversionable, loadChangesets, neverPublish } from "../../../scripts/validate-publish-set.mjs";
 
 type Offender = { dir: string; name: string | null; reason: string };
 type Manifest = { name?: string; private?: boolean };
@@ -144,5 +144,26 @@ describe("pending changesets name published packages only", () => {
       ".changeset/docs-only.md": "---\n---\n\nThe registry is private (FIX-1). Mentions \"@flow-state-dev/ui\": patch in prose.\n",
     });
     expect(offenders).toEqual([]);
+  });
+});
+
+// npm never takes a version back, so a release that reaches 1.0.0 has to be stopped before it ships.
+describe("published packages stay below 1.0.0", () => {
+  const past = findPastPreOne as (
+    p: Map<string, boolean>,
+    manifests: { name: string; version: string }[],
+    releases: { name: string; newVersion: string }[],
+  ) => { name: string; version: string }[];
+  const packages = new Map([["pub", false], ["priv", true]]);
+
+  it("flags a manifest and a planned release at 1.0.0 or later", () => {
+    expect(past(packages, [{ name: "pub", version: "2.0.0" }], [{ name: "pub", newVersion: "10.0.0" }])).toEqual([
+      { name: "pub", version: "2.0.0" },
+      { name: "pub", version: "10.0.0" },
+    ]);
+  });
+
+  it("passes 0.x, and ignores packages that never publish", () => {
+    expect(past(packages, [{ name: "pub", version: "0.10.0" }, { name: "priv", version: "1.0.0" }], [])).toEqual([]);
   });
 });

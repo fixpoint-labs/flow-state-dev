@@ -365,10 +365,15 @@ export interface KitDefinition<
    *
    * Runs after every kit that requires this one has contributed, so `slots`
    * holds this kit's own slots fully filled, the app's `fill` included.
+   *
+   * Filling a slot nothing declares is refused. `hasSlot` says whether an
+   * installed kit declares one, by its key (`"teammates.pages"`), for a kit
+   * that also runs beside a version of the other kit without it.
    */
   readonly contributes?: (input: {
     readonly config: ConfigOutput<ConfigSchema>;
     readonly slots: { readonly [K in keyof Slots]: SlotValue<Slots[K]> };
+    readonly hasSlot: (slotKey: string) => boolean;
   }) => Readonly<Record<string, unknown>>;
   /** Builds the flows the kit serves, from its config and its slots. */
   readonly install: (

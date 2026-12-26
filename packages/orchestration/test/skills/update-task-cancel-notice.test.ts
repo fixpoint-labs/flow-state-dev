@@ -31,7 +31,6 @@ async function deliveryBoard(): Promise<TaskCollectionRef> {
     delivery: {
       ownSession: FILER,
       hooks: {
-        filerOf: () => FILER,
         beforeEnding: async () => {},
         owePassAt: async () => {},
         afterEnding: async () => {},

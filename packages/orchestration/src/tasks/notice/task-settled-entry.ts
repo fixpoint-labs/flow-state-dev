@@ -43,7 +43,7 @@ import type { TaskCollectionRef } from "../collection/types";
 import { readCommittedTask } from "../collection/read-committed";
 import { decideTake, requestStates } from "../helpers/request-states";
 import { cancelledDependents, clearNotice, deferredNoticePatch, isNoticeOwed, noticeTakenBy, type TaskNotice } from "./task-notice";
-import { taskFiler, TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
+import { TASK_SETTLED_ENTRY, type DeclaredDelivery } from "./delivery";
 import { delegatingBoardsOf, payBoardDebts, settlePassWake, type BoardDebts } from "./pass";
 import { requestHostOf } from "@flow-state-dev/core/internal";
 import { taskSettledHook, taskSettledInputSchema, taskSettledValue, taskSettledValueSchema, type TaskSettledInput, type TaskSettledValue } from "./points";
@@ -119,7 +119,7 @@ export async function withCascadeNamed(
   }
   const { cancelled: _sent, ...rest } = notice;
   await board.ref.loadCancelledBy?.(row.id);
-  const named = cancelledDependents(row, board.ref.list(), taskFiler);
+  const named = cancelledDependents(row, board.ref.list());
   return named.length > 0 ? { ...rest, cancelled: named } : rest;
 }
 
@@ -198,8 +198,7 @@ export function taskSettledEntry(options: TaskSettledEntryOptions) {
         for (const { ref, delivery } of await delegatingBoardsOf(ctx)) {
           const debts = await payBoardDebts(ctx, ref, {
             ...(delivery.noticeEntry !== undefined ? { noticeEntry: delivery.noticeEntry } : {}),
-            ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {}),
-            filerOf: taskFiler
+            ...(delivery.onUndeliverable !== undefined ? { onUndeliverable: delivery.onUndeliverable } : {})
           });
           if (debts.nextDue !== undefined) nextDue = nextDue === undefined ? debts.nextDue : Math.min(nextDue, debts.nextDue);
         }

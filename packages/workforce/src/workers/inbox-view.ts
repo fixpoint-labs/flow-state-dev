@@ -7,8 +7,8 @@
  *
  * It composes pieces that exist, on the server:
  *
- * - the worker flows, read off the inventory and the caller's own roster,
- *   never from input;
+ * - the worker flows, read off the caller's roster, standard workers included,
+ *   and the inventory where an app writes one, never from input;
  * - the caller's pending asks on those flows, every page of
  *   `sessions.userSuspensions`, heard on the user topic's `suspension` alone;
  * - the whole conversation ledger, every conversation's tasks at once, heard on
@@ -23,8 +23,8 @@
  *
  * Which asks are listed, and whose they are, is the rule a browser applied
  * on each listed session before (a session's own worker on that worker's
- * flow, an unnamed worker on a worker flow, or a worker the inventory
- * registers). A suspension in a session `sessions.read` doesn't answer (gone, or
+ * flow, an unnamed worker on a worker flow, or a standard worker or
+ * one the inventory registers). A suspension in a session `sessions.read` doesn't answer (gone, or
  * not the caller's) is dropped, as are the rows of a conversation that is
  * gone. A suspension from a run with no conversation is listed, attributed to no
  * worker.
@@ -142,10 +142,15 @@ export function defineInboxView(installation: WorkerInstallation): InboxView {
           ctx.resources[INVENTORY_RESOURCE]?.list() ?? [],
           readRosterEntries(ctx, installation)
         ]);
-        // The worker flows: the inventory's flows and the caller's own roster flows, read here, never from input.
+        // The worker flows: the roster's, standard workers and the caller's own, and the inventory's, read here, never from input.
         const ownWorkers = new Map(roster.filter((entry) => !entry.standard).map((entry) => [entry.id, entry.flow]));
         const workerIds = new Set<string>();
         const workerFlows = new Set<string>();
+        for (const entry of roster) {
+          if (!entry.standard) continue;
+          workerIds.add(entry.id);
+          workerFlows.add(entry.flow);
+        }
         for (const { state } of inventory) {
           if (typeof state?.id !== "string" || typeof state.kind !== "string") continue;
           workerIds.add(state.id);

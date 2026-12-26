@@ -195,7 +195,7 @@ A string that does not parse throws the parser's `Invalid model format` at build
 
 ## Fallback and retry
 
-A **group** is an intent with at least one resolved candidate, or a generator's model array. A single string or an instance is not a group and gets no framework retry or fallback.
+A **group** is an intent with at least one resolved candidate, or a generator's model array. A single string or an instance is not a group and gets no fallback. Its streamed steps can [start again once](./generators.md#a-model-call-that-fails-partway) after a failure partway.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -209,11 +209,13 @@ Set them as `retryPolicy` on `models` or on `createModelResolver`. They apply to
 
 **Generate.** Each model gets up to `maxAttemptsPerModel` attempts. After a retryable failure that is not the last attempt, the group waits and tries the same model again. A non-retryable error, or a provider-load error (a provider or gateway package that is installed but failed to load), ends that model's attempts at once and moves on.
 
-**Stream.** Each model is tried once, with no retry and no wait.
+**Stream.** The group tries each model once, with no group retry or wait. Within one model, the AI SDK retries a retryable error that comes before any output, and a step that fails partway [starts again once](./generators.md#a-model-call-that-fails-partway) before the group moves on.
 
 | A model fails with | Result |
 | --- | --- |
-| A retryable error, before or after it yielded chunks | The next model is tried. Chunks already sent stay sent, so a caller that renders chunks as they arrive sees the next model's text after the first's. |
+| A retryable error before the first chunk | The next model is tried. |
+| A retryable error after chunks, in the one-step-at-a-time call a generator makes (`streamStep`) | The next model is tried, and its text replaces the half answer. If something already ran inside the failed call, or no model is left, the error is thrown. |
+| A retryable error after chunks, in `stream` | Thrown to the caller. |
 | A non-retryable error, before or after chunks | Thrown to the caller at once. |
 | A provider-load error or a message-prepare failure before the first chunk | The next model is tried. |
 
@@ -228,7 +230,7 @@ Set them as `retryPolicy` on `models` or on `createModelResolver`. They apply to
 
 Anything else, and any value that is not an `Error`, is not retryable. `isRetryableError` is exported.
 
-**When every model fails**, the call throws one `Error`. Its message is `All models in group "<group>" failed:` and then one line per failed attempt, `  <modelId>: <message>`. A model attempted twice appears twice. A streamed call says `All streaming models in group ...`. If every candidate failed only because its messages could not be prepared for its provider, such as an attached file the provider cannot take, the first such error is thrown instead. `createFallbackModel` called with an empty list throws `Model group "<name>" has no available models. Configure API keys ...`. An intent never reaches that: with no candidate left it falls to `defaultModel`, or throws `UnresolvedIntentError` when there is none.
+**When every model fails**, the call throws one `AggregateError`, whose `errors` holds each failure. Its message is `All models in group "<group>" failed:` and then one line per failed attempt, `  <modelId>: <message>`. A model attempted twice appears twice. A streamed call says `All streaming models in group ...`. When every failure was a context overflow, a generator throws [`ContextLengthError`](./errors.md#context-overflow). If every candidate failed only because its messages could not be prepared for its provider, such as an attached file the provider cannot take, the first such error is thrown instead. `createFallbackModel` called with an empty list throws `Model group "<name>" has no available models. Configure API keys ...`. An intent never reaches that: with no candidate left it falls to `defaultModel`, or throws `UnresolvedIntentError` when there is none.
 
 The generator's own `retry` policy and tool retry are on [Errors](./errors.md).
 
@@ -408,7 +410,6 @@ What `requested` holds:
 | Place | Detail |
 | --- | --- |
 | Generator items | The `message`, `reasoning`, `source` and `tool_output` items a generator emits, and its transient `tool_call_progress` items. A message a handler emits with `ctx.emit.message` carries none. See [Items](./items.md). |
-| `onCompleted` | A generator's `onCompleted(output, ctx, meta)` receives `meta.model`, a `ModelIdentity`, on success. |
 | `block_trace` row | For a generator and an evaluator, a top-level `model`, filled even when the generator emits no items and absent when it failed before any model call returned. Beside it, `generator.model`, the string the block asked for, which is the first entry for an array, and `modelUsage` with `model`, `promptTokens`, `completionTokens`, `totalTokens` and the cache counters above. An evaluator also has `evaluator { model, questions }`. |
 
 The identity is on the items and the trace row only. The trace row reaches a client only on a stream opened with `?include=trace`; it is for the DevTool. The resolver keeps no record of past calls.

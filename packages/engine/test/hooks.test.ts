@@ -257,4 +257,20 @@ describe("a .connectOutput() copy", () => {
     expect(result.output).toEqual({ mapped: 14 });
     expect(log).toEqual(["completed:7"]);
   });
+
+  it("runs them once when the copy is copied again", async () => {
+    const log: string[] = [];
+    const block = handler({
+      name: "authored",
+      inputSchema: z.any(),
+      hooks: { blockCompleted: [seeing(log, "completed", (output) => JSON.stringify(output))] },
+      execute: () => ({ n: 7 })
+    })
+      .connectOutput((output) => ({ mapped: output.n * 2 }))
+      .connectOutput((output) => output.mapped + 1);
+    const result = await run(flowOf("connect-output-twice", block as never));
+    expect(result.status).toBe("completed");
+    expect(result.output).toBe(15);
+    expect(log).toEqual(['completed:{"n":7}']);
+  });
 });

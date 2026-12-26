@@ -8,12 +8,45 @@ description: Write a plugin's teammates as files, a WORKER.md and its skills, wi
 A plugin's teammate is a folder with a `WORKER.md`, and skills beside it:
 
 ```
-workforce/teams/teammates/workers/<id>/WORKER.md              joins the team as teammates.<id>
-workforce/teams/teammates/workers/<id>/skills/<skill>/SKILL.md
+workforce/teams/<team>/TEAM.md                            the team, when it is the plugin's own
+workforce/teams/<team>/workers/<id>/WORKER.md             joins the team as <team>.<id>
+workforce/teams/<team>/workers/<id>/skills/<skill>/SKILL.md
 ```
 
-`<id>` is lowercase letters, digits and hyphens. The teammate's id is `teammates.<id>`: the id a
-panel tab's `worker` names to show only on its panel.
+`<team>` and `<id>` are lowercase letters, digits and hyphens. The teammate's id is `<team>.<id>`:
+the id a panel tab's `worker` and another teammate's `delegates:` name.
+
+## Which team
+
+- **Its own team**, by default, with its `TEAM.md`. Name it after the plugin or its work
+  (`game-design`, never `teammates`), then check the name is free: `listInstalledPlugins` and
+  `listInstalledPluginFiles` show the `workforce/teams/` folders installed plugins use. An id
+  carries the team, not the plugin, so two plugins on one team name collide.
+- **Another team**, only when the plan says so: a plugin made to extend another plugin's team, or
+  made for a team the user already has, `teammates` included. Its workers go under that team's
+  folder with no `TEAM.md`, and their ids must not be ones the team already has: read its files to
+  see them. That team's `TEAM.md` doesn't reach them, since it reaches only the workers of the
+  plugin that wrote it: put what they need from it in their own `WORKER.md`.
+
+Never write a `TEAM.md` for a team the plugin doesn't own: Teammates refuses one for `teammates`.
+
+## TEAM.md
+
+```markdown
+---
+name: Game Design
+description: Develops game concepts and the prototypes that test them.
+---
+
+Game Designer leads. It hands a review to the mechanics or narrative specialist and records
+what they say on the concept. A specialist answers with risks and open questions, and never
+changes a concept itself.
+```
+
+`name` is what the user reads, `description` one line on what the team does. The body is
+instructions every teammate this plugin puts on the team reads: who leads, and how work moves
+between them. Keep it short, and put one teammate's job in its own `WORKER.md`. A lead that hands
+work to the others names them in its `delegates:`, by id.
 
 ## WORKER.md
 

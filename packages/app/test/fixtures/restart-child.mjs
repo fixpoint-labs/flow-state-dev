@@ -21,6 +21,16 @@ const writeAll = () => {
   for (const [path, text] of Object.entries(writes)) writeFileSync(path, text);
 };
 
+/** Resolve once `path` exists. */
+const appears = async (path) => {
+  while (!existsSync(path)) await new Promise((resolve) => setTimeout(resolve, 10));
+};
+/**
+ * Resolve once the parent has counted a child ready, which the test notes beside the log. The parent
+ * asks the port first, so a child that waits a set time can ask for its restart before it counts.
+ */
+const countedReady = () => appears(join(dirname(log), "counted-ready"));
+
 /** Listen on the parent's port; `"ignore"` never answers the parent's request to close. */
 async function serve(close) {
   const server = createServer((_req, res) => res.end("ok"));
@@ -41,21 +51,20 @@ switch (mode) {
     break;
   case "serve-then-restart":
     await serve("obey");
-    setTimeout(() => requestRestart(), 20);
+    await countedReady();
+    requestRestart();
     break;
   case "serve-then-restart-twice":
     await serve("obey");
-    setTimeout(() => {
-      process.send?.({ fsdevDevRestart: true });
-      requestRestart();
-    }, 20);
+    await countedReady();
+    process.send?.({ fsdevDevRestart: true });
+    requestRestart();
     break;
   case "serve-then-restart-when-told":
     // Serves until the test has done what the operator does (Apply, a save), then asks for the restart.
     await serve("obey");
-    setInterval(() => {
-      if (existsSync(process.env.FIXTURE_GO)) requestRestart();
-    }, 10);
+    await appears(process.env.FIXTURE_GO);
+    requestRestart();
     break;
   case "serve-then-restart-saving-late": {
     // Asks for the restart by message, then takes a save while it drains: the last good child
@@ -69,7 +78,8 @@ switch (mode) {
       await new Promise((resolve) => server.close(() => resolve()));
     });
     announceReady(child, server.address().port);
-    setTimeout(() => process.send?.({ fsdevDevRestart: true }), 20);
+    await countedReady();
+    process.send?.({ fsdevDevRestart: true });
     break;
   }
   case "ask-restart-early":

@@ -161,7 +161,8 @@ export function App() {
     pending.current = null;
     setView(mode);
     select(mode, id);
-    if (id === undefined) focusWhenDrawn('section[aria-label="Choose a project"] button, section[aria-label="Choose a project"] input');
+    // The first project to choose, past the harness list's own buttons; the new project's name when there is none.
+    if (id === undefined) focusWhenDrawn('section[aria-label="Choose a project"] li button[data-project], section[aria-label="Choose a project"] form input');
     else focusComposer(id);
   };
   const [switching, setSwitching] = useState(false);

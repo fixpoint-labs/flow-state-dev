@@ -35,7 +35,7 @@ import type { TaskCollectionRef, TaskWriteDeclineReason } from "./types";
 import { leaseLapsed, readAbandonments, type FilingStamp } from "./internal";
 import type { TaskEndingRecorder } from "./ending";
 import type { DeliveryHooks } from "../notice/delivery";
-import { LAPSED_SLOT_CHECK_MS, owesUntakenNotice, resendNowPatch } from "../notice/task-notice";
+import { LAPSED_SLOT_CHECK_MS, owesUntakenNotice, resendNowPatch, taskFiler } from "../notice/task-notice";
 import type { TaskChangeEvent } from "./change-event";
 import type { TaskSettingsSupport } from "./filing";
 import type { TaskFiledCascade } from "./cascade";
@@ -320,7 +320,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
   function filerFor(init: { followUpOf?: string }): Task["filer"] {
     if (delivery === undefined) return undefined;
     const root = init.followUpOf === undefined ? undefined : lookupRow(init.followUpOf);
-    const sessionId = (root === undefined ? undefined : delivery.hooks.filerOf(root)) ?? delivery.ownSession;
+    const sessionId = (root === undefined ? undefined : taskFiler(root)) ?? delivery.ownSession;
     const filing = sessionId === delivery.ownSession ? delivery.ownRequest : undefined;
     return { sessionId, ...(filing !== undefined ? { requestId: filing } : {}) };
   }
@@ -368,13 +368,12 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
     delivery === undefined
       ? undefined
       : {
-          hooks: delivery.hooks,
           // A write that may end a delegated row owes the filer's wake first.
           async beforeTransition(row, targets, guards) {
             const ending = targets.some(mayEnd);
             if (ending) await delivery.hooks.beforeEnding(row);
             const ownCancel =
-              guards?.viaTool === true && targets.includes("cancelled") && delivery.hooks.filerOf(row) === delivery.ownSession;
+              guards?.viaTool === true && targets.includes("cancelled") && taskFiler(row) === delivery.ownSession;
             return { ending, ownCancel };
           },
           afterEnding: deliverAfter,
@@ -529,7 +528,7 @@ export async function createResourceBackedTaskCollection<TInput = unknown, TOutp
             delivers: delivery.hooks.notices !== false,
             causeSharesFiler: (row: Task) => {
               const cause = row.causedBy === undefined ? undefined : lookupRow(row.causedBy);
-              return cause !== undefined && delivery.hooks.filerOf(cause) === delivery.hooks.filerOf(row);
+              return cause !== undefined && taskFiler(cause) === taskFiler(row);
             },
           }
         : {}),

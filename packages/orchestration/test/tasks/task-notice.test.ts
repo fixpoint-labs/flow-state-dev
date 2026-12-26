@@ -276,16 +276,6 @@ describe("a failure or a cancel names the dependents it cancelled (FIX-2078 D2)"
     expect(cancelledDependents(top, chain).sort()).toEqual(["b", "c"]);
   });
 
-  it("names a dependent by the board's filer rule when the cause names no filer", () => {
-    // The cause carries no `Task.filer`; its board's rule reads the conversation.
-    const legacy = row({ id: "old", status: "failed", error: "boom" } as Partial<Task>);
-    const later = row({ id: "new", status: "cancelled", causedBy: "old", filer } as Partial<Task>);
-    const filerOf = (task: Task) => task.filer?.sessionId ?? "conversation";
-    expect(cancelledDependents(legacy, [legacy, later], filerOf)).toEqual(["new"]);
-    const written = recordEnding(legacy, { kind: "errored", error: "boom" });
-    expect(owedNotices(written, "tasks", [written, later], filerOf)[0]?.cancelled).toEqual(["new"]);
-  });
-
   it("lists only the cancels its ending caused that share its filer", () => {
     expect(cancelledDependents(failed, rows)).toEqual(["d1"]);
     const written = recordEnding(failed, { kind: "errored", error: "boom" });
