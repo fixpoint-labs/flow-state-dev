@@ -1,0 +1,716 @@
+/* The plugin's own styles. Every class starts with "ls-"; colours are Teammates' variables. */
+.ls-root {
+  --ls-green: var(--done);
+  gap: var(--s5);
+}
+.ls-root code,
+.ls-root pre,
+.ls-mono.ls-field {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+.ls-root code {
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.ls-root small {
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.ls-start,
+.ls-case {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.ls-start {
+  gap: var(--s4);
+}
+.ls-intro {
+  max-width: 60ch;
+  color: var(--ink2);
+}
+.ls-example {
+  margin-top: var(--s2);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.ls-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ls-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink2);
+}
+.ls-sample > span {
+  flex: 1 1 240px;
+}
+
+/* Title and standing */
+.ls-top h2,
+.ls-top h2 .ls-words {
+  font-size: 18px;
+  font-weight: 600;
+}
+.ls-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--ink2);
+  font-variant-numeric: tabular-nums;
+}
+.ls-sum > .ls-acts {
+  margin-left: auto;
+}
+.ls-filter {
+  display: inline-flex;
+  border: 1px solid var(--line3);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.ls-filter button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  cursor: pointer;
+}
+.ls-filter button + button {
+  border-left: 1px solid var(--line3);
+}
+.ls-filter button[aria-pressed="true"] {
+  background: var(--wash);
+  color: var(--ink);
+  font-weight: 600;
+}
+.ls-filter button:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The page */
+.ls-page {
+  position: relative;
+}
+.ls-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0 6px 64px;
+  border-bottom: 1px solid var(--line3);
+  font-size: 12.5px;
+  color: var(--ink3);
+}
+.ls-head span:last-child {
+  width: 96px;
+}
+.ls-head span:nth-child(2) {
+  display: none;
+}
+.ls-lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ls-heading {
+  padding: var(--s4) 0 var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.ls-heading .ls-words {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ls-line {
+  scroll-margin: 12px 0 190px;
+  display: flex;
+  gap: var(--s3);
+  padding: 10px 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ls-line[data-risk] {
+  background: var(--wash);
+}
+.ls-number {
+  flex: none;
+  width: 20px;
+  padding-top: 5px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.ls-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+}
+.ls-mark circle {
+  fill: var(--bg);
+  stroke: var(--ink4);
+  stroke-width: 1.5;
+}
+.ls-mark path {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ls-mark[data-state="proven"] circle {
+  fill: var(--ls-green);
+  stroke: var(--ls-green);
+}
+.ls-mark[data-state="yours"] circle {
+  stroke: var(--ls-green);
+}
+.ls-mark[data-state="yours"] path {
+  stroke: var(--ls-green);
+}
+.ls-mark[data-state="broken"] circle {
+  fill: var(--red);
+  stroke: var(--red);
+}
+.ls-mark[data-state="untrue"] :is(circle, path) {
+  stroke: var(--red);
+}
+.ls-by {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 96px;
+  padding-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink3);
+}
+.ls-body {
+  flex: 1;
+  min-width: 0;
+}
+.ls-words {
+  display: inline;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.ls-words:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.ls-why {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.ls-why > span {
+  flex: 1;
+  min-width: 0;
+}
+.ls-why strong {
+  flex: none;
+  font-weight: 600;
+}
+[data-state="proven"] > .ls-body > .ls-why strong,
+[data-state="yours"] > .ls-body > .ls-why strong {
+  color: var(--ls-green);
+}
+[data-state="broken"] > .ls-body > .ls-why strong,
+[data-state="untrue"] > .ls-body > .ls-why strong {
+  color: var(--red);
+}
+.ls-why strong[data-needs] {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--hl);
+  color: var(--onhl);
+}
+.ls-more {
+  flex: none;
+  align-self: center;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: var(--ink3);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--quick);
+}
+.ls-why[aria-expanded="true"] .ls-more {
+  transform: rotate(180deg);
+}
+/* Editing in place */
+.ls-editor textarea {
+  display: block;
+  width: 100%;
+  margin: -5px -9px 0;
+  width: calc(100% + 18px);
+  padding: 4px 8px;
+  border: 1px solid var(--line3);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow: hidden;
+  resize: none;
+}
+.ls-editor-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+}
+.ls-hint {
+  flex: 1 1 180px;
+  font-size: 13px;
+  color: var(--ink2);
+}
+.ls-adder {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.ls-adder textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--line3);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  resize: none;
+}
+.ls-adder textarea::placeholder {
+  color: var(--ink3);
+}
+.ls-adder .ls-btn {
+  min-height: 42px;
+}
+
+/* A line opened */
+.ls-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s2);
+  padding: var(--s3) 0 var(--s1);
+  border-top: 1px solid var(--line2);
+  font-size: 13px;
+}
+.ls-fact {
+  display: grid;
+  grid-template-columns: 128px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--s3);
+}
+.ls-fact > span {
+  color: var(--ink3);
+}
+.ls-fact pre {
+  margin: var(--s1) 0;
+  padding: var(--s2) 10px;
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ls-fact pre[data-gone] {
+  color: var(--red);
+  text-decoration: line-through;
+}
+.ls-leans,
+.ls-fact ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  list-style: none;
+}
+.ls-leans label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  padding: 4px 0;
+  cursor: pointer;
+}
+.ls-leans label span:first-of-type,
+.ls-fact li span {
+  flex: none;
+  min-width: 12px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink3);
+}
+.ls-fact small {
+  display: block;
+}
+/* A quiet button in line with the text over it. */
+.ls-root .ls-inline {
+  margin-left: calc(var(--s3) * -1);
+}
+.ls-vouch,
+.ls-write {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ls-vouch textarea,
+.ls-write textarea {
+  resize: vertical;
+}
+.ls-choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+}
+.ls-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.ls-root .ls-wrong {
+  color: var(--red);
+}
+
+/* What to do next: stays in view at the foot of the page */
+.ls-todo {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 -8px 24px -16px color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.ls-todo h3,
+.ls-write h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ls-news {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.ls-news p {
+  flex: 1;
+}
+.ls-news strong {
+  font-weight: 600;
+}
+.ls-todo ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ls-todo li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  font-size: 13.5px;
+}
+.ls-who {
+  flex: none;
+  width: 104px;
+  font-weight: 600;
+  color: var(--ink2);
+}
+.ls-last {
+  margin-left: auto;
+}
+.ls-brief {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.ls-drafting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ls-drafting h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.ls-drafting p {
+  margin-bottom: var(--s3);
+  color: var(--ink2);
+}
+.ls-drafting .ls-line {
+  align-items: center;
+  min-height: 48px;
+}
+.ls-drafting i {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--line2);
+}
+.ls-busy {
+  color: var(--ink2);
+}
+.ls-said {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+}
+.ls-said p {
+  flex: 1 1 300px;
+  white-space: pre-line;
+}
+.ls-said[data-failed] {
+  background: var(--redbg);
+  color: var(--red);
+}
+@media (min-width: 561px) {
+  .ls-brief[data-listed] {
+    display: none;
+  }
+}
+/* On a page: the list, and a column for the open line and the work to do. */
+.ls-main {
+  container: ls-main / inline-size;
+  padding: var(--s5);
+}
+.ls-columns,
+.ls-aside {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.ls-aside:empty {
+  display: none;
+}
+.ls-main[data-wide] .ls-top {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
+}
+.ls-main[data-wide] .ls-top > h2 {
+  min-width: 0;
+}
+.ls-main[data-wide] .ls-top > .ls-editor {
+  flex: 1;
+}
+.ls-main[data-wide] .ls-sum {
+  flex: 1;
+}
+.ls-main[data-wide] .ls-columns {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s5);
+}
+.ls-main[data-wide] .ls-columns > .ls-page {
+  flex: 1;
+  min-width: 0;
+}
+.ls-main[data-wide] .ls-aside {
+  position: sticky;
+  top: var(--s5);
+  flex: none;
+  width: 340px;
+  max-height: calc(100vh - 48px - 2 * var(--s5));
+  overflow-y: auto;
+}
+.ls-main[data-wide] .ls-aside > .ls-todo {
+  position: static;
+  box-shadow: none;
+}
+.ls-main[data-wide] .ls-aside .ls-last {
+  margin-left: calc(var(--s3) * -1);
+}
+.ls-pane {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.ls-pane > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ls-pane h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ls-pane .ls-fact {
+  grid-template-columns: 1fr;
+  gap: 2px;
+}
+.ls-main[data-wide] .ls-columns .ls-line[data-open] {
+  background: var(--wash);
+}
+/* One line of the file is enough here: the open line shows it whole. */
+.ls-main[data-wide] .ls-why code[data-extra] {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* Measured on the whole page, so the rows don't change shape when the column beside them comes and goes. */
+@container ls-main (min-width: 1160px) {
+  .ls-columns .ls-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 0 var(--s5);
+  }
+  .ls-columns .ls-editor {
+    grid-column: 1 / -1;
+  }
+  .ls-columns .ls-words {
+    width: fit-content;
+  }
+  .ls-columns .ls-head {
+    gap: var(--s3);
+  }
+  .ls-columns .ls-head span:not(:last-child) {
+    display: block;
+    flex: 1;
+  }
+}
+/* Before there is a spec: how to begin, and the sample beside it. */
+.ls-main[data-wide] .ls-start {
+  display: grid;
+  grid-template-columns: 340px minmax(0, 760px);
+  grid-template-rows: auto auto auto 1fr;
+  gap: var(--s4) var(--s6);
+}
+.ls-main[data-wide] .ls-start > * {
+  grid-column: 1;
+}
+.ls-main[data-wide] .ls-start > .ls-example {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  margin: 0;
+  padding: 0 0 0 var(--s6);
+  border-top: 0;
+  border-left: 1px solid var(--line);
+}
+/* Too little height to keep it in view. */
+@media (max-height: 600px) {
+  .ls-todo {
+    position: static;
+  }
+}
+@media (max-width: 560px) {
+  .ls-todo {
+    /* Clear of the page's own button for going down. */
+    bottom: 44px;
+    gap: var(--s2);
+    padding: var(--s3);
+  }
+  /* The other way in stays when no button after it would bring it back. */
+  .ls-todo:not([data-listing]) :is(ul, .ls-more-ways:not(:last-child)) {
+    display: none;
+  }
+  /* Still there when the line is opened. */
+  .ls-why code[data-extra] {
+    display: none;
+  }
+  /* No line reads on under it. */
+  .ls-todo::after {
+    content: "";
+    position: absolute;
+    inset: 100% -1px auto;
+    height: 90px;
+    background: var(--card);
+  }
+  .ls-last {
+    margin-left: calc(var(--s3) * -1);
+  }
+  .ls-sum {
+    margin-top: 6px;
+  }
+  .ls-sample {
+    align-items: flex-start;
+  }
+  .ls-line {
+    gap: var(--s2);
+  }
+  /* The opened line says it. */
+  .ls-by,
+  .ls-head {
+    display: none;
+  }
+  .ls-main {
+    padding: var(--s4);
+  }
+  .ls-lines {
+    border-top: 1px solid var(--line3);
+  }
+  .ls-why {
+    flex-wrap: wrap;
+    gap: 0 6px;
+  }
+  .ls-why > span {
+    flex-basis: calc(100% - 26px);
+  }
+  .ls-fact {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+@media (pointer: coarse) {
+  .ls-why {
+    min-height: 40px;
+    align-items: center;
+  }
+  .ls-leans label {
+    padding: 11px 0;
+  }
+}
