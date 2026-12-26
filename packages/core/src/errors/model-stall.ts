@@ -8,7 +8,7 @@
  */
 
 /** The limits on one model call, by the AI SDK's own keys: the keys a generator's `timeout` takes. */
-export const MODEL_STALL_LIMITS = ["firstChunkMs", "chunkMs", "stepMs"] as const;
+const MODEL_STALL_LIMITS = ["firstChunkMs", "chunkMs", "stepMs"] as const;
 
 /** A limit on one model call, by the AI SDK's own key. */
 export type ModelStallLimit = (typeof MODEL_STALL_LIMITS)[number];
