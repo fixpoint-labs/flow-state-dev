@@ -1,0 +1,715 @@
+/* The plugin's own styles. Every class starts with "tm-"; the shared parts are in shared/shared.css. */
+.tm-root {
+  /* A line that shows on the page's ground: the palette's teal is a fill, too pale for a line on Paper. */
+  --tm-line: #1f7f84;
+  --tm-ground: var(--bg);
+  container-type: inline-size;
+}
+:root[data-theme="night"] .tm-root {
+  --tm-line: #6cc9cc;
+}
+.tm-machine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.tm-root ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tm-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-reading {
+  animation: tm-appear var(--move) 600ms both;
+}
+.tm-when,
+.tm-clock,
+.tm-count {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.tm-when {
+  color: var(--ink3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tm-when small {
+  display: block;
+  font-size: 11px;
+}
+
+/* The time the screen tells of, and the search */
+.tm-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  align-items: center;
+  justify-content: space-between;
+}
+.tm-head h2 {
+  font-size: 22px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.tm-clock {
+  margin-left: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.tm-search {
+  flex: 0 1 260px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+.tm-search::placeholder {
+  color: var(--ink3);
+}
+
+/* What is shown, and from when */
+.tm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  align-items: center;
+  justify-content: space-between;
+}
+.tm-choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.tm-choice button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tm-choice button:hover {
+  color: var(--ink);
+}
+.tm-choice button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.tm-nothing {
+  padding: var(--s5) 0;
+  color: var(--ink3);
+}
+.tm-exact {
+  color: var(--ink2);
+  font-weight: 500;
+}
+
+/* The track */
+.tm-track {
+  position: relative;
+  border-radius: var(--radius-lg);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+.tm-track[data-dragging] {
+  cursor: grabbing;
+}
+.tm-track svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+.tm-tick,
+.tm-floor {
+  stroke: var(--line3);
+}
+.tm-tick-words {
+  fill: var(--ink3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-anchor: middle;
+}
+.tm-tick-words[data-end="left"] {
+  text-anchor: start;
+}
+.tm-tick-words[data-end="right"] {
+  text-anchor: end;
+}
+/* What the marks mean, and steps from one change to the next */
+.tm-under {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: center;
+  justify-content: space-between;
+}
+.tm-steps {
+  display: flex;
+}
+.tm-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s4);
+  color: var(--ink3);
+  font-size: 12px;
+}
+.tm-key span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.tm-key svg {
+  width: 12px;
+  height: 12px;
+}
+.tm-span {
+  stroke: var(--tm-line);
+  stroke-width: 4;
+}
+.tm-span[data-followed] {
+  stroke: var(--red);
+  stroke-width: 3;
+}
+.tm-finished {
+  fill: var(--done);
+  stroke: var(--tm-ground);
+  stroke-width: 1.5;
+}
+.tm-decided {
+  fill: var(--tm-line);
+  stroke: var(--tm-ground);
+  stroke-width: 1.5;
+}
+.tm-decided[data-followed] {
+  stroke: var(--tm-ground);
+  stroke-width: 2;
+}
+.tm-failed circle {
+  fill: var(--red);
+  stroke: var(--tm-ground);
+  stroke-width: 1.5;
+}
+.tm-failed path {
+  fill: none;
+  stroke: var(--tm-ground);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+/* The side the screen below doesn't tell of. */
+.tm-veil {
+  fill: var(--tm-ground);
+  opacity: 0.68;
+}
+.tm-hand {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.tm-grip {
+  fill: var(--ink);
+  stroke: var(--tm-ground);
+  stroke-width: 2;
+  transition: r var(--quick);
+}
+.tm-track:hover .tm-grip,
+.tm-track[data-dragging] .tm-grip {
+  r: 10.5px;
+}
+/* A failure, and what was said before it */
+.tm-trace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.tm-root .tm-trace:focus {
+  outline: none;
+}
+/* While the handle travels only what failed is told. What was said before it lands with the handle. */
+.tm-trace > :not(.tm-trace-after) {
+  opacity: 0;
+}
+.tm-trace[data-arrived] > * {
+  opacity: 1;
+  transition: opacity var(--move);
+}
+.tm-trace blockquote {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+.tm-trace-context {
+  color: var(--ink2);
+}
+.tm-trace-after {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0 var(--s3);
+  align-items: baseline;
+  margin-top: var(--s2);
+  padding: var(--s3) var(--s4);
+  border: 0;
+  border-left: 3px solid var(--red);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-trace-after span {
+  color: var(--red);
+  font-weight: 600;
+}
+.tm-trace-after strong {
+  font-weight: 600;
+}
+.tm-trace-after:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-trace-after em {
+  grid-column: 1 / -1;
+  color: var(--ink2);
+  font-size: 13px;
+  font-style: normal;
+}
+.tm-trace-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+  align-items: center;
+  margin: 0 calc(-1 * var(--s3)) calc(-1 * var(--s1));
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-trace-foot > span {
+  flex: 1 1 auto;
+  padding-left: var(--s3);
+}
+.tm-trace .tm-btn[data-look="quiet"] {
+  white-space: normal;
+  color: var(--ink2);
+}
+.tm-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  align-items: flex-start;
+  margin-top: var(--s3);
+}
+.tm-choices h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tm-choices ul {
+  width: 100%;
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  overflow: hidden;
+}
+.tm-root .tm-choices li button:focus-visible {
+  outline-offset: -2px;
+}
+.tm-choices li + li {
+  border-top: 1px solid var(--line);
+}
+.tm-choices li button {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: var(--s2);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-choices li button:hover {
+  background: var(--wash2);
+}
+.tm-choices small {
+  display: block;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+/* The date, search and slider together */
+.tm-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+/* The lists */
+.tm-day,
+.tm-changed {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+}
+.tm-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s5);
+  align-content: start;
+  min-width: 0;
+}
+.tm-column:empty {
+  display: none;
+}
+.tm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s4);
+  align-items: center;
+  justify-content: space-between;
+}
+.tm-summary p {
+  flex: 1 1 280px;
+}
+.tm-by-hand {
+  flex: 1 0 100%;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-by-hand textarea {
+  display: block;
+  width: 100%;
+  margin-top: var(--s1);
+  padding: var(--s3);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  color: var(--ink);
+  font: 12px/1.5 var(--font-mono);
+}
+.tm-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+}
+.tm-part h3 {
+  display: flex;
+  gap: var(--s2);
+  align-items: baseline;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tm-count {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.tm-list {
+  border-top: 1px solid var(--line);
+}
+.tm-entry {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.tm-entry > .tm-when {
+  padding: 2px 0 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  align-self: start;
+}
+.tm-entry > button.tm-when {
+  min-height: 24px;
+  cursor: pointer;
+}
+.tm-entry > button.tm-when:hover {
+  color: var(--tm-line);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-main {
+  font-weight: 500;
+}
+.tm-side {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.tm-entry[data-tone="traced"] .tm-main {
+  color: var(--tm-line);
+}
+.tm-root .tm-before {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+  align-items: center;
+  margin-top: var(--s2);
+  font-size: 13px;
+}
+.tm-before span {
+  flex: 1 1 260px;
+  color: var(--ink2);
+}
+/* Several things said before a failure */
+.tm-causes {
+  margin-top: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-causes ul {
+  margin-top: var(--s1);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.tm-causes li + li {
+  border-top: 1px solid var(--line);
+}
+.tm-causes li button {
+  display: grid;
+  width: 100%;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-causes li button:hover {
+  background: var(--wash2);
+}
+.tm-root .tm-causes li button:focus-visible {
+  outline-offset: -2px;
+}
+.tm-causes li span {
+  font-weight: 500;
+}
+.tm-causes small {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.tm-state {
+  color: var(--ink2);
+  font-weight: 500;
+}
+/* The highlighter means "act now", so a day gone by doesn't get it. */
+.tm-machine:not([data-past]) .tm-state[data-state="you"] {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--hl);
+  color: var(--onhl);
+}
+.tm-state[data-state="working"] {
+  color: var(--blue);
+}
+.tm-state[data-state="done"] {
+  color: var(--done);
+}
+.tm-state[data-state="failed"] {
+  color: var(--red);
+}
+.tm-root .tm-why {
+  margin-top: var(--s1);
+  font-size: 13px;
+}
+.tm-small {
+  margin-top: var(--s2);
+}
+.tm-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Known only from here, not then: the color of the handle's line. */
+.tm-later,
+.tm-later button {
+  color: var(--tm-line);
+  font-size: 13px;
+}
+.tm-later button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tm-later button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tm-more {
+  align-self: flex-start;
+}
+
+/* The sample's one line, and the last line of a real one */
+.tm-sample {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: center;
+  padding-bottom: var(--s3);
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.tm-sample p {
+  flex: 1 1 160px;
+}
+.tm-foot p {
+  flex: 1 1 200px;
+}
+.tm-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+  color: var(--ink3);
+  font-size: 13px;
+}
+@media (pointer: coarse) {
+  .tm-link,
+  .tm-later button {
+    min-height: 32px;
+  }
+}
+
+/* On a phone the page is a narrow strip beside Teammates' own rails. */
+@container (max-width: 260px) {
+  .tm-entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .tm-entry .tm-when small {
+    display: inline;
+  }
+  .tm-machine .tm-btn,
+  .tm-foot .tm-btn,
+  .tm-choice button {
+    white-space: normal;
+  }
+}
+
+/* The page: the whole main area, so the parts stand side by side and the slider stays in view. */
+.tm-page {
+  padding: 0 var(--s5, 24px) 40px;
+}
+.tm-page .tm-root {
+  padding-top: 20px;
+}
+@container (min-width: 860px) {
+  .tm-changed {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: var(--s6);
+  }
+  .tm-changed:has(> .tm-column:empty) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tm-summary,
+  .tm-changed > .tm-quiet {
+    grid-column: 1 / -1;
+  }
+  .tm-day {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: var(--s6);
+  }
+  .tm-trace {
+    max-width: 760px;
+    margin-bottom: var(--s3);
+  }
+  .tm-head h2 {
+    font-size: 24px;
+  }
+  .tm-search {
+    flex-basis: 340px;
+  }
+  .tm-summary {
+    justify-content: flex-start;
+  }
+  .tm-summary p {
+    flex: 0 1 auto;
+  }
+}
+@media (min-height: 640px) and (min-width: 900px) {
+  .tm-page .tm-top {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    margin-top: -20px;
+    padding: 20px 0 var(--s2);
+    background: var(--tm-ground);
+  }
+}
+
+/* A narrow page: last, so it wins over the rules above. */
+@container (max-width: 460px) {
+  .tm-key {
+    column-gap: var(--s2);
+  }
+  .tm-search {
+    flex: 1 0 100%;
+  }
+  .tm-sample .tm-icon {
+    display: none;
+  }
+  .tm-choices li button {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .tm-root .tm-trace {
+    padding: var(--s3);
+  }
+  .tm-root .tm-trace-after {
+    grid-template-columns: 1fr;
+    padding: var(--s2) var(--s3);
+  }
+  .tm-choice button {
+    padding: 0 var(--s2);
+  }
+}
+@media (pointer: coarse) {
+  .tm-choice button,
+  .tm-search {
+    min-height: 40px;
+  }
+}
