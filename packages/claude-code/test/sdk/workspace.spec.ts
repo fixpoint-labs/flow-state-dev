@@ -188,21 +188,23 @@ describe("createClaudeCodeWorkspaceMixin", () => {
     expect(tool.name).toBe("workspace-agent");
   });
 
-  it("declares the outcomes collection itself, readable and lazily prefetched", () => {
-    // A mixin's tools do not carry resource declarations up to the flow,
-    // so declaring it on the blocks alone would leave the read route at 404.
+  it("brings the flow its outcomes collection, readable and lazily prefetched", () => {
     // Readable, because a caller who cannot read the conflicts is not being
     // told about them; lazy, because a session is reused across runs.
-    const mixin = createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" }) as unknown as {
-      resources: Record<
-        string,
-        { client?: { state?: { read?: boolean } }; prefetchMode?: string }
-      >;
-    };
+    const flow = defineFlow({
+      kind: "workspace-host",
+      session: { stateSchema: z.object({}) },
+      actions: {
+        chat: {
+          inputSchema: z.object({}),
+          block: generator({ name: "chat", inputSchema: z.object({}), uses: [createClaudeCodeWorkspaceMixin({ root: () => "/tmp/x" })], model: "demo-model", prompt: "hi" }),
+        },
+      },
+    });
+    const outcomes = flow.resources?.[CLAUDE_CODE_WORKSPACE_OUTCOMES] as { client?: { state?: { read?: boolean } }; prefetchMode?: string } | undefined;
 
-    expect(Object.keys(mixin.resources)).toEqual([CLAUDE_CODE_WORKSPACE_OUTCOMES]);
-    expect(mixin.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.client?.state?.read).toBe(true);
-    expect(mixin.resources[CLAUDE_CODE_WORKSPACE_OUTCOMES]!.prefetchMode).toBe("lazy");
+    expect(outcomes?.client?.state?.read).toBe(true);
+    expect(outcomes?.prefetchMode).toBe("lazy");
   });
 
   it("hands the run the directory it created, and confines it to the same one", async () => {
