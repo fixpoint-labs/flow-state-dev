@@ -1,0 +1,633 @@
+/* The board's own screens. The shared look is in `shared/shared.css`. */
+.eb-root {
+  --for: var(--blue);
+  --against: var(--red);
+  container: eb / inline-size;
+}
+.eb-root ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.eb-root h2 {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.eb-root h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.eb-root fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.eb-soft {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.eb-line,
+.eb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.eb-line .eb-field {
+  flex: 1 1 220px;
+  width: auto;
+}
+.eb-start {
+  align-self: flex-start;
+}
+
+/* The page has no space of its own around what is drawn in it. */
+.eb-page {
+  --ground: var(--bg);
+  max-width: 1240px;
+  padding: 20px 24px 40px;
+}
+
+/* All questions */
+.eb-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.eb-new label {
+  font-size: 18px;
+  font-weight: 600;
+}
+.eb-list {
+  border-top: 1px solid var(--line);
+}
+.eb-list li {
+  border-bottom: 1px solid var(--line);
+}
+.eb-list button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.eb-list button:hover {
+  background: var(--wash2);
+}
+.eb-list-text {
+  font-weight: 500;
+}
+.eb-list [data-again],
+.eb-again {
+  color: var(--red);
+  font-weight: 500;
+}
+.eb-sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+
+/* One question */
+.eb-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.eb-case,
+.eb-work {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.eb-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.eb-back {
+  align-self: flex-start;
+  margin-left: calc(var(--s3) * -1);
+}
+.eb-title {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.eb-title .eb-btn {
+  flex: none;
+}
+.eb-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.eb-verdict {
+  font-size: 16px;
+  font-weight: 600;
+}
+.eb-open {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--s2) !important;
+  color: var(--ink2);
+}
+.eb-open li {
+  position: relative;
+  padding-left: 18px;
+}
+.eb-open li::before {
+  position: absolute;
+  top: 6px;
+  left: 2px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink4);
+  border-radius: 50%;
+  content: "";
+}
+.eb-by-hand {
+  flex-basis: 100%;
+}
+/* Always there, so that a screen reader hears what appears in it. Empty, it takes no space. */
+.eb-said {
+  margin-top: calc(var(--s4) * -1);
+}
+.eb-said[data-shown] {
+  margin-top: 0;
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s2) var(--s2) var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 13px;
+}
+.eb-said .eb-btn {
+  border-color: transparent;
+  background: transparent;
+  color: inherit;
+  text-decoration: underline;
+}
+.eb-said .eb-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bg) 18%, transparent);
+}
+
+/* Forms */
+.eb-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.eb-form > label,
+.eb-by-hand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-add,
+.eb-decide {
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+}
+.eb-root legend {
+  padding: 0;
+  margin-bottom: var(--s1);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-radio {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 30px;
+}
+.eb-pick > span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+}
+.eb-pick label + label {
+  border-left: 1px solid var(--line2);
+}
+.eb-pick input {
+  position: absolute;
+  opacity: 0;
+}
+.eb-pick label > span {
+  display: block;
+  padding: 5px var(--s3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.eb-pick input:checked + span {
+  background: var(--ink);
+  color: var(--bg);
+}
+.eb-pick input:focus-visible + span {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.eb-quote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 3px solid var(--line3);
+  color: var(--ink2);
+}
+.eb-choice {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--s5);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.eb-choice > div {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+}
+
+/* The table */
+.eb-weighing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.eb-empty {
+  padding: var(--s4) 0;
+  color: var(--ink3);
+}
+.eb-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) repeat(var(--answers), minmax(84px, 132px));
+  border-bottom: 1px solid var(--line);
+}
+/* Stays in sight, so that a cell further down still has a name above it. */
+.eb-answers {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  border-bottom: 1px solid var(--line3);
+  background: var(--ground, var(--card));
+}
+.eb-corner {
+  align-self: end;
+  padding: var(--s2) 0;
+  font-size: 13px;
+  color: var(--ink3);
+}
+.eb-answer {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2);
+  border-top: 3px solid transparent;
+}
+.eb-answer[data-leads] {
+  border-top-color: var(--blue);
+  background: var(--wash);
+}
+.eb-answer-text,
+.eb-piece-text {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.eb-answer-text {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.eb-answer-text:hover,
+.eb-piece-text:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+}
+.eb-letter {
+  display: block;
+  font-size: 12px;
+  color: var(--ink3);
+}
+.eb-score {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  font-size: 12px;
+  color: var(--ink3);
+}
+.eb-answer[data-out] .eb-answer-text {
+  color: var(--ink3);
+}
+.eb-answer[data-out] .eb-score strong {
+  font-size: 14px;
+  color: var(--red);
+}
+.eb-over {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--red);
+}
+.eb-kept {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-kept blockquote {
+  max-height: 240px;
+  margin: var(--s2) 0;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.eb-score strong {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.eb-count {
+  flex-basis: 100%;
+}
+.eb-leads {
+  font-weight: 600;
+  color: var(--blue);
+}
+.eb-piece {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+  min-width: 0;
+  padding: var(--s3) var(--s3) var(--s3) 0;
+}
+.eb-piece > form {
+  width: 100%;
+}
+.eb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+}
+.eb-meta a {
+  color: var(--blue);
+}
+.eb-weight,
+.eb-plain {
+  min-height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  cursor: pointer;
+}
+.eb-weight[data-weight="strong"] {
+  border-color: var(--ink3);
+  font-weight: 600;
+  color: var(--ink);
+}
+.eb-plain {
+  padding: 0;
+  border-color: transparent;
+  color: var(--ink3);
+}
+.eb-weight:hover,
+.eb-plain:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.eb-plain:hover {
+  background: none;
+  text-decoration: underline;
+}
+.eb-tag {
+  padding: 1px 7px;
+  border-radius: 99px;
+  background: var(--wash2);
+  font-weight: 500;
+  color: var(--ink2);
+}
+.eb-tag[data-tone="open"] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--red);
+  color: var(--red);
+}
+.eb-words {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-words summary {
+  font-size: 12px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.eb-words q {
+  display: block;
+  padding: var(--s1) 0 0 var(--s3);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.eb-doubt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+  margin-top: var(--s1);
+  padding-left: var(--s3);
+  border-left: 2px solid var(--red);
+  font-size: 13px;
+  color: var(--ink2);
+}
+.eb-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 44px;
+  border: 0;
+  border-left: 1px solid var(--line);
+  background: none;
+  color: var(--ink4);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background var(--quick);
+}
+.eb-cell:hover {
+  background: var(--wash2);
+}
+.eb-cell[data-side="for"] {
+  background: color-mix(in srgb, var(--for) 9%, transparent);
+  color: var(--for);
+}
+.eb-cell[data-side="against"] {
+  background: color-mix(in srgb, var(--against) 9%, transparent);
+  color: var(--against);
+}
+.eb-cell[data-side="for"][data-weight="strong"] {
+  background: color-mix(in srgb, var(--for) 20%, transparent);
+}
+.eb-cell[data-side="against"][data-weight="strong"] {
+  background: color-mix(in srgb, var(--against) 20%, transparent);
+}
+.eb-cell[data-side="out"] {
+  background: color-mix(in srgb, var(--against) 20%, transparent);
+  box-shadow: inset 0 0 0 2px var(--against);
+  color: var(--against);
+}
+.eb-cell-letter {
+  display: none;
+}
+.eb-apart {
+  padding: var(--s4) 0 var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.eb-row[data-aside] .eb-piece-text {
+  color: var(--ink3);
+  text-decoration: line-through;
+}
+.eb-doubt[data-settled] {
+  border-left-color: var(--line3);
+}
+.eb-row[data-aside] .eb-cell {
+  background: none;
+  color: var(--ink4);
+}
+
+/* Wide enough for both: what it says stays beside the table that says it. */
+@container eb (min-width: 900px) {
+  .eb-new,
+  .eb-list,
+  .eb-root > .eb-form,
+  .eb-sample > .eb-note {
+    width: 100%;
+    max-width: 760px;
+  }
+  .eb-question {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    align-items: start;
+    gap: var(--s4) var(--s5);
+  }
+  .eb-head {
+    grid-column: 1 / -1;
+  }
+  .eb-case {
+    position: sticky;
+    top: var(--s4);
+    grid-area: 2 / 2;
+  }
+  .eb-work {
+    grid-area: 2 / 1;
+  }
+}
+
+/* The answers' names stick below what the last change did, so that has one line. */
+@container eb (min-width: 621px) {
+  .eb-said[data-shown] {
+    height: 48px;
+  }
+  .eb-said > span {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .eb-said[data-shown] ~ .eb-weighing .eb-answers {
+    top: 48px;
+  }
+}
+
+/* Too narrow for columns: the answers go above, and each cell names its answer by letter. */
+@container eb (max-width: 620px) {
+  .eb-row {
+    grid-template-columns: repeat(var(--answers), minmax(0, 1fr));
+    padding: var(--s2) 0;
+  }
+  .eb-row > :first-child {
+    grid-column: 1 / -1;
+    padding-right: 0;
+  }
+  .eb-answers {
+    position: static;
+    display: flex;
+    flex-direction: column;
+  }
+  .eb-corner {
+    display: none;
+  }
+  .eb-answer {
+    border-top: 0;
+    border-left: 3px solid var(--line);
+  }
+  .eb-answer[data-leads] {
+    border-left-color: var(--blue);
+  }
+  .eb-letter {
+    display: inline;
+    margin-right: 6px;
+  }
+  .eb-cell {
+    gap: 5px;
+    border: 1px solid var(--line);
+    border-radius: 0;
+  }
+  .eb-cell-letter {
+    display: inline;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink3);
+  }
+  .eb-title {
+    flex-direction: column;
+  }
+}
+@media (pointer: coarse) {
+  .eb-weight,
+  .eb-plain {
+    min-height: 36px;
+  }
+}

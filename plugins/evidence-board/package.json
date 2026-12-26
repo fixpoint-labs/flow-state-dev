@@ -1,0 +1,13 @@
+{
+  "name": "evidence-board",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Weigh the evidence for each answer to a question, and see what the decision depends on.",
+  "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg"
+  }
+}
