@@ -3153,6 +3153,13 @@ export async function createExecutionContext<
   if (providerOf !== undefined) {
     resolveModel.providerOf = (modelId: string) => providerOf.call(modelResolver, modelId);
   }
+  const resolveList = modelResolver.resolveList;
+  if (resolveList !== undefined) {
+    resolveModel.resolveList = (modelIds, callOptions) => {
+      resolvedModelStorage.enterWith(modelIds[0]!);
+      return resolveList.call(modelResolver, modelIds, callOptions);
+    };
+  }
   // A person's files reach the model at the call, through the one resolver,
   // for this session and this person only. The history and everything a run
   // records of it keep the references.

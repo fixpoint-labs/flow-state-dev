@@ -1,4 +1,4 @@
-import { generateText, streamText, Output, isStepCount } from "ai";
+import { generateText, streamText, wrapLanguageModel, Output, isStepCount } from "ai";
 import type {
   CachingConfig,
   GeneratorModel,
@@ -19,6 +19,7 @@ import { applyCaching } from "./caching";
 import { asRecord } from "./as-record";
 import { describeModelStall, modelStallOf, modelStallReason, type ModelStall } from "../errors/model-stall";
 import { isRetryableError } from "./fallbackModel";
+import { moveOnFor } from "./move-on";
 import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
@@ -966,7 +967,33 @@ export function wrapAiSdkModel(
       ? (languageModel as Record<string, unknown>).modelId as string
       : "unknown");
 
-  return createGeneratorModelFromAiSdk(resolvedId, languageModel, undefined, undefined, identityHints);
+  return createGeneratorModelFromAiSdk(resolvedId, failSpentAtOnce(languageModel), undefined, undefined, identityHints);
+}
+
+/**
+ * The model, with the SDK's own retry off for an account that is out of
+ * budget. OpenAI and Anthropic say so with a 429, which the SDK takes for a
+ * rate limit and asks twice more, seconds apart, before the caller hears.
+ */
+function failSpentAtOnce(languageModel: unknown): unknown {
+  if (typeof (languageModel as { doGenerate?: unknown } | null)?.doGenerate !== "function") return languageModel;
+  const once = async <T>(call: () => PromiseLike<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (moveOnFor(error)?.kind === "account" && (error as { isRetryable?: boolean }).isRetryable === true) {
+        Object.assign(error as object, { isRetryable: false });
+      }
+      throw error;
+    }
+  };
+  return wrapLanguageModel({
+    model: languageModel as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      wrapGenerate: ({ doGenerate }) => once(doGenerate),
+      wrapStream: ({ doStream }) => once(doStream),
+    },
+  });
 }
 
 /**
