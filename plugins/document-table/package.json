@@ -1,0 +1,16 @@
+{
+  "name": "document-table",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ask the same questions of every document, and see the exact words behind each answer.",
+  "files": [
+    "kit",
+    "ui",
+    "README.md",
+    "icon.svg"
+  ],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}

@@ -1,0 +1,849 @@
+/* The tables, the grid, and what opens beside it. */
+.dt-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.dt-pad {
+  padding: var(--s5);
+}
+.dt-none {
+  color: var(--ink4);
+}
+.dt-hint {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.dt-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hl);
+  box-shadow: 0 0 0 1.5px var(--ink3);
+}
+.dt-working::after {
+  content: "";
+  display: inline-block;
+  width: 1.2em;
+  text-align: left;
+  animation: dt-dots 1.5s steps(1) infinite;
+}
+@keyframes dt-dots {
+  0% { content: ""; }
+  25% { content: "."; }
+  50% { content: ".."; }
+  75% { content: "..."; }
+}
+
+/* The list of tables */
+.dt-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--ink3);
+}
+.dt-tables {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  list-style: none;
+}
+.dt-listed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding-right: var(--s3);
+}
+.dt-listed + .dt-listed {
+  border-top: 1px solid var(--line);
+}
+.dt-listed-open {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--s3) var(--s4);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-listed-open:hover .dt-listed-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dt-listed-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.dt-listed-line {
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dt-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  color: var(--ink3);
+  font-size: 11px;
+  font-weight: 500;
+}
+.dt-meter {
+  overflow: hidden;
+  height: 3px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--wash2);
+}
+.dt-meter i {
+  display: block;
+  height: 100%;
+  background: var(--done);
+  transform-origin: left;
+  transition: transform var(--move) var(--ease);
+}
+
+/* The window's bar */
+.dt-name {
+  flex: 0 1 auto !important;
+  min-width: 0;
+}
+.dt-window .dt-window-bar {
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s3);
+}
+.dt-window-bar .dt-state {
+  margin-left: auto;
+}
+.dt-window-bar .dt-actions {
+  margin-left: auto;
+}
+.dt-window-bar .dt-state + .dt-actions {
+  margin-left: 0;
+}
+.dt-name input {
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.dt-name input:hover {
+  border-color: var(--line2);
+}
+.dt-name input:focus {
+  background: var(--card);
+}
+.dt-state {
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dt-state,
+.dt-checked,
+.dt-filter,
+.dt-sample {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.dt-state {
+  gap: var(--s3);
+}
+.dt-checked .dt-tick {
+  margin: 0;
+}
+.dt-filter {
+  padding: 4px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  background: var(--hlbg);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.dt-filter[aria-pressed="true"] {
+  border-color: var(--ink2);
+  box-shadow: inset 0 0 0 1px var(--ink2);
+}
+.dt-back svg {
+  width: 14px;
+  height: 14px;
+  margin: 0 2px -2px -6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.dt-failed {
+  color: var(--red);
+}
+.dt-menu {
+  position: relative;
+}
+.dt-menu-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  width: 260px;
+  padding: 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+.dt-menu-list button {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-menu-list button:hover,
+.dt-menu-list button:focus-visible {
+  background: var(--wash2);
+}
+.dt-menu-list span {
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+/* Under the bar */
+.dt-window .dt-window-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.dt-window-inner {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dt-window-inner[data-over]::after {
+  content: "Drop to add";
+  position: absolute;
+  z-index: 6;
+  inset: var(--s2);
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--blue);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  font-size: 18px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.dt-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4);
+}
+.dt-notes:empty {
+  display: none;
+}
+.dt-said {
+  display: block;
+}
+.dt-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s3);
+  padding: var(--s6) var(--s5);
+  text-align: center;
+}
+.dt-empty h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.dt-empty p {
+  max-width: 48ch;
+  color: var(--ink3);
+}
+.dt-empty[data-drop] {
+  margin: 0 var(--s4) var(--s4);
+  border: 1.5px dashed var(--line3);
+  border-radius: var(--radius-lg);
+}
+
+/* The grid, and the panel beside it */
+.dt-split {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+.dt-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+  background: var(--card);
+}
+.dt-grid {
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: separate;
+  font-size: 13px;
+  line-height: 18px;
+}
+.dt-grid th,
+.dt-grid td {
+  padding: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+  font-weight: inherit;
+  text-align: left;
+  vertical-align: top;
+}
+.dt-grid td {
+  height: 1px;
+}
+.dt-grid thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  border-bottom-color: var(--line3);
+  background: var(--sidebar);
+}
+.dt-grid .dt-doc {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  border-right-color: var(--line3);
+}
+.dt-grid thead .dt-doc {
+  z-index: 3;
+}
+[data-beside] .dt-col-name {
+  width: 180px !important;
+}
+.dt-grid td[data-look] {
+  background: linear-gradient(var(--hlbg), var(--hlbg)), var(--card);
+}
+.dt-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 2px;
+  padding: 6px 4px 6px 12px;
+}
+.dt-sort {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-sort span {
+  overflow-wrap: anywhere;
+}
+.dt-sort svg {
+  flex: none;
+  margin-top: 2px;
+}
+.dt-sort[data-sort="none"] svg {
+  display: none;
+}
+.dt-sort:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.dt-x {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink4);
+  cursor: pointer;
+}
+.dt-sort svg,
+.dt-x svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform var(--quick);
+}
+.dt-sort[data-sort="ascending"] svg {
+  transform: rotate(180deg);
+}
+.dt-x:hover {
+  background: var(--wash2);
+  color: var(--ink);
+}
+.dt-doc-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s1);
+  padding: 9px 6px 9px 12px;
+}
+.dt-doc-words {
+  display: flex;
+  flex: 1 1 120px;
+  flex-direction: column;
+  min-width: 0;
+}
+.dt-doc-name {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 600;
+}
+.dt-doc-about {
+  color: var(--ink4);
+  font-size: 12px;
+}
+.dt-cell {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  padding: 9px 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-cell:hover {
+  background: var(--wash2);
+}
+.dt-cell:focus-visible {
+  outline-offset: -2px !important;
+}
+td[data-chosen] .dt-cell {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.dt-answer {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-width: 0;
+}
+.dt-words {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.dt-answer[data-kind="date"],
+.dt-answer[data-kind="amount"] {
+  font-variant-numeric: tabular-nums;
+}
+/* Figures line up on the right, clear of the mark. */
+.dt-grid .dt-answer[data-kind="amount"] .dt-words {
+  margin-left: auto;
+}
+.dt-grid .dt-answer[data-kind="amount"]:not([data-state="look"], [data-state="checked"]) {
+  padding-right: 22px;
+}
+.dt-grid .dt-answer[data-kind="amount"][data-state="look"] {
+  padding-right: 6px;
+}
+.dt-grid .dt-answer[data-kind="amount"] :is(.dt-dot, .dt-tick) {
+  margin-left: 0;
+}
+.dt-answer[data-old] .dt-words {
+  opacity: 0.45;
+}
+.dt-answer .dt-dot,
+.dt-tick {
+  margin-top: 5px;
+  margin-left: auto;
+}
+.dt-tick {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-top: 2px;
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dt-wait {
+  width: 60%;
+  height: 10px;
+  margin-top: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  animation: dt-wait 1.4s ease-in-out infinite alternate;
+}
+@keyframes dt-wait {
+  to { opacity: 0.35; }
+}
+
+/* A narrow window: one document after another */
+.dt-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s4);
+  background: var(--bg);
+}
+.dt-stack section {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.dt-stack .dt-doc-name {
+  font-size: 15px;
+}
+.dt-line {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--s2) var(--s3);
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.dt-line-question {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.dt-line .dt-answer {
+  width: 100%;
+}
+
+/* Beside the table */
+.dt-panel {
+  display: flex;
+  flex: 0 0 min(46%, 620px);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--line3);
+  background: var(--bg);
+}
+.dt-panel-head,
+.dt-ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4) var(--s5);
+}
+.dt-ask {
+  gap: var(--s4);
+  overflow: auto;
+}
+.dt-panel h3 {
+  color: var(--ink2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.dt-ask h3 {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 600;
+}
+.dt-panel-where {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.dt-panel-where > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dt-panel-answer {
+  overflow: auto;
+  max-height: 6.5em;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.dt-panel-answer[data-none] {
+  color: var(--ink3);
+}
+.dt-panel-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dt-why {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.dt-panel-head .dt-actions {
+  margin-top: var(--s2);
+}
+.dt-left {
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.dt-source {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--line);
+}
+.dt-source-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  min-height: 44px;
+  padding: 0 var(--s4) 0 var(--s5);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.dt-find {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.dt-find .dt-field {
+  width: 150px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+.dt-text {
+  position: relative;
+  flex: 1;
+  overflow: auto;
+  padding: var(--s4) var(--s5) var(--s6);
+  background: var(--card);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.dt-page + .dt-page {
+  margin-top: var(--s5);
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.dt-page-no {
+  display: block;
+  margin-bottom: var(--s2);
+  color: var(--ink4);
+  font-size: 12px;
+}
+.dt-text mark {
+  padding: 2px 0;
+  background: var(--accent-soft);
+  box-shadow: 0 2px 0 var(--accent);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.dt-text mark:not([data-current]) {
+  box-shadow: none;
+}
+.dt-questions {
+  color: var(--ink2);
+}
+.dt-questions summary {
+  padding: var(--s2) 0;
+  cursor: pointer;
+}
+.dt-questions .dt-btn {
+  display: block;
+  width: 100%;
+  height: auto;
+  text-align: left;
+}
+
+/* Questions */
+.dt-suggested,
+.dt-own {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+}
+.dt-suggested label {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  width: 100%;
+  cursor: pointer;
+}
+.dt-kind {
+  margin-left: auto;
+  color: var(--ink4);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.dt-suggested + .dt-own,
+.dt-hint + .dt-own {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.dt-own-label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  color: var(--ink2);
+  font-size: 13px;
+}
+.dt-own-label .dt-field {
+  resize: vertical;
+}
+.dt-kinds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 13px;
+}
+.dt-kinds legend {
+  margin-bottom: 6px;
+  padding: 0;
+  color: var(--ink2);
+}
+.dt-kinds label {
+  position: relative;
+  padding: 5px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  color: var(--ink3);
+  cursor: pointer;
+}
+.dt-kinds label[data-on] {
+  border-color: var(--ink3);
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+.dt-kinds label:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+/* The page: the main area has a title of its own above this, and gives it a height. */
+.dt-page-list {
+  padding: var(--s5);
+}
+.dt-page-list > * {
+  width: 100%;
+  max-width: 860px;
+  margin-right: auto;
+  margin-left: auto;
+}
+.dt-window.dt-window-page {
+  position: static;
+  z-index: auto;
+  height: 100%;
+  gap: 0;
+}
+.dt-window-page .dt-window-bar {
+  padding: var(--s2) var(--s4) var(--s2) var(--s2);
+}
+
+.dt-window:has([data-space="narrow"]) .dt-name {
+  flex: 1 1 90px;
+}
+.dt-window:has([data-space="narrow"]) .dt-name input {
+  width: 100%;
+}
+.dt-window:has([data-space="narrow"]) .dt-window-bar .dt-actions {
+  order: 1;
+  width: 100%;
+}
+/* What is open has all the space, so only the way out stays above it. */
+.dt-window:has([data-space="narrow"] [data-beside]) .dt-window-bar .dt-actions,
+[data-space="narrow"]:has([data-beside]) .dt-note:not([role="alert"]),
+[data-space]:not([data-space="wide"]) [data-beside] .dt-scroll {
+  display: none;
+}
+[data-space]:not([data-space="wide"]) .dt-panel {
+  flex: 1;
+  border-left: 0;
+}
+[data-space="narrow"] :is(.dt-panel-head, .dt-ask, .dt-text) {
+  padding-right: var(--s4);
+  padding-left: var(--s4);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-wait,
+  .dt-working::after {
+    animation: none;
+  }
+}
