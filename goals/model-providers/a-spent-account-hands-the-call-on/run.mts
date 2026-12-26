@@ -30,6 +30,7 @@ const SPENT_ROUTER = ["openrouter_guardrail_budget", "openrouter_workspace_budge
 const REFUSED: Array<[name: string, reply: Reply]> = [
   ["bad-request", { status: 400, error: { type: "invalid_request_error", message: "messages: field required" } }],
   ["policy", { status: 403, error: { type: "permission_error", message: "Blocked by policy." } }],
+  ["region", { status: 401, error: { message: "Attempted to access resource from outside project geography EU", type: null, code: null } }],
   ["address", { status: 401, error: { type: "authentication_error", code: "ip_not_authorized", message: "This address isn't allowed." } }],
 ];
 
@@ -142,7 +143,7 @@ await goal("model-providers › it a spent account hands the call on", { model: 
       check(`${name}:failed`, !t.success && t.error !== undefined, `completed with "${t.text}"`);
       equal(`${name}:one-call`, providers.calls(), ["anthropic claude-sonnet-5-6"], "the calls the providers got");
     }
-    evidence("a bad request, a policy block and a refused address: one call each, then the turn failed");
+    evidence("a bad request, a policy block a refused address and a region rule: one call each, then the turn failed");
   })
   .leg("real", "with Anthropic spent, the real OpenRouter takes our spelling of the model and answers", async ({ providers, equal, includes, evidence }) => {
     providers.script(() => spent, ["openrouter"]);

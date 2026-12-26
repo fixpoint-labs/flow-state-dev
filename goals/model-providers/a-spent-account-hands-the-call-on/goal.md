@@ -11,7 +11,7 @@
 - **reversed**: `openai/gpt-6-luna` with the order reversed. Vercel is spent, OpenRouter answers, OpenAI's own key is never asked.
 - **backup**: Anthropic and both gateways answer 402. `openai/gpt-6.1-sol` answers on the OpenAI key, and the answer lists all three.
 - **spent**: Anthropic's spend cap (429), own limit and no credit (400s), OpenAI's two 429 codes, and OpenRouter's three budget 403s each move on after one call.
-- **refused**: a 400 bad request, a 403 policy block and a 401 for an address that isn't allowed each fail the turn after one call in total.
+- **refused**: a 400 bad request, a 403 policy block and two 401s that name a rule, not the key (an address that isn't allowed, data that must stay in its region), each fail the turn after one call in total.
 - **real**: Anthropic is the stand-in and spent; OpenRouter is the real one. It answers for `anthropic/claude-haiku-5-5` with the nonce the tool found.
 
 **Anti-game:** Errors arrive as HTTP answers, never thrown in our code. "Moved on" is read from the stand-ins' own logs and the stored answer, not from the resolver. An empty log fails `calls`, since every leg names the calls it expects in full.

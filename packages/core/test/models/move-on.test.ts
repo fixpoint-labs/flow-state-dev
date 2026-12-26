@@ -39,6 +39,8 @@ describe("moveOnFor", () => {
     ["a policy block", answered(403, { metadata: { reasons: ["violence"] } })],
     ["no permission", answered(403, { code: "permission_denied" })],
     ["an address that isn't allowed", answered(401, { code: "ip_not_authorized" })],
+    ["an address that isn't allowed, named in the type", answered(401, { type: "ip_not_authorized", code: null })],
+    ["data that must stay in its region", answered(401, { message: "Attempted to access resource from outside project geography EU", type: null, code: null, param: null })],
     ["a request too large", answered(413)],
     ["a cancel", Object.assign(new Error("stopped"), { name: "AbortError" })],
     ["an error nobody knows", new Error("boom")],
@@ -48,6 +50,10 @@ describe("moveOnFor", () => {
 
   it("tells a bad key, a missing model and a busy one apart", () => {
     expect(moveOnFor(answered(401, { code: "invalid_api_key" }))).toEqual({ kind: "account", reason: "key rejected (401)" });
+    // Anthropic, OpenRouter, and an answer with no error body.
+    expect(moveOnFor(answered(401, { type: "authentication_error", message: "invalid x-api-key" }))).toMatchObject({ kind: "account" });
+    expect(moveOnFor(answered(401, { code: 401, message: "User not found." }))).toMatchObject({ kind: "account" });
+    expect(moveOnFor(answered(401))).toMatchObject({ kind: "account" });
     expect(moveOnFor(answered(404))).toEqual({ kind: "model", reason: "model not found (404)" });
     expect(moveOnFor(answered(400, { message: "anthropic/x is not a valid model ID" }))).toMatchObject({ kind: "model" });
     expect(moveOnFor(answered(429, { type: "rate_limit_error" }))).toEqual({ kind: "busy", reason: "rate limited (429)" });
@@ -64,6 +70,6 @@ describe("moveOnFor", () => {
   });
 
   it("never repeats the provider's own words, which can quote a key", () => {
-    expect(JSON.stringify(moveOnFor(answered(401, { message: "Incorrect API key provided: sk-secret" })))).not.toContain("sk-secret");
+    expect(JSON.stringify(moveOnFor(answered(401, { code: "invalid_api_key", message: "Incorrect API key provided: sk-secret" })))).not.toContain("sk-secret");
   });
 });
