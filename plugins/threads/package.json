@@ -1,10 +1,10 @@
 {
   "name": "threads",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Take one topic from a teammate's reply into a side conversation, and find it again in a Threads tab.",
   "private": true,
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": {}
+  "flowState": { "icon": "icon.svg" }
 }

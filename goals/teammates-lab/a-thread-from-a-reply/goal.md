@@ -51,3 +51,4 @@
 | 2026-12-23 | 83e2247c3 | openai/gpt-6-luna | FAIL (expected) | `no-handover`: `h:handover` missed all five · `all-is-work`: `i:talk` missed four of five |
 | 2026-12-23 | 7fbac982b + main at 6d8c75c65 + `createTask` off in a thread | scripted | PASS (legs a to e) | `a:untasked` is new, and failed before the change |
 | 2026-12-23 | same | scripted | FAIL (expected) | `tasks-on`: a:untasked, alone |
+| 2026-12-26 | df39ee817 + main at 5606669a7 (Teammates 0.8.0) | scripted | PASS (legs a to e) | the plugin takes any `@flow-state-dev/core` version |
