@@ -20,8 +20,6 @@ describe("my-work plugin", () => {
     const app = await openPlugin(SLUG);
     const mine = async (slot: string) => (await app.fills(slot)).filter((fill) => fill.key.includes(SLUG));
     expect(await mine("pages")).toMatchObject([{ key: SLUG, title: "My Work" }]);
-    // The row and the sheet are for a Teammates without pages.
-    expect([...(await mine("sectionItems")), ...(await mine("sheets"))]).toEqual([]);
     const team = (await app.client().view(viewRef("workforce-roster", "roster"))).value as { id: string }[];
     expect(team.map((one) => one.id)).toContain(LEAD);
     expect(team.filter((one) => one.id.includes(SLUG))).toEqual([]);

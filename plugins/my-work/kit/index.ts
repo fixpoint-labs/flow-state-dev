@@ -2,9 +2,8 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
-import { MAIN_SCREEN_SLOTS, mainScreen } from "./main-screen";
 
-const TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS } as const;
+const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
@@ -12,13 +11,8 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 export default defineKit({
   name: "my-work",
   requires: [TEAMMATES],
-  contributes: (input) =>
-    mainScreen(input, {
-      slug: "my-work",
-      title: "My Work",
-      icon: "briefcase",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") },
-    }),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "my-work": { title: "My Work", icon: "briefcase", entry: ui("office.tsx") } },
+  }),
   install: () => ({ flows: [] }),
 });

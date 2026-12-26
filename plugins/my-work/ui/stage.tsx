@@ -1,5 +1,5 @@
 /** The office on the page: its floors, a button over every desk, and the papers that fly between them. */
-import { type CSSProperties, Fragment, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Announce } from "./shared/parts";
 import { useNow } from "./api";
 import { Bot } from "./bot";
@@ -45,10 +45,8 @@ interface StageProps {
   readonly onChoose: (id: string, from: HTMLElement) => void;
   /** Where your own papers start. */
   readonly doorway: RefObject<HTMLElement | null>;
-  /** The opened desk, drawn next to the one that was pressed. */
-  readonly panel?: ReactNode;
 }
-export function Stage({ desks, air, onLand, now, chosen, onChoose, doorway, panel }: StageProps) {
+export function Stage({ desks, air, onLand, now, chosen, onChoose, doorway }: StageProps) {
   const frame = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(700);
   useLayoutEffect(() => {
@@ -86,25 +84,21 @@ export function Stage({ desks, air, onLand, now, chosen, onChoose, doorway, pane
           {desks.map((desk) => (
             <li key={desk.who.id}>
               <DeskButton desk={desk} now={now} chosen={chosen === desk.who.id} onChoose={onChoose} />
-              {chosen === desk.who.id ? panel : null}
             </li>
           ))}
         </ul>
       ) : (
         floors.map((here, level) => (
-          <Fragment key={level}>
-            <div className="of-storey" style={{ aspectRatio: `${plans[level]!.box.width} / ${plans[level]!.box.height}` }}>
-              <Floor desks={here} first={level * PER_FLOOR} plan={plans[level]!} ground={level === 0} doneToday={doneToday} now={minute} />
-              <ul className="of-names" aria-label={floors.length > 1 ? `Floor ${level + 1}` : "Desks"}>
-                {here.map((desk, i) => (
-                  <li key={desk.who.id}>
-                    <DeskButton desk={desk} now={now} over={over(plans[level]!, i)} chosen={chosen === desk.who.id} onChoose={onChoose} />
-                  </li>
-                ))}
-              </ul>
-            </div>
-            {here.some((desk) => desk.who.id === chosen) ? panel : null}
-          </Fragment>
+          <div key={level} className="of-storey" style={{ aspectRatio: `${plans[level]!.box.width} / ${plans[level]!.box.height}` }}>
+            <Floor desks={here} first={level * PER_FLOOR} plan={plans[level]!} ground={level === 0} doneToday={doneToday} now={minute} />
+            <ul className="of-names" aria-label={floors.length > 1 ? `Floor ${level + 1}` : "Desks"}>
+              {here.map((desk, i) => (
+                <li key={desk.who.id}>
+                  <DeskButton desk={desk} now={now} over={over(plans[level]!, i)} chosen={chosen === desk.who.id} onChoose={onChoose} />
+                </li>
+              ))}
+            </ul>
+          </div>
         ))
       )}
       {air.map((flight, i) => (

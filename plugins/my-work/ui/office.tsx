@@ -1,7 +1,7 @@
-/** My Work, on its own page or in a sheet: the request box, and under it the list of work or the drawn office. */
+/** My Work, a page of its own: the request box, and under it the list of work or the drawn office. */
 import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion } from "./shared/page";
-import { Announce, Button, FullWindow, Loading, Problem, SampleNote } from "./shared/parts";
+import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
 import { type Office, PresenceOf, useNow, useOffice } from "./api";
 import { useKept } from "./kept";
 import type { Handed, Job } from "./jobs";
@@ -12,21 +12,14 @@ import { Stage, useDesks } from "./stage";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
-/** Its own page keeps the open view in the address, and is wide already. */
-interface Page {
-  readonly view: string;
-  readonly onView: (view: string) => void;
-}
-export function Office({ page, ...links }: Links & { page?: Page }) {
+/** Which of its two views is open is in the address, so a reload or a link lands on it. */
+export default function MyWork({ item, openPage, ...links }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
+  const view = item === "floor" ? "floor" : "work";
+  const onView = useCallback((next: string) => openPage("my-work", next === "floor" ? "floor" : undefined), [openPage]);
   const office = useOffice();
   const [sample, setSample] = useState(false);
-  const [size, setSize] = useKept("my-work.size", "sheet");
-  const full = page !== undefined || size === "full";
   const { facts, failed, refresh, setPresence } = office;
-  // Kept up here so they last when the office moves into the full window and back.
   const opened = useOpenDesk();
-  const [kept, keep] = useKept("my-work.view", "work");
-  const { view, onView } = page ?? { view: kept, onView: keep };
   const work = useWork(office, useNow(2_000));
   const request = useRequest(office.presence[LEAD]?.conversation, work.hand, facts);
   const sampleButton = useRef<HTMLButtonElement>(null);
@@ -35,12 +28,16 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
   useEffect(() => {
     if (back && !sample) sampleButton.current?.focus({ preventScroll: true });
   }, [back, sample]);
-  const body = (
-    <>
+  return (
+    <div className="of-root" role="group" aria-label="My Work">
+      {/* The list only needs the main conversation. The drawing shows everyone. */}
+      {facts?.team.map((one) => (view === "floor" || one.id === LEAD ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
+      {work.sessions.map(({ session, since }) => (
+        <Listen key={session} session={session} since={since} hear={work.hear} />
+      ))}
       {failed === undefined ? null : <Problem onRetry={refresh}>{facts === undefined ? "Your work didn't load." : "This may be out of date. Teammates isn't answering."}</Problem>}
       {sample ? (
         <Sample
-          full={full}
           startsOn={view}
           onEnd={() => {
             setSample(false);
@@ -50,67 +47,10 @@ export function Office({ page, ...links }: Links & { page?: Page }) {
       ) : facts === undefined ? (
         failed === undefined ? <Loading label="Loading your work" /> : null
       ) : (
-        <RealOffice onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} full={full} sampleButton={sampleButton} onFull={() => setSize("full")} onSample={() => setSample(true)} {...links} />
-      )}
-    </>
-  );
-  // Opened from the sidebar, the keyboard would stay there, with the whole page to go through before it gets here.
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (page === undefined) root.current?.focus({ preventScroll: true });
-    // Once, as it opens.
-  }, []);
-  useOwnPlace(root);
-  return (
-    <div className="of-root" ref={root} tabIndex={-1} role="group" aria-label="My Work" data-page={page !== undefined || undefined}>
-      {/* The list only needs the main conversation. The drawing shows everyone. */}
-      {facts?.team.map((one) => (view === "floor" || one.id === LEAD ? <PresenceOf key={one.id} worker={one.id} onChange={setPresence} /> : null))}
-      {work.sessions.map(({ session, since }) => (
-        <Listen key={session} session={session} since={since} hear={work.hear} />
-      ))}
-      {full && page === undefined ? (
-        <>
-          <p className="of-elsewhere">Your work is open over the whole window.</p>
-          <FullWindow title="My Work" onClose={() => setSize("sheet")}>
-            {body}
-          </FullWindow>
-        </>
-      ) : (
-        body
+        <RealOffice onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
       )}
     </div>
   );
-}
-
-/** Teammates takes a sheet to its end when what is in it first grows too tall for it, as it does a conversation. This starts at its top. */
-function useOwnPlace(screen: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const node = screen.current!;
-    let sheet = node.parentElement;
-    while (sheet !== null && !/auto|scroll/.test(getComputedStyle(sheet).overflowY)) sheet = sheet.parentElement;
-    if (sheet === null) return;
-    const inner = sheet;
-    const isTall = () => inner.scrollHeight > inner.clientHeight;
-    let tall = isTall();
-    let since = Date.now();
-    if (tall) inner.scrollTop = 0;
-    const read = () => {
-      if (isTall() && !tall) since = Date.now();
-      tall = isTall();
-    };
-    const watch = new ResizeObserver(read);
-    watch.observe(node);
-    watch.observe(inner);
-    // Heard before the new height is, or just after it. Every other scroll is yours.
-    const onScroll = () => {
-      if (!tall || Date.now() - since < 100) inner.scrollTop = 0;
-    };
-    inner.addEventListener("scroll", onScroll);
-    return () => {
-      watch.disconnect();
-      inner.removeEventListener("scroll", onScroll);
-    };
-  }, [screen]);
 }
 
 /** Which desk is open, and the way back to it for the keyboard. */
@@ -233,12 +173,10 @@ interface RealProps extends Links {
   readonly facts: Facts;
   readonly opened: ReturnType<typeof useOpenDesk>;
   readonly request: ReturnType<typeof useRequest>;
-  readonly full: boolean;
   readonly sampleButton: RefObject<HTMLButtonElement | null>;
-  readonly onFull: () => void;
   readonly onSample: () => void;
 }
-function RealOffice({ onFloor, onView, work, office, facts, opened, request, full, sampleButton, onFull, onSample, ...links }: RealProps) {
+function RealOffice({ onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
   // Papers only fly over the drawing.
   const still = useReducedMotion() || !onFloor;
   const { sent, land: landRequest, clear, answered, setAnswered } = request;
@@ -294,7 +232,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
       <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} presence={office.presence[chosen.who.id]} now={now} answers={fresh && open === LEAD ? answered : undefined} takeFocus={answered === undefined} onOpen={setOpen} onClose={close} onHand={work.hand} rescued={work.rescued} {...links} />
     );
   return (
-    <div className="of-office" data-full={full || undefined} data-view={onFloor ? "floor" : "work"}>
+    <div className="of-office" data-view={onFloor ? "floor" : "work"}>
       <div className="of-main">
         <header className="of-top">
           {onFloor ? <Headline
@@ -312,20 +250,15 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, ful
             </button>
           ) : null}
           <Views onFloor={onFloor} onView={onView} />
-          {full ? null : (
-            <Button className="of-wide-only" onClick={onFull}>
-              Full window
-            </Button>
-          )}
         </header>
         {lead === undefined ? (
           <p className="of-quiet">Chief of Staff isn’t on your team, so there is nobody to hand out work. Press a desk to ask that teammate directly.</p>
         ) : (
           <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} problem={request.problem ?? (onFloor ? request.failure : undefined)} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
-        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} panel={full ? null : panel} /> : <WorkList work={work} facts={facts} desks={desks} now={now} {...links} />}
+        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} now={now} {...links} />}
       </div>
-      {full && onFloor ? panel : null}
+      {onFloor ? panel : null}
       <Announce>{sent !== undefined ? "Chief of Staff has your request." : fresh ? "Your answer is ready on Chief of Staff’s desk." : ""}</Announce>
     </div>
   );
@@ -410,13 +343,12 @@ function RequestBox({ label, form, request, problem, suggest }: { label: string;
 
 /** The same two views as yours, on the one you started it from. */
 interface SampleProps {
-  readonly full: boolean;
   readonly onEnd: () => void;
   readonly onView: (view: string) => void;
   /** The view was changed, so the keyboard goes back to the button that did it. */
   readonly moved: boolean;
 }
-function Sample({ startsOn, full, onEnd }: Pick<SampleProps, "full" | "onEnd"> & { startsOn: string }) {
+function Sample({ startsOn, onEnd }: Pick<SampleProps, "onEnd"> & { startsOn: string }) {
   const [view, setView] = useState(startsOn);
   const [moved, setMoved] = useState(false);
   const onView = (next: string) => {
@@ -424,7 +356,7 @@ function Sample({ startsOn, full, onEnd }: Pick<SampleProps, "full" | "onEnd"> &
     setMoved(true);
   };
   const Shown = view === "floor" ? SampleOffice : SampleWork;
-  return <Shown full={full} onEnd={onEnd} onView={onView} moved={moved} />;
+  return <Shown onEnd={onEnd} onView={onView} moved={moved} />;
 }
 /** The button that was pressed is gone, so the keyboard starts at the sample. */
 function useSampleStart(moved: boolean) {
@@ -439,14 +371,14 @@ function useSampleStart(moved: boolean) {
 
 const NOBODY: ReadonlyMap<string, number> = new Map();
 const nothing = () => {};
-function SampleWork({ full, onEnd, onView, moved }: SampleProps) {
+function SampleWork({ onEnd, onView, moved }: SampleProps) {
   const top = useSampleStart(moved);
   const { facts, jobs, over, answer } = useSampleWork();
   const { desks, now } = useDesks(facts, true);
   const [done, setDone] = useState<readonly string[]>([]);
   const work: Work = { jobs, sessions: [], rescued: NOBODY, hear: nothing, hand: nothing, read: (those: readonly Job[]) => setDone((was) => [...was, ...those.map((job) => job.key)]), isRead: (job) => done.includes(job.key) };
   return (
-    <div className="of-office" data-full={full || undefined} data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
+    <div className="of-office" data-view="work" ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "Your answer got it finished. On your own work you can ask for changes too." : "An invented team and invented work. Answer the question to see it carry on. Nothing is sent."}</SampleNote>
         <header className="of-top">
@@ -461,7 +393,7 @@ function SampleWork({ full, onEnd, onView, moved }: SampleProps) {
 
 /** One object for good: a new one would send the paper off again. */
 const SAMPLE_PAPER: Flight = { key: "ask/sample", title: "Get launch week ready", from: "you", to: "sample.juno", kind: "handout" };
-function SampleOffice({ full, onEnd, onView, moved }: SampleProps) {
+function SampleOffice({ onEnd, onView, moved }: SampleProps) {
   const still = useReducedMotion();
   const { facts, asked, over, again } = useSample();
   const [sent, setSent] = useState(false);
@@ -477,7 +409,7 @@ function SampleOffice({ full, onEnd, onView, moved }: SampleProps) {
   const chosen = desks.find((desk) => desk.who.id === open);
   const panel = chosen === undefined ? null : <DeskPanel key={chosen.who.id} desk={chosen} team={facts.team} now={now} sample={over && chosen.who.id === "sample.juno" ? { said: SAMPLE_ANSWER } : {}} answers={over && chosen.who.id === "sample.juno" ? "sample" : undefined} takeFocus={!over} onOpen={setOpen} onClose={close} />;
   return (
-    <div className="of-office" data-full={full || undefined} ref={top} tabIndex={-1} aria-label="Sample" role="group">
+    <div className="of-office" ref={top} tabIndex={-1} aria-label="Sample" role="group">
       <div className="of-main">
         <SampleNote onRemove={onEnd}>{over ? "That’s the whole idea. Now try it with your own team." : "An invented team on an invented job. Yours is untouched."}</SampleNote>
         <header className="of-top">
@@ -506,9 +438,9 @@ function SampleOffice({ full, onEnd, onView, moved }: SampleProps) {
         <div ref={doorway} className="of-request" data-sample>
           <p className="of-field">{SAMPLE_REQUEST}</p>
         </div>
-        <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} panel={full ? null : panel} />
+        <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} />
       </div>
-      {full ? panel : null}
+      {panel}
     </div>
   );
 }

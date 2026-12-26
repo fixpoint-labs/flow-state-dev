@@ -1,7 +1,7 @@
 /** What the plugin keeps in the browser: what you marked done, what you handed over, and words not sent yet. */
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
-/** Other windows hear of a change by themselves. This one doesn't, and the sidebar's row and the page are packed apart, so they share only the window. */
+/** Other windows hear of a change by themselves. This one doesn't. */
 const KEPT = "my-work.kept";
 function onKept(changed: () => void) {
   for (const event of ["storage", KEPT]) window.addEventListener(event, changed);

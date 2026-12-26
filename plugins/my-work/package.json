@@ -1,11 +1,11 @@
 {
   "name": "my-work",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "The work you hand to your team in one place: what needs you, what is ready to read and what is under way. With a drawn office to watch it happen.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
   "flowState": {
     "icon": "icon.svg"

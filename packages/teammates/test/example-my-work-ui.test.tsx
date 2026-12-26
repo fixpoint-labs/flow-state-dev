@@ -2,6 +2,7 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -17,11 +18,10 @@ const WRITER = "teammates.writer";
 const CHIEF = /^name: (.+)$/m.exec(readFileSync(new URL(`../workforce/teams/teammates/workers/${LEAD.slice(LEAD.indexOf(".") + 1)}/WORKER.md`, import.meta.url), "utf8"))![1]!;
 const later = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
-// Most of these are about the drawing. The office itself opens on the list of work.
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
-  localStorage.setItem("my-work.view", "floor");
+  startsOn = "floor";
 });
 afterEach(async () => {
   cleanup();
@@ -50,13 +50,20 @@ function gate() {
 const hand = (tasks: readonly [assignee: string, title: string, goal: string][]): GeneratorModelResult =>
   ({ finishReason: "tool-calls", toolCalls: tasks.map(([assignee, title, goal], i) => ({ toolCallId: `call-${i}`, toolName: "createTask", args: { assignee, title, goal } })) }) as GeneratorModelResult;
 
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
+/** The view a page opens on. Most of these are about the drawing; without an item, it opens on the list of work. */
+let startsOn: string | undefined;
 const open = async (model?: ModelResolver) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<PageProps>(SLUG, "office.tsx")]);
+  // Teammates holds which view is open, in the address.
+  function Opened(links: Record<string, unknown>) {
+    const [item, setItem] = useState(startsOn);
+    return <Page {...links} item={item} openPage={(_page, next) => setItem(next)} />;
+  }
   const show = (fetcher = app.fetcher, links: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Launch />
-        <Sheet {...links} />
+        <Opened {...links} />
       </FlowProvider>,
     );
   return { app, show };
@@ -87,7 +94,6 @@ describe("my-work screens", () => {
     expect(screen.getByRole("heading", { name: "All quiet" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Try this one:.*Researcher.*Writer/ }));
     expect(screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/).value).toMatch(/^Write a short welcome note/);
-    expect(screen.getByText("Nothing needs you")).toBeTruthy();
 
     await request("Launch week");
     await desk(/^Researcher\. At work: Size up rivals/);
@@ -96,7 +102,6 @@ describe("my-work screens", () => {
     expect(screen.getByRole("heading", { name: "2 at work" })).toBeTruthy();
     // Nobody lights up who has nothing to do.
     expect(screen.getByLabelText(/^Plugin Builder\. Free/)).toBeTruthy();
-    expect(await screen.findByText("1 under way", {}, later)).toBeTruthy();
 
     facts.open();
     await desk(/^Researcher\. Just finished/);
@@ -108,12 +113,6 @@ describe("my-work screens", () => {
     expect(await within(chief).findByText("Here’s your answer", {}, later)).toBeTruthy();
     expect(await within(chief).findByText(words("Launch week is ready."), {}, later)).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Your answer is ready" })).toBeTruthy();
-    // It is still that answer in the full window, and back.
-    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
-    expect(await screen.findByText("Here’s your answer", {}, later)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Exit full window" }));
-    expect(await screen.findByText("Here’s your answer", {}, later)).toBeTruthy();
-
     // What a desk finished can be read there.
     fireEvent.click(screen.getByLabelText(/^Researcher\. Just finished/));
     const researcher = screen.getByRole("region", { name: "Researcher's desk" });
@@ -141,7 +140,6 @@ describe("my-work screens", () => {
     await request("Paint it");
     fireEvent.click(await desk(/^Writer\. Has a question/));
     expect(screen.getByRole("heading", { name: /^Writer needs you/ })).toBeTruthy();
-    expect(await screen.findByText("1 thing needs you", {}, later)).toBeTruthy();
     fireEvent.change(await screen.findByLabelText("Green or blue?"), { target: { value: "Teal, please" } });
     fireEvent.click(screen.getByRole("button", { name: "Answer" }));
     await desk(/^Writer\. Just finished/);
@@ -274,7 +272,7 @@ describe("my-work screens", () => {
     await waitFor(() => expect(through).toBe(true), later);
   }, 20_000);
 
-  it("hands a request over once when the full window opens while it is on its way", async () => {
+  it("hands a request over once when the list of work opens while it is on its way", async () => {
     const { resolver, calls } = scriptedModel([say("Noted.")]);
     const { app, show } = await open(resolver);
     const slow = gate();
@@ -287,13 +285,13 @@ describe("my-work screens", () => {
       return app.fetcher(input, init);
     });
     await request("Launch week");
-    fireEvent.click(screen.getByRole("button", { name: "Full window" }));
+    fireEvent.click(screen.getByRole("button", { name: "Work" }));
     const button = await screen.findByRole<HTMLButtonElement>("button", { name: "Handing it over" });
     expect(button.disabled).toBe(true);
     slow.open();
     const field = screen.getByLabelText<HTMLInputElement>(/^Hand the team something big/);
     await waitFor(() => expect(field.value).toBe(""), later);
-    expect(await screen.findByRole("heading", { name: "Your answer is ready" }, later)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /^1 ready for you/ }, later)).toBeTruthy();
     expect(sends).toBe(1);
     const toldOf = (call: ModelCall) => call.prompt.includes("Launch week");
     expect(calls.filter(toldOf)).toHaveLength(1);
@@ -401,7 +399,7 @@ describe("my-work screens", () => {
   }, 20_000);
 
   describe("the list of work", () => {
-    beforeEach(() => localStorage.removeItem("my-work.view"));
+    beforeEach(() => void (startsOn = undefined));
     const section = (name: string) => screen.findByRole("region", { name }, { timeout: 15_000 });
 
     it("follows a request from its pieces to its answer, until you are done with it", async () => {
@@ -443,8 +441,8 @@ describe("my-work screens", () => {
       expect(within(read).getByText(words("Launch week is ready."))).toBeTruthy();
     }, 60_000);
 
-    it("is a page of its own where Teammates has pages, with the open view in the address", async () => {
-      const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    it("keeps the open view in the address", async () => {
+      const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "office.tsx")]);
       const openPage = vi.fn();
       const page = (item?: string) => (
         <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
@@ -453,8 +451,6 @@ describe("my-work screens", () => {
       );
       const { rerender } = render(page());
       expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
-      // It is as wide as it gets already.
-      expect(screen.queryByRole("button", { name: "Full window" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Office" }));
       expect(openPage).toHaveBeenLastCalledWith(SLUG, "floor");
       rerender(page("floor"));
@@ -489,7 +485,7 @@ describe("my-work screens", () => {
       await request("Find a venue");
       fireEvent.change(await field("Which city?"), { target: { value: "Lis" } });
       // Two questions on one task are two.
-      expect(await screen.findByText("2 things need you", {}, later)).toBeTruthy();
+      expect(await screen.findByRole("heading", { name: /^2 need you/ }, later)).toBeTruthy();
       page.unmount();
       show();
       const city = await field("Which city?");
@@ -607,29 +603,17 @@ describe("my-work screens", () => {
       expect(await screen.findByText(/couldn’t answer: .*No key/, {}, { timeout: 20_000 })).toBeTruthy();
     }, 60_000);
 
-    it("says in the sidebar how much is ready, also for an answer with no pieces, and takes the keyboard when it opens", async () => {
-      const app = await openPlugin(SLUG, { model: teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? hand([[WRITER, "Draft the post", "Write the post"]]) : say("There you go."))) });
-      const [Sheet, Launch] = await Promise.all([loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-      const page = (open: boolean) => (
-        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-          <Launch />
-          {open ? <Sheet /> : null}
-        </FlowProvider>
-      );
-      const { rerender } = render(page(true));
-      expect(document.activeElement?.className).toBe("of-root");
+    it("still has what came back after the page was closed, also an answer with no pieces, until you mark it done", async () => {
+      const { show } = await open(teamModel(({ last, steps }) => (last.includes("Launch week") && steps === 0 ? hand([[WRITER, "Draft the post", "Write the post"]]) : say("There you go."))));
+      const page = show();
       await request("Launch week");
       await section("Under way");
-      rerender(page(false));
-      expect(await screen.findByText("1 ready for you", {}, { timeout: 20_000 })).toBeTruthy();
-      rerender(page(true));
       await request("Say hello");
-      await screen.findByRole("heading", { name: /1 under way/ }, later);
-      rerender(page(false));
-      expect(await screen.findByText("2 ready for you", {}, { timeout: 20_000 })).toBeTruthy();
-      rerender(page(true));
-      fireEvent.click(await screen.findByRole("button", { name: "Mark all done" }, later));
-      expect(await screen.findByText("Nothing needs you", {}, later)).toBeTruthy();
+      page.unmount();
+      show();
+      expect(await screen.findByRole("heading", { name: /^2 ready for you/ }, { timeout: 20_000 })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Mark all done" }));
+      expect(await screen.findByRole("heading", { name: "All clear" }, later)).toBeTruthy();
     }, 60_000);
 
     it("says that a No cancelled the task, and never that the work goes on", async () => {

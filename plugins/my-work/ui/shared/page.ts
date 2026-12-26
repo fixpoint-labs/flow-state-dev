@@ -98,9 +98,8 @@ export function useReducedMotion(): boolean {
   );
 }
 
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What Teammates may hand a page to open other things with. When one is missing, draw plain text: nothing may need it. */
 export type Links = {
   readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
-  readonly openSheet?: (key: string, item?: string) => void;
 };
