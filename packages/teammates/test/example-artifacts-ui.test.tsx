@@ -1,0 +1,267 @@
+/** The `artifacts` plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ReactNode } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
+
+// Several wait for the screen's own two-second look at how Maker is doing.
+vi.setConfig({ testTimeout: 20_000 });
+
+const SLUG = "artifacts";
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  await closePlugins();
+});
+
+const over = (app: OpenedPlugin, children: ReactNode) => (
+  <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+    {children}
+  </FlowProvider>
+);
+/** The page as Teammates draws it: which artifact is open is held outside it. */
+const loadPage = async () => {
+  const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
+  return function Opened({ item: first }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+  };
+};
+const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
+
+const saved = async (app: OpenedPlugin, more: { content: string; artifact?: string; session?: string; kind?: string }) => {
+  const sent = await app.client().flow(SLUG).send("save", { title: "Weekly update", kind: "document", note: "", by: "", ...more }, { sessionId: `test-${Math.random()}` });
+  return (await sent.result({ pollMs: 50 })).output as { id: string };
+};
+
+describe("artifacts screens", () => {
+  it("starts empty, shows a labelled sample, and removes it in one press", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    render(over(app, <Page />));
+    await press("Show me a sample");
+    expect(await screen.findByText("Sample.")).toBeTruthy();
+    await press("Remove sample");
+    expect(await screen.findByRole("button", { name: "Ask for something" })).toBeTruthy();
+  });
+
+  it("keeps a reply, has Maker change it, shows what changed, and goes back", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 0, kind: "document", title: "", note: "", content: "" })];
+    const { resolver } = scriptedModel(steps);
+    type Reply = { workerId: string; sessionId: string; replyId: string; text: string; openPage: (key: string, id?: string) => void; ReplyButton: (props: { onClick: () => void; children: ReactNode }) => ReactNode };
+    const [app, Keep, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Reply>(SLUG, "keep-button.tsx"), loadPage()]);
+    let opened: string | undefined;
+    const reply = { workerId: "teammates.writer", sessionId: "s-1", openPage: (page: string, id?: string) => void (page === SLUG && (opened = id)), ReplyButton: ({ onClick, children }: { onClick: () => void; children: ReactNode }) => <button onClick={onClick}>{children}</button> };
+    const first = render(over(app, <Keep {...reply} replyId="r-1" text={"# Launch plan\n\nWe launch on 14 April."} />));
+    await press("Save to Artifacts");
+    await press("Open in Artifacts");
+    expect(opened).toMatch(/^a-/);
+    first.unmount();
+
+    steps.splice(0, 1, callTool("saveArtifact", { artifact: opened!, newest: 1, kind: "document", title: "", note: "Moved the launch", content: "# Launch plan\n\nWe launch on 21 April." }), say("Moved it by a week."));
+    render(over(app, <Page item={opened} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "A week later" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Moved it by a week.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(await screen.findByText("Moved the launch", {}, { timeout: 5_000 })).toBeTruthy();
+
+    await press("Compare");
+    expect(await screen.findByText("1 changed")).toBeTruthy();
+    expect(document.querySelector("del")!.textContent).toContain("14");
+    expect(document.querySelector("ins")!.textContent).toContain("21");
+    await press("Done");
+
+    fireEvent.change(screen.getByRole("combobox", { name: "Version" }), { target: { value: "1" } });
+    await press("Make it the newest");
+    await waitFor(() => expect(within(screen.getByRole("combobox", { name: "Version" })).getAllByRole("option")).toHaveLength(3), { timeout: 5_000 });
+    expect(await screen.findByText(/14 April/)).toBeTruthy();
+  });
+
+  it("opens what the address names on its page, with every version beside it", async () => {
+    type Page = { item?: string; openPage: (key: string, item?: string) => void };
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const went: unknown[] = [];
+    const page = (item?: string) => over(app, <Page item={item} openPage={(...to) => void went.push(to)} />);
+    const { rerender } = render(page());
+    await press("Show me a sample");
+    await press(/Spring launch brief/);
+    expect(went).toEqual([["artifacts", expect.any(String)]]);
+    rerender(page((went[0] as [string, string])[1]));
+    const versions = await screen.findByRole("complementary", { name: "Changes and versions" });
+    fireEvent.click(within(versions).getByRole("button", { name: /^Version 1/ }));
+    expect(await screen.findByText("This is an older version. The newest is version 3.")).toBeTruthy();
+    await press(/All artifacts/);
+    expect(went[1]).toEqual(["artifacts", undefined]);
+  });
+
+  it("offers a second reply as the next version, and nothing under a short answer", async () => {
+    type Reply = { workerId: string; sessionId: string; replyId: string; text: string; openPage: () => void; ReplyButton: (props: { onClick: () => void; children: ReactNode }) => ReactNode };
+    const [app, Keep] = await Promise.all([openPlugin(SLUG), loadScreen<Reply>(SLUG, "keep-button.tsx")]);
+    const reply = { workerId: "teammates.writer", sessionId: "s-1", openPage: () => undefined, ReplyButton: ({ onClick, children }: { onClick: () => void; children: ReactNode }) => <button onClick={onClick}>{children}</button> };
+    render(over(app, <><Keep {...reply} replyId="r-1" text="# Plan" /><hr /><Keep {...reply} replyId="r-2" text="Yes." /></>));
+    await press("Save to Artifacts");
+    await screen.findByRole("button", { name: "Open in Artifacts" });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    cleanup();
+    render(over(app, <Keep {...reply} replyId="r-3" text="# Plan, again" />));
+    expect(await screen.findByRole("button", { name: "Save as version 2 of “Plan”" })).toBeTruthy();
+  });
+
+  it("brings back unsaved changes, and says when a newer version came meanwhile", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    const first = render(over(app, <Page item={id} />));
+    await waitFor(() => expect((screen.getByRole("button", { name: "Edit" }) as HTMLButtonElement).disabled).toBe(false));
+    await press("Edit");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Source of version 1" }), { target: { value: "# One, by hand" } });
+    first.unmount();
+    await saved(app, { artifact: id, content: "# Two" });
+
+    render(over(app, <Page item={id} />));
+    await screen.findByText("You have unsaved changes to version 1.");
+    await waitFor(() => expect((screen.getByRole("button", { name: "Continue editing" }) as HTMLButtonElement).disabled).toBe(false));
+    await press("Continue editing");
+    expect(((await screen.findByRole("textbox", { name: "Source of version 1" })) as HTMLTextAreaElement).value).toBe("# One, by hand");
+    expect(screen.getByText(/version 2 is the newest/)).toBeTruthy();
+    await press("Save as a new version");
+    expect(await screen.findByRole("heading", { name: "One, by hand" }, { timeout: 5_000 })).toBeTruthy();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("keeps waiting for Maker when the server can't be reached for a moment", async () => {
+    const { resolver } = scriptedModel([say("Nothing to change.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    let failures = 0;
+    const flaky = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (/\/requests\//.test(String(input instanceof Request ? input.url : input)) && failures < 2) {
+        failures += 1;
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return app.fetcher(input as never, init);
+    }) as typeof app.fetcher;
+    render(over({ ...app, fetcher: flaky }, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
+    expect(failures).toBeGreaterThan(0);
+    // It saved nothing, so there is nothing to compare.
+    expect(screen.queryByRole("button", { name: "See what changed" })).toBeNull();
+  });
+
+  it("follows what Maker took on even when the answer to sending it was lost", async () => {
+    const { resolver } = scriptedModel([say("Nothing to change.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    let lost = 0;
+    const deaf = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await app.fetcher(input as never, init);
+      if (!/\/respond(\?|$)/.test(String(input instanceof Request ? input.url : input))) return answer;
+      lost += 1;
+      throw new TypeError("Failed to fetch");
+    }) as typeof app.fetcher;
+    render(over({ ...app, fetcher: deaf }, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
+    expect(lost).toBe(1);
+  });
+
+  it("leaves another window's unsaved changes alone", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    const windows = [render(over(app, <Page item={id} />)), render(over(app, <Page item={id} />))];
+    for (const one of windows) {
+      await waitFor(() => expect(one.container.querySelector(".af-document")).toBeTruthy());
+      fireEvent.click(within(one.container).getByRole("button", { name: "Edit" }));
+    }
+    fireEvent.change(within(windows[0]!.container).getByRole("textbox", { name: "Source of version 1" }), { target: { value: "# Mine" } });
+    windows[0]!.unmount();
+    windows[1]!.unmount();
+    render(over(app, <Page item={id} />));
+    expect(await screen.findByText("You have unsaved changes to version 1.")).toBeTruthy();
+  });
+
+  it("lays a design's screens out at each size, and asks for a change to one of them", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const screenOf = (name: string, words: string) => `<section data-screen="${name}" data-size="390x844 1280x800"><p>${words}</p><script>x()</script><a href="https://example.com">out</a><svg><a xlink:href="https://example.com"><set attributeName="href" to="https://example.com"/><text>out</text></a></svg></section>`;
+    const design = (words: string) => `<style>p{color:red}</style>${screenOf("Sign in", words)}${screenOf("Home", "Hello")}`;
+    const { id } = await saved(app, { content: design("Welcome"), kind: "design" });
+    await saved(app, { artifact: id, kind: "design", content: design("Welcome back") });
+    render(over(app, <Page item={id} />));
+    await press("Open Home, Phone");
+    await press("Previous screen");
+    // A picture: no script, no way out, and nothing beside the origin that would give it one.
+    const frame = document.querySelector<HTMLIFrameElement>(".af-screen iframe")!;
+    expect(frame.getAttribute("sandbox")).toBe("allow-same-origin");
+    expect(frame.srcdoc).toContain("Welcome back");
+    expect(frame.srcdoc).toContain("default-src 'none'");
+    expect(frame.srcdoc).not.toMatch(/<script|href|example\.com/);
+    await press("Change this screen");
+    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("In the screen “Sign in”: ");
+    await press("Compare");
+    expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
+  });
+
+  it("answers Maker's question in the conversation it was asked in", async () => {
+    const { resolver, calls } = scriptedModel([say("Which week do you mean?"), say("Then nothing changes.")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    render(over(app, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Move it" } });
+    await press("Send to Maker");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Reply to Maker" }, { timeout: 10_000 }), { target: { value: "The second" } });
+    await press("Send to Maker");
+    expect(await screen.findByText("Then nothing changes.", {}, { timeout: 10_000 })).toBeTruthy();
+    expect(calls[1]!.prompt).toContain("Which week do you mean?");
+  });
+
+  it("stops Maker before it saves, and has the request ready to send again", async () => {
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say("Done.")];
+    const { resolver } = scriptedModel(steps);
+    const quick = resolver("any").generateStep!;
+    let answer = () => {};
+    const held = new Promise<void>((go) => (answer = go));
+    const slow = async (...input: Parameters<typeof quick>) => {
+      await held;
+      return quick(...input);
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/slow", generate: slow, generateStep: slow }), { resolveId: (id: string) => id }) as typeof resolver;
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    steps[0] = callTool("saveArtifact", { artifact: id, newest: 1, kind: "document", title: "", note: "", content: "# Two" });
+    // The model's answer comes all the same, right after the server took the stop, and saves nothing.
+    const fetcher: typeof app.fetcher = async (...input) => {
+      const response = await app.fetcher(...input);
+      if (String(input[0] instanceof Request ? input[0].url : input[0]).endsWith("/abort")) answer();
+      return response;
+    };
+    render(over({ ...app, fetcher }, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Shorter" } });
+    await press("Send to Maker");
+    await press("Stop");
+    expect(await screen.findByText(/You stopped it\./, {}, { timeout: 10_000 })).toBeTruthy();
+    const { artifact } = (await app.client().view(viewRef(SLUG, "one"), { id } as never)).value as { artifact: { versions: unknown[] } };
+    expect(artifact.versions).toHaveLength(1);
+    await press("Try again");
+    expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("Shorter");
+  });
+
+  it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {
+    const [app, Card, Tab] = await Promise.all([openPlugin(SLUG), loadScreen<{ item: { value: { id: string; version: number } } }>(SLUG, "saved-card.tsx"), loadScreen<{ sessionId: string; openPage: (key: string, item?: string) => void }>(SLUG, "conversation-tab.tsx")]);
+    const { id } = await saved(app, { content: "# First words", session: "s-1" });
+    await saved(app, { artifact: id, content: "# Later words", session: "s-2" });
+    render(over(app, <Card item={{ value: { id, version: 1 } }} />));
+    await press("Open");
+    expect(await screen.findByRole("heading", { name: "First words" })).toBeTruthy();
+    cleanup();
+    const went: unknown[] = [];
+    render(over(app, <Tab sessionId="s-2" openPage={(...to) => void went.push(to)} />));
+    await press(/Weekly update/);
+    expect(went).toEqual([[SLUG, id]]);
+  });
+});
