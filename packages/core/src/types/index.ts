@@ -215,6 +215,7 @@ export type {
   CachingTtl,
   GeneratorModel,
   GeneratorModelCallOptions,
+  GeneratorModelTimeout,
   GeneratorModelLoopOptions,
   GeneratorModelResult,
   GeneratorModelSource,

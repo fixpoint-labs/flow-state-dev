@@ -11,6 +11,7 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
+import { MODEL_STALL_LIMITS } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
 import { attemptUsageOf } from "../models/step-attempt";
 import type { AttachmentAccepts } from "../attachments";
@@ -33,6 +34,7 @@ import type { DeclaredResourceEntry } from "../types/block";
 import type {
   CachingConfig,
   GeneratorModel,
+  GeneratorModelTimeout,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
@@ -588,6 +590,17 @@ export interface GeneratorConfig<
    * placement via user-supplied provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
+  /**
+   * Limits on each model call, in milliseconds: how long the model may send
+   * nothing before its first output (`firstChunkMs`), between outputs
+   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
+   * defaults to 4 minutes; a key you set replaces only that key's default.
+   * A call that passes a limit fails with an error naming it, and a fallback
+   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
+   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
+   * needs its own `fetch`: Node's default one drops a silent call there.
+   */
+  timeout?: GeneratorModelTimeout | false;
   /** When true (default), auto-inject tool name+description pairs into the system context. */
   describeTools?: boolean;
 }
@@ -612,6 +625,29 @@ async function resolveValueOrFn<T, TInput, TCtx extends BlockContext>(
   return typeof value === "function"
     ? (value as (input: TInput, ctx: TCtx) => MaybePromise<T | undefined>)(input, ctx)
     : value;
+}
+
+/**
+ * Refuses a generator's `timeout` that can't be a limit: a key FSD does not
+ * pass to the model call (`totalMs`, `toolMs`), or a value that is not a
+ * positive, finite number of milliseconds. Checked when the generator is
+ * defined, so a bad limit fails at startup rather than on the first call.
+ */
+function assertModelTimeout(timeout: unknown, label: string): void {
+  if (timeout === undefined || timeout === false) return;
+  if (typeof timeout !== "object" || timeout === null || Array.isArray(timeout)) {
+    throw new Error(`${label}: \`timeout\` must be an object of limits or \`false\`.`);
+  }
+  for (const [key, value] of Object.entries(timeout)) {
+    if (!(MODEL_STALL_LIMITS as readonly string[]).includes(key)) {
+      throw new Error(
+        `${label}: \`timeout.${key}\` is not a model-call limit. Use ${MODEL_STALL_LIMITS.map((k) => `\`${k}\``).join(", ")}.`
+      );
+    }
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+      throw new Error(`${label}: \`timeout.${key}\` must be a positive number of milliseconds.`);
+    }
+  }
 }
 
 function isGeneratorModel(value: unknown): value is GeneratorModel {
@@ -2035,6 +2071,7 @@ async function runOwnedGenerateLoop(params: {
   prepareStep: PrepareStepFn | undefined;
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
+  timeout: GeneratorModelTimeout | false | undefined;
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
@@ -2104,6 +2141,7 @@ async function runOwnedGenerateLoop(params: {
       signal: ctx.signal,
       providerOptions: params.providerOptions,
       caching: params.caching,
+      timeout: params.timeout,
     });
     params.progress.pastFirstCall = true;
 
@@ -2620,6 +2658,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     maxSteps,
     providerOptions: resolvedProviderOpts,
     caching: resolvedCaching,
+    timeout: config.timeout,
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
@@ -2767,6 +2806,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
         caching: resolvedCaching,
+        timeout: config.timeout,
       })) {
         let chunk = remapChunkToolNames(raw, toolset);
         if (chunk.type === "step_reset") {
@@ -2923,6 +2963,7 @@ export function generator<
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
   rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
+  assertModelTimeout(config.timeout, `Generator "${String(config.name)}"`);
   const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
@@ -3506,6 +3547,7 @@ export function generator<
               prepareStep: prepareStepFn,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               systemPrefixCount,
               progress,
             })
@@ -3521,6 +3563,7 @@ export function generator<
               maxSteps,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               prepareStep: prepareStepFn
             });
             })();

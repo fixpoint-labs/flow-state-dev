@@ -172,3 +172,40 @@ describe("classifyProviderError against real AI SDK 7 errors", () => {
     expect((normalized.cause as Error)?.name).toBe("AI_LoadAPIKeyError");
   });
 });
+
+describe("a model call that stalled past a limit (FIX-861)", () => {
+  // The AI SDK aborts a call past `timeout` with a plain `TimeoutError`
+  // DOMException; the adapter wraps it with a message naming the limit.
+  function stalled(message: string, sdkMessage: string): Error {
+    const wrapped = new Error(message, { cause: new DOMException(sdkMessage, "TimeoutError") });
+    wrapped.name = "ModelStreamError";
+    return wrapped;
+  }
+
+  it("gives the turn timeout_error with the adapter's message, not execution_error", () => {
+    const error = stalled("The model sent nothing for 4 minutes (timeout.firstChunkMs).", "First chunk timeout of 240000ms exceeded");
+    const normalized = normalizeError(error);
+
+    expect(normalized).toBeInstanceOf(TimeoutError);
+    expect(normalized.code).toBe("timeout_error");
+    expect(normalized.message).toBe("The model sent nothing for 4 minutes (timeout.firstChunkMs).");
+    expect(normalized.cause).toBe(error);
+  });
+
+  it("reads a fallback list where every model stalled as a stall", () => {
+    const error = new AggregateError(
+      [
+        stalled("The model sent nothing for 2s (timeout.firstChunkMs).", "First chunk timeout of 2000ms exceeded"),
+        stalled("The model sent no answer within 3s (timeout.stepMs).", "Step timeout of 3000ms exceeded"),
+      ],
+      'All models in group "g" failed'
+    );
+    expect(normalizeError(error).code).toBe("timeout_error");
+  });
+
+  it("leaves another TimeoutError on the generic path", () => {
+    // `AbortSignal.timeout` raises a TimeoutError of the same name: it is not a model-call limit.
+    const error = new Error("fetch failed", { cause: new DOMException("The operation timed out.", "TimeoutError") });
+    expect(normalizeError(error).code).toBe("execution_error");
+  });
+});
