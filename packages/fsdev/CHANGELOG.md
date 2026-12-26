@@ -1,5 +1,25 @@
 # @flow-state-dev/fsdev
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [51fadb2]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/engine@0.8.1
+  - @flow-state-dev/workspace@0.7.1
+  - @flow-state-dev/app@0.1.1
+  - @flow-state-dev/claude-code@0.6.1
+  - @flow-state-dev/cursor@0.5.1
+  - @flow-state-dev/devtool@0.5.2
+  - @flow-state-dev/node@0.5.1
+  - @flow-state-dev/store-sqlite@0.6.2
+  - @flow-state-dev/testing@0.4.3
+
 ## 0.6.0
 
 ### Minor Changes

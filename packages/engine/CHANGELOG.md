@@ -1,5 +1,19 @@
 # @flow-state-dev/engine
 
+## 0.8.1
+
+### Patch Changes
+
+- d68c099: A generator's model call now gives up when the model sends nothing for 4 minutes, before its first output or between outputs (or before an unstreamed call returns), and fails the turn with a `timeout_error` that names the limit; a fallback list moves to the next model when the stalled one had sent nothing. Set `timeout: { firstChunkMs, chunkMs, stepMs }` on a generator to change a limit, or `timeout: false` for none; a limit past 5 minutes also needs a provider built with its own `fetch` (FIX-861).
+
+  Docs: generators reference (Options: the `timeout` option and its defaults); models concept page (When a model fails: a stall moves a fallback list on before output, and fails the turn after).
+
+- 74af4a9: A key that a browser sends for a collection entry is read the way a block's key is (FIX-3400). Before, a write through the default write flow could store an entry under a key such as `files/a//b` or `files/../x`, which no block can read. Now `files/a//b` means `files/a/b`, a key with `..` or a control character is refused (`400` on the session routes), and the session routes take a short topic on a pattern with a parameter, such as `notes/[id]`.
+- b63f512: A browser can write and delete only the keys a collection's pattern matches (FIX-3400). With client writes allowed on `notes/*`, a `PATCH`, `DELETE` or `POST` naming `secret/a` reached a key of `notes/secret/*`, whatever that collection allowed. Those requests now answer `400`, as the reads already did. A `POST` also takes the full storage key as its topic, as the other routes do: `notes/a` on `notes/*` creates `notes/a`, and `files/a` on `files/**` creates `files/a` rather than `files/files/a`.
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+  - @flow-state-dev/core@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes

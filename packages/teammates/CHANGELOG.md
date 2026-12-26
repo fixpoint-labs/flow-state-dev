@@ -1,5 +1,36 @@
 # @flow-state-dev/teammates
 
+## 0.1.1
+
+### Patch Changes
+
+- 445f911: `teammates doctor` checks each coding agent with the keys `teammates.pass` (or `TEAMMATES_PASS`) names, as `teammates start` runs them (FIX-3400). Claude Code reached through a gateway, with `ANTHROPIC_AUTH_TOKEN` and `ANTHROPIC_BASE_URL` set where Teammates starts and named there, now reads as ready instead of having no credential. The **Team name** setting now says where the name shows: on the sign-in page.
+- 0e6a3a8: Plugin Builder puts a new plugin's teammates in a team of the plugin's own, with its `TEAM.md`, so their ids are `<team>.<id>` (FIX-3429). Before, every plugin's teammates joined the built-in team as `teammates.<id>`, and two plugins with a teammate of the same name stopped Teammates from starting. A plugin made to extend another plugin's team, or made for a team you already have, still adds its teammates to that team. Plugins already written keep working as they are.
+- 9460366: Plugin Builder no longer writes plugins that this version refuses (FIX-3425). Its instructions showed a version range that ended before 0.8.0, so a plugin it wrote from them could be turned away with "runs on flow-state-dev >=0.7.0 <0.8.0, and this is 0.8.0". To fix a plugin or draft that already has that range, set `peerDependencies["@flow-state-dev/core"]` in its `package.json` to `>=0.0.0`.
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+- Updated dependencies [d8a14f3]
+- Updated dependencies [51fadb2]
+- Updated dependencies [18b47f7]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/engine@0.8.1
+  - @flow-state-dev/workforce@0.6.1
+  - @flow-state-dev/workspace@0.7.1
+  - @flow-state-dev/app@0.1.1
+  - @flow-state-dev/claude-code@0.6.1
+  - @flow-state-dev/client@0.7.2
+  - @flow-state-dev/codex@0.5.1
+  - @flow-state-dev/cursor@0.5.1
+  - @flow-state-dev/harness-manager@0.8.1
+  - @flow-state-dev/memory@0.4.1
+  - @flow-state-dev/node@0.5.1
+  - @flow-state-dev/projects@0.1.1
+  - @flow-state-dev/store-sqlite@0.6.2
+  - @flow-state-dev/tools@0.5.1
+  - @flow-state-dev/workstreams@0.1.1
+
 ## 0.1.0
 
 ### Minor Changes

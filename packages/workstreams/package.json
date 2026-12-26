@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/workstreams",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Work that runs in milestones, written as config of blocks: each milestone's act and judge, and where each verdict goes.",
   "keywords": [
     "ai",

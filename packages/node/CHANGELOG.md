@@ -1,5 +1,14 @@
 # @flow-state-dev/node
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+  - @flow-state-dev/engine@0.8.1
+
 ## 0.5.0
 
 ### Minor Changes

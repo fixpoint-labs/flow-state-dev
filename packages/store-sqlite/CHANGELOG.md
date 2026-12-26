@@ -1,5 +1,17 @@
 # @flow-state-dev/store-sqlite
 
+## 0.6.2
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/engine@0.8.1
+  - @flow-state-dev/scheduled@0.5.2
+
 ## 0.6.1
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @flow-state-dev/workspace
 
+## 0.7.1
+
+### Patch Changes
+
+- 51fadb2: `localWorkspaceHost`'s `baseTip` now asks the remote for its default branch with the names in `remotes.pass`, as the host's other remote calls do (FIX-3400). A credential helper that needed one of them failed there, so a run started from `HEAD` had no base tip.
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+  - @flow-state-dev/core@0.9.0
+
 ## 0.7.0
 
 ### Minor Changes

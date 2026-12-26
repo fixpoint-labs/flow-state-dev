@@ -1,5 +1,19 @@
 # @flow-state-dev/core
 
+## 0.9.0
+
+### Minor Changes
+
+- d68c099: A generator's model call now gives up when the model sends nothing for 4 minutes, before its first output or between outputs (or before an unstreamed call returns), and fails the turn with a `timeout_error` that names the limit; a fallback list moves to the next model when the stalled one had sent nothing. Set `timeout: { firstChunkMs, chunkMs, stepMs }` on a generator to change a limit, or `timeout: false` for none; a limit past 5 minutes also needs a provider built with its own `fetch` (FIX-861).
+
+  Docs: generators reference (Options: the `timeout` option and its defaults); models concept page (When a model fails: a stall moves a fallback list on before output, and fails the turn after).
+
+### Patch Changes
+
+- 141389c: A block with two or more `.connectOutput()` calls raises `blockCompleted` once, with the output its `execute` returned (FIX-3400). It raised the point once per `.connectOutput()`, so its fills ran again on a mapped value they were not written for.
+
+  Docs: none.
+
 ## 0.8.0
 
 ### Minor Changes

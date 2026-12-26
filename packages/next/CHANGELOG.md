@@ -1,5 +1,14 @@
 # @flow-state-dev/next
 
+## 0.1.10
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+  - @flow-state-dev/engine@0.8.1
+
 ## 0.1.9
 
 ### Patch Changes

@@ -1,5 +1,14 @@
 # @flow-state-dev/orchestration
 
+## 0.9.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/client@0.7.2
+
 ## 0.9.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @flow-state-dev/tools
 
+## 0.5.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [51fadb2]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workspace@0.7.1
+
 ## 0.5.0
 
 ### Minor Changes
