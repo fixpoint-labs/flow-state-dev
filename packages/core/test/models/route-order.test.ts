@@ -1,0 +1,230 @@
+/**
+ * `routeOrder` and `backupModels`: the same model at the next account, then
+ * another model. Every account is a hand-built instance that records its calls.
+ */
+import { APICallError } from "ai";
+import { MockLanguageModelV3, simulateReadableStream } from "ai/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createModelResolver, type CreateModelResolverOptions } from "../../src/models/createModelResolver";
+import { boolean, evaluator } from "../../src/blocks/evaluator";
+import { generator } from "../../src/blocks/generator";
+import { createMockContext, runForTest } from "../helpers";
+
+const SONNET = "anthropic/claude-sonnet-5-6";
+const messages = [{ role: "user", content: "hi" }];
+const usage = {
+  inputTokens: { total: 5, noCache: 5, cacheRead: undefined, cacheWrite: undefined },
+  outputTokens: { total: 3, text: 3, reasoning: undefined },
+};
+
+/** A stand-in for each account, and the calls it got as `account model`. */
+function accounts() {
+  const calls: string[] = [];
+  const down = new Map<string, { statusCode: number; body?: Record<string, unknown> }>();
+  const model = (account: string) => (id: string) => {
+    const called = () => {
+      calls.push(`${account} ${id}`);
+      const failure = down.get(account) ?? down.get(`${account} ${id}`);
+      if (failure === undefined) return;
+      throw new APICallError({
+        message: "refused",
+        url: "https://provider.example",
+        requestBodyValues: {},
+        statusCode: failure.statusCode,
+        responseBody: JSON.stringify({ error: failure.body ?? {} }),
+        isRetryable: failure.statusCode === 429,
+      });
+    };
+    return new MockLanguageModelV3({
+      modelId: id,
+      doGenerate: async () => {
+        called();
+        return { content: [{ type: "text", text: `from ${account}` }], finishReason: { unified: "stop", raw: undefined }, usage, warnings: [] };
+      },
+      doStream: async () => {
+        called();
+        return {
+          stream: simulateReadableStream({
+            chunks: [
+              { type: "text-start" as const, id: "1" },
+              { type: "text-delta" as const, id: "1", delta: `from ${account}` },
+              { type: "text-end" as const, id: "1" },
+              { type: "finish" as const, finishReason: { unified: "stop" as const, raw: undefined }, usage },
+            ],
+          }),
+        };
+      },
+    });
+  };
+  const options: CreateModelResolverOptions = {
+    env: {},
+    providers: { anthropic: model("anthropic"), openai: model("openai") },
+    gateways: { openrouter: { chat: model("openrouter") }, vercel: { languageModel: model("vercel") } },
+    routeOrder: ["direct", "openrouter", "vercel"],
+    retryPolicy: { maxAttemptsPerModel: 2, baseDelayMs: 1, maxDelayMs: 1 },
+  };
+  return { calls, down, options };
+}
+
+describe("createModelResolver: routeOrder and backupModels", () => {
+  beforeEach(() => {
+    for (const name of ["AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]) vi.stubEnv(name, "");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  it("asks the maker's own key first, and says nothing when it answers", async () => {
+    const { calls, options } = accounts();
+    const result = await createModelResolver(options)(SONNET).generate({ messages });
+    expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+    expect(result.resolvedIdentity?.fellBackFrom).toBeUndefined();
+  });
+
+  it("asks the same model of the next account when one is spent, in that account's spelling, and records it", async () => {
+    const { calls, down, options } = accounts();
+    down.set("anthropic", { statusCode: 402 });
+    const result = await createModelResolver(options)(SONNET).generate({ messages });
+    expect(result.text).toBe("from openrouter");
+    expect(calls).toEqual(["anthropic claude-sonnet-5-6", "openrouter anthropic/claude-sonnet-5.6"]);
+    expect(result.resolvedIdentity).toMatchObject({
+      gateway: "openrouter",
+      fellBackFrom: [{ model: SONNET, via: "direct", reason: "out of budget (402)" }],
+    });
+  });
+
+  it("moves on a streamed call too, and stamps what it moved from on the finish", async () => {
+    const { down, options } = accounts();
+    down.set("anthropic", { statusCode: 402 });
+    let finish;
+    for await (const chunk of createModelResolver(options)(SONNET).streamStep!({ messages })) if (chunk.type === "finish") finish = chunk;
+    expect(finish?.resolvedIdentity?.fellBackFrom).toHaveLength(1);
+    expect(finish?.fullResult?.resolvedIdentity?.fellBackFrom).toHaveLength(1);
+  });
+
+  it("passes over a spent account for a few minutes, then asks it again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { calls, down, options } = accounts();
+    down.set("anthropic", { statusCode: 402 });
+    const resolver = createModelResolver(options);
+    await resolver(SONNET).generate({ messages });
+    down.clear();
+    calls.length = 0;
+
+    const second = await resolver("anthropic/claude-opus-5-5").generate({ messages });
+    expect(calls).toEqual(["openrouter anthropic/claude-opus-5.5"]);
+    // The turn still says why it isn't on the first choice.
+    expect(second.resolvedIdentity?.fellBackFrom).toMatchObject([{ via: "direct", reason: "out of budget (402)" }]);
+
+    vi.advanceTimersByTime(6 * 60_000);
+    calls.length = 0;
+    await resolver(SONNET).generate({ messages });
+    expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
+  });
+
+  it("asks an account that says it is spent with a 429 once, where the SDK would ask three times", async () => {
+    const { calls, down, options } = accounts();
+    down.set("openai", { statusCode: 429, body: { code: "credit_balance_exhausted" } });
+    await createModelResolver(options)("openai/gpt-6.1-sol").generate({ messages });
+    expect(calls).toEqual(["openai gpt-6.1-sol", "openrouter openai/gpt-6.1-sol"]);
+  });
+
+  it("asks everyone again when every account failed a moment ago, so topping one up works at once", async () => {
+    const { down, options } = accounts();
+    for (const account of ["anthropic", "openrouter", "vercel"]) down.set(account, { statusCode: 402 });
+    const resolver = createModelResolver(options);
+    await expect(resolver(SONNET).generate({ messages })).rejects.toThrow(/All models in group/);
+    down.delete("openrouter");
+    const result = await resolver(SONNET).generate({ messages });
+    expect(result.text).toBe("from openrouter");
+    expect(result.resolvedIdentity?.fellBackFrom?.map((f) => f.via)).toEqual(["direct"]);
+  });
+
+  it("a model one account doesn't serve leaves its other models there", async () => {
+    const { calls, down, options } = accounts();
+    down.set("anthropic claude-sonnet-5-6", { statusCode: 404 });
+    const resolver = createModelResolver(options);
+    await resolver(SONNET).generate({ messages });
+    await resolver("anthropic/claude-opus-5-5").generate({ messages });
+    expect(calls.at(-1)).toBe("anthropic claude-opus-5-5");
+  });
+
+  it("answers with a backup model when nobody can serve the one asked for", async () => {
+    const { calls, down, options } = accounts();
+    for (const account of ["anthropic", "openrouter", "vercel"]) down.set(account, { statusCode: 402 });
+    const result = await createModelResolver({ ...options, backupModels: ["openai/gpt-6.1-sol"] })(SONNET).generate({ messages });
+    expect(result.text).toBe("from openai");
+    expect(calls.at(-1)).toBe("openai gpt-6.1-sol");
+    expect(result.resolvedIdentity?.requested).toBe(SONNET);
+    expect(result.resolvedIdentity?.fellBackFrom?.map((f) => f.via)).toEqual(["direct", "openrouter", "vercel"]);
+  });
+
+  it("says so when no key reaches the model asked for and a backup answers", async () => {
+    const { options } = accounts();
+    const result = await createModelResolver({ ...options, routeOrder: ["direct"], providers: { openai: options.providers!.openai }, backupModels: ["openai/gpt-6.1-sol"] })(SONNET).generate({ messages });
+    expect(result.resolvedIdentity?.fellBackFrom).toEqual([{ model: SONNET, reason: "no key" }]);
+  });
+
+  it("sends a refused request to nobody else", async () => {
+    const { calls, down, options } = accounts();
+    down.set("anthropic", { statusCode: 403 });
+    await expect(createModelResolver({ ...options, backupModels: ["openai/gpt-6.1-sol"] })(SONNET).generate({ messages })).rejects.toThrow("refused");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("keeps a named route on its own account", async () => {
+    const { calls, down, options } = accounts();
+    down.set("openrouter", { statusCode: 402 });
+    await expect(createModelResolver({ ...options, backupModels: ["openai/gpt-6.1-sol"] })("openrouter:anthropic/claude-sonnet-5.6").generate({ messages })).rejects.toThrow();
+    expect(calls).toEqual(["openrouter anthropic/claude-sonnet-5.6"]);
+  });
+
+  it("walks an intent's models through the accounts, backups last", async () => {
+    const { calls, down, options } = accounts();
+    for (const account of ["anthropic", "openrouter", "vercel"]) down.set(account, { statusCode: 402 });
+    const resolver = createModelResolver({ ...options, defaultModel: SONNET, intents: { chat: [SONNET] }, backupModels: ["openai/gpt-6.1-sol"] });
+    const result = await resolver("intent/chat").generate({ messages });
+    expect(result.text).toBe("from openai");
+    expect(calls).toHaveLength(4);
+  });
+
+  it("a generator's own list tries its second model before the backups", async () => {
+    const { calls, down, options } = accounts();
+    down.set("anthropic", { statusCode: 402 });
+    down.set("openrouter", { statusCode: 402 });
+    down.set("vercel", { statusCode: 402 });
+    const resolveModel = createModelResolver({ ...options, backupModels: ["openai/gpt-6-luna"] });
+    const block = generator({ name: "listed", model: [SONNET, "openai/gpt-6.1-sol"], prompt: "Say hi." });
+    await runForTest(block, "hi", createMockContext({ resolveModel }));
+    expect(calls.at(-1)).toBe("openai gpt-6.1-sol");
+  });
+
+  it("an evaluator follows the order, and its failure sends the next one elsewhere", async () => {
+    const asked: string[] = [];
+    const evaluates = (account: string) => ({
+      evaluationModel: (id: string) => ({
+        specificationVersion: "v4",
+        provider: account,
+        modelId: id,
+        supportedQuestionTypes: ["choice", "score", "boolean"],
+        doEvaluate: async () => {
+          asked.push(account);
+          throw new APICallError({ message: "spent", url: "https://provider.example", requestBodyValues: {}, statusCode: 402 });
+        },
+      }),
+    });
+    const resolveModel = createModelResolver({ env: {}, routeOrder: ["openrouter", "vercel"], gateways: { openrouter: evaluates("openrouter"), vercel: evaluates("vercel") } });
+    const block = evaluator({ name: "judge", model: "typesafe-ai/jev", questions: { ok: boolean("Is it ok?") } });
+    await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
+    await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
+    expect(asked).toEqual(["openrouter", "vercel"]);
+  });
+
+  it("refuses an order that names no route, one twice, or an intent as a backup", () => {
+    expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "acme"] })).toThrow('names "acme"');
+    expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "direct"] })).toThrow("twice");
+    expect(() => createModelResolver({ env: {}, routeOrder: [] })).toThrow("at least one");
+    expect(() => createModelResolver({ env: {}, backupModels: ["intent/chat"] })).toThrow("intent/*");
+  });
+});

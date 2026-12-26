@@ -41,6 +41,10 @@ export interface FlowStateModelsConfig {
   providers?: CreateModelResolverOptions["providers"];
   providerPreference?: CreateModelResolverOptions["providerPreference"];
   keys?: CreateModelResolverOptions["keys"];
+  /** Who is asked to serve a model, in order: `"direct"` (the maker's own key) and gateway names. */
+  routeOrder?: CreateModelResolverOptions["routeOrder"];
+  /** Models to answer with when nobody in `routeOrder` can serve the one asked for. */
+  backupModels?: CreateModelResolverOptions["backupModels"];
 }
 
 /**

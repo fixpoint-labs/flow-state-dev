@@ -117,6 +117,19 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
+### Moving to the next account or model
+
+A list of models (an array, an intent, or the routes and `backupModels` of a resolver with `routeOrder`) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
+
+| The failure | What happens |
+|---|---|
+| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
+| 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
+| Anything else: a bad request, a policy block, a refusal, a cancel | The call fails. Nobody else is asked |
+
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with `routeOrder` or `backupModels` set. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+
 ## Rescue Boundaries
 
 Rescue handlers catch failures from prior steps in a sequencer and route them to recovery blocks:

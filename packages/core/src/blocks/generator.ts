@@ -686,6 +686,9 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
     if (modelValue.length === 0) {
       throw new Error(`Generator "${blockName}" model array cannot be empty`);
     }
+    if (ctx.resolveModel.resolveList !== undefined) {
+      return { modelId: modelValue[0], model: ctx.resolveModel.resolveList(modelValue, callOptions) };
+    }
     const { createFallbackModel } = await import("../models/fallbackModel");
     const { extractProviderName } = await import("../models/providerDetection");
     // providerOf classifies against the app's maps; extractProviderName is the guess when the hook is absent.

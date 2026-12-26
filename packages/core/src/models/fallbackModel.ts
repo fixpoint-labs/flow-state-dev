@@ -3,11 +3,13 @@ import type {
   GeneratorModelResult,
   GeneratorModelStreamChunk,
   GeneratorSearchConfig,
+  ModelIdentity,
 } from "../types";
 import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
 import { providerAttachmentAccepts } from "./attachment-accepts";
 import { attemptUsageOf, isNoRestart } from "./step-attempt";
+import { addFallback, moveOnFor, type ModelFallback, type Rests } from "./move-on";
 import { CANDIDATE_PREPARE, PREPARE_EACH_CANDIDATE, type PrepareMessages } from "./prepared-model";
 
 // ---------------------------------------------------------------------------
@@ -19,6 +21,10 @@ export interface FallbackModelEntry {
   modelId: string;
   /** The provider the entry's call reaches (`openai` for `openai/gpt-6.1-sol`, `anthropic` for `vercel:anthropic/…`). Keys per-provider defaults. */
   providerName: string;
+  /** The account the call is paid from: `direct:anthropic`, or a gateway's name. Named by an ordered list, whose accounts rest after they fail. */
+  account?: string;
+  /** Who serves the call, as an answer that moved on from it says: `direct`, or a gateway's name. */
+  via?: string;
 }
 
 interface FallbackModelConfig {
@@ -33,6 +39,10 @@ interface FallbackModelConfig {
    * fallback race so its identity can be surfaced to consumers.
    */
   onResolved?: (entry: FallbackModelEntry) => void;
+  /** The accounts and models to pass over because they failed a short while ago. Absent: every call starts at the first model. */
+  rests?: Rests;
+  /** What the call was meant for and no key reaches: recorded as the first fallback. */
+  unreachable?: ModelFallback;
 }
 
 // ---------------------------------------------------------------------------
@@ -45,7 +55,7 @@ interface FallbackModelConfig {
  * through to what it wraps: the adapter's `ModelStreamError` to its `cause`,
  * and the AI SDK's `RetryError` (thrown once `maxRetries` is used up) to its
  * `lastError`. One rule for the fallback list and the adapter's mid-answer
- * retry.
+ * retry. Whether to try the NEXT model is `moveOnFor`'s question.
  */
 export function isRetryableError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -89,17 +99,6 @@ export function isRetryableError(error: unknown): boolean {
   }
 
   return false;
-}
-
-/**
- * Provider/gateway package load failure surfaced by `createModelResolver`'s
- * lazy loader (stamped with `name: "ProviderLoadError"`). A broken install
- * cannot heal on retry, but the next candidate uses a different package —
- * both fallback loops skip straight to it. Recognized by name (realm/module
- * safe), matching the duck-typed checks in {@link isRetryableError}.
- */
-function isProviderLoadError(error: unknown): boolean {
-  return error instanceof Error && error.name === "ProviderLoadError";
 }
 
 // ---------------------------------------------------------------------------
@@ -173,17 +172,100 @@ function exhausted(errors: Array<{ modelId: string; error: Error }>, label: stri
   return new AggregateError(errors.map((e) => e.error), `${label} failed:\n${summary}`);
 }
 
-async function executeWithFallback<T>(
-  models: FallbackModelEntry[],
-  retryPolicy: Required<ModelRetryPolicy>,
-  groupName: string,
-  optionsFor: OptionsFor,
-  fn: (model: GeneratorModel, options: CallOptions) => Promise<T>,
-  onResolved?: (entry: FallbackModelEntry) => void
-): Promise<T> {
-  const errors: Array<{ modelId: string; error: Error }> = [];
+/**
+ * One call's way through a list: which entries to try, and what it moved on
+ * from. An entry that failed a short while ago is passed over, unless that
+ * leaves none to try: then each gets its turn.
+ */
+class Attempt {
+  readonly errors: Array<{ modelId: string; error: Error }> = [];
+  private readonly fellBackFrom: ModelFallback[] = [];
 
-  for (const entry of models) {
+  constructor(
+    private readonly config: FallbackModelConfig,
+    private readonly signal: AbortSignal | undefined
+  ) {
+    if (config.unreachable !== undefined) this.fellBackFrom.push(config.unreachable);
+  }
+
+  /** The entries to try, in order. Read as the call goes: an account that fails rests for the entries after it. */
+  *entries(models: FallbackModelEntry[]): Generator<FallbackModelEntry> {
+    let tried = false;
+    for (const entry of models) {
+      const reason = this.config.rests?.reasonFor(entry);
+      if (reason === undefined) {
+        tried = true;
+        yield entry;
+      } else {
+        this.record(entry, reason);
+      }
+    }
+    if (tried) return;
+    this.fellBackFrom.length = this.config.unreachable === undefined ? 0 : 1;
+    for (const entry of models) yield entry;
+  }
+
+  private record(entry: FallbackModelEntry, reason: string): void {
+    addFallback(this.fellBackFrom, { model: entry.modelId, ...(entry.via === undefined ? {} : { via: entry.via }), reason });
+  }
+
+  /** Its messages could not be prepared for `entry`: another model may take them. */
+  unprepared(entry: FallbackModelEntry, error: Error): void {
+    this.errors.push({ modelId: entry.modelId, error });
+    this.record(entry, "cannot read the attached files");
+  }
+
+  /** Records a failed call. True when the next entry may answer it instead. */
+  failed(entry: FallbackModelEntry, error: Error): boolean {
+    this.errors.push({ modelId: entry.modelId, error });
+    if (isPrepareFailure(error)) {
+      this.record(entry, "cannot read the attached files");
+      return true;
+    }
+    const why = this.signal?.aborted ? undefined : moveOnFor(error);
+    if (why === undefined) return false;
+    this.config.rests?.rest(entry, why);
+    this.record(entry, why.reason);
+    return true;
+  }
+
+  /** `entry` answered: whatever it failed with before is over. */
+  answered(entry: FallbackModelEntry): void {
+    this.config.rests?.clear(entry);
+    this.config.onResolved?.(entry);
+  }
+
+  /** Whether an entry after `entry` is there to try. */
+  hasNext(models: FallbackModelEntry[], entry: FallbackModelEntry): boolean {
+    return models.slice(models.indexOf(entry) + 1).some((next) => this.config.rests?.reasonFor(next) === undefined);
+  }
+
+  /** `answer` with what the call moved on from before `entry` gave it. A list inside this one adds its own after. */
+  stamp<T extends { resolvedIdentity?: ModelIdentity }>(entry: FallbackModelEntry, answer: T): T {
+    if (this.fellBackFrom.length === 0) return answer;
+    const given = answer.resolvedIdentity;
+    const resolvedIdentity = { ...(given ?? { actual: entry.modelId }), fellBackFrom: [...this.fellBackFrom, ...(given?.fellBackFrom ?? [])] };
+    return { ...answer, resolvedIdentity };
+  }
+
+  exhausted(label: string): Error {
+    // An ordered list with one failure in it fails as that model would alone.
+    if (this.config.rests !== undefined && this.errors.length === 1) return this.errors[0]!.error;
+    return exhausted(this.errors, label);
+  }
+}
+
+async function executeWithFallback(
+  models: FallbackModelEntry[],
+  config: FallbackModelConfig,
+  signal: AbortSignal | undefined,
+  optionsFor: OptionsFor,
+  fn: (model: GeneratorModel, options: CallOptions) => Promise<GeneratorModelResult>
+): Promise<GeneratorModelResult> {
+  const { retryPolicy, groupName } = config;
+  const call = new Attempt(config, signal);
+
+  for (const entry of call.entries(models)) {
     // Prepared once per candidate: a retry reuses it rather than reading
     // the conversation's files again. A candidate that can't take them is
     // passed over.
@@ -191,44 +273,45 @@ async function executeWithFallback<T>(
     try {
       options = await optionsFor(entry);
     } catch (error) {
-      errors.push({ modelId: entry.modelId, error: error as Error });
+      call.unprepared(entry, error as Error);
       continue;
     }
     for (let attempt = 1; attempt <= retryPolicy.maxAttemptsPerModel; attempt++) {
       try {
         const result = await fn(entry.model, options);
-        onResolved?.(entry);
-        return result;
+        call.answered(entry);
+        return call.stamp(entry, result);
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
-        errors.push({ modelId: entry.modelId, error: err });
-
-        if (isProviderLoadError(error) || !isRetryableError(error)) {
-          // Broken provider install or non-retryable error: skip remaining
-          // attempts, try next model
+        // Only a busy model is worth asking again: a spent account, a bad key
+        // or a missing model answers the same twice.
+        const again =
+          attempt < retryPolicy.maxAttemptsPerModel &&
+          !signal?.aborted &&
+          moveOnFor(err)?.kind === "busy" &&
+          isRetryableError(err);
+        if (!again) {
+          if (!call.failed(entry, err)) throw err;
           break;
         }
-
-        if (attempt < retryPolicy.maxAttemptsPerModel) {
-          // Exponential backoff before retry
-          const delay = Math.min(
-            retryPolicy.baseDelayMs * Math.pow(2, attempt - 1),
-            retryPolicy.maxDelayMs
-          );
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-        // After max attempts, fall through to next model
+        call.errors.push({ modelId: entry.modelId, error: err });
+        // Exponential backoff before retry
+        const delay = Math.min(
+          retryPolicy.baseDelayMs * Math.pow(2, attempt - 1),
+          retryPolicy.maxDelayMs
+        );
+        await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
   }
 
-  throw exhausted(errors, `All models in group "${groupName}"`);
+  throw call.exhausted(`All models in group "${groupName}"`);
 }
 
 /**
  * Streaming fallback loop shared by `stream` and `streamStep`: try each
  * candidate once, in order; a candidate that fails BEFORE yielding its first
- * chunk falls through to the next one on a retryable error. One that fails
+ * chunk falls through to the next one when `moveOnFor` says so. One that fails
  * after it started its answer moves on only on the step path (`restartable`,
  * one call is one step): it yields `step_reset` first, carrying what the
  * failed call spent, so the half answer is cleared before the next model's
@@ -241,27 +324,27 @@ async function executeWithFallback<T>(
  */
 async function* executeStreamWithFallback(
   models: FallbackModelEntry[],
-  groupName: string,
-  onResolved: ((entry: FallbackModelEntry) => void) | undefined,
+  config: FallbackModelConfig,
+  signal: AbortSignal | undefined,
   pickStream: (
     model: GeneratorModel
   ) => GeneratorModel["stream"] | GeneratorModel["streamStep"],
   optionsFor: OptionsFor,
   restartable: boolean
 ): AsyncGenerator<GeneratorModelStreamChunk> {
-  const errors: Array<{ modelId: string; error: Error }> = [];
+  const { groupName } = config;
+  const call = new Attempt(config, signal);
+  const streaming = models.filter((entry) => pickStream(entry.model) !== undefined);
 
-  for (let i = 0; i < models.length; i++) {
-    const entry = models[i]!;
-    const streamFn = pickStream(entry.model);
-    if (!streamFn) continue;
+  for (const entry of call.entries(streaming)) {
+    const streamFn = pickStream(entry.model)!;
 
     let merged: CallOptions;
     try {
       merged = await optionsFor(entry);
     } catch (error) {
       // Its messages can't be prepared for it: the next candidate may take them.
-      errors.push({ modelId: entry.modelId, error: error as Error });
+      call.unprepared(entry, error as Error);
       continue;
     }
     let yieldedFirstChunk = false;
@@ -273,42 +356,32 @@ async function* executeStreamWithFallback(
       )) {
         if (!yieldedFirstChunk) {
           yieldedFirstChunk = true;
-          onResolved?.(entry);
+          call.answered(entry);
         }
         if (chunk.type === "tool_result") ranInside = true;
-        yield chunk;
+        // A chunk that names no model is passed on as it is.
+        if (chunk.resolvedIdentity === undefined && chunk.type !== "finish") yield chunk;
+        else if (chunk.fullResult === undefined) yield call.stamp(entry, chunk);
+        else yield call.stamp(entry, { ...chunk, fullResult: call.stamp(entry, chunk.fullResult) });
       }
       return;
     } catch (error) {
       const err =
         error instanceof Error ? error : new Error(String(error));
-      errors.push({ modelId: entry.modelId, error: err });
-
-      // Provider-load failure: the lazy loader rejected while
-      // executing the candidate's package, before anything streamed.
-      // The install is broken for THIS candidate only — skip to the
-      // next one, mirroring the generate loop. Guarded on "no chunk
-      // yielded" so an error after content has been emitted still
-      // surfaces instead of silently restarting on another model.
-      if (!yieldedFirstChunk && (isProviderLoadError(error) || isPrepareFailure(error))) {
-        continue;
-      }
-
-      if (!isRetryableError(error)) {
-        throw error;
-      }
+      if (!call.failed(entry, err)) throw err;
       if (yieldedFirstChunk) {
-        // With no model left to try, the half answer stays and the error ends the call.
-        const nextModel = models.slice(i + 1).some((next) => pickStream(next.model) !== undefined);
-        if (!restartable || ranInside || isNoRestart(error) || !nextModel) throw error;
-        yield { type: "step_reset", usage: attemptUsageOf(error) };
+        // Half an answer is out. It is taken back only for an error worth
+        // another try, and with no model left to try it stays and the error
+        // ends the call.
+        if (!isRetryableError(err) || !restartable || ranInside || isNoRestart(err) || !call.hasNext(streaming, entry)) throw err;
+        yield { type: "step_reset", usage: attemptUsageOf(err) };
       }
-      // Retryable — fall back to next model
+      // Fall back to the next model
     }
   }
 
-  // If we get here, all streaming models failed with retryable errors
-  throw exhausted(errors, `All streaming models in group "${groupName}"`);
+  // If we get here, every streaming model failed with an error the next one might not have
+  throw call.exhausted(`All streaming models in group "${groupName}"`);
 }
 
 // ---------------------------------------------------------------------------
@@ -319,7 +392,8 @@ async function* executeStreamWithFallback(
 /**
  * Creates a GeneratorModel that tries models in order with retry-per-model.
  * On retryable errors, retries the current model up to `maxAttemptsPerModel`,
- * then falls back to the next model in the list.
+ * then falls back to the next model in the list. An error the next model can't
+ * help with (a bad request, a refusal, a cancel) ends the call at once.
  *
  * Exposes the single-step `generateStep`/`streamStep` — but only
  * over the subset of candidates that implement them — so a generator using a
@@ -341,7 +415,7 @@ async function* executeStreamWithFallback(
  * continues to win.
  */
 export function createFallbackModel(config: FallbackModelConfig): GeneratorModel {
-  const { models, defaults, retryPolicy, groupName, onResolved } = config;
+  const { models, defaults, groupName } = config;
 
   if (models.length === 0) {
     throw new Error(
@@ -390,11 +464,10 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
     async generate(options): Promise<GeneratorModelResult> {
       return executeWithFallback(
         models,
-        retryPolicy,
-        groupName,
+        config,
+        options.signal,
         optionsFor(options),
-        (model, callOptions) => model.generate(callOptions),
-        onResolved
+        (model, callOptions) => model.generate(callOptions)
       );
     },
 
@@ -402,8 +475,8 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
       ? (options: Parameters<NonNullable<GeneratorModel["stream"]>>[0]) =>
           executeStreamWithFallback(
             models,
-            groupName,
-            onResolved,
+            config,
+            options.signal,
             (model) => model.stream,
             optionsFor(options),
             false
@@ -414,11 +487,10 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
       ? async (options): Promise<GeneratorModelResult> =>
           executeWithFallback(
             stepModels,
-            retryPolicy,
-            groupName,
+            config,
+            options.signal,
             optionsFor(options),
-            (model, callOptions) => model.generateStep!(callOptions),
-            onResolved
+            (model, callOptions) => model.generateStep!(callOptions)
           )
       : undefined,
 
@@ -426,8 +498,8 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
       ? (options: Parameters<NonNullable<GeneratorModel["streamStep"]>>[0]) =>
           executeStreamWithFallback(
             streamStepModels,
-            groupName,
-            onResolved,
+            config,
+            options.signal,
             (model) => model.streamStep,
             optionsFor(options),
             true

@@ -27,7 +27,7 @@ import type {
   EvaluatorQuestions,
 } from "../types/evaluation";
 import type { GeneratorModelUsage } from "../types/model";
-import { evaluationModelGateway } from "./evaluationModelGateway";
+import { evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
 
 type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
 
@@ -107,6 +107,9 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
     questions: options.questions,
     maxRetries: 0,
     abortSignal: options.signal,
+  }).catch((error: unknown) => {
+    if (!options.signal?.aborted) reportEvaluationFailure(options.model, error);
+    throw error;
   });
 
   const confidence = reportedConfidence(

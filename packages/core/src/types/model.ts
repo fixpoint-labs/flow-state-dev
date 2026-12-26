@@ -398,6 +398,14 @@ export type ModelResolver = ((
   providerOf?(modelId: string): string;
 
   /**
+   * Resolves a generator's list of models (`model: ["a", "b"]`) to one model
+   * that moves along it. Present when the resolver orders routes or has backup
+   * models, so every route of each model, then the backups, is one flat list.
+   * Without it, a generator builds the list from the models it resolves.
+   */
+  resolveList?(modelIds: string[], options?: ResolveModelCallOptions): GeneratorModel;
+
+  /**
    * Turns the person's files on a call's user lines, held as references
    * (`FileContent` whose `data` is `fsd-blob:<id>`), into the parts a model
    * takes, with the bytes inline. The engine's run sets it; a generator calls
