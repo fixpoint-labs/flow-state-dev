@@ -28,8 +28,6 @@ const SPENT_CODE = /^(credit_balance_exhausted|insufficient_quota|organization_u
 const SPENT_SOURCE = /_(budget|key_limit)$/;
 /** Anthropic's 400s for a limit you set yourself and for no credit left carry no code, only these messages. */
 const SPENT_MESSAGE = /^(You have reached your specified (workspace )?API usage limits|Your credit balance is too low)/;
-/** A 401 whose code names a rule, not the key: OpenAI's `ip_not_authorized`. */
-const POLICY_CODE = /not_(authorized|allowed)|permission|policy|forbidden/;
 /** OpenRouter answers a model it doesn't serve with a 400. */
 const UNKNOWN_MODEL_MESSAGE = /is not a valid model ID$/;
 
@@ -71,6 +69,19 @@ function isSpent(status: number, body: Record<string, unknown>): boolean {
 }
 
 /**
+ * Whether a 401 says the key is bad. OpenAI also answers 401 for a rule it
+ * enforces (an address that isn't allowed, data that must stay in a region),
+ * naming it in `code`, in `type`, or only in words, so just the answers known
+ * to mean the key count: OpenAI's code, Anthropic's and Vercel's type with no
+ * code beside it, OpenRouter's code, which is the status, and no body at all.
+ */
+function isBadKey(body: Record<string, unknown>): boolean {
+  if (Object.keys(body).length === 0) return true;
+  if (body.code === undefined || body.code === null) return body.type === "authentication_error";
+  return body.code === "invalid_api_key" || body.code === 401;
+}
+
+/**
  * Whether a failed call goes to the next entry, or `undefined` when it stops
  * here: a bad request, no permission, a block or a refusal, a cancel, and any
  * error that isn't a known provider failure. Another account must not answer
@@ -100,9 +111,7 @@ export function moveOnFor(error: unknown): MoveOn | undefined {
 
   const body = providerErrorOf(chain);
   if (isSpent(status, body)) return { kind: "account", reason: `out of budget (${status})` };
-  if (status === 401) {
-    return POLICY_CODE.test(text(body.code)) ? undefined : { kind: "account", reason: "key rejected (401)" };
-  }
+  if (status === 401) return isBadKey(body) ? { kind: "account", reason: "key rejected (401)" } : undefined;
   if (status === 404 || (status === 400 && UNKNOWN_MODEL_MESSAGE.test(text(body.message)))) {
     return { kind: "model", reason: `model not found (${status})` };
   }

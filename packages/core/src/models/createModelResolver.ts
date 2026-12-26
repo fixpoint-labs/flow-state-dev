@@ -1492,8 +1492,10 @@ export function createModelResolver(
     modelId: string,
     modelString: string
   ): Promise<EvaluationModel> {
-    const places = routesOf(providerName)
-      .filter((via) => via !== DIRECT || !GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName))
+    const routes = GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName)
+      ? routeOrder!.filter((via) => via !== DIRECT)
+      : routesOf(providerName);
+    const places = routes
       .filter((via) =>
         via === DIRECT
           ? hasRoute(options?.providers, providerName) || isPackageProviderAvailable(providerName)

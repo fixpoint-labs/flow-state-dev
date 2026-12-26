@@ -221,6 +221,16 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(asked).toEqual(["openrouter", "vercel"]);
   });
 
+  it("asks the gateway for a gateway-only evaluation model, even when the app brought its library", async () => {
+    const resolveModel = createModelResolver({
+      env: {},
+      routeOrder: ["direct", "vercel"],
+      providers: { "typesafe-ai": () => ({}) },
+      gateways: { vercel: { evaluationModel: (id: string) => ({ specificationVersion: "v4", provider: "vercel", modelId: id, supportedQuestionTypes: ["boolean"], doEvaluate: async () => ({}) }) } },
+    } as CreateModelResolverOptions);
+    expect(await resolveModel.resolveEvaluationModel!("typesafe-ai/jev")).toMatchObject({ provider: "vercel", modelId: "typesafe-ai/jev" });
+  });
+
   it("refuses an order that names no route, one twice, or an intent as a backup", () => {
     expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "acme"] })).toThrow('names "acme"');
     expect(() => createModelResolver({ env: {}, routeOrder: ["direct", "direct"] })).toThrow("twice");
