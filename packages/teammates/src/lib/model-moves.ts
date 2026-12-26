@@ -8,6 +8,9 @@ const MAKERS: Readonly<Record<string, string>> = { anthropic: "Anthropic", opena
 
 /** A model id without its maker, in one spelling: the gateways write `5.6` where a maker writes `5-6`. */
 const bare = (model: string) => model.slice(model.lastIndexOf("/") + 1).replaceAll(".", "-");
+/** Whether `actual` is the model asked for: the same id, or it with the release date a maker adds. A longer name, such as `gpt-6-luna` for `gpt-6`, is another model. */
+const isSame = (actual: string, asked: string) =>
+  bare(actual).startsWith(bare(asked)) && /^(-\d{4}-?\d{2}-?\d{2})?$/.test(bare(actual).slice(bare(asked).length));
 const makerOf = (model: string) => MAKERS[model.split("/")[0]!] ?? model.split("/")[0]!;
 
 /**
@@ -18,7 +21,7 @@ export function movedLine(model: Identity | undefined): string | undefined {
   const moved = model?.fellBackFrom ?? [];
   if (model === undefined || moved.length === 0) return undefined;
   const through = model.gateway === undefined ? "your own key" : (GATEWAYS[model.gateway] ?? model.gateway);
-  const backup = !moved.some((from) => bare(model.actual).startsWith(bare(from.model)));
+  const backup = !isSame(model.actual, moved[0]!.model); // The first is the model asked for; a later one can be the backup itself, on another account.
   const why = moved.map(({ model: asked, via, reason }) => `${via === undefined ? asked : via === "direct" ? `Your ${makerOf(asked)} key` : (GATEWAYS[via] ?? via)}: ${reason}.`);
   return [`Answered ${backup ? `by the backup model ${model.actual} ` : ""}through ${through}.`, ...why].join(" ");
 }

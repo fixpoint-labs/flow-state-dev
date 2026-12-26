@@ -25,6 +25,21 @@ describe("movedLine", () => {
     expect(movedLine({ actual: "gpt-6.1-sol", fellBackFrom })).toBe("Answered by the backup model gpt-6.1-sol through your own key. Your Anthropic key: out of budget (402). Vercel: no reply.");
     expect(movedLine({ actual: "gpt-6.1-sol", fellBackFrom: [{ model: SONNET, reason: "no key" }] })).toContain(`${SONNET}: no key.`);
   });
+
+  // Hiding these would tell a person their own model answered when a different one did.
+  it("names a backup whose name only starts like the first choice's, or that failed on one account first", () => {
+    const spent = { via: "direct", reason: "out of budget (429)" };
+    expect(movedLine({ actual: "gpt-6-luna", fellBackFrom: [{ model: "openai/gpt-6", ...spent }] })).toContain("by the backup model gpt-6-luna");
+    expect(movedLine({ actual: "openai/gpt-6-luna", gateway: "openrouter", fellBackFrom: [{ model: SONNET, ...spent }, { model: "openai/gpt-6-luna", ...spent }] })).toContain(
+      "by the backup model openai/gpt-6-luna",
+    );
+  });
+
+  it("does not call the same model a backup when the maker adds its release date", () => {
+    const fellBackFrom = [{ model: "anthropic/claude-haiku-5-5", via: "direct", reason: "no reply" }];
+    expect(movedLine({ actual: "claude-haiku-5-5-20261001", gateway: "vercel", fellBackFrom })).toBe("Answered through Vercel. Your Anthropic key: no reply.");
+    expect(movedLine({ actual: "openai/gpt-6-2026-10-01", gateway: "openrouter", fellBackFrom: [{ model: "openai/gpt-6", reason: "no key" }] })).not.toContain("backup");
+  });
 });
 
 describe("helperModel", () => {
