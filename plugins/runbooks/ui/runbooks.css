@@ -1,0 +1,711 @@
+/* Runbooks' own styles. Every class starts with "rb-"; colours are Teammates' variables. */
+.rb-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.rb-root small {
+  display: block;
+  color: var(--ink3);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.rb-root code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+}
+.rb-root a {
+  color: var(--blue);
+  overflow-wrap: anywhere;
+}
+.rb-about,
+.rb-aside {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.rb-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+}
+.rb-head h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  outline: none;
+  overflow-wrap: anywhere;
+}
+.rb-head .rb-btn {
+  margin-left: calc(var(--s3) * -1);
+}
+.rb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.rb-bar {
+  padding: var(--s3) 0;
+  border-top: 1px solid var(--line);
+}
+.rb-bar .rb-note {
+  flex-basis: 100%;
+}
+.rb-page .rb-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.rb-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.rb-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.rb-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* The page, and the list beside it */
+.rb-page {
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+.rb-side > .rb-aside,
+.rb-side > div {
+  padding: 0 8px;
+}
+.rb-side h3 {
+  padding: 0 8px 4px;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rb-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rb-side li button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.rb-side li button:hover {
+  background: var(--wash2);
+}
+.rb-side li button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.rb-side li strong,
+.rb-side li small {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rb-side li small {
+  font-weight: 400;
+}
+.rb-side li[data-yours] strong::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--hl);
+  content: "";
+}
+
+/* Forms */
+.rb-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.rb-label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.rb-label > span {
+  font-size: 13px;
+  font-weight: 500;
+}
+.rb-field {
+  resize: vertical;
+}
+.rb-field[aria-invalid="true"] {
+  border-color: var(--red);
+}
+select.rb-field {
+  height: 38px;
+}
+.rb-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.rb-check input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--blue);
+}
+.rb-check small {
+  font-weight: 400;
+}
+.rb-card {
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.rb-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+}
+.rb-byhand {
+  flex-basis: 100%;
+}
+
+/* Lists of runs */
+.rb-list,
+.rb-edit,
+.rb-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rb-list {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.rb-list > li + li {
+  border-top: 1px solid var(--line);
+}
+.rb-list > li[data-yours] {
+  box-shadow: inset 3px 0 0 var(--hl);
+}
+.rb-open {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: var(--s3) var(--s4);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--quick);
+}
+.rb-open:hover {
+  background: var(--wash);
+}
+.rb-root .rb-open:focus-visible {
+  outline-offset: -2px;
+}
+.rb-open strong {
+  font-weight: 600;
+}
+.rb-open strong span {
+  color: var(--ink3);
+  font-weight: 500;
+}
+.rb-progress {
+  display: flex;
+  gap: 3px;
+  margin-top: var(--s1);
+}
+.rb-progress i {
+  flex: 0 1 28px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+.rb-progress i[data-done] {
+  background: var(--done);
+}
+.rb-progress i[data-here] {
+  background: var(--ink3);
+}
+
+/* Tables */
+.rb-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.rb-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--card);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rb-table th,
+.rb-table td {
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.rb-table tbody th {
+  min-width: 160px;
+  font-weight: 500;
+}
+.rb-table td {
+  white-space: nowrap;
+}
+.rb-table thead th {
+  background: var(--wash);
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rb-table tfoot th,
+.rb-table tfoot td {
+  background: var(--wash);
+  color: var(--ink2);
+  font-weight: 600;
+}
+.rb-table tr:last-child th,
+.rb-table tr:last-child td {
+  border-bottom: 0;
+}
+.rb-table thead tr:last-child th {
+  border-bottom: 1px solid var(--line);
+}
+.rb-books tbody th {
+  width: 60%;
+}
+.rb-books tbody th small {
+  font-weight: 400;
+}
+.rb-none {
+  color: var(--ink4);
+}
+
+/* The steps of a run, on one line from top to bottom */
+.rb-steps > li {
+  position: relative;
+  display: flex;
+  gap: var(--s3);
+  padding-bottom: var(--s3);
+}
+.rb-steps > li:not(:last-child)::before {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  left: 12px;
+  width: 2px;
+  background: var(--line2);
+  content: "";
+}
+.rb-steps > li[data-phase="done"]:not(:last-child)::before {
+  background: var(--done);
+}
+.rb-mark {
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--line3);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  transition: background var(--move), color var(--move), border-color var(--move);
+}
+li[data-phase="done"] > .rb-mark {
+  border-color: var(--done);
+  background: var(--done);
+  color: var(--bg);
+}
+li[aria-current="step"] > .rb-mark {
+  margin-top: 8px;
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
+}
+.rb-step {
+  flex: 1;
+  min-width: 0;
+}
+.rb-step-line {
+  display: block;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.rb-step-line {
+  cursor: pointer;
+}
+button.rb-step-line:hover strong {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+}
+.rb-step-line strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+li[aria-current="step"] > .rb-step {
+  padding: var(--s3) var(--s4) var(--s4);
+  margin-top: -4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.rb-steps > li[aria-current="step"]:first-child > .rb-step {
+  margin-top: 0;
+}
+li[aria-current="step"] .rb-step-line strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+li[data-phase="locked"] .rb-step-line strong {
+  color: var(--ink3);
+}
+.rb-step-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding-top: var(--s2);
+  animation: rb-appear var(--move) both;
+}
+.rb-last {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rb-last b {
+  margin-right: var(--s1);
+  font-weight: 600;
+}
+.rb-root [tabindex="-1"]:focus-visible,
+.rb-step-line:focus,
+.rb-standing:focus {
+  outline: none;
+}
+.rb-proof {
+  color: var(--ink2);
+  font-size: 13px;
+}
+.rb-proof span {
+  color: var(--ink3);
+}
+.rb-standing {
+  font-size: 15px;
+  font-weight: 500;
+}
+.rb-standing[data-yours]::before,
+.rb-standing[data-done]::before {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: var(--s2);
+  border-radius: 50%;
+  background: var(--hl);
+  content: "";
+}
+.rb-standing[data-done]::before {
+  background: var(--done);
+}
+
+/* A result, and what is said about it */
+.rb-paper {
+  max-height: 380px;
+  overflow: auto;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+.rb-prose {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+.rb-prose p,
+.rb-prose blockquote,
+.rb-prose pre,
+.rb-prose h4 {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.rb-prose h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.rb-prose pre {
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre;
+}
+.rb-prose blockquote {
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line2);
+  color: var(--ink2);
+}
+.rb-li {
+  display: grid;
+  grid-template-columns: 20px 1fr;
+}
+.rb-li > span:first-child {
+  color: var(--ink3);
+}
+.rb-prose tr[data-found] td {
+  background: var(--donebg);
+}
+.rb-prose td {
+  white-space: normal;
+}
+.rb-prose :not(tr)[data-found] {
+  margin-inline: calc(var(--s2) * -1);
+  padding: 2px var(--s2);
+  border-radius: var(--radius-sm);
+  background: var(--donebg);
+}
+.rb-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.rb-verdict b {
+  margin-right: var(--s1);
+  font-weight: 600;
+}
+.rb-verdict[data-by="check"] b {
+  color: var(--done);
+}
+.rb-verdict[data-by="doubt"],
+.rb-verdict[data-by="problem"] {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--redbg);
+  color: var(--red);
+}
+.rb-earlier {
+  font-size: 13px;
+}
+.rb-earlier summary {
+  color: var(--ink3);
+  cursor: pointer;
+}
+.rb-earlier .rb-paper {
+  margin-top: var(--s2);
+}
+.rb-doing {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink2);
+}
+.rb-doing i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: rb-breathe 1.6s ease-in-out infinite;
+}
+.rb-question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  box-shadow: inset 3px 0 0 var(--hl);
+  background: var(--wash);
+}
+.rb-say {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.rb-lesson-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink2);
+  font-size: 13px;
+}
+.rb-lesson-line .rb-btn,
+.rb-step-body > .rb-actions > .rb-btn[data-look="quiet"]:first-child {
+  margin-left: calc(var(--s3) * -1);
+}
+.rb-remove {
+  margin-top: var(--s5);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.rb-remove .rb-btn[data-look="quiet"]:first-child {
+  margin-left: calc(var(--s3) * -1);
+}
+
+/* The editor's steps */
+.rb-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.rb-edit > li {
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.rb-edit > li[data-open] {
+  border-color: var(--line3);
+}
+.rb-edit-top {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.rb-edit-top .rb-btn {
+  width: 32px;
+  padding: 0;
+}
+.rb-step-open {
+  display: flex;
+  flex: 1;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s1) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rb-step-open b {
+  min-width: 18px;
+  color: var(--ink3);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.rb-step-open strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.rb-step-open em {
+  color: var(--red);
+  font-style: normal;
+}
+.rb-from,
+.rb-lesson {
+  margin: 0 0 var(--s1) 30px;
+  color: var(--ink3);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.rb-lesson {
+  color: var(--ink2);
+}
+.rb-edit-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3) 0 var(--s2) 30px;
+}
+@media (max-width: 520px) {
+  .rb-edit-body,
+  .rb-from,
+  .rb-lesson {
+    margin-left: 0;
+    padding-left: 0;
+  }
+  li[aria-current="step"] > .rb-step {
+    padding: var(--s3);
+  }
+}
+@keyframes rb-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* A step that is late or due today, in words as well as colour */
+.rb-root .rb-due,
+.rb-step-line [data-late] {
+  color: var(--red);
+  font-weight: 500;
+}
+.rb-due {
+  font-size: 13px;
+}
+.rb-short {
+  width: 170px;
+}
+.rb-lesson-line .rb-btn {
+  text-decoration: underline;
+  text-decoration-color: var(--line2);
+  text-underline-offset: 3px;
+}
+/* Narrow: how long the last one took can wait, Start can't */
+@media (max-width: 640px) {
+  .rb-books :is(th, td):is(:nth-child(3), :nth-child(4)) {
+    display: none;
+  }
+}
