@@ -69,6 +69,14 @@ describe("the status line puts what needs you first", () => {
     expect(status({ tasks: [task("t1", { status: "waiting", pullRequests: [7] }), task("t2", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t2");
   });
 
+  it("says a coding task is running while work it filed runs, not while that work only waits, and an old in_progress row with no run is idle", () => {
+    const children = { id: "board:children", actor: "system", openedAt: NOW - 1, source: { kind: "board" }, ask: { kind: "children", prompt: "Waits on work it filed." } } as NonNullable<CodingBoardTask["holds"]>[number];
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: { leaseUntil: NOW + 60_000, statusNote: null } })] }).text).toBe("Running coding task: Task t1");
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: null })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: { leaseUntil: NOW, statusNote: null } })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t1", { status: "in_progress", statusNote: "Checking the work…" })] }).text).toBe("Idle");
+  });
+
   it("several running tasks: the newest names the line, so a task left running for days can't hide the one you just started", () => {
     // Each holds a live lease: only a task a run holds counts as running.
     const stale = task("old", { title: "Clarify search guidance", startedAt: NOW - 72 * 3_600_000, leaseUntil: NOW + 60_000 });

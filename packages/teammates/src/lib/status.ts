@@ -4,7 +4,7 @@
  * for and you haven't answered, or a task of its that waits on you), counted,
  * never what they ask: the conversation's cards say that. Then it is
  * answering in its conversation (a running request), a coding task it
- * started is running (its task holds a live lease), a coding task of
+ * started is running (its task, or work it filed, holds a live lease), a coding task of
  * its waits on its pull request, a coding task of its just ended (for
  * two minutes after), it sent a message and waits for the reply (the message
  * log), or it is idle. Nothing is guessed: with no request, no running task
@@ -19,7 +19,7 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { toolBaseName } from "@flow-state-dev/ui/components/tool-naming.ts";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { attemptStartedAt, elapsedText, holdOf, taskStanding, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { age, useNow } from "./use-watch";
@@ -121,8 +121,8 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
     return plain(from !== undefined ? `Replying to ${nameOf(from)}` : "Replying to you", "running");
   }
   // The newest running task names the line: an old one left running must not hide the one you just started.
-  // Running only while a run holds its lease: an idle one (a pull request open) or one kept open with no run on it claims nothing.
-  const coding = activeCoding(tasks, isCoding).filter((t) => runsNow(t, now)).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
+  // Running only while something works on it (`taskStanding`: its run, or a run on work it filed): an idle one claims nothing.
+  const coding = tasks.filter((t) => taskStanding(t, now) === "running" && isCoding(workerOf(t))).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
   if (coding.length === 1) return plain(`Running coding task: ${coding[0]!.title}`, "running");
   if (coding.length > 1) return plain(`Running ${coding.length} tasks · ${coding[0]!.title}`, "running");
   const merging = tasks.find((t) => waitsOnPullRequest(t) && isCoding(workerOf(t)));

@@ -239,8 +239,39 @@ describe("the coding board view, for one open task", () => {
       expect(answer.status, JSON.stringify(answer.body)).toBe(200);
       return answer.body.output as Array<{ id: string; status: string; error: string | null; detail: unknown }>;
     };
-    return { entries, write, read };
+    return { entries, write, read, post, stores };
   }
+
+  it("names the run working under a task's filed work, at any depth, whatever parks the task, and none while that work only waits", async () => {
+    const { entries, write, read, post, stores } = await filed(["Build the plugin"]);
+    const [{ key, entry }] = entries as [(typeof entries)[number]];
+    const parentId = entry.id;
+    const children = { id: "board:children", actor: "system", openedAt: 1, source: { kind: "board" }, ask: { kind: "children", prompt: "Waits on work it filed." } };
+    // Parked on what it filed: no lease of its own.
+    await write(key, { ...entry, status: "waiting", holds: [children], leaseUntil: undefined });
+    // Its run session files on its own board: a child there, and a grandchild under that child.
+    const created = await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } });
+    const runSession = created.body.session.id as string;
+    const child = { ...entry, id: "child", parent: parentId, holds: [children], status: "waiting" };
+    const grandchild = { ...entry, id: "grandchild", parent: "child", holds: undefined, status: "queued" };
+    const put = (task: Record<string, unknown> & { id: string }) => stores.resourceState.set("session", runSession, `tasks/${task.id}`, task as never, "any");
+    await put(child);
+    await put(grandchild);
+    type Seen = { id: string; filedWork?: { leaseUntil: number; statusNote: string | null } | null };
+    const parent = async () => ((await read()) as unknown as Seen[]).find((task) => task.id === parentId)!;
+    // Filed work that is only queued or held: nothing works under it.
+    expect((await parent()).filedWork).toBeNull();
+    // The grandchild's run holds a lease: the parent reads it, with that run's note.
+    const leaseUntil = Date.now() + 60_000;
+    await put({ ...grandchild, status: "running", leaseUntil, statusNote: "Reading ui/topics-harness.ts", startedAt: 100 });
+    expect((await parent()).filedWork).toEqual({ leaseUntil, statusNote: "Reading ui/topics-harness.ts" });
+    // A steer takes the children hold off and owes the parent a turn while its work runs on: still read.
+    await write(key, { ...entry, status: "queued", holds: undefined, turnOwed: true, leaseUntil: undefined });
+    expect((await parent()).filedWork).toEqual({ leaseUntil, statusNote: "Reading ui/topics-harness.ts" });
+    // A second run under it renews later but started earlier: the lease is the latest, the note stays the last-started run's.
+    await put({ ...entry, id: "sibling", parent: parentId, holds: undefined, status: "running", leaseUntil: leaseUntil + 30_000, statusNote: "Running the tests", startedAt: 50 });
+    expect((await parent()).filedWork).toEqual({ leaseUntil: leaseUntil + 30_000, statusNote: "Reading ui/topics-harness.ts" });
+  });
 
   it("carries the answer of the task its input names, cut as getTask cuts it, and on no other entry or read", async () => {
     const { entries, write, read } = await filed(["Fix the build", "Write the notes"]);

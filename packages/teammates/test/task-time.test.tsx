@@ -2,9 +2,10 @@
 /**
  * A teammate's tasks carry their time in its panel: a running card times this
  * attempt's run, a run that stopped answering (its lease lapsed, the board's
- * own rule) reads *quiet* in the warning colour, but never while the panel's
- * feed is stale, an ended card says how long ago it ended, and a task open
- * more than a day says *Long-running*. Durations past a day read in days, so
+ * own rule) is idle and its card shows no time, an ended card says how long
+ * ago it ended, and a task something still works on more than a day says
+ * *Long-running*. While the panel's feed is stale a lapsed lease isn't read
+ * as stopped, so nothing ever says *quiet* then. Durations past a day read in days, so
  * a stalled task never reads as a plausible "71h 24m". The screen reads what the signal
  * needs from the coding board view's row: its `state`, its run's start and
  * its lease.
@@ -63,7 +64,7 @@ describe("a teammate's tasks and their time", () => {
     expect(timeSignalOf(listed("t2", "queued", { updatedAt: 5 })).run).toEqual({ startedAt: null, leaseUntil: null });
   });
 
-  it("times a working run, marks one that stopped answering quiet under Idle, and counts only the live one under Running", async () => {
+  it("times a working run, lists one that stopped answering under Idle with no clock and no activity, and counts only the live one under Running", async () => {
     const now = Date.now();
     const shown = await panel([
       listed("a", "running", { updatedAt: now - 10_000, startedAt: now - (4 * MIN + 12_000), leaseUntil: now + 100_000 }),
@@ -73,12 +74,11 @@ describe("a teammate's tasks and their time", () => {
     expect(within(within(shown).getByRole("list", { name: "Idle" })).getByRole("button", { name: "Asked researcher to task b" })).toBeTruthy();
     const card = (id: string) => within(shown).getByRole("button", { name: `Asked researcher to task ${id}` });
     expect(card("a").querySelector("[data-elapsed]")?.textContent).toMatch(/^4m 1[23]s$/);
-    // No card draws a bar; a quiet one says how long it has been quiet.
+    // No card draws a bar; the idle one is doing nothing, so it shows no time and no words on how it stands.
     expect(card("a").querySelector("[data-progress]")).toBeNull();
     expect(card("b").querySelector("[data-progress]")).toBeNull();
-    const quiet = within(shown).getByText("quiet for 40m");
-    // A run gone quiet is a problem short of failing: red, with its words, never the highlighter.
-    expect(quiet.className).toContain("text-danger");
+    expect(card("b").querySelector("[data-elapsed]")).toBeNull();
+    expect(card("b").querySelector("[data-status]")).toBeNull();
   });
 
   it("never says quiet while the panel's feed is stale", async () => {
@@ -92,18 +92,22 @@ describe("a teammate's tasks and their time", () => {
     const now = Date.now();
     const data: StubData = {};
     const shown = await panel([listed("b", "running", { updatedAt: now - 40 * MIN, startedAt: now - 45 * MIN, leaseUntil: now - 38 * MIN })], "live", data);
-    expect(within(shown).getByText("quiet for 40m")).toBeTruthy();
-    // The board's read fails from now: its last rows stay, stale, and say nothing of the run.
+    // Live, its lapsed lease reads as stopped: it is idle.
+    expect(within(within(shown).getByRole("list", { name: "Idle" })).getByRole("button", { name: "Asked researcher to task b" })).toBeTruthy();
+    // The board's read fails from now: its last rows stay, stale, and a lease isn't read as lapsed.
     data.boardFails = true;
-    await waitFor(() => expect(within(shown).queryByText(/quiet/)).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(within(shown).queryByRole("list", { name: "Idle" })).toBeNull(), { timeout: 3000 });
+    expect(within(shown).queryByText(/quiet/)).toBeNull();
     expect(shown.querySelector("[data-elapsed]")?.textContent).toMatch(/^45m/);
   });
 
-  it("never says working for a running task no lease holds (parked, or waiting on its pull request): it says how long it has been idle", async () => {
+  it("never times a running task no lease holds (parked, or waiting on its pull request): it is idle, and its card shows no time", async () => {
     const now = Date.now();
     const shown = await panel([listed("p", "running", { updatedAt: now - 3 * 24 * 60 * MIN, startedAt: now - 72 * 60 * MIN })]);
     expect(within(shown).queryByText(/working/)).toBeNull();
-    expect(within(shown).getByText("idle · 3d")).toBeTruthy();
+    expect(within(shown).queryByRole("list", { name: "Running" })).toBeNull();
+    expect(shown.querySelector("[data-elapsed]")).toBeNull();
+    expect(shown.querySelector("[data-long-running]")).toBeNull();
   });
 
   it("says how long ago an ended task ended", async () => {
@@ -132,7 +136,8 @@ describe("a teammate's tasks and their time", () => {
 });
 
 describe("the Long-running rule", () => {
-  const at = (status: string, startedAt: number) => codingTask({ id: "t", status, run: { sessionId: "r", requestId: "q", attempt: 1, startedAt } });
+  // A run holds it: its lease runs well past any `now` here.
+  const at = (status: string, startedAt: number) => codingTask({ id: "t", status, leaseUntil: Date.now() + 60 * MIN, run: { sessionId: "r", requestId: "q", attempt: 1, startedAt } });
 
   it("is a day of this attempt, and only for a task still active", () => {
     const now = Date.now();
@@ -142,17 +147,19 @@ describe("the Long-running rule", () => {
     // A task that ended is over, not long-running, however long it took.
     expect(isLongRunning(at("done", now - 3 * LONG_RUNNING_MS), now)).toBe(false);
     // A retry times itself: its earlier attempts don't make it long-running.
-    const retried = codingTask({ id: "t", status: "running", startedAt: now - 3 * LONG_RUNNING_MS, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: now - MIN } });
+    const retried = codingTask({ id: "t", status: "running", leaseUntil: now + MIN, startedAt: now - 3 * LONG_RUNNING_MS, run: { sessionId: "r", requestId: "q", attempt: 2, startedAt: now - MIN } });
     expect(isLongRunning(retried, now)).toBe(false);
   });
 
-  it("tags a task waiting on you or still queued past a day: the stall it exists to surface", () => {
+  it("tags a task waiting on you past a day, the stall it exists to surface; never one that is idle, which is just waiting", () => {
     // A review that has waited 72h on you is the case that asked for the tag; "active" has to include it.
     const now = Date.now();
     const started = { sessionId: "r", requestId: "q", attempt: 1, startedAt: now - 3 * LONG_RUNNING_MS };
     const waiting = codingTask({ id: "t", status: "running", run: started, asks: [hold("review", "Review the change", { taskId: "t" })] });
     expect(isLongRunning(waiting, now)).toBe(true);
-    expect(isLongRunning(codingTask({ id: "t", status: "queued", run: started }), now)).toBe(true);
+    // Queued, or kept open with no run on it: nothing works on it, so it is idle and no clock or tag says otherwise.
+    expect(isLongRunning(codingTask({ id: "t", status: "queued", run: started }), now)).toBe(false);
+    expect(isLongRunning(codingTask({ id: "t", status: "in_progress", run: started }), now)).toBe(false);
   });
 });
 

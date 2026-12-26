@@ -4,10 +4,11 @@ import { useView } from "@flow-state-dev/react";
 import { UiFill } from "@flow-state-dev/app/react";
 import { listedRoutineSchema, routinesView, type ListedRoutine, type RosterEntry } from "@flow-state-dev/workforce/browser";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { TaskStanding } from "../lib/task";
 import { useAppClient, useTasks } from "../app";
 import { displayName } from "../lib/roster";
 import { useNow, useStale } from "../lib/use-watch";
-import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isActive, isIdle, isLongRunning, modelOf, nowLine, runsNow, timeSignalOf, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, elapsedText, holdPrompt, harnessOf, isLongRunning, modelOf, nowLine, taskStanding, timeSignalOf, taskStatus, waitsOnLine, workerOf } from "../lib/task";
 import { clearMark, useCleared } from "../lib/cleared";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -32,7 +33,6 @@ import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { useOpenSections } from "../lib/task-sections";
 import { isOpenPullRequest, openPullRequestsByTask, teammatePullRequests } from "../lib/pull-requests";
-import { waitsOnYou } from "../lib/status";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /**
@@ -112,10 +112,12 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
 
 /**
  * A teammate's tasks, split into the panel's sections, each newest first:
- * the open ones holding something for you (*Waiting on You*), the others a
- * run is on right now (*Running*: its lease hasn't lapsed at `now`), the
- * rest of the open ones, where nothing runs (*Idle*: queued, owing a turn,
- * waiting on a pull request, or a run whose lease lapsed), the failed ones
+ * the open ones holding something for you (*Waiting on You*), the others
+ * something is actually working on right now (*Running*, `taskStanding`: a run
+ * holds its lease, or the lease of work it filed, at any depth, at `now`), the
+ * rest of the open ones, just waiting on something (*Idle*: queued, owing a
+ * turn, waiting on a pull request, parked on filed work that is only queued
+ * or held, or a run whose lease lapsed), the failed ones
  * less those the viewer cleared, and the done ones: completed, cancelled,
  * and failed ones the viewer cleared. Every task lands in one section, so
  * finished work stays findable and *Clear* moves a failure out of the way,
@@ -126,16 +128,15 @@ function newestFirst(tasks: readonly CodingBoardTask[]): CodingBoardTask[] {
  * the signal doesn't call it quiet: the task keeps its section.
  */
 function groupTasks(tasks: readonly CodingBoardTask[], cleared: ReadonlySet<string>, now: number, stale: boolean): Record<Section, CodingBoardTask[]> {
-  const of = (status: ReturnType<typeof taskStatus>) => newestFirst(tasks.filter((t) => taskStatus(t) === status));
-  const open = of("running");
-  const runs = (t: CodingBoardTask) => (stale ? t.leaseUntil != null : runsNow(t, now));
-  const isCleared = (t: CodingBoardTask) => taskStatus(t) === "failed" && cleared.has(clearMark(t));
+  const standing = new Map(tasks.map((t) => [t, taskStanding(t, now, { stale })]));
+  const of = (...standings: TaskStanding[]) => newestFirst(tasks.filter((t) => standings.includes(standing.get(t)!)));
+  const isCleared = (t: CodingBoardTask) => standing.get(t) === "failed" && cleared.has(clearMark(t));
   return {
-    running: open.filter((t) => !waitsOnYou(t) && runs(t)),
-    waiting: open.filter(waitsOnYou),
-    idle: open.filter((t) => !waitsOnYou(t) && !runs(t)),
+    running: of("running"),
+    waiting: of("waiting"),
+    idle: of("idle"),
     failed: of("failed").filter((t) => !isCleared(t)),
-    done: newestFirst(tasks.filter((t) => taskStatus(t) === "done" || taskStatus(t) === "cancelled" || isCleared(t))),
+    done: newestFirst(tasks.filter((t) => standing.get(t) === "done" || standing.get(t) === "cancelled" || isCleared(t))),
   };
 }
 
@@ -168,8 +169,9 @@ function botState(task: CodingBoardTask, section: Section): BotStatus {
  * card. A card with an open pull request carries a `#N` badge per pull request,
  * linking to it on GitHub. A card opens its task in the sheet beside the panel, or closes it when it is the open one, and carries its time: an
  * active one's clock on this attempt, with a line saying what it is doing now,
- * and *Long-running* once it has been open a day; an idle one's time since it
- * last moved; an ended one's age. Then
+ * and *Long-running* once it has been open a day; an ended one's age. An idle
+ * card is doing nothing, so it has no clock, no activity line and no
+ * *Long-running*: only what it waits on, when the row says. Then
  * what this conversation's coding tasks spent. *Routines*: each clock routine
  * it files and event routine it hears, with when it next runs or what it
  * follows, and *Paused* on a paused one.
@@ -282,19 +284,22 @@ export function TeammatePanel({
     const coding = isCoding(workerOf(t));
     const line = taskLine({ title: t.title, to: workerOf(t) }, coding, nameOf);
     const status = taskStatus(t);
-    const active = isActive(t);
-    const slim = status === "done" || isIdle(t);
+    // Its section says how it stands: an idle one is doing nothing, so it shows no clock, no activity and no Long-running.
+    const idle = section === "idle";
+    const active = section === "running" || section === "waiting";
+    const slim = status === "done" || idle;
     const runs = { harness: harnessOf(t), model: modelOf(t) };
     const { view, run } = timeSignalOf(t);
     const signal = taskSignal(view, run, now, { stale });
-    const long = isLongRunning(t, now);
-    const elapsed = elapsedOf(t, now, signal);
+    const long = active && isLongRunning(t, now);
+    const elapsed = idle ? undefined : elapsedOf(t, active, now, signal);
     const tokens = tokenTotal(t.spend);
     // The harness's mark already names it, so the line carries only the model and spend (its accessible name keeps the harness).
     const meta = [runs.model, tokens].filter((x): x is string => x !== undefined);
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
-    const doing = !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
+    // An idle one's line is only what it waits on, when the row says; never its last run's activity.
+    const doing = idle ? waitsOnLine(t) || undefined : !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
     const prs = openPullRequests.get(t.id) ?? [];
     return (
       <li key={t.id} className="relative">
@@ -327,8 +332,9 @@ export function TeammatePanel({
             )}
           </span>
           {/* What it is doing now, on one fixed-height line, so the list never jumps as the line changes. */}
-          {active ? (
-            <span className="-mt-1 block h-4 truncate text-xs leading-4 text-text-3" data-now title={doing}>
+          {/* An idle card draws the line only when it names what the task waits on. */}
+          {active || doing !== undefined ? (
+            <span className="-mt-1 block h-4 truncate text-xs leading-4 text-text-3" data-now={active ? "" : undefined} data-waits-on={idle ? "" : undefined} title={doing}>
               {doing}
             </span>
           ) : null}
@@ -610,12 +616,9 @@ export function ResetButton({ name, onReset }: { name: string; onReset: () => Pr
   );
 }
 
-/** A card's time: an active task's clock on this attempt, stopped while it waits on you; an idle one's time since it last moved; an ended one's age, as its signal reads it. */
-function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
-  if (isIdle(task)) return task.updatedAt == null ? undefined : elapsedText(now - task.updatedAt);
-  // A running task no run holds (parked, owing a turn) shows how long it has been idle, never a running clock.
-  if (isActive(task) && signal?.kind === "idle") return signal.text;
-  if (isActive(task)) {
+/** A card's time: a running or waiting-on-you task's clock on this attempt (`active`), stopped while it waits on you; an ended one's age, as its signal reads it. An idle card has none. */
+function elapsedOf(task: CodingBoardTask, active: boolean, now: number, signal: ReturnType<typeof taskSignal>): string | undefined {
+  if (active) {
     const ms = attemptRunningMs(task, now);
     return ms === undefined ? undefined : elapsedText(ms);
   }
@@ -624,17 +627,13 @@ function elapsedOf(task: CodingBoardTask, now: number, signal: ReturnType<typeof
 
 /**
  * What a card says of how its task stands, beside its meta, when that adds to
- * its time: what an idle one waits on (*PR open*), how long a run has been
- * quiet, a failed or cancelled task's reason. One waiting on you says nothing
- * of it: its section, *Waiting on You*, and its dot say it. A running task whose run
- * answers says nothing more: its clock and its now line say it.
+ * its time: how long a run has been quiet, a failed or cancelled task's
+ * reason. One waiting on you says nothing of it: its section, *Waiting on
+ * You*, and its dot say it. A running task whose run answers says nothing
+ * more: its clock and its now line say it. An idle card is slim and shows none.
  */
 function cardWords(task: CodingBoardTask, quiet: string | undefined): { text: string; pill: string } | undefined {
   const status = taskStatus(task);
-  if (isIdle(task)) {
-    const { word, pill } = taskPresentation(task);
-    return { text: word, pill };
-  }
   if (status === "running") return quiet === undefined ? undefined : { text: quiet, pill: taskPresentation(task, "quiet").pill };
   if (status === "failed" || status === "cancelled") {
     const reason = reasonLine(task);

@@ -141,7 +141,9 @@ describe.each(BACKINGS)("the guarded edit, %s", (_name, make) => {
     await tasks.complete("cp", "final", { claim: firstClaim });
     const second = (await tasks.claim("w", { eligibility: (t) => t.id === "plain" }))!;
     await tasks.complete("plain", "final", { claim: ticketForClaim("tasks", second) });
-    expect(tasks.get("cp")).toMatchObject({ status: "done", output: "checkpoint", statusNote: "note" });
+    expect(tasks.get("cp")).toMatchObject({ status: "done", output: "checkpoint" });
+    // The checkpoint stays; the note was the run's, and the run is over.
+    expect(tasks.get("cp")?.statusNote).toBeUndefined();
     expect(tasks.get("plain")).toMatchObject({ status: "done", output: "final" });
   });
 

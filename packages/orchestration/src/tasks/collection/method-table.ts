@@ -27,6 +27,7 @@ import {
   applyAbandonmentSettlement,
   applyClaimToTask,
   applyTransition,
+  withoutRunNote,
   assertValidLeaseDeadline,
   assertValidLeaseDuration,
   assigneeChangeDecline,
@@ -848,7 +849,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           if (!lapsed(task)) return undefined;
           // `assignee` stays: it is the worker-registry routing key, not the
           // runtime worker identity, and re-dispatch needs it.
-          const reset = stampWrite(task, { ...task, status: "queued", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
+          const reset = stampWrite(task, withoutRunNote({ ...task, status: "queued" as const, leaseUntil: undefined, claimedBy: undefined, updatedAt: at }));
           return { row: reset, result: reset };
         },
         {
