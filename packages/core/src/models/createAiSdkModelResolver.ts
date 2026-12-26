@@ -820,7 +820,7 @@ export function wrapAiSdkModel(
       ? (languageModel as Record<string, unknown>).modelId as string
       : "unknown");
 
-  return createGeneratorModelFromAiSdk(resolvedId, askSpentOnce(languageModel), undefined, undefined, identityHints);
+  return createGeneratorModelFromAiSdk(resolvedId, failSpentAtOnce(languageModel), undefined, undefined, identityHints);
 }
 
 /**
@@ -828,7 +828,7 @@ export function wrapAiSdkModel(
  * budget. OpenAI and Anthropic say so with a 429, which the SDK takes for a
  * rate limit and asks twice more, seconds apart, before the caller hears.
  */
-function askSpentOnce(languageModel: unknown): unknown {
+function failSpentAtOnce(languageModel: unknown): unknown {
   if (typeof (languageModel as { doGenerate?: unknown } | null)?.doGenerate !== "function") return languageModel;
   const once = async <T>(call: () => PromiseLike<T>): Promise<T> => {
     try {
