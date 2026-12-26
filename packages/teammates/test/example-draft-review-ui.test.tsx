@@ -1,0 +1,122 @@
+/** Draft Review's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { type ComponentType, useState } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { act, read, reviser, SLUG, TEXT } from "./example-draft-review-host";
+import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  await closePlugins();
+});
+const SLOW = { timeout: 8_000 };
+const button = (name: string | RegExp) => screen.findByRole("button", { name }, SLOW);
+type Page = { item?: string; openPage: (key: string, item?: string) => void };
+/** The page as Teammates holds it: which review is open lives outside the page. */
+function Opened({ Page }: { Page: ComponentType<Page> }) {
+  const [item, setItem] = useState<string>();
+  return <Page item={item} openPage={(key, next) => key === SLUG && setItem(next)} />;
+}
+
+describe("draft-review screens", () => {
+  it("starts with one thing to do, shows a labelled sample, and removes it in one press", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Opened Page={Page} />
+      </FlowProvider>,
+    );
+    expect(await button("Paste a document")).toBeTruthy();
+    fireEvent.click(await button("Show me a sample"));
+    expect(await screen.findByText("Sample.")).toBeTruthy();
+    expect(screen.getByText("You didn't ask for this")).toBeTruthy();
+    fireEvent.click(await button("Remove sample"));
+    expect(await button("Paste a document")).toBeTruthy();
+    // It never reached the user's own data.
+    expect(await read(app.client(), "list")).toEqual({ reviews: [] });
+  });
+
+  it("takes a comment by keyboard, sends it, shows its answer, and approves", async () => {
+    const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "changed", note: "Now Thursday." }], changes: [{ action: "replace", paragraph: 2, text: "It goes out on Thursday. Few people read it then.", comments: [1] }] }]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const { container } = render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Opened Page={Page} />
+      </FlowProvider>,
+    );
+    fireEvent.click(await button("Paste a document"));
+    fireEvent.change(screen.getByLabelText(/Paste the document/), { target: { value: TEXT } });
+    fireEvent.click(await button("Start the review"));
+
+    const paragraph = await screen.findByRole("group", { name: "Paragraph 2 of 4" }, SLOW);
+    fireEvent.keyDown(paragraph, { key: "Enter" });
+    fireEvent.change(await screen.findByLabelText("Your comment"), { target: { value: "Make it Thursday" } });
+    fireEvent.keyDown(screen.getByLabelText("Your comment"), { key: "Enter", ctrlKey: true });
+    fireEvent.click(await button("Send 1 comment"));
+
+    const card = await screen.findByRole("region", { name: /^Comment on/ });
+    await waitFor(() => expect(within(card.isConnected ? card : screen.getByRole("region", { name: /^Comment on/ })).getByText("Now Thursday.")).toBeTruthy(), SLOW);
+    expect(container.querySelector("ins")!.textContent).toBe("Thursday");
+    expect(container.querySelector("del")!.textContent).toBe("Friday");
+    fireEvent.click(await button("Accept"));
+    fireEvent.click(await button("Approve version 2"));
+    await screen.findByText(/Version 2 is approved/, undefined, SLOW);
+    await waitFor(async () => expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ approved: 2, version: 2 }] }), SLOW);
+  });
+
+  it("offers a review under a long reply, not a short one, and then says where it stands", async () => {
+    type Props = { workerId: string; sessionId: string; replyId: string; text: string; openPage: (key: string, item?: string) => void; ReplyButton: (props: { onClick: () => void; children: React.ReactNode }) => React.ReactNode };
+    const [app, Entry] = await Promise.all([openPlugin(SLUG), loadScreen<Props>(SLUG, "reply-button.tsx")]);
+    const openPage = vi.fn();
+    const ReplyButton: Props["ReplyButton"] = ({ onClick, children }) => <button onClick={onClick}>{children}</button>;
+    const reply = (replyId: string, text: string) => <Entry workerId="teammates.writer" sessionId="none" replyId={replyId} text={text} openPage={openPage} ReplyButton={ReplyButton} />;
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        {reply("m1", `${TEXT}\n\n${"More words here. ".repeat(12)}`)}
+        {reply("m2", "Sure.")}
+      </FlowProvider>,
+    );
+    fireEvent.click(await button("Review"));
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("draft-review", expect.any(String)), SLOW);
+    expect(await button("In review, version 1")).toBeTruthy();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(await read(app.client(), "list")).toMatchObject({ reviews: [{ by: "Writer", source: { kind: "reply", id: "m1" } }] });
+  });
+
+  it("doesn't put back an undone change from an edit box left open and unchanged", async () => {
+    const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "changed", note: "Done." }], changes: [{ action: "replace", paragraph: 2, text: "It goes out on MONDAY. Few people read it then.", comments: [1] }] }]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    const client = app.client();
+    await act(client, "open", { id: "r1", text: TEXT });
+    await act(client, "edit", { id: "r1", edits: [{ do: "comment", id: "c1", version: 1, span: { block: "p2", from: 15, last: "p2", to: 21 }, text: "Monday" }] });
+    await act(client, "revise", { id: "r1", round: "one" });
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item="r1" openPage={() => {}} />
+      </FlowProvider>,
+    );
+    fireEvent.keyDown(await screen.findByRole("group", { name: "Paragraph 2 of 4" }, SLOW), { key: "e" });
+    await screen.findByLabelText("Edit this paragraph, as Markdown");
+    fireEvent.click(await button("Undo"));
+    fireEvent.keyDown(screen.getByRole("group", { name: "Paragraph 3 of 4" }), { key: "Enter" });
+    await screen.findByLabelText("Your comment");
+    await waitFor(async () => expect(((await read(client, "document", { id: "r1" })) as { text: string }).text).toBe(TEXT), SLOW);
+  });
+
+  it("says a deleted review is gone", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Page>(SLUG, "main-page.tsx")]);
+    await act(app.client(), "open", { id: "r1", text: TEXT });
+    await act(app.client(), "remove", { id: "r1" });
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Page item="r1" openPage={() => {}} />
+      </FlowProvider>,
+    );
+    expect(await screen.findByText("This review was deleted", undefined, SLOW)).toBeTruthy();
+  });
+});
