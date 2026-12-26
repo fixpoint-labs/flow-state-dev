@@ -136,6 +136,17 @@ await goal("model-providers › it a spent account hands the call on", { model: 
     }
     evidence(`${cases.length} answers beside a 402, each moved on after one call`);
   })
+  .leg("stalled", "a provider that takes the request and never answers is passed over, whichever kind of call it is", async ({ providers, equal, includes, evidence }) => {
+    // The helper's call is the first one and isn't streamed; the answer's is streamed.
+    for (const [name, before] of [["helper", 0], ["answer", 1]] as const) {
+      providers.script((account, n) => (account === "anthropic" && n > before ? { silent: true } : answered(account)));
+      const t = await turn({ ...SONNET, noReplyMs: 500 });
+      equal(`${name}:calls`, providers.calls(), [...Array(before + 1).fill("anthropic claude-sonnet-5-6"), ...Array(2 - before).fill("openrouter anthropic/claude-sonnet-5.6")], "the calls the providers got");
+      includes(`${name}:nonce`, t.text, `openrouter-${nonce}`, "the stored answer");
+      equal(`${name}:names-both`, [t.answeredBy, ...t.moved], ["openrouter", "direct: no reply"], "who answered, and who didn't");
+    }
+    evidence("silent on the helper's call, then on the streamed answer: OpenRouter answered both, and Anthropic was not asked again");
+  })
   .leg("refused", "a refused request goes to nobody else", async ({ providers, check, equal, evidence }) => {
     for (const [name, reply] of REFUSED) {
       providers.script((account) => (account === "anthropic" ? reply : answered(account)));

@@ -16,8 +16,8 @@ export const HOSTS = {
 } as const;
 export type Account = (typeof HOSTS)[keyof typeof HOSTS];
 
-/** What an account answers a call with. */
-export type Reply = { text: string } | { tool: string; args: unknown } | { status: number; error: Record<string, unknown> };
+/** What an account answers a call with: `silent` takes the request and never answers it. */
+export type Reply = { silent: true } | { text: string } | { tool: string; args: unknown } | { status: number; error: Record<string, unknown> };
 /** One call a stand-in got: who was asked, and for which model, in the spelling it was sent. */
 export interface Call {
   account: Account;
@@ -33,7 +33,7 @@ const WHOLE: Record<Exclude<Account, "vercel">, (text: string, model: string) =>
   openai: (text, model) => ({ id: "resp_1", created_at: 0, model, output: [{ type: "message", id: "msg_1", role: "assistant", content: [{ type: "output_text", text, annotations: [] }] }], usage: { input_tokens: 1, output_tokens: 1 } }),
 };
 
-const FORMATS: Record<Exclude<Account, "vercel">, (reply: Exclude<Reply, { status: number }>, model: string) => object[]> = {
+const FORMATS: Record<Exclude<Account, "vercel">, (reply: Exclude<Reply, { status: number } | { silent: true }>, model: string) => object[]> = {
   anthropic(reply, model) {
     const block = "text" in reply ? { type: "text", text: "" } : { type: "tool_use", id: "call_1", name: reply.tool, input: {} };
     const delta = "text" in reply ? { type: "text_delta", text: reply.text } : { type: "input_json_delta", partial_json: JSON.stringify(reply.args) };
@@ -66,6 +66,7 @@ const FORMATS: Record<Exclude<Account, "vercel">, (reply: Exclude<Reply, { statu
 };
 
 function send(res: ServerResponse, account: Account, reply: Reply, model: string, stream: boolean): void {
+  if ("silent" in reply) return;
   if ("status" in reply) {
     res.writeHead(reply.status, { "content-type": "application/json" });
     res.end(JSON.stringify(account === "anthropic" ? { type: "error", error: reply.error } : { error: reply.error }));

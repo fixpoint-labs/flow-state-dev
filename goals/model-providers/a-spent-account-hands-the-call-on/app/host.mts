@@ -14,9 +14,12 @@ export interface HostOptions {
   model: string;
   routeOrder: string[];
   backupModels?: string[];
+  /** How long a call may go unanswered, in milliseconds, in place of the 4 minutes an app gets. */
+  noReplyMs?: number;
 }
 
-export function buildHost({ model, routeOrder, backupModels }: HostOptions) {
+export function buildHost({ model, routeOrder, backupModels, noReplyMs }: HostOptions) {
+  const timeout = noReplyMs === undefined ? {} : { timeout: { firstChunkMs: noReplyMs, stepMs: noReplyMs } };
   const input = z.object({ message: z.string() });
   const lookup = handler({
     name: "lookup",
@@ -25,7 +28,7 @@ export function buildHost({ model, routeOrder, backupModels }: HostOptions) {
     outputSchema: z.object({ found: z.string() }),
     execute: (i: { q: string }) => ({ found: `found ${i.q}` }),
   });
-  const helper = generator({ name: "helper", model: "intent/utility", inputSchema: input, prompt: "Name this turn in two words.", user: (i: { message: string }) => i.message });
+  const helper = generator({ name: "helper", model: "intent/utility", inputSchema: input, prompt: "Name this turn in two words.", user: (i: { message: string }) => i.message, ...timeout });
   const answer = generator({
     name: "answer",
     model,
@@ -33,6 +36,7 @@ export function buildHost({ model, routeOrder, backupModels }: HostOptions) {
     prompt: "Answer in one short sentence.",
     user: (i: { message: string }) => i.message,
     tools: [lookup],
+    ...timeout,
     itemVisibility: { client: true, history: true },
   });
   const asks = defineFlow({
