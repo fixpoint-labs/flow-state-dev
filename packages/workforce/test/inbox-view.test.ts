@@ -205,6 +205,20 @@ describe("which asks the inbox view lists, and whose they are", () => {
     }
   });
 
+  it("lists a standard worker's asks on a host that writes no worker inventory", async () => {
+    // A user must see an approval whether or not their app keeps an inventory: the roster already names the worker.
+    const h = bootBoardHost({ agentAnswer: quiet });
+    try {
+      const otto = (await h.create("alice", "agent", { state: { workerId: "otto" } })).body.session!.id;
+      await seedSuspension(h, { id: "r_otto", flowKind: "agent", sessionId: otto });
+      const { output } = await inboxOf(h, "alice");
+      expect(listed(output.items)).toEqual([[heldIn("r_otto"), "otto", otto]]);
+      expect(output.items[0].answerable).toBe(true);
+    } finally {
+      await h.dispose();
+    }
+  });
+
   it("lists a suspension from a worker run with no conversation once, from no worker, answerable through its flow, its deadline as its due", async () => {
     const h = bootBoardHost({ agentAnswer: quiet });
     try {

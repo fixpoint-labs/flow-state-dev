@@ -73,7 +73,7 @@ function scratch() {
 async function installed(s: ReturnType<typeof scratch>, name: string, source: string) {
   const dir = join(s.repo, ".flow-state", "plugins", name);
   mkdirSync(join(dir, "kit"), { recursive: true });
-  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }));
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }));
   writeFileSync(join(dir, "kit", "index.ts"), "export default 1;\n");
   writeFileSync(join(dir, "kit", "bundle.mjs"), "export default 1;\n");
   writeFileSync(join(dir, ".env"), "SECRET=1\n");
@@ -404,7 +404,7 @@ describe("a builder turn", () => {
   // next message while it runs, and the card lands in that conversation once the build has ended.
   it("files the build as a task, takes the next message while it runs, and offers the card when it ends", { timeout: 30_000 }, async () => {
     const s = scratch();
-    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} });
+    const manifest = JSON.stringify({ name: "time-teller", version: "0.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} });
     let release!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     // Each prompt of the change's build: whether it carried the first build's goal.
@@ -546,6 +546,11 @@ describe("its files and its setting", () => {
   const WORKERS = fileURLToPath(new URL("../workforce/teams/teammates/workers", import.meta.url));
   const MANAGER_DIR = join(WORKERS, "plugin-manager");
   const BUILDER_DIR = join(WORKERS, "plugin-builder");
+  /** The first ```markdown example under the `## <heading>` of a skill, or undefined. */
+  const exampleUnder = (skill: string, heading: string): string | undefined => {
+    const section = skill.split(/^## /m).find((part) => part.startsWith(`${heading}\n`));
+    return section === undefined ? undefined : /```markdown\n([\s\S]*?)```/.exec(section)?.[1];
+  };
   const BUILD_SKILLS = ["plugin-flow", "plugin-kit", "plugin-manifest", "plugin-review", "plugin-ui", "plugin-workers"];
   const skillText = (name: string) => readFileSync(join(name === "plugin-plan" ? MANAGER_DIR : BUILDER_DIR, "skills", name, "SKILL.md"), "utf8");
 
@@ -595,12 +600,12 @@ describe("its files and its setting", () => {
     const page = readFileSync(fileURLToPath(new URL("../../app/src/react/host-libraries.ts", import.meta.url)), "utf8");
     const table = /table = \{([\s\S]*?)\};/.exec(page)?.[1];
     expect(table, "the page's host library table").toBeDefined();
-    // And what Teammates' own page adds; `teammates/sidebar` is only its built-in tabs'.
+    // And what Teammates' own page adds; `teammates/sidebar` and `teammates/coder` are only its built-in fills'.
     const added = /provideHostLibraries\(\{([\s\S]*?)\}\);/.exec(readFileSync(fileURLToPath(new URL("../src/main.tsx", import.meta.url)), "utf8"))?.[1];
     expect(added, "the libraries Teammates' page adds").toBeDefined();
     const supplied = [...`${table!}\n${added!}`.matchAll(/^\s*(?:"([^"]+)"|(\w+))\s*[:,]/gm)].map((m) => m[1] ?? m[2]!);
     // jsx-runtime is what the build emits for JSX, never written by hand.
-    const offered = supplied.filter((name) => name !== "react/jsx-runtime" && name !== "@flow-state-dev/teammates/sidebar");
+    const offered = supplied.filter((name) => !["react/jsx-runtime", "@flow-state-dev/teammates/sidebar", "@flow-state-dev/teammates/coder"].includes(name));
     const skill = skillText("plugin-ui");
     const section = /## What a component may import\n([\s\S]*?)\n## /.exec(skill)?.[1] ?? "";
     // Package names in the section's bullets; the hook names beside them are camelCase.
@@ -640,14 +645,24 @@ describe("its files and its setting", () => {
 
   // A model copies the shape it is shown: a WORKER.md whose `tools:` isn't a list fails the start after Apply.
   it("shows plugin-workers' WORKER.md with its tools as a list, as the start reads a worker", () => {
-    const skill = skillText("plugin-workers");
-    const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
+    const example = exampleUnder(skillText("plugin-workers"), "WORKER.md");
     expect(example, "plugin-workers shows a WORKER.md").toBeDefined();
     // A list in either YAML form: `tools: [a, b]`, or `tools:` then `- a` lines.
     const tools = /^tools:(.*)$/m.exec(example!);
     expect(tools, "the example declares tools").not.toBeNull();
     const listed = /^\s*\[.*\]\s*$/.test(tools![1]!) || (tools![1]!.trim() === "" && /^tools:\n\s+- /m.test(example!));
     expect(listed, `tools:${tools![1]}`).toBe(true);
+  });
+
+  // A plugin's own team is a TEAM.md beside its workers: the example a model copies declares what the user reads.
+  it("shows plugin-workers' TEAM.md with a name and a description, and instructions below them", () => {
+    const example = exampleUnder(skillText("plugin-workers"), "TEAM.md");
+    expect(example, "plugin-workers shows a TEAM.md").toBeDefined();
+    const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(example!) ?? [];
+    expect(front, "the example has frontmatter").toBeDefined();
+    expect(front).toMatch(/^name: \S/m);
+    expect(front).toMatch(/^description: \S/m);
+    expect(body!.trim(), "the example has instructions").not.toBe("");
   });
 
   it("is where the team's lead routes a change to Teammates", () => {

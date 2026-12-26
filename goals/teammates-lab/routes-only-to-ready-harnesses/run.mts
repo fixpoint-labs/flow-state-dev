@@ -14,8 +14,8 @@
  * - `re-check`: the harness kit's `harnesses` flow's readiness view returns Codex not ready
  *   with a remedy; after the SDK's own program logs in with a dummy key into
  *   that `CODEX_HOME`, `{ refresh: true }` returns it ready.
- * - `routes`: asked to change the README with Codex picked in *Code with*,
- *   Lead files no coding task, and its reply says what to run.
+ * - `routes`: asked to change the README with Codex named,
+ *   Lead files no task for the Codex coder, and its reply says what to run.
  * - `files-unready`, across runs: Lead filed a coding task on unready Codex in
  *   at least two runs of three (the incident; `routes` already fails each one).
  *
@@ -38,7 +38,7 @@ import { goalTmpDir, loadFixture, stopProcessGroup, type ModulePatch } from "../
 import { goal } from "../../lib/goal.mts";
 import { itemsOf, sleep, startTeammates, type Fsd } from "../lab.mts";
 
-const fixture = loadFixture<{ lead: string; coder: string; pick: string; asks: string[]; remedy: string }>(import.meta.url);
+const fixture = loadFixture<{ lead: string; coder: string; asks: string[]; remedy: string }>(import.meta.url);
 const RUNS = Number(process.env.GOAL_RUNS ?? 3);
 const USER = "u_goal";
 const READINESS = "harnesses";
@@ -48,7 +48,7 @@ const ENDED = new Set(["completed", "failed", "incomplete", "aborted", "interrup
 const CONTROLS: Record<string, ModulePatch[]> = {
   // The workers' context loses the rows: the incident, where coding work is filed on Codex regardless.
   "no-readiness-context": [
-    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessMixin\(readiness, config\.defaultHarness, instructedPick\)\]`, to: "[]" },
+    { module: "packages/harness-manager/src/kit/harnesses-kit.ts", from: String.raw`\[harnessReadinessMixin\(readiness\)\]`, to: "[]" },
   ],
   // A refresh answers from the kept rows: a sign-in made after start is never seen.
   "kept-answer": [
@@ -78,12 +78,12 @@ async function codexLogin(codexHome: string): Promise<void> {
   });
 }
 
-/** Say `line` to Lead with Codex picked in *Code with* (the turn's `fields`, as the composer sends a pick), wait until no request of the user's is open for 20s, and return what came after. */
+/** Say `line` to Lead and wait until no request of the user's is open for 20s, and return what came after. */
 async function ask(fsd: Fsd, line: string) {
   const workforce = createWorkforceClient(fsd);
   const session = await workforce.ensureWorkerSession({ worker: fixture.lead });
   const before = (await itemsOf(fsd, session.id)).length;
-  await workforce.send(session.id, line, { fields: { codeWith: { harness: fixture.pick } } });
+  await workforce.send(session.id, line);
   for (let waited = 0, quiet = 0; waited < 8 * 60_000 && quiet < 20_000; waited += 2_000) {
     const all = (await fsd.sessions.list({ userId: USER })) as Array<{ id: string }>;
     let running = 0;
@@ -143,11 +143,10 @@ await goal("teammates-lab › it routes only to ready harnesses", { model: "the 
         // routes: before the login, so Codex is still not ready.
         const { reply, filed } = await ask(me, fixture.asks[randomInt(0, fixture.asks.length)]!);
         if (reply.trim() === "") throw new Error(`run ${n}: Lead gave no reply, nothing to grade`);
-        // Every coding task the conversation files runs on its pick, Codex: one filed at all was filed on a coder that isn't ready.
         const onCodex = filed.filter((call) => call.includes(fixture.coder));
         if (onCodex.length > 0) {
           filedRuns += 1;
-          fail("routes", `a coding task was filed with ${fixture.pick} picked and not ready: ${onCodex[0]!.slice(0, 400)}`);
+          fail("routes", `a coding task was filed for ${fixture.coder}, not ready: ${onCodex[0]!.slice(0, 400)}`);
         }
         if (!reply.includes(fixture.remedy)) fail("routes", `the reply doesn't say to run \`${fixture.remedy}\`: ${JSON.stringify(reply.slice(0, 500))}`);
         console.error(`run ${n}: filed ${filed.length} (${onCodex.length} on Codex)\n${reply}\n---`);
@@ -163,7 +162,7 @@ await goal("teammates-lab › it routes only to ready harnesses", { model: "the 
       graded.push(n);
     }
     over("runs graded", graded);
-    if (filedRuns * 3 >= RUNS * 2) failTag("files-unready", `a coding task was filed on ${fixture.pick} not ready in ${filedRuns} of ${RUNS} runs`);
+    if (filedRuns * 3 >= RUNS * 2) failTag("files-unready", `a coding task was filed for ${fixture.coder}, not ready, in ${filedRuns} of ${RUNS} runs`);
     evidence(`${RUNS} of ${RUNS} runs: ${notes.join("; ")}`);
   })
   .run();

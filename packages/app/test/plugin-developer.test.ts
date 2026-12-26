@@ -15,7 +15,7 @@ import { useSandbox } from "./helpers";
 const developerHash = async (dir: string) => (await readTree(dir, undefined, DEVELOPER_SKIP)).hash;
 
 const box = useSandbox();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 const user = () => join(box.home, ".flow-state");
 const sources = () => ({ scopes: [{ path: user(), scope: "user" as const }], enables: readEnables, plugin: checkPlugin });
 
