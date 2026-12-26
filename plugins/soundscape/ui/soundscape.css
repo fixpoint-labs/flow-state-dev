@@ -1,0 +1,468 @@
+/* The plugin's own styles. Everything but the accent is Teammates' colours. */
+.ss-root {
+  --ss-bar: #6f5fd0;
+}
+:is(.dark) .ss-root {
+  --ss-bar: #9d90ee;
+}
+/* The sidebar row, lined up with the teammates above it. */
+.ss-row {
+  display: flex;
+  align-items: center;
+  padding: 6px 4px 6px 8px;
+}
+.ss-toggle {
+  flex: none;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+.ss-scene {
+  position: relative;
+  height: 156px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ss-chime {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ss-bar);
+  opacity: 0;
+}
+.ss-bars {
+  position: absolute;
+  inset: 14px 12px 36px;
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+}
+.ss-group {
+  display: flex;
+  flex: 0 1 150px;
+  flex-direction: column;
+  min-width: 0;
+  animation: ss-appear var(--settle) both;
+}
+.ss-tune {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10%;
+}
+.ss-tune i {
+  flex: 1;
+  min-width: 0;
+  max-width: 12px;
+  border-radius: 3px 3px 0 0;
+  background: color-mix(in srgb, var(--ss-bar) 45%, var(--card));
+  transform-origin: bottom;
+  filter: none;
+  transition: background var(--settle);
+}
+.ss-scene[data-playing="true"] .ss-tune i {
+  background: var(--ss-bar);
+}
+.ss-scene[data-stuck="true"] .ss-group[data-state="working"] i {
+  background: color-mix(in srgb, var(--ss-bar) 30%, var(--card));
+}
+/* The note that is missing. */
+.ss-scene .ss-tune i[data-missing="true"] {
+  border: 1.5px dashed var(--ink2);
+  border-bottom: 0;
+  background: transparent;
+}
+.ss-names {
+  position: absolute;
+  inset: auto 12px 0;
+  display: flex;
+  justify-content: center;
+  gap: 28px;
+}
+.ss-names span {
+  flex: 0 1 150px;
+  min-width: 0;
+  padding: 8px 0 10px;
+  overflow: hidden;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Three or more side by side: thinner gaps, so the names fit. */
+.ss-scene[data-many="true"] :is(.ss-bars, .ss-names) {
+  gap: 12px;
+}
+.ss-scene[data-many="true"] .ss-tune {
+  gap: 2px;
+}
+.ss-scene::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 36px;
+  border-top: 1px solid var(--line);
+}
+.ss-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink2);
+}
+.ss-root .ss-lead {
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+.ss-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ss-play {
+  min-width: 104px;
+  min-height: 40px;
+  font-size: 14px;
+}
+.ss-volume {
+  display: flex;
+  flex: 1 1 150px;
+  min-width: 0;
+  align-items: center;
+  gap: var(--s1);
+}
+.ss-mute {
+  width: 36px;
+  padding: 0;
+}
+.ss-volume input {
+  flex: 1;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  background: transparent;
+  appearance: none;
+  cursor: pointer;
+}
+.ss-volume input::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--ink3), var(--ink3)) 0 / var(--ss-level) 100% no-repeat var(--line3);
+}
+.ss-volume input::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(var(--ink3), var(--ink3)) 0 / var(--ss-level) 100% no-repeat var(--line3);
+}
+.ss-volume input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--ink);
+  appearance: none;
+}
+.ss-volume input::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.ss-modes {
+  display: flex;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+}
+.ss-modes legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.ss-modes label {
+  position: relative;
+  cursor: pointer;
+}
+.ss-modes input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.ss-modes span {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: calc(var(--radius-md) - 2px);
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ss-modes input:checked + span {
+  background: var(--wash2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.ss-modes input:focus-visible + span {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.ss-count:empty {
+  display: none;
+}
+.ss-count {
+  width: 100%;
+  color: var(--ink3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  list-style: none;
+}
+.ss-entry,
+.ss-more {
+  padding: var(--s3) var(--s4);
+}
+.ss-entry + .ss-entry,
+.ss-more {
+  border-top: 1px solid var(--line);
+}
+.ss-more {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-entry-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--s2);
+}
+.ss-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.ss-what {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ss-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.ss-link:hover {
+  text-decoration-color: currentColor;
+}
+.ss-state {
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ss-state[data-state="stuck"] {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--hl);
+  color: #1b1a15;
+  font-weight: 500;
+}
+.ss-state[data-state="failed"] {
+  color: var(--red);
+  font-weight: 500;
+}
+.ss-question {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.ss-question form {
+  display: flex;
+  gap: var(--s2);
+  width: 100%;
+}
+.ss-question form .ss-btn {
+  min-height: 38px;
+}
+.ss-yes-no {
+  display: flex;
+  gap: var(--s2);
+}
+.ss-entry-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: var(--s1) 0 -4px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-entry-foot .ss-btn {
+  margin-left: -12px;
+}
+.ss-entry-foot span + .ss-btn {
+  margin-inline: -12px;
+}
+
+.ss-log header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s3);
+  min-height: 34px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-log header span {
+  flex-basis: 100%;
+  order: 1;
+  padding-bottom: var(--s2);
+}
+.ss-log h3 {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.ss-log header .ss-btn {
+  margin-left: auto;
+}
+.ss-log > p {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-log ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ss-log li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px var(--s2);
+  align-items: baseline;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.ss-log .ss-what {
+  grid-area: 2 / 1;
+}
+.ss-log time {
+  grid-area: 2 / 2;
+}
+.ss-log time,
+.ss-how {
+  text-align: right;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.ss-log li[data-how="stuck"] .ss-how {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.ss-legend {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
+}
+.ss-legend dl {
+  display: grid;
+  gap: var(--s3);
+  margin: 0;
+}
+.ss-legend dt {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  font-weight: 600;
+}
+.ss-mark {
+  flex: none;
+  overflow: hidden;
+}
+.ss-mark-bar {
+  fill: var(--ss-bar);
+}
+.ss-mark-chime {
+  fill: var(--ss-bar);
+}
+.ss-mark-gap {
+  fill: none;
+  stroke: var(--ink3);
+  stroke-width: 1.4;
+  stroke-dasharray: 2.6 2.2;
+}
+.ss-legend dd {
+  margin: 0 0 0 56px;
+  color: var(--ink3);
+  font-size: 13px;
+}
+.ss-legend-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  margin-top: var(--s4);
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+@media (pointer: coarse) {
+  .ss-modes span {
+    min-height: 44px;
+  }
+  .ss-mute {
+    width: 44px;
+  }
+  .ss-volume input,
+  .ss-question .ss-field,
+  .ss-question form .ss-btn {
+    min-height: 44px;
+  }
+  .ss-link {
+    margin-block: -12px;
+    padding-block: 12px;
+  }
+}

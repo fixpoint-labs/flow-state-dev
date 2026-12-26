@@ -1,0 +1,31 @@
+/** The sidebar row: what it hears now, and a button that starts and stops it (`teammates.sectionItems`). It also keeps the player fed, as it is always on the page. */
+import { Glyph, PAUSE, PLAY } from "./glyph";
+import { Feed, usePlayer } from "./feed";
+import { player, type Heard } from "./player";
+import { Button, Launch } from "./shared/parts";
+import { inWords } from "./work";
+import "./soundscape.css";
+
+function line({ playing, elsewhere, muted, sample, lost, work }: Heard): string {
+  if (!playing) return elsewhere ? "Listening in another window" : "Off";
+  if (sample !== undefined) return "Playing the sample";
+  if (lost) return "Waiting for Teammates";
+  if (work === undefined) return "Starting";
+  const now = work.voices.length === 0 ? undefined : inWords(work.voices);
+  return muted ? ["Muted", now].filter(Boolean).join(" · ") : (now ?? "Listening");
+}
+
+export default function LaunchEntry() {
+  const heard = usePlayer();
+  const { playing, elsewhere, sample } = heard;
+  const name = playing ? "Pause Soundscape" : elsewhere ? "Listen in this window" : "Listen to your team";
+  return (
+    <div className="ss-row">
+      <Launch name="Soundscape" line={line(heard)} />
+      <Button className="ss-toggle" look="quiet" aria-label={name} title={name} onClick={() => (!playing ? player().play() : sample === undefined ? player().pause() : player().endSample(false))}>
+        <Glyph d={playing ? PAUSE : PLAY} />
+      </Button>
+      <Feed />
+    </div>
+  );
+}
