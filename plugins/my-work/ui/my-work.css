@@ -1,0 +1,1136 @@
+/* The office. Every class starts with "of-". The drawing has colours of its own, by day (Paper) and by night (Night). */
+.of-root {
+  --of-ground: #d6cdbb;
+  --of-plank: #1b1a1512;
+  --of-slab: #b5a990;
+  --of-wall: #e9e2d3;
+  --of-wall-left: #ddd4c2;
+  --of-skirting: #c3b8a2;
+  --of-frame: #fffdf8;
+  --of-sky: #bcd9e6;
+  --of-tower: #92b4c4;
+  --of-tower-light: #e6f1f5;
+  --of-sun: #fff3b8;
+  --of-wood: #c99f6d;
+  --of-chair: #5d5a52;
+  --of-metal: #3d3a32;
+  --of-line: #1b1a15;
+  --of-paper: #fffdf8;
+  --of-pool: #fff0b8;
+  --of-pool-strength: 0.95;
+  --of-glow: #ffd766;
+  --of-screen: #7fb4ff;
+  --of-trail: #2c4f8c;
+  --of-leaf: #6f9f6a;
+  --of-pot: #c77f5f;
+  --of-sofa: #7d93a1;
+}
+:root[data-theme="night"] .of-root {
+  --of-ground: #221e1a;
+  --of-plank: #ece7da0d;
+  --of-slab: #14110f;
+  --of-wall: #2b2621;
+  --of-wall-left: #241f1b;
+  --of-skirting: #3a332b;
+  --of-frame: #4a423a;
+  --of-sky: #131b30;
+  --of-tower: #0b1020;
+  --of-tower-light: #e8c777;
+  --of-sun: #f4eed8;
+  --of-wood: #7a5a3a;
+  --of-chair: #4b463e;
+  --of-metal: #8d8777;
+  --of-line: #0f0d0b;
+  --of-paper: #ddd6c6;
+  --of-pool: #f2a94a;
+  --of-pool-strength: 0.5;
+  --of-glow: #ffc766;
+  --of-screen: #9cc4ff;
+  --of-trail: #8fabe2;
+  --of-leaf: #47704a;
+  --of-pot: #7d4c39;
+  --of-sofa: #43525d;
+}
+.of-root h4 {
+  margin: 0;
+}
+
+/* On top: what is going on, and the request box */
+.of-office,
+.of-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+.of-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.of-top h2 {
+  flex: 1 1 200px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.of-request {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+}
+.of-request label {
+  grid-column: 1 / -1;
+  color: var(--ink2);
+}
+.of-jump {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.of-jump:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.of-example {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 6px 10px;
+  border: 1px dashed var(--line3);
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.of-example strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.of-example:hover {
+  background: var(--wash2);
+}
+.of-panel:focus,
+.of-office:focus,
+.of-question [role="status"]:focus {
+  outline: none;
+}
+.of-request .of-field {
+  min-height: 40px;
+}
+.of-request .of-btn {
+  min-height: 40px;
+}
+.of-request[data-sample] {
+  display: block;
+}
+.of-quiet {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.of-quiet[data-bad] {
+  color: var(--red);
+}
+.of-main {
+  container: of / inline-size;
+}
+
+/* Work or floor */
+.of-views {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--wash);
+}
+.of-views button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.of-views button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line2);
+}
+
+/* The list of work */
+.of-then,
+.of-lost {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.of-then {
+  color: var(--ink2);
+}
+.of-lost {
+  color: var(--red);
+}
+.of-work,
+.of-section,
+.of-section > ul,
+.of-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.of-work,
+.of-column {
+  gap: var(--s5);
+}
+.of-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.of-column:empty,
+.of-spare {
+  display: none;
+}
+/* Wide enough for two: what is yours to deal with, and what the team is busy with. */
+@container of (min-width: 860px) {
+  .of-work:not([data-empty]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .of-spare {
+    display: block;
+    padding: var(--s4);
+    border: 1px dashed var(--line2);
+    border-radius: var(--radius-lg);
+  }
+}
+.of-root {
+  padding: 20px 24px var(--s6);
+}
+.of-work:focus {
+  outline: none;
+}
+.of-section {
+  gap: var(--s2);
+}
+.of-section > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+}
+.of-section h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.of-section h3 span {
+  margin-left: 4px;
+  font-weight: 400;
+  color: var(--ink3);
+}
+.of-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-section > ul {
+  gap: var(--s3);
+}
+.of-card {
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.of-card[data-tone="read"] {
+  background: none;
+}
+.of-card .of-question:not([data-bad]) {
+  padding: 0;
+  background: none;
+}
+.of-card[data-tone="needs"] {
+  border-left: 3px solid var(--hl);
+}
+.of-job {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.of-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  font-size: 13px;
+}
+.of-who strong {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.of-who > span {
+  color: var(--ink3);
+}
+.of-who .of-face {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+}
+.of-pieces {
+  border-top: 1px solid var(--line);
+}
+.of-pieces > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px var(--s2);
+  min-height: 40px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13.5px;
+}
+.of-pieces > li > .of-btn,
+.of-stand {
+  margin-left: auto;
+}
+.of-pieces > li > .of-said,
+.of-pieces > li > .of-question {
+  flex-basis: 100%;
+}
+.of-stand {
+  font-size: 12.5px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.of-stand[data-tone="working"] {
+  color: var(--blue);
+}
+.of-stand[data-tone="needs"] {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--hl);
+  color: var(--onhl);
+}
+.of-stand[data-tone="bad"] {
+  color: var(--red);
+}
+.of-office[data-view="work"] .of-main {
+  max-width: 1240px;
+}
+
+/* The drawing */
+.of-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s3);
+}
+.of-storey {
+  position: relative;
+  width: 100%;
+}
+.of-floor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.of-slab {
+  fill: var(--of-slab);
+}
+.of-ground {
+  fill: var(--of-ground);
+}
+.of-board-line {
+  fill: none;
+  stroke: var(--of-plank);
+}
+.of-wall {
+  fill: var(--of-wall);
+}
+.of-wall[data-side="left"] {
+  fill: var(--of-wall-left);
+}
+.of-skirting {
+  fill: none;
+  stroke: var(--of-skirting);
+  stroke-width: 3;
+}
+.of-sky {
+  fill: var(--of-sky);
+}
+.of-tower {
+  fill: var(--of-tower);
+}
+.of-tower-light {
+  fill: var(--of-tower-light);
+}
+.of-sun {
+  fill: var(--of-sun);
+}
+.of-frame {
+  fill: none;
+  stroke: var(--of-frame);
+  stroke-width: 3;
+}
+.of-clock,
+.of-board {
+  fill: var(--of-paper);
+  stroke: var(--of-metal);
+  stroke-width: 2;
+}
+.of-hand,
+.of-tally {
+  fill: none;
+  stroke: #3d3a32;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
+.of-board-words {
+  fill: #3d3a32;
+  font: 500 9.5px var(--font-sans);
+}
+
+.of-box {
+  --c: var(--of-wood);
+}
+.of-box[data-kind="chair"] {
+  --c: var(--of-chair);
+}
+.of-box[data-kind="pot"] {
+  --c: var(--of-pot);
+}
+.of-box[data-kind="sofa"] {
+  --c: var(--of-sofa);
+}
+.of-box[data-kind="books"] {
+  --c: var(--tile);
+}
+.of-box polygon {
+  fill: color-mix(in srgb, var(--c) 86%, #000);
+}
+.of-box polygon:nth-child(2) {
+  fill: color-mix(in srgb, var(--c) 72%, #000);
+}
+.of-box polygon:nth-child(3) {
+  fill: var(--c);
+}
+.of-leaves path {
+  fill: var(--of-leaf);
+}
+.of-leaves path:nth-child(2) {
+  fill: color-mix(in srgb, var(--of-leaf) 84%, #000);
+}
+.of-leaves path:nth-child(3) {
+  fill: color-mix(in srgb, var(--of-leaf) 86%, #fff);
+}
+
+/* A desk: dark and asleep, or lit */
+.of-pool {
+  fill: url(#of-pool);
+  opacity: 0;
+}
+.of-pool-in {
+  stop-color: var(--of-pool);
+  stop-opacity: var(--of-pool-strength);
+}
+.of-pool-out {
+  stop-color: var(--of-pool);
+  stop-opacity: 0;
+}
+.of-rug {
+  fill: color-mix(in srgb, var(--rug) 45%, var(--of-ground));
+}
+.of-shine-in {
+  stop-color: var(--of-glow);
+}
+.of-shine-out {
+  stop-color: var(--of-glow);
+  stop-opacity: 0;
+}
+.of-spill {
+  fill: url(#of-shine);
+  opacity: 0;
+}
+.of-halo {
+  fill: url(#of-shine);
+  opacity: 0;
+}
+.of-beam {
+  fill: var(--of-screen);
+  opacity: 0;
+}
+.of-pool,
+.of-spill,
+.of-halo,
+.of-beam,
+.of-rug,
+.of-shade,
+.of-screen,
+.of-bot {
+  transition: opacity var(--settle) var(--ease), fill var(--settle) var(--ease), filter var(--settle) var(--ease);
+}
+.of-lamp ellipse {
+  fill: var(--of-metal);
+}
+.of-lamp-arm {
+  fill: none;
+  stroke: var(--of-metal);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.of-shade {
+  fill: color-mix(in srgb, var(--tile) 60%, var(--of-metal));
+  stroke: var(--of-line);
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.of-screen {
+  opacity: 1;
+}
+.of-screen rect {
+  fill: #4a4c50;
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-screen circle {
+  fill: #ffffff55;
+}
+.of-keys {
+  fill: #6b6d70;
+}
+.of-paper {
+  fill: var(--of-paper);
+  stroke: #1b1a1540;
+  stroke-width: 0.8;
+}
+.of-mug {
+  fill: var(--tile);
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-mug-top {
+  fill: #5b3a24;
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+.of-leaf {
+  fill: var(--of-leaf);
+  stroke: var(--of-line);
+  stroke-width: 1;
+}
+
+.of-bot {
+  fill: var(--tile);
+  stroke: #1b1a15;
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.of-bot-eyes {
+  fill: #1b1a15;
+  stroke: none;
+}
+.of-desk[data-state="free"] .of-bot[data-mood="asleep"],
+.of-desk[data-state="stuck"] .of-bot,
+.of-desk[data-state="silent"] .of-bot {
+  filter: saturate(0.45) brightness(0.88);
+}
+.of-desk[data-lit] .of-pool {
+  opacity: 1;
+}
+.of-desk[data-lit] .of-rug {
+  fill: var(--rug);
+}
+.of-desk[data-lit] .of-spill {
+  opacity: 0.9;
+}
+.of-desk[data-lit] .of-halo {
+  opacity: 0.8;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: of-flare calc(var(--settle) * 2) var(--ease);
+}
+/* The lamp comes on: the moment a paper lands. */
+@keyframes of-flare {
+  35% {
+    opacity: 1;
+    transform: scale(2.1);
+  }
+}
+/* While somebody works, the rest of the office dims, so the lamps show by day too. */
+.of-ground,
+.of-wall {
+  transition: fill var(--settle) var(--ease);
+}
+.of-floor[data-busy] .of-ground {
+  fill: color-mix(in srgb, var(--of-ground) 86%, #4a3d2c);
+}
+.of-floor[data-busy] .of-wall {
+  fill: color-mix(in srgb, var(--of-wall) 88%, #4a3d2c);
+}
+.of-floor[data-busy] .of-wall[data-side="left"] {
+  fill: color-mix(in srgb, var(--of-wall-left) 86%, #4a3d2c);
+}
+.of-desk[data-lit] .of-shade {
+  fill: var(--of-glow);
+}
+.of-desk[data-state="working"] .of-beam {
+  opacity: 0.17;
+}
+.of-desk[data-state="working"] .of-bot-head {
+  animation: of-type 900ms var(--ease) infinite alternate;
+}
+.of-desk[data-state="working"] .of-screen rect {
+  fill: #5d6f8d;
+}
+@keyframes of-type {
+  to {
+    transform: translateY(1.8px);
+  }
+}
+.of-trail {
+  fill: none;
+  stroke: var(--of-trail);
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-dasharray: 7 7;
+  opacity: 0.75;
+  animation: of-walk 1.2s linear infinite;
+}
+@keyframes of-walk {
+  to {
+    stroke-dashoffset: -14;
+  }
+}
+
+/* Names and buttons over the drawing */
+.of-names {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-seat {
+  position: absolute;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xl);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.of-plate {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  padding: 3px 9px 4px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: 0 1px 3px #1b1a1522;
+  line-height: 1.25;
+  text-align: center;
+  transition: transform var(--quick), border-color var(--quick);
+}
+.of-plate span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.of-plate-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.of-plate .of-plate-line {
+  display: -webkit-box;
+  font-size: 12px;
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* On the corner of its own nameplate, so it can't be taken for the next desk's */
+.of-plate .of-mark {
+  position: absolute;
+  top: -17px;
+  right: -17px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1.5px solid #1b1a15;
+  border-radius: 99px 99px 99px 5px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  animation: of-pop var(--move) var(--spring);
+}
+.of-plate .of-mark[data-kind="needs"] {
+  background: var(--hl);
+  color: var(--onhl);
+}
+.of-plate .of-mark[data-kind="stuck"],
+.of-plate .of-mark[data-kind="silent"] {
+  background: var(--red);
+  color: var(--bg);
+}
+.of-mark svg {
+  width: 16px;
+  fill: none;
+  stroke: var(--done);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@keyframes of-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+.of-seat:hover .of-plate {
+  border-color: var(--line3);
+  transform: translateY(-1px);
+}
+.of-seat[aria-expanded="true"] .of-plate {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+/* The same desks as a list, where the drawing would be too small to read */
+.of-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.of-list,
+.of-list li,
+.of-list .of-seat {
+  min-width: 0;
+}
+.of-list li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.of-list .of-seat {
+  position: static;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  min-height: 56px;
+  padding: 6px;
+  border: 1px solid var(--line2);
+  background: var(--card);
+}
+.of-list .of-seat[aria-expanded="true"] {
+  border-color: var(--ink);
+}
+.of-list .of-plate {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
+  text-align: left;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.of-list .of-seat[aria-expanded="true"] .of-plate {
+  box-shadow: none;
+}
+.of-list .of-plate > span {
+  grid-column: 1;
+  max-width: 100%;
+}
+.of-list .of-plate .of-mark {
+  position: static;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  margin-right: 4px;
+}
+.of-list .of-plate-line {
+  max-width: 100%;
+}
+.of-list .of-seat[data-state="needs"] .of-plate-line {
+  margin: 1px 0 0;
+}
+.of-seat .of-face {
+  flex: none;
+  transition: background var(--settle) var(--ease), box-shadow var(--settle) var(--ease);
+}
+.of-seat .of-face[data-lit] {
+  background: color-mix(in srgb, var(--of-glow) 55%, var(--card));
+  box-shadow: 0 0 12px var(--of-glow);
+}
+.of-seat[data-state="working"] .of-plate-line {
+  color: var(--blue);
+}
+.of-seat[data-state="stuck"] .of-plate-line,
+.of-seat[data-state="silent"] .of-plate-line {
+  color: var(--red);
+}
+.of-seat[data-state="needs"] .of-plate-line {
+  margin: 1px -5px 0;
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--hl);
+  color: var(--onhl);
+}
+
+.of-flight {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+.of-flight svg {
+  display: block;
+  fill: #fffdf8;
+  stroke: #1b1a15;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 6px 5px #00000040);
+}
+.of-flight svg {
+  animation: of-flutter 650ms ease-in-out infinite alternate;
+}
+@keyframes of-flutter {
+  from {
+    transform: rotate(-13deg);
+  }
+  to {
+    transform: rotate(13deg);
+  }
+}
+.of-flight-ink {
+  fill: none;
+  stroke: #5f5b50;
+  stroke-linecap: round;
+}
+.of-flight[data-kind="done"] .of-flight-ink {
+  stroke: #3d6b3a;
+  stroke-width: 3;
+}
+.of-flight span {
+  max-width: 190px;
+  overflow: hidden;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A desk, opened */
+.of-panel {
+  scroll-margin: var(--s4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  animation: of-appear var(--move) var(--ease);
+}
+.of-panel header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--s3);
+}
+.of-panel h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.of-panel header p {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink3);
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.of-face {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--tile) 40%, var(--card));
+}
+.of-pill {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--wash2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.of-pill[data-state="working"] {
+  background: var(--bluebg);
+  color: var(--blue);
+}
+.of-pill[data-state="needs"] {
+  background: var(--hl);
+  color: var(--onhl);
+}
+.of-pill[data-state="stuck"],
+.of-pill[data-state="silent"] {
+  background: var(--redbg);
+  color: var(--red);
+}
+.of-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.of-part h4 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+.of-part ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.of-task {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.of-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.of-link:hover {
+  text-decoration: underline;
+}
+.of-ended {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s2);
+}
+.of-ended .of-task {
+  flex: 0 1 auto;
+}
+.of-ended .of-btn {
+  margin-left: auto;
+}
+.of-said {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  max-width: 72ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.of-said ul,
+.of-said ol {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding-left: 20px;
+}
+.of-said ul {
+  list-style: disc;
+}
+.of-said ol {
+  list-style: decimal;
+}
+.of-said strong,
+.of-heading {
+  font-weight: 600;
+}
+.of-said a {
+  color: var(--blue);
+}
+.of-said code,
+.of-said pre {
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.92em;
+}
+.of-said code {
+  padding: 0 4px;
+}
+.of-said pre {
+  overflow-x: auto;
+  margin: 0;
+  padding: var(--s2) var(--s3);
+}
+.of-said hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.of-table {
+  overflow-x: auto;
+}
+.of-table table {
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+.of-table th,
+.of-table td {
+  padding: 4px var(--s3) 4px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.of-table th {
+  font-weight: 600;
+}
+.of-long + .of-btn {
+  align-self: flex-start;
+}
+.of-long[data-cut] {
+  overflow: hidden;
+  max-height: 260px;
+  mask-image: linear-gradient(#000 75%, transparent);
+}
+/* A long button breaks its words before it leaves a narrow card. */
+.of-people > .of-btn {
+  white-space: normal;
+}
+.of-people {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.of-question {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--hlbg);
+}
+.of-question[data-bad] {
+  background: var(--redbg);
+}
+.of-question label,
+.of-question .of-asked {
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.of-question form,
+.of-talk {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--s2);
+}
+.of-talk .of-note {
+  grid-column: 1 / -1;
+}
+.of-panel .of-open {
+  align-self: flex-start;
+}
+
+/* Side by side: the office on the left, the open desk beside it */
+.of-office {
+  flex: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: var(--s5);
+}
+.of-office .of-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+.of-office .of-stage[data-many] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr));
+}
+.of-office .of-storey {
+  width: 100%;
+  max-width: calc((100vh - 200px) * 1.12);
+  margin: 0 auto;
+}
+.of-office .of-panel {
+  position: sticky;
+  top: 0;
+  flex: 0 0 360px;
+  max-height: calc(100vh - 90px);
+  overflow: auto;
+}
+.of-office .of-panel header {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+.of-office .of-panel header > .of-pill {
+  grid-row: 2;
+  grid-column: 2;
+  justify-self: start;
+}
+@media (max-width: 900px) {
+  .of-office {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .of-office .of-panel {
+    position: static;
+    flex: none;
+    max-height: none;
+  }
+}
+@media (max-width: 560px) {
+  .of-request {
+    grid-template-columns: 1fr;
+  }
+}
