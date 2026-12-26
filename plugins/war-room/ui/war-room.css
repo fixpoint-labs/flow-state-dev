@@ -1,0 +1,650 @@
+/* The room's own styles. Every class starts with "wr-"; colours are Teammates' variables. */
+.wr-root h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.wr-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.wr-root h4 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink3);
+}
+.wr-root ul,
+.wr-root ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wr-quiet {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.wr-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+.wr-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.wr-more > form {
+  flex: 1 1 100%;
+}
+.wr-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.wr-inline .wr-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+}
+
+/* First screen */
+.wr-start {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wr-start > p {
+  max-width: 56ch;
+  color: var(--ink2);
+}
+.wr-start .wr-inline {
+  margin-top: var(--s2);
+}
+.wr-start .wr-field {
+  min-height: 40px;
+  font-size: 16px;
+}
+.wr-start .wr-btn {
+  min-height: 40px;
+}
+.wr-sample {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  padding: var(--s4);
+  border: 1px dashed var(--line3);
+  border-radius: var(--radius-xl);
+}
+.wr-sample h2 {
+  font-size: 17px;
+}
+.wr-sample > header:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  font-size: 13px;
+  color: var(--ink3);
+}
+.wr-sample > header:first-child p {
+  flex: 1 1 180px;
+}
+
+.wr-root {
+  --wr-live: color-mix(in srgb, var(--accent) 45%, var(--blue));
+}
+
+/* What's broken, and where it stands */
+.wr-room {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.wr-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--s2) var(--s4);
+}
+.wr-top > div:first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.wr-top h2 {
+  overflow-wrap: anywhere;
+}
+/* A sentence rather than a title. */
+.wr-root .wr-top h2[data-long] {
+  font-size: 18px;
+  line-height: 1.35;
+}
+.wr-top p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--s2);
+  color: var(--ink3);
+}
+.wr-top p strong {
+  font-weight: 600;
+  color: var(--ink);
+  animation: wr-rise var(--move) var(--ease);
+}
+.wr-top[data-found] p strong {
+  color: var(--done);
+}
+.wr-clock {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+/* The wall */
+.wr-wall {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+  gap: var(--s3);
+}
+.wr-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-height: 176px;
+  padding: var(--s3) var(--s3) var(--s2);
+  border: 1px solid var(--line2);
+  border-top: 3px solid var(--wr-live);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: wr-rise var(--settle) var(--ease);
+  transition: border-color var(--settle), background var(--settle), box-shadow var(--settle);
+}
+.wr-card:focus-visible {
+  outline-offset: 1px;
+}
+.wr-card h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.wr-who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink3);
+}
+.wr-who strong {
+  font-weight: 600;
+  color: var(--ink2);
+}
+.wr-state {
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--wash2);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+  color: var(--ink2);
+}
+.wr-card[data-state="holds"] .wr-state,
+.wr-card[data-cause] .wr-state {
+  background: var(--donebg);
+  color: var(--done);
+}
+.wr-card[data-cause] .wr-state {
+  background: var(--card);
+}
+.wr-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--line3);
+}
+.wr-card[data-state="looking"] .wr-dot {
+  background: var(--blue);
+  animation: wr-pulse 1.6s ease-in-out infinite;
+}
+.wr-card[data-state="asks"] .wr-dot {
+  background: var(--hl);
+  box-shadow: 0 0 0 1px var(--ink3);
+}
+.wr-card[data-state="holds"] .wr-dot,
+.wr-card[data-cause] .wr-dot {
+  background: var(--done);
+}
+.wr-card[data-state="stopped"] .wr-dot {
+  background: var(--red);
+}
+.wr-why {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+  animation: wr-rise var(--move) var(--ease);
+}
+.wr-how {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.wr-how summary {
+  width: fit-content;
+  color: var(--ink);
+  font-weight: 500;
+  cursor: pointer;
+}
+.wr-how p {
+  margin-top: var(--s1);
+}
+.wr-lead {
+  padding-left: var(--s2);
+  border-left: 2px solid var(--done);
+  color: var(--ink);
+}
+.wr-card > .wr-acts {
+  margin: auto calc(-1 * var(--s1)) 0;
+}
+
+/* The line is one background over all the words, so it is drawn along each line in turn. */
+.wr-words {
+  background: linear-gradient(var(--ink3), var(--ink3)) no-repeat 0 56% / 0 1px;
+}
+.wr-card[data-state="out"] .wr-words {
+  background-size: 100% 1px;
+  color: var(--ink3);
+  transition: background-size calc(var(--settle) * 1.4) var(--ease), color var(--settle);
+}
+.wr-card[data-state="out"] {
+  border-color: var(--line);
+  border-top-color: var(--line3);
+  background: var(--wash);
+}
+.wr-card[data-state="unlikely"] {
+  border-top-color: var(--line3);
+}
+.wr-card[data-state="unlikely"] .wr-words {
+  color: var(--ink2);
+}
+.wr-card[data-state="holds"] {
+  border-top-color: var(--done);
+}
+.wr-card[data-state="asks"] {
+  border-top-color: var(--hl);
+}
+.wr-card[data-cause] {
+  border-color: var(--done);
+  background: var(--donebg);
+}
+.wr-card[data-state="waiting"] {
+  border-style: dashed;
+  border-top-width: 1px;
+  border-color: var(--line3);
+  background: none;
+}
+.wr-card[data-state="waiting"] .wr-dot {
+  animation: wr-pulse 1.8s ease-in-out infinite;
+}
+.wr-wall[data-hands] .wr-card {
+  min-height: 196px;
+}
+.wr-call {
+  width: 100%;
+}
+.wr-root .wr-narrow-only {
+  display: none;
+}
+.wr-card[data-state="unsettled"] {
+  border-top-color: var(--ink3);
+}
+.wr-asked {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s2);
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.wr-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-lg);
+  background: var(--wash2);
+  color: var(--ink);
+}
+
+/* Before the first theory */
+.wr-nobody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s3);
+  color: var(--ink2);
+}
+/* Timeline */
+.wr-timeline,
+.wr-half {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.wr-timeline li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px 9px 1fr;
+  gap: 0 var(--s3);
+  padding-bottom: var(--s3);
+  animation: wr-rise var(--move) var(--ease);
+}
+.wr-day {
+  grid-column: 1 / -1;
+  padding-bottom: var(--s2);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink3);
+}
+.wr-timeline time {
+  padding-top: 1px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ink3);
+}
+.wr-timeline i {
+  --dot: var(--line3);
+  --fill: var(--bg);
+  position: relative;
+  width: 9px;
+}
+.wr-timeline i::before {
+  position: absolute;
+  top: 6px;
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 2px solid var(--dot);
+  border-radius: 50%;
+  background: var(--fill);
+  content: "";
+}
+.wr-timeline li:not(:last-child) i::after {
+  position: absolute;
+  top: 17px;
+  bottom: calc(-1 * var(--s3) - 4px);
+  left: 4px;
+  width: 1px;
+  background: var(--line3);
+  content: "";
+}
+.wr-timeline li[data-kind="finding"] i {
+  --dot: var(--wr-live);
+  --fill: var(--wr-live);
+}
+.wr-timeline li[data-kind="unlikely"] i {
+  --dot: var(--ink3);
+  --fill: var(--ink3);
+}
+.wr-timeline li[data-kind="out"] i {
+  --dot: var(--red);
+  --fill: var(--red);
+}
+.wr-timeline li[data-kind="holds"] i,
+.wr-timeline li[data-kind="cause"] i {
+  --dot: var(--done);
+  --fill: var(--done);
+}
+.wr-timeline li p {
+  min-width: 0;
+  color: var(--ink2);
+  overflow-wrap: anywhere;
+}
+.wr-timeline li strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.wr-source {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--wash2);
+  font-size: 12px;
+  color: var(--ink2);
+}
+a.wr-source {
+  color: var(--blue);
+}
+
+/* Postmortem */
+.wr-top h2:focus,
+.wr-landing:focus {
+  outline: none;
+}
+.wr-post {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: wr-unfold var(--settle) var(--ease);
+}
+.wr-post header {
+  flex-wrap: wrap;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.wr-cause {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.wr-cause li {
+  padding-left: var(--s3);
+  border-left: 2px solid var(--line2);
+  color: var(--ink2);
+}
+.wr-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.wr-part label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.wr-refused {
+  flex: 1 1 100%;
+}
+.wr-paste {
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.wr-pasting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wr-pasted {
+  display: block;
+  max-height: 260px;
+  overflow: auto;
+  margin-top: var(--s1);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--wash);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink2);
+}
+.wr-part textarea {
+  resize: vertical;
+}
+
+/* Past rooms */
+.wr-past {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.wr-past li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.wr-past-open {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--s2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wr-past-open:hover strong {
+  text-decoration: underline;
+}
+.wr-past-open strong {
+  font-weight: 600;
+}
+.wr-past-open span {
+  font-size: 13px;
+  color: var(--ink3);
+}
+
+/* With the space for it: the wall and the timeline side by side */
+.wr-page {
+  container-type: inline-size;
+  padding: 24px 28px 40px;
+}
+.wr-home {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.wr-halves {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+@container (min-width: 860px) {
+  .wr-page .wr-home {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: var(--s5) var(--s6);
+    max-width: 1320px;
+  }
+  .wr-page .wr-home > :is(.wr-sample, .wr-note) {
+    grid-column: 1 / -1;
+  }
+  /* No rooms to list yet: the whole width is for what's broken. */
+  .wr-page .wr-home:not(:has(.wr-past)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wr-page .wr-home > :not(.wr-past) {
+    grid-column-start: 1;
+  }
+  .wr-page .wr-paste {
+    min-height: 220px;
+  }
+  .wr-page .wr-room {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+  }
+  .wr-page .wr-room .wr-halves {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: var(--s6);
+  }
+  .wr-page .wr-room .wr-top h2:not([data-long]) {
+    font-size: 26px;
+  }
+  .wr-page .wr-room .wr-top p {
+    font-size: 16px;
+  }
+  .wr-page .wr-room .wr-card {
+    min-height: 230px;
+    padding: var(--s4);
+  }
+  .wr-page .wr-room .wr-card h3 {
+    font-size: 18px;
+  }
+  .wr-page .wr-room :is(.wr-why, .wr-how) {
+    font-size: 15px;
+  }
+}
+@media (max-width: 640px) {
+  .wr-card,
+  .wr-wall[data-hands] .wr-card {
+    min-height: 0;
+  }
+  .wr-root .wr-narrow-only {
+    display: inline-flex;
+  }
+  .wr-root .wr-live {
+    display: block;
+    margin-top: var(--s1);
+    font-size: 14px;
+  }
+  /* Struck: what it was, and that it is out. The reason is a tap away. */
+  .wr-card[data-state="out"] {
+    gap: var(--s1);
+  }
+  .wr-card[data-state="out"]:not([data-more]) :is(.wr-why, .wr-acts) {
+    display: none;
+  }
+  .wr-card > .wr-narrow-only {
+    align-self: flex-start;
+    margin-left: calc(-1 * var(--s1));
+  }
+  .wr-sample {
+    padding: var(--s3);
+  }
+}
+
+@keyframes wr-rise {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes wr-unfold {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+@keyframes wr-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

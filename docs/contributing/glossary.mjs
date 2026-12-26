@@ -1716,6 +1716,11 @@ const EXEMPTIONS = [
     why: "FIX-2354: a lab reading a task hold's `ask`, what it asks the user, as orchestration's `TaskHold` names it",
   },
   {
+    path: /^packages\/teammates\/test\/example-war-room-/,
+    rules: ["ask-mark", "reopened-shape", "shift-coordinator-names", "shift-coordinator-prose"],
+    why: "the War Room plugin's tests: a question on a card, an incident opened again, and the Teammates lab's Chief of Staff",
+  },
+  {
     path: /^(?:labs|packages\/teammates)\//,
     line: /\bASK_MARKER_IGNORED\b/,
     rules: ["ask-symbol"],
@@ -1816,6 +1821,13 @@ const EXEMPTIONS = [
     where: (path) => path === "apps/build-site/public/index.html",
     strip: /\binside their room\b|\brebuild the room\b/g,
     why: "flow-state.build's headline metaphor (an assistant's room you can rebuild), not the retired coordinator term",
+  },
+  {
+    id: "war-room-plugin",
+    terms: ["room"],
+    where: (path) => /^packages\/teammates\/test\/example-war-room-/.test(path),
+    strip: /\b[Rr]ooms?\b|\bRoom[A-Z]\w*|\broom[A-Z]\w*/g,
+    why: "the War Room plugin's own rooms, one per incident; not the retired coordinator term",
   },
   {
     id: "project-member",
