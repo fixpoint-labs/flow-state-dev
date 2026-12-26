@@ -1,0 +1,727 @@
+/* UX Studio's own styles. Every class starts with "ux-"; colors are Teammates' variables. */
+.ux-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+}
+.ux-soft {
+  color: var(--ink3);
+  font-size: 13px;
+  font-weight: 400;
+}
+.ux-root h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.ux-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ux-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-head h2 {
+  flex: 1 1 260px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-back {
+  max-width: 100%;
+  margin-left: calc(var(--s3) * -1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ux-head > .ux-back {
+  flex: 0 0 auto;
+}
+.ux-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.ux-link:disabled {
+  color: var(--ink3);
+  text-decoration: none;
+  cursor: default;
+}
+.ux-label {
+  font-weight: 500;
+}
+.ux-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.ux-form textarea {
+  resize: vertical;
+}
+.ux-form .ux-actions {
+  margin-top: var(--s1);
+}
+
+/* Pictures. The frame stays light in Night: a picture of an app is what it is. */
+.ux-picture {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-picture img {
+  display: block;
+  width: 100%;
+  animation: ux-appear var(--move) both;
+}
+.ux-picture[data-top] {
+  aspect-ratio: 16 / 10;
+}
+/* A phone's whole screen, on its own ground. */
+.ux-picture[data-size="phone"][data-top] {
+  padding: var(--s3) var(--s3) 0;
+}
+.ux-picture[data-size="phone"][data-top] img {
+  width: min(46%, 170px);
+  margin: 0 auto;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ux-picture-none {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+/* Every brainstorm */
+.ux-cards,
+.ux-ideas,
+.ux-now,
+.ux-builds,
+.ux-given {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ux-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s4);
+}
+.ux-card,
+.ux-idea-open {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-card {
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--quick);
+}
+.ux-card:hover {
+  border-color: var(--line3);
+}
+.ux-card .ux-picture,
+.ux-idea-card .ux-picture {
+  width: 100%;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.ux-card-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--s3);
+  overflow-wrap: anywhere;
+}
+.ux-new-mark {
+  margin-top: var(--s1);
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* Starting one */
+.ux-new {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--s4);
+  width: min(100%, 680px);
+}
+.ux-new > .ux-back {
+  align-self: flex-start;
+}
+.ux-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  max-width: 680px;
+  margin-top: var(--s3);
+}
+.ux-source {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ux-source[data-over] {
+  border-color: var(--blue);
+  background: var(--bluebg);
+}
+.ux-source legend {
+  padding: 0 var(--s1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.ux-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.ux-line .ux-field {
+  flex: 1 1 220px;
+}
+.ux-tabs {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-tab {
+  min-height: 30px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.ux-tab[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--line2);
+}
+.ux-found {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.ux-chip {
+  max-width: 100%;
+  padding: 4px 10px;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: 99px;
+  background: var(--bg);
+  color: var(--ink2);
+  font: inherit;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ux-chip strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.ux-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.ux-given {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+}
+.ux-given li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ux-given img {
+  max-width: 200px;
+  height: 120px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  object-fit: contain;
+}
+.ux-coder {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--ink3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.ux-coder strong {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.ux-coder select {
+  width: auto;
+  height: 32px;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+/* One brainstorm */
+.ux-one {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s5);
+}
+.ux-one > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.ux-wish {
+  margin-top: calc(var(--s4) * -1) !important;
+  max-width: 70ch;
+  color: var(--ink2);
+}
+.ux-name {
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.ux-name:hover {
+  background: var(--wash2);
+}
+.ux-name-form {
+  flex: 1 1 260px;
+}
+.ux-sure {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.ux-now {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3) var(--s5);
+}
+.ux-now li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.ux-now .ux-picture {
+  flex: none;
+  width: 150px;
+}
+.ux-now-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 200px;
+  overflow-wrap: anywhere;
+}
+.ux-next {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ux-next > .ux-field {
+  flex: 1 1 260px;
+}
+.ux-set > header {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.ux-wanted {
+  margin-top: calc(var(--s2) * -1) !important;
+  color: var(--ink2);
+}
+.ux-ideas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: var(--s4);
+}
+.ux-idea-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  transition: border-color var(--quick), box-shadow var(--quick);
+}
+.ux-idea-card:hover {
+  border-color: var(--line3);
+}
+.ux-idea-card[data-chosen] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.ux-idea-open {
+  flex: 1;
+}
+.ux-idea-words {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s3) var(--s3) 0;
+}
+.ux-idea-words strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.ux-idea-words > span {
+  color: var(--ink2);
+}
+.ux-idea-card footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3) var(--s3);
+}
+.ux-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 32px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ux-pick input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+
+/* A set on its way */
+.ux-drawing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+}
+.ux-ghosts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s3);
+}
+.ux-ghosts:empty {
+  display: none;
+}
+.ux-ghosts i {
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+.ux-drawing[data-state="working"] .ux-ghosts i {
+  animation: ux-breathe 2.4s ease-in-out infinite;
+}
+.ux-drawing .ux-ghosts i:nth-child(2) {
+  animation-delay: 0.3s;
+}
+.ux-drawing .ux-ghosts i:nth-child(3) {
+  animation-delay: 0.6s;
+}
+.ux-drawing .ux-ghosts i:nth-child(4) {
+  animation-delay: 0.9s;
+}
+@keyframes ux-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ux-drawing-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+
+/* What is being built */
+.ux-builds {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.ux-builds li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3);
+}
+.ux-builds li + li {
+  border-top: 1px solid var(--line);
+}
+.ux-build-words {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ux-build-words strong {
+  font-weight: 500;
+}
+.ux-state {
+  padding: 1px 8px;
+  border-radius: 99px;
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ux-state[data-state="done"] {
+  background: var(--donebg);
+  color: var(--done);
+}
+.ux-state[data-state="failed"] {
+  background: var(--redbg);
+  color: var(--red);
+}
+/* "Needs you" is this color all over Teammates. */
+.ux-state[data-state="asks"] {
+  background: var(--hlbg);
+  color: var(--ink);
+}
+.ux-chosen {
+  position: sticky;
+  bottom: var(--s3);
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.14);
+  animation: ux-rise var(--move) var(--ease) both;
+}
+.ux-chosen > .ux-field {
+  flex: 1 1 200px;
+}
+@keyframes ux-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+}
+
+/* One idea, large */
+.ux-idea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+}
+.ux-idea-nav,
+.ux-idea-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.ux-idea-nav .ux-back {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.ux-idea-step {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.ux-idea-head p {
+  max-width: 70ch;
+  margin-top: var(--s1);
+  color: var(--ink2);
+}
+.ux-idea-head > .ux-btn {
+  flex: none;
+}
+.ux-idea-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+.ux-idea-more ul {
+  margin: var(--s2) 0 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.ux-idea-more li + li {
+  margin-top: var(--s1);
+}
+.ux-idea-more div > .ux-btn,
+.ux-idea-more .ux-form {
+  margin-top: var(--s2);
+}
+.ux-compare {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+}
+.ux-compare-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.ux-compare-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.ux-compare[data-size="phone"] .ux-compare-stage {
+  width: min(100%, 390px);
+}
+.ux-compare-stage img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: auto;
+}
+/* It has a ground of its own: the shorter of the two hides the rest of the other. */
+.ux-compare-over {
+  position: absolute;
+  inset: 0;
+  background: var(--card);
+  clip-path: inset(0 0 0 var(--at));
+}
+.ux-compare-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--at);
+  width: 2px;
+  margin-left: -1px;
+  background: var(--blue);
+}
+.ux-compare-line[hidden] {
+  display: none;
+}
+.ux-compare-line::after {
+  content: "";
+  position: absolute;
+  top: min(50%, 300px);
+  left: -11px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--blue);
+  box-shadow: 0 0 0 3px var(--card);
+}
+/* The whole picture is the slider: it can be dragged from anywhere, and the arrow keys move it. */
+.ux-compare-stage input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+.ux-compare-stage:has(input:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  .ux-tab,
+  .ux-chip,
+  .ux-coder select,
+  .ux-pick {
+    min-height: 44px;
+  }
+}
+@media (max-width: 720px) {
+  /* The name goes under the two buttons. */
+  .ux-one > .ux-head {
+    justify-content: space-between;
+  }
+  .ux-one > .ux-head h2,
+  .ux-one > .ux-head .ux-name-form {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .ux-page {
+    padding: 16px 16px 32px;
+  }
+  .ux-idea-head {
+    flex-direction: column;
+  }
+  .ux-idea-more {
+    grid-template-columns: 1fr;
+  }
+}

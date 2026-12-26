@@ -1,0 +1,339 @@
+/** UX Studio's data as its screens read and change it, and the coding tasks they file, follow and stop. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type Client, viewRef } from "@flow-state-dev/client";
+import { type InboxBoardTask, inboxViewRef, type InboxViewValue } from "@flow-state-dev/workforce/browser";
+import { errorText, useLive, usePageClient, useRun } from "./shared/page";
+import { apply, type Brainstorm, type Build, type Change, type Filed, keyIn, type Line, Refused, type Round, type Size } from "./rules";
+
+export const FLOW = "ux-studio";
+const DESIGNER = "ux-studio.designer";
+const ROSTER = "workforce-roster";
+/** All the designer may do in a brainstorm's conversation is hear how a task ended: the screens file and stop tasks themselves. */
+const QUIET = ["askSession", "askUser", "createTask", "tell", "updateTask", "startUxBrainstorm"];
+
+/** Where a new picture comes from. `kit/schema.ts` has the same shape. */
+export type Source =
+  | { readonly from: "app"; readonly address: string; readonly size: Size }
+  | { readonly from: "images"; readonly images: readonly { readonly name: string; readonly base64: string; readonly width: number; readonly height: number }[] };
+
+export const useList = () => useLive<{ brainstorms: readonly Line[] }>(FLOW, "list");
+
+type Answer<T = object> = T & { readonly one?: Brainstorm; readonly refused?: string };
+/** Run one of the plugin's actions. What it refuses is thrown, in its words. */
+export function useStudio() {
+  const run = useRun(FLOW);
+  return useCallback(
+    async <T = object>(action: string, input: Record<string, unknown> = {}): Promise<Answer<T>> => {
+      const answer = await run<Answer<T>>(action, input);
+      if (answer.refused !== undefined) throw new Refused(answer.refused);
+      return answer;
+    },
+    [run],
+  );
+}
+
+export interface Coder {
+  /** Its teammate's id. */
+  readonly id: string;
+  readonly label: string;
+}
+const CODER = "ux-studio.coder";
+/** The coding agents that can take a task now, and the one the user last chose, else the first. */
+export function useCoders() {
+  const { value } = useLive<{ harness: string; label: string; ready: boolean }[]>("harnesses", "readiness");
+  const { value: team, failed } = useLive<{ id: string }[]>(ROSTER, "roster");
+  const [last, setLast] = useState(() => localStorage.getItem(CODER));
+  const coders = useMemo(() => {
+    // With coding off there is nothing to read of the agents, and none of them on the team.
+    if (team === undefined) return failed === undefined ? undefined : [];
+    if (value === undefined) return team.some((one) => /^teammates\.(claude-code|codex|cursor)$/.test(one.id)) ? undefined : [];
+    return value.filter((one) => one.ready).map((one): Coder => ({ id: `teammates.${one.harness}`, label: one.label })).filter((one) => team.some((each) => each.id === one.id));
+  }, [value, team, failed]);
+  const coder = coders?.find((one) => one.id === last) ?? coders?.[0];
+  const choose = (id: string) => {
+    localStorage.setItem(CODER, id);
+    setLast(id);
+  };
+  return { coders, coder, choose };
+}
+/** A coder's name, ready or not. */
+export const coderName = (id: string | null, coders: readonly Coder[] | undefined): string =>
+  coders?.find((one) => one.id === id)?.label ?? { "teammates.claude-code": "Claude Code", "teammates.codex": "Codex", "teammates.cursor": "Cursor" }[id ?? ""] ?? "A coding agent";
+
+export interface Task extends Filed {
+  readonly status: string;
+  readonly assignee: string | null;
+  readonly error: string | null;
+  /** Its agent stopped to ask the user something. */
+  readonly waits: boolean;
+  readonly run: InboxBoardTask["run"];
+  readonly endedAt: number | null;
+}
+
+export const ENDED = ["done", "failed", "cancelled"];
+const buildLabel = (id: string) => `ux-studio:${id}`;
+const carries = (task: InboxBoardTask, name: string): boolean => keyIn(task.goal ?? "") === name || task.labels.includes(buildLabel(name));
+const taskOf = (inbox: InboxViewValue, name: string): Task | undefined => {
+  // The newest, when a set was tried again.
+  const found = inbox.tasks.filter((task) => carries(task, name)).at(-1);
+  if (found === undefined) return undefined;
+  return { sessionId: found.ownerSessionId, taskId: found.id, status: found.status, assignee: found.assignee, error: found.error, waits: found.holds.length > 0 || inbox.items.some((item) => item.task?.taskId === found.id && item.holds.length > 0), run: found.run, endedAt: found.completedAt ?? found.updatedAt };
+};
+/** The tasks of sets and builds, by the set's key or the build's id. `undefined` until they were read. */
+export function useTasks(): ((name: string) => Task | undefined) | undefined {
+  const { value } = useLive<InboxViewValue>(ROSTER, "inbox", { done: true });
+  return useMemo(() => (value === undefined ? undefined : (name) => taskOf(value, name)), [value]);
+}
+const inboxNow = async (client: Client): Promise<InboxViewValue> => (await client.view(inboxViewRef, { done: true })).value;
+
+/** Run an action of the task list of conversation `sessionId`, and answer its output. What it refuses is thrown, without the code before it. */
+async function onBoard(client: Client, flow: string, sessionId: string, action: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const sent = await client.flow(flow).send(action, input, { sessionId });
+  const done = await sent.result({ pollMs: 100 });
+  if (done.status !== "completed") throw new Error(done.error?.message ?? "Teammates couldn't do that.");
+  const output = (done.output ?? {}) as Record<string, unknown>;
+  if (output.ok === false) throw new Refused(String(output.error).replace(/^[a-z_]+: /, ""));
+  return output;
+}
+async function flowOf(client: Client, worker: string): Promise<string> {
+  const team = (await client.view(viewRef(ROSTER, "roster"))).value as { id: string; flow: string }[];
+  const found = team.find((one) => one.id === worker);
+  if (found === undefined) throw new Refused("The UX Studio teammate isn't on your team any more.");
+  return found.flow;
+}
+
+/** File a coding task in the brainstorm's own conversation, unless the one that carries `name` is there: an earlier try may have lost only its answer. */
+async function file(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
+  const work = () => fileNow(client, one, name, coder, task);
+  // One window at a time looks for the task and files it, so two that try again together get one. A page over plain HTTP has no locks.
+  return navigator.locks === undefined ? work() : navigator.locks.request(`ux-studio ${name}`, work);
+}
+async function fileNow(client: Client, one: Brainstorm, name: string, coder: string, task: { title: string; goal: string }): Promise<Filed> {
+  const there = taskOf(await inboxNow(client), name);
+  if (there !== undefined && !ENDED.includes(there.status)) return { sessionId: there.sessionId, taskId: there.taskId };
+  const flow = await flowOf(client, DESIGNER);
+  const sessionId = `ux-studio_${one.id}`;
+  if (![...one.rounds, ...one.builds].some(({ task }) => task?.sessionId === sessionId)) {
+    await client
+      .flow(flow)
+      .createSession({ sessionId, state: { workerId: DESIGNER, disabledTools: QUIET } })
+      .catch((error: { status?: number }) => {
+        if (error.status !== 409) throw error; // 409: an earlier try got this far.
+      });
+  }
+  const { taskId } = await onBoard(client, flow, sessionId, "createTask_tasks", { ...task, assignee: coder, labels: [buildLabel(name)] });
+  return { sessionId, taskId: String(taskId) };
+}
+/** Stop a task: the run it has going first, as calling off the task alone lets it work on to its end. */
+async function stop(client: Client, task: Task): Promise<void> {
+  if (task.run !== null && task.assignee !== null) {
+    await client
+      .flow(await flowOf(client, task.assignee))
+      .request(task.run.requestId)
+      .abort()
+      .catch((error: unknown) => {
+        // It ended by itself, or it had stopped to ask something.
+        if (!/terminal state/.test(JSON.stringify((error as { body?: unknown }).body ?? ""))) throw error;
+      });
+  }
+  await onBoard(client, await flowOf(client, DESIGNER), task.sessionId, "updateTask_tasks", { id: task.taskId, status: "cancelled" }).catch((error: unknown) => {
+    if (!/\b(done|failed|cancelled)\b/.test(errorText(error))) throw error; // Ended meanwhile, or with its run.
+  });
+}
+
+/** Ask for a set of ideas, and file the task that draws it. Answers the brainstorm as it then is. */
+export async function askForSet(client: Client, studio: ReturnType<typeof useStudio>, id: string, by: { note: string; from: string | null; coder: string }, take: (next: Brainstorm | undefined) => void = () => undefined): Promise<void> {
+  const { one, file: task } = await studio<{ file: { title: string; goal: string; key: string } }>("ask", { id, ...by });
+  take(one);
+  const { key, ...rest } = task;
+  try {
+    const filed = await file(client, one!, key, by.coder, rest);
+    take((await studio("edit", { id, change: { do: "filed", key, task: filed } })).one);
+  } catch (error) {
+    // Refused, not out of reach: trying the same again won't help.
+    if (error instanceof Refused) take((await studio("giveUp", { id, key, why: error.message })).one);
+    throw error;
+  }
+}
+
+export interface Held {
+  readonly one: Brainstorm;
+  readonly problem: string | undefined;
+  readonly dismiss: () => void;
+  /** What this window is doing with it: a word, one thing at a time. */
+  readonly busy: string | undefined;
+  readonly choose: (idea: string, on: boolean) => void;
+  readonly rename: (title: string) => Promise<boolean>;
+  readonly addPictures: (source: Source) => Promise<boolean>;
+  readonly askForSet: (by: { note: string; from: string | null; coder: string }) => Promise<boolean>;
+  readonly stopSet: (round: Round, task: Task | undefined) => Promise<boolean>;
+  readonly build: (by: { ideas: readonly string[]; note: string; coder: string }) => Promise<boolean>;
+  readonly stopBuild: (task: Task) => Promise<boolean>;
+}
+
+/** One brainstorm, live, and what can be done to it. */
+export function useBrainstorm(id: string): { readonly held: Held | undefined; readonly gone: boolean; readonly failed: string | undefined; readonly refresh: () => void } {
+  const client = usePageClient();
+  const studio = useStudio();
+  const { value, failed, refresh } = useLive<{ one: Brainstorm | null }>(FLOW, "one", { id });
+  const [answered, setAnswered] = useState<Brainstorm>();
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState<string>();
+  const read = value?.one ?? undefined;
+  // The newer of the last read and the last answer: a read that began before a change can land after it.
+  const gone = value !== undefined && value.one === null;
+  const one = gone ? undefined : answered !== undefined && (read === undefined || answered.rev > read.rev) ? answered : read;
+  const shown = useRef(one);
+  shown.current = one;
+
+  const take = useCallback((next: Brainstorm | undefined) => {
+    if (next !== undefined) setAnswered((now) => (now === undefined || next.rev >= now.rev ? next : now));
+  }, []);
+  const edit = useCallback(async (change: Record<string, unknown>) => take((await studio("edit", { id, change })).one), [id, studio, take]);
+  const failedWith = useCallback(
+    (error: unknown) => {
+      setProblem(errorText(error));
+      refresh();
+    },
+    [refresh],
+  );
+  const during = useCallback(
+    async (what: string, work: () => Promise<unknown>): Promise<boolean> => {
+      setProblem(undefined);
+      setBusy(what);
+      try {
+        await work();
+        return true;
+      } catch (error) {
+        failedWith(error);
+        return false;
+      } finally {
+        setBusy(undefined);
+      }
+    },
+    [failedWith],
+  );
+
+  // A set is new until its brainstorm was open on it.
+  const ended = one?.rounds.filter((round) => round.endedAt !== null).length ?? 0;
+  const seen = one?.seen ?? 0;
+  useEffect(() => {
+    if (ended > seen) void edit({ do: "seen", rounds: ended }).catch(() => undefined);
+  }, [ended, seen, edit]);
+
+  const held = one && {
+    one,
+    problem,
+    dismiss: () => setProblem(undefined),
+    busy,
+    choose: (idea: string, on: boolean) => {
+      const change: Change = { do: "choose", idea, on };
+      setProblem(undefined);
+      // Drawn at once. If the server doesn't take it, what it has is drawn again.
+      setAnswered((shown.current = apply(shown.current!, change)));
+      void edit(change).catch((error: unknown) => {
+        setAnswered(undefined);
+        failedWith(error);
+      });
+    },
+    rename: (title: string) => during("rename", () => edit({ do: "rename", title })),
+    addPictures: (source: Source) => during("pictures", async () => take((await studio("addPictures", { id, source })).one)),
+    askForSet: (by: { note: string; from: string | null; coder: string }) => during("set", () => askForSet(client, studio, id, by, take)),
+    stopSet: (round: Round, task: Task | undefined) =>
+      during("stop", async () => {
+        if (task !== undefined && !ENDED.includes(task.status)) await stop(client, task);
+        take((await studio("giveUp", { id, key: round.key, why: "You stopped it." })).one);
+      }),
+    build: (by: { ideas: readonly string[]; note: string; coder: string }) =>
+      during("build", async () => {
+        const { one: next, build, folder } = await studio<{ build: string; folder: string }>("build", { id, ...by });
+        take(next);
+        const titles = next!.rounds.flatMap((round) => round.ideas).filter((idea) => by.ideas.includes(idea.id)).map((idea) => idea.title);
+        const task = {
+          title: titles.length === 1 ? `Build: ${titles[0]}` : `Build ${titles.length} ideas: ${next!.title}`,
+          goal: `Build what the user chose in UX Studio. Read ${folder}/brief.md first and do what it says.`,
+        };
+        try {
+          await edit({ do: "buildFiled", id: build, task: await file(client, next!, build, by.coder, task), failed: null });
+        } catch (error) {
+          await edit({ do: "buildFiled", id: build, task: null, failed: errorText(error) }).catch(() => undefined);
+          throw error;
+        }
+      }),
+    stopBuild: (task: Task) => during("stop", () => stop(client, task)),
+  };
+  return { held, gone, failed, refresh };
+}
+
+/** How long after its task ended a set's pictures may still be on their way. */
+const PICTURES_MS = 120_000;
+export type RoundState = "starting" | "lost" | "waiting" | "working" | "asks" | "pictures" | "missing";
+/** Where a set that is being drawn stands. */
+export function roundState(round: Round, task: Task | undefined, loaded: boolean, busy: boolean, now: number): RoundState {
+  if (task === undefined) return !loaded || busy || now - round.at < 15_000 ? "starting" : "lost";
+  if (ENDED.includes(task.status)) return now - (task.endedAt ?? now) < PICTURES_MS ? "pictures" : "missing";
+  if (task.waits || task.status === "waiting") return "asks";
+  return task.status === "queued" ? "waiting" : "working";
+}
+export type BuildState = "starting" | "failed" | "waiting" | "working" | "asks" | "done" | "stopped";
+export function buildState(build: Build, task: Task | undefined, loaded: boolean, now: number): BuildState {
+  if (task === undefined) return build.failed !== null || (loaded && now - build.at > 30_000) ? "failed" : "starting";
+  if (task.status === "done") return "done";
+  if (task.status === "cancelled") return "stopped";
+  if (task.status === "failed") return "failed";
+  if (task.waits || task.status === "waiting") return "asks";
+  return task.status === "queued" ? "waiting" : "working";
+}
+
+/** The clock, for screens that count. Runs only while `on`. */
+export function useNow(on: boolean): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [on]);
+  return now;
+}
+
+/** The idea last opened, so its brainstorm comes back where the user left it. */
+export const left: { idea?: string } = {};
+
+const pictures = new Map<string, Promise<string | null>>();
+/** One picture as a data address: `undefined` while it loads, `null` when there is none. A picture never changes, so it is read once. */
+export function usePicture(brainstorm: string, of: string | null): string | null | undefined {
+  const client = usePageClient();
+  const [got, setGot] = useState<{ of: string; data: string | null }>();
+  const key = `${client.userId} ${brainstorm} ${of}`;
+  useEffect(() => {
+    if (of === null) return;
+    let over = false;
+    let reading = pictures.get(key);
+    if (reading === undefined) {
+      reading = client.view(viewRef(FLOW, "image"), { id: brainstorm, of } as never).then((read) => (read.value as { data: string | null }).data);
+      pictures.set(key, reading);
+      reading.catch(() => pictures.delete(key));
+      // Enough for one brainstorm and the list. The oldest go first.
+      if (pictures.size > 60) pictures.delete(pictures.keys().next().value!);
+    }
+    reading.then((data) => !over && setGot({ of: key, data })).catch(() => !over && setGot({ of: key, data: null }));
+    return () => {
+      over = true;
+    };
+  }, [client, brainstorm, of, key]);
+  return of === null ? null : got?.of === key ? got.data : undefined;
+}
+
+/** `value`, kept in this browser under `key`, so half-written words outlive the page. */
+export function useKept(key: string): [string, (value: string) => void] {
+  const [value, setValue] = useState(() => localStorage.getItem(key) ?? "");
+  return [
+    value,
+    (next) => {
+      setValue(next);
+      if (next === "") localStorage.removeItem(key);
+      else localStorage.setItem(key, next);
+    },
+  ];
+}

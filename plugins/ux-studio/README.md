@@ -1,0 +1,43 @@
+# UX Studio
+
+Takes a picture of your running app and brings back ideas for a better one, drawn as finished screens. Choose the ones to build, or ask for a new set.
+
+![UX Studio](screenshot.png)
+
+## Try it in two minutes
+
+1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/ux-studio --out /tmp`
+2. In Teammates, open **Settings → Plugins**, add `/tmp/ux-studio-1.1.0.fsd-plugin`, approve it and restart.
+3. Press the light bulb on the left rail, then **Show me a sample**.
+4. For your own app: start it, press **New brainstorm** and **Draw ideas**.
+
+You need:
+
+- **A coding agent that Teammates can run**: Claude Code, Codex or Cursor, signed in. It draws the ideas and builds the ones you choose. Drawing a set takes it some minutes and uses its plan or key.
+- **Chrome, Edge or Chromium** on the computer Teammates runs on, for the pictures. UX Studio finds it by itself. `UX_STUDIO_BROWSER` names another one.
+
+## What it does
+
+- **A brainstorm** starts from the app's address, or from images you choose, drop or paste. Each one is kept with all of its sets, up to 20.
+- **A set** is up to four ideas. Each has a picture, why it helps, what changes and how big a job it is. Open one to drag between the screen now and the idea.
+- **Go on** by asking for a new set, with or without a word on what should be different, or by refining one idea. The agent is told what you have seen and what you chose.
+- **Build** hands the chosen ideas, with their pictures, to a coding agent as one task. You review its work as you do any other.
+- **Chief of Staff** can start a brainstorm: "Try some new ideas for the orders page".
+
+## How the pictures are made
+
+They aren't generated images. UX Studio opens your app in a browser of its own, photographs it and copies its page. The coding agent redraws that copy with your project's code beside it, and each page is photographed again. Scripts don't run on the agent's pages, and they can't reach the network.
+
+It opens apps on the computer Teammates runs on, and pages on the open web, but nothing on a private network. A page from the web is only photographed, not copied, because the coding agent reads the copy and a stranger's page could tell it what to do. The agent then works from the picture. Where Teammates runs as root, only apps on that computer are opened.
+
+## What it doesn't do
+
+- Sign in. The browser it opens knows none of your accounts, so for a screen behind a sign-in, give it an image.
+- Start your app.
+- Follow a brainstorm across several pages by itself. Add a picture of each, up to six.
+
+Pictures and pages are kept in Teammates' data folder, under `ux-studio`. Deleting a brainstorm deletes them.
+
+## Remove it
+
+**Settings → Plugins → Remove**.

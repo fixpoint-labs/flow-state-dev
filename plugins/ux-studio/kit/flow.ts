@@ -1,0 +1,144 @@
+/** UX Studio's flow: what its screens read, and the actions they run. */
+import { randomBytes } from "node:crypto";
+import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import { join } from "node:path";
+import { z } from "zod";
+import { MOST } from "../ui/rules";
+import { buildBrief } from "./briefs";
+import { findBrowser } from "./chrome";
+import { folderOf, forget, keepBrief, pictureIn } from "./files";
+import { running } from "./running";
+import { loadSample, samplePicture } from "./sample";
+import { brainstormSchema, filedSchema, id, listSchema, sourceSchema } from "./schema";
+import { change, drop, listResources, needOne, readList, readOne, resources, told } from "./store";
+import { addPictures, ask, begin } from "./studio";
+
+const refused = z.string().optional();
+const answer = z.object({ one: brainstormSchema.optional(), refused });
+const fileSchema = z.object({ title: z.string(), goal: z.string(), key: z.string() });
+const note = z.string().max(MOST.note).default("");
+
+const start = handler({
+  name: "start",
+  inputSchema: z.object({ wish: z.string().max(MOST.wish).default(""), source: sourceSchema }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await begin(ctx, { ...input, by: "user" }) })) as never,
+});
+const picture = handler({
+  name: "addPictures",
+  inputSchema: z.object({ id, source: sourceSchema }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await addPictures(ctx, input.id, input.source) })) as never,
+});
+/** Changes that need no work: a name, a tick, a set looked at, a task filed. */
+const edit = handler({
+  name: "edit",
+  inputSchema: z.object({
+    id,
+    change: z.discriminatedUnion("do", [
+      z.object({ do: z.literal("rename"), title: z.string().max(400) }),
+      z.object({ do: z.literal("choose"), idea: id, on: z.boolean() }),
+      z.object({ do: z.literal("seen"), rounds: z.number().int().min(0) }),
+      z.object({ do: z.literal("filed"), key: z.string().max(120), task: filedSchema }),
+      z.object({ do: z.literal("buildFiled"), id, task: filedSchema.nullable(), failed: z.string().max(600).nullable() }),
+    ]),
+  }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, input.change) })) as never,
+});
+const askForSet = handler({
+  name: "ask",
+  inputSchema: z.object({ id, note, from: id.nullable().default(null), coder: z.string().max(200) }),
+  outputSchema: answer.extend({ file: fileSchema.optional() }),
+  resources,
+  execute: ({ id, ...by }, ctx) => told(() => ask(ctx, id, by)) as never,
+});
+/** A set whose task can't be filed, or whose task is gone. */
+const giveUp = handler({
+  name: "giveUp",
+  inputSchema: z.object({ id, key: z.string().max(120), why: z.string().max(600) }),
+  outputSchema: answer,
+  resources,
+  execute: (input, ctx) => told(async () => ({ one: await change(ctx, input.id, { do: "came", key: input.key, ideas: [], failed: input.why, at: Date.now() }) })) as never,
+});
+const build = handler({
+  name: "build",
+  inputSchema: z.object({ id, ideas: z.array(id).min(1).max(20), note, coder: z.string().max(200) }),
+  outputSchema: answer.extend({ build: z.string().optional(), folder: z.string().optional() }),
+  resources,
+  execute: (input, ctx) =>
+    told(async () => {
+      const name = `d-${randomBytes(6).toString("hex")}`;
+      const one = await change(ctx, input.id, { do: "build", build: { id: name, at: Date.now(), ideas: input.ideas, note: input.note, coder: input.coder } });
+      const folder = folderOf(ctx, input.id);
+      return { one, build: name, folder: await keepBrief(folder, name, buildBrief(folder, one, input)) };
+    }) as never,
+});
+const remove = handler({
+  name: "remove",
+  inputSchema: z.object({ id }),
+  outputSchema: z.object({ refused }),
+  resources,
+  execute: (input, ctx) =>
+    told(async () => {
+      await drop(ctx, input.id);
+      await forget(ctx, input.id);
+      return {};
+    }),
+});
+const sample = handler({
+  name: "sample",
+  inputSchema: z.object({}),
+  outputSchema: answer,
+  resources,
+  execute: (_input, ctx) => told(async () => ({ one: await loadSample(ctx) })) as never,
+});
+
+const list = defineView({
+  scope: "user",
+  description: "Every brainstorm, in a line each.",
+  block: handler({ name: "list", inputSchema: z.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ brainstorms: readList(ctx) }) as never }),
+});
+const one = defineView({
+  scope: "user",
+  description: "One brainstorm: its pictures' names, its sets of ideas and what is being built.",
+  block: handler({ name: "one", inputSchema: z.object({ id }), outputSchema: z.object({ one: brainstormSchema.nullable() }), resources, execute: async (input, ctx) => ({ one: (await readOne(ctx, input.id)) ?? null }) as never }),
+});
+const image = defineView({
+  scope: "user",
+  description: "One picture of a brainstorm: a screen's, or an idea's.",
+  block: handler({
+    name: "image",
+    inputSchema: z.object({ id, of: id }),
+    outputSchema: z.object({ data: z.string().nullable() }),
+    resources,
+    execute: async (input, ctx) => {
+      const one = await needOne(ctx, input.id);
+      if (one.sample) return { data: await samplePicture(input.of) };
+      const folder = folderOf(ctx, one.id);
+      if (one.screens.some((screen) => screen.id === input.of)) return { data: await pictureIn(join(folder, input.of), "screen") };
+      const round = one.rounds.find((round) => round.ideas.some((idea) => idea.id === input.of));
+      return { data: round === undefined ? null : await pictureIn(join(folder, round.key), input.of) };
+    },
+  }),
+});
+const apps = defineView({
+  scope: "user",
+  description: "The web apps running on this computer now, and whether there is a browser to photograph them with.",
+  block: handler({ name: "apps", inputSchema: z.object({}), outputSchema: z.object({ browser: z.boolean(), apps: z.array(z.object({ url: z.string(), title: z.string() })) }), execute: async () => ({ browser: findBrowser() !== undefined, apps: await running() }) }),
+});
+const waiting = defineView({
+  scope: "user",
+  description: "How many brainstorms have ideas the user hasn't seen.",
+  block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources: listResources, execute: (_input, ctx) => readList(ctx).filter((line) => line.unseen).length }),
+});
+
+export const createFlow = () =>
+  defineFlow({
+    kind: "ux-studio",
+    actions: Object.fromEntries([start, picture, edit, askForSet, giveUp, build, remove, sample].map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
+    views: { list, one, image, apps, waiting },
+  })({ id: "ux-studio" });
