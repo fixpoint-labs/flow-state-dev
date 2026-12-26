@@ -13,7 +13,7 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
@@ -23,6 +23,9 @@ import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
+
+// A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
+hostLibrariesFrom(import.meta.url);
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
 const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
@@ -95,7 +98,6 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    ...(settings.harness === undefined ? {} : { harness: settings.harness }),
     // Each with the value it pins, as read: the Settings screen formats it as its field does.
     pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),

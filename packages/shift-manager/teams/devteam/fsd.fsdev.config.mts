@@ -75,11 +75,10 @@ const harness = await startHarness("claude-code");
 export const lab = await openLab({
   stores: sqliteStores({ filename: STORE }),
   // Every harness a coder runs on, the one readiness lists; a coder hired with
-  // `settings: { harness: "cursor" }` runs on Cursor, any other on the default.
+  // `settings: { harness: "cursor" }` runs on Cursor. The Lab's own coders run on the one it started with.
   harnesses: harness.harnesses,
-  defaultHarness: harness.name,
+  coderHarness: harness.name,
   runTimeoutMs: harness.runTimeoutMs,
-  coderHarness: harness.label,
   // Runs' places beside the store, the two projects' worktrees of this checkout
   // among them. No remote is allowed: a run is never cloned from one.
   workspace: { root: join(dirname(STORE), "fsd-runs"), remotes: { allow: [] }, checkouts: CHECKOUTS },

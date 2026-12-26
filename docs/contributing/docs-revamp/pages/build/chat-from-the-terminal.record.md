@@ -40,6 +40,8 @@ Skipped: B-29 is kept in the sitemap, and the page was already at `chat-from-the
 - After revise round 3, page sha256 a621019a325c: exit 0.
 - After the loop (review): [pass 9] `--session` with no flow bound: the page says it is an error and gives both fixes, name the flow or `/use <flow>` then `/session <id>`. [pass 9] a non-chat action and a session from another flow: the turn fails with the validation error and a not-chat-shaped note while the session stays open; `/session <id>` from another flow prints which flow it belongs to and keeps the current session, and the same id at startup ends the command. Links: `/docs/api/cli` and `./configuration` are `../reference/cli.md`, `./configuration.md#who-a-run-is` is `../concepts/auth-and-tenancy.md`, `./agent-dev-loop.md` is `../start/build-with-your-coding-agent.md`. Cut to fit: the status-line paragraph, a repeated streaming sentence and the DevTool clause. Page sha256 f238b9d905c3: the page check exits 0 and the brand lint has 0 findings.
 
+- After the release docs pass for 2026-12-23, page sha256 71977064dcbf: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 13106ae7851a, and the 12 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Reference row 7: Slash-command row: unrecognised slash input is passed to the flow unchanged; a leading space sends a literal message starting with `/`. Untrue: Only input that is a well-formed command name (lowercase letters, digits and hyphens, then end of line or whitespace) is passed through. Other `/...` input, such as `/`, `/Foo` or `/etc/hosts`, is not sent. It prints a help hint. The leading-space escape is true. (/home/user/flow-state-dev/packages/fsdev/src/chat/parse.ts:28-41; /home/user/flow-state-dev/packages/fsdev/src/chat/targets.ts:93-95) The row is recorded corrected.
 - Reference row 5: Live status line is shown only on an interactive terminal and is silent when output is piped. Untrue: The renderer's isTTY flag comes from the input stream (stdin) being a TTY, not the output stream. The status line is drawn when stdin is a TTY and is skipped otherwise. (/home/user/flow-state-dev/packages/fsdev/src/commands/chat.ts:299-301; /home/user/flow-state-dev/packages/fsdev/src/chat/render.ts:109-119) The row is recorded corrected.
 - Re-run after the review edit: `--session` with no initially bound target throws `EXIT_INVALID_ARGS` naming both fixes (packages/fsdev/src/commands/chat.ts:287-295); at startup a session from another flow throws (chat.ts:269, 305-307); `/session <id>` returns the guard's message and leaves the session unchanged (packages/fsdev/src/chat/registry.ts:149-154); the not-chat-shaped note (packages/fsdev/src/chat/turn.ts:29).
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 71977064dcbf): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 2 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

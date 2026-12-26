@@ -13,7 +13,7 @@ Code in a flow fails the way any TypeScript does: it throws. Flow State adds no 
 
 The example is a support desk. A block is one unit of work: a function, a model call, or a chain of them. `handleTicket` is a sequencer, a block that runs other blocks in order. It looks up the customer's order with `lookUpOrder`, then has a model write the reply with `draftReply`.
 
-<Figure svg={PathOfAnError} caption="The path of an error" description={"On the left, a solid box for the sequencer handleTicket, holding two steps. lookUpOrder is marked in red as throwing. draftReply below it is marked as never running. A black arrow labelled THROWS leaves lookUpOrder, with a red bar across it for the failure, and runs to a box on the right for what the caller sees on the stream: an error item marked FAILED in red, carrying the message you threw and no stack trace, and then request.failed ending the stream. A second arrow runs down from that box to a box for what runs after the item is sent. In it, onErrored is highlighted as the place you listen, and errorCapture is named beneath it for your error tracker. Two notes say that nothing catches the throw, so the sequencer stops and the request ends failed, and that the hooks run after the caller has the item, so they cannot change it."} />
+<Figure svg={PathOfAnError} caption="The path of an error" description={"On the left, a solid box for the sequencer handleTicket, holding two steps. lookUpOrder is marked in red as throwing. draftReply below it is marked as never running. A black arrow labelled THROWS leaves lookUpOrder, with a red bar across it for the failure, and runs to a box on the right for what the caller sees on the stream: an error item marked FAILED in red, carrying the message you threw and no stack trace, and then request.failed ending the stream. A second arrow runs down from that box to a box for what runs after the item is sent. In it, actionErrored is highlighted as the place you listen, and errorCapture is named beneath it for your error tracker. Two notes say that nothing catches the throw, so the sequencer stops and the request ends failed, and that the hooks run after the caller has the item, so they cannot change it."} />
 
 ## A block throws
 
@@ -119,7 +119,7 @@ A rescued failure is not an error to the caller. The request completes, with no 
 
 ## Hearing about it
 
-`onErrored` lets the flow itself react to a failure. It is a block, set on an action, and it takes `{ requestId, actionName, error }`.
+`actionErrored` lets the flow itself react to a failure. It is a [hook](./hooks.md), a named point that you fill with blocks. Set on an action, each block takes `{ requestId, actionName, error }`.
 
 ```ts title="src/flows/support/flow.ts"
 import { defineFlow } from "@flow-state-dev/core";
@@ -128,7 +128,7 @@ import { logFailure } from "./blocks/log-failure";
 
 export default defineFlow({
   kind: "support",
-  actions: { reply: { block: handleTicket, onErrored: logFailure } },
+  actions: { reply: { block: handleTicket, hooks: { actionErrored: [logFailure] } } },
 })();
 ```
 
@@ -152,7 +152,7 @@ export const logFailure = handler({
 });
 ```
 
-`onErrored` runs only for a request that failed, so a rescued failure never reaches it. It runs after the caller has the item and the request is recorded as failed, so it can watch the failure but not change it. A hook that throws is ignored, and the original failure stands. The [`onErrored` row](../reference/errors.md) has the exact order.
+`actionErrored` runs only for a request that failed, so a rescued failure never reaches it. It runs after the caller has the item and the request is recorded as failed, so it can watch the failure but not change it. A block in the list that throws is logged as a warning, and the original failure stands. [Hooks](../reference/hooks.md) has the other points, including one that runs however a request ends.
 
 `errorCapture` is for your error tracker. It is an option on the server, and it is off until you set it. The example logs where you would call your tracker.
 
@@ -191,7 +191,7 @@ A throw is not the only way a run goes wrong. A retry policy on a block, continu
 
 ## Next
 
+- [Hooks](./hooks.md): the other points you can fill with blocks.
 - [Error shapes and codes](../reference/errors.md): every field of the error item and the capture event, and what each code means.
 - [Sending errors to Sentry](../build/errors-to-sentry.md): a working adapter, with tags and levels.
 - [Durable execution](../reference/durable-execution.md): retries, and continuing a failed request.
-- [Composition](./composition.md): the other ways to join blocks.

@@ -43,6 +43,8 @@ Written by `docs-writer` (sonnet), 3634 words. Scenario: The support desk's `ord
 
 - After the mixin variable rename (`bashCap` to `bashMixin`, `cap.with(...)` to `mixin.with(...)` and the like), page sha256 f350acb59792: exit 0. Page rules and the retired-terms check on this page alone pass. Type-check of every TypeScript example before and after the edit (apps/kitchen-sink/.docs-tc-fix3256, deleted afterwards): the same errors, the partial examples' missing local modules, only shifted by the longer names.
 
+- After the release docs pass for 2026-12-23, page sha256 8ad04fb0fbb8: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 3336463b4c02, and the 15 Reference row(s) pass 6 moved.
@@ -65,6 +67,8 @@ Final fact check of the page as it closed, sha256 c2cbe6957490: 3 untrue, fixed 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 8ad6723e7b8d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 22 claims. None untrue. No untrue claim remains open.
 
 - Re-run on the mixin variable rename (page sha256 f350acb59792): the changed lines rename example variables and file names only; no claim changed. None untrue.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 8ad04fb0fbb8): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 18 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 
