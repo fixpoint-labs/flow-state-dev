@@ -1,0 +1,757 @@
+/* The plugin's own styles. Every class starts with "qn-"; colours are Teammates' variables. */
+.qn-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  outline: none !important;
+  overflow-anchor: none;
+}
+.qn-page {
+  padding: 0 24px;
+}
+.qn-page > .qn-body {
+  padding: var(--s4) 0 var(--s6);
+}
+.qn-page .qn-side {
+  top: var(--s4);
+}
+.qn-window-body > .qn-body {
+  width: min(100%, 1280px);
+  margin: 0 auto;
+  padding: var(--s2) var(--s2) var(--s6);
+}
+.qn-root h2 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+.qn-window-bar h2 {
+  font-size: 15px;
+}
+.qn-root h2.qn-quiet {
+  align-self: center;
+  max-width: 68ch;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+.qn-answer {
+  outline: none;
+}
+.qn-root h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.qn-root small {
+  font-size: 12px;
+  color: var(--ink3);
+}
+.qn-root .qn-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+.qn-plain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.qn-quiet {
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.qn-intro {
+  flex: 1 1 260px;
+}
+.qn-intro,
+.qn-body > .qn-quiet {
+  max-width: 68ch;
+}
+.qn-empty {
+  padding: var(--s5) var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.qn-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.qn-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.qn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.qn-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.qn-link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* Places */
+.qn-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+}
+.qn-tabs {
+  display: flex;
+  gap: var(--s4);
+}
+.qn-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  margin-bottom: -1px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.qn-tabs button:hover {
+  color: var(--ink);
+}
+.qn-tabs button[aria-current] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.qn-need {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--hl);
+  color: var(--onhl);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.qn-head,
+.qn-form-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.qn-form-head > div:first-child {
+  flex: 1 1 260px;
+}
+.qn-form-head span:not(:empty) + .qn-link {
+  margin-left: var(--s2);
+}
+
+/* Rows of questionnaires and documents */
+.qn-rows {
+  margin-top: var(--s2);
+  border-top: 1px solid var(--line);
+}
+.qn-rows > li {
+  border-bottom: 1px solid var(--line);
+}
+.qn-form-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 160px;
+  align-items: center;
+  gap: var(--s4);
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qn-form-line:hover,
+.qn-pick:hover:not(:disabled) {
+  background: var(--wash);
+}
+.qn-form-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.qn-form-name strong {
+  font-weight: 600;
+}
+.qn-form-name span,
+.qn-form-when,
+.qn-form-count {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.qn-form-when[data-late] {
+  color: var(--red);
+}
+.qn-form-count {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.qn-bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--wash2);
+}
+.qn-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--done);
+  transition: width var(--move) var(--ease);
+}
+.qn-pick {
+  width: 100%;
+  padding: var(--s3) var(--s2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qn-document {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  padding: var(--s3) var(--s2);
+}
+.qn-document > div:first-child {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.qn-document strong {
+  font-weight: 600;
+}
+.qn-document span {
+  font-size: 13px;
+  color: var(--ink3);
+}
+.qn-document em {
+  color: var(--red);
+  font-style: normal;
+}
+
+/* Changed after it was sent */
+.qn-moved {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) auto;
+  gap: var(--s4);
+  align-items: start;
+  padding: var(--s3) 0;
+  font-size: 13px;
+}
+.qn-moved + .qn-moved {
+  border-top: 1px solid var(--line);
+}
+.qn-was {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s1) var(--s3);
+  margin: 0;
+}
+.qn-was dt {
+  color: var(--ink3);
+}
+.qn-was dd {
+  margin: 0;
+}
+
+/* Loading */
+.qn-drop {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.qn-drop[data-over] .qn-paste {
+  border-color: var(--blue);
+  background: var(--bluebg);
+}
+.qn-paste {
+  font-size: 13px;
+  resize: vertical;
+}
+.qn-file {
+  position: relative;
+}
+.qn-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.qn-file:focus-within {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.qn-file[data-look="primary"] {
+  border-color: transparent;
+  background: var(--blue);
+  color: var(--bg);
+}
+.qn-file[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.qn-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--s3);
+}
+.qn-labelled {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+}
+.qn-labelled > label,
+.qn-labelled > span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink3);
+}
+.qn-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.qn-sheet + .qn-sheet {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.qn-sheet-name {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.qn-sheet-name > span {
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.qn-first {
+  margin-top: var(--s2);
+}
+.qn-first li {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.qn-reply {
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border-radius: var(--radius-lg);
+  background: var(--wash);
+  white-space: pre-wrap;
+}
+
+/* Filters */
+.qn-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+.qn-chips button,
+.qn-choices button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.qn-chips button:hover,
+.qn-choices button:hover {
+  background: var(--wash2);
+}
+.qn-chips button[aria-pressed="true"] {
+  background: var(--wash2);
+  color: var(--ink);
+  font-weight: 500;
+}
+.qn-chips span {
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.qn-choices {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+}
+.qn-choices button {
+  min-height: 28px;
+  border-radius: calc(var(--radius-md) - 2px);
+}
+.qn-choices button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.qn-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.qn-find input {
+  flex: 1 1 180px;
+  width: auto;
+}
+
+/* The questions, and the open one */
+.qn-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  font-size: 13px;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
+}
+.qn-work[data-wide] {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: var(--s5);
+  align-items: start;
+}
+.qn-side {
+  position: sticky;
+  top: 0;
+  max-height: calc(100dvh - 80px);
+  overflow-y: auto;
+}
+.qn-keys {
+  margin-left: auto;
+}
+.qn-work:not([data-wide]) .qn-keys {
+  display: none;
+}
+.qn-head-end {
+  justify-content: flex-end;
+}
+.qn-items > li {
+  border-top: 1px solid var(--line);
+}
+.qn-items > li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.qn-items h3.qn-label {
+  padding: var(--s4) var(--s2) var(--s1);
+}
+.qn-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--s4);
+  width: 100%;
+  padding: 10px var(--s2);
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.qn-item:hover {
+  background: var(--wash);
+}
+.qn-work[data-wide] .qn-item[aria-expanded="true"] {
+  background: var(--wash2);
+}
+.qn-question {
+  overflow-wrap: anywhere;
+}
+.qn-under {
+  color: var(--ink3);
+}
+.qn-known,
+.qn-preview {
+  grid-column: 1;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--ink3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qn-known,
+.qn-preview[data-whole] {
+  white-space: pre-wrap;
+}
+.qn-mark {
+  grid-row: 1;
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  align-self: start;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 21px;
+  color: var(--ink3);
+  white-space: nowrap;
+}
+.qn-mark[data-standing="ready"] {
+  color: var(--done);
+}
+.qn-mark:is([data-standing="match"], [data-standing="draft"], [data-standing="changed"])::before {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hl);
+  box-shadow: 0 0 0 1px var(--line3);
+  content: "";
+}
+.qn-answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.qn-items .qn-answer {
+  margin: var(--s1) 0 var(--s4);
+}
+/* In place, the question stands right above. */
+.qn-items .qn-full-question {
+  display: none;
+}
+.qn-full-question {
+  font-size: 15px;
+  font-weight: 600;
+}
+.qn-said {
+  white-space: pre-wrap;
+}
+.qn-words {
+  display: block;
+  resize: none;
+  background: var(--bg);
+}
+.qn-aside {
+  padding: var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+.qn-aside .qn-actions {
+  margin-top: var(--s2);
+}
+.qn-aside .qn-label,
+.qn-aside small {
+  color: var(--ink2);
+}
+.qn-quote {
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--accent);
+  font-size: 13px;
+}
+.qn-quote blockquote {
+  margin: 0;
+  color: var(--ink3);
+  overflow-wrap: anywhere;
+}
+.qn-quote mark {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+.qn-quote figcaption {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink3);
+}
+.qn-quote[data-lost] mark {
+  background: none;
+  text-decoration: line-through;
+}
+.qn-warn {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--radius-md);
+  background: var(--redbg);
+  color: var(--red);
+  font-size: 13px;
+}
+.qn-keep {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  font-size: 13px;
+}
+.qn-keep label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.qn-renew {
+  padding: 0 var(--s2) var(--s3);
+}
+.qn-wording {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.qn-past li {
+  padding: var(--s2) 0;
+}
+.qn-root summary {
+  font-size: 13px;
+  color: var(--ink3);
+  cursor: pointer;
+}
+.qn-send {
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+.qn-send small {
+  flex: 1 1 200px;
+}
+
+@media (max-width: 640px) {
+  .qn-tabs {
+    gap: var(--s3);
+    font-size: 13px;
+  }
+  .qn-form-line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+  .qn-form-count {
+    grid-column: 1 / -1;
+  }
+  .qn-form-head > div:first-child {
+    flex-basis: 150px;
+  }
+  .qn-progress [data-plain] {
+    display: none;
+  }
+  .qn-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .qn-chips button {
+    flex: none;
+  }
+  .qn-moved {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s2);
+    justify-items: start;
+  }
+  .qn-full {
+    display: none;
+  }
+  .qn-answer {
+    padding: var(--s3);
+  }
+}
+@media (pointer: coarse) {
+  .qn-chips button,
+  .qn-choices button,
+  .qn-tabs button {
+    min-height: 44px;
+  }
+}
+
+/* What few need, one press away. */
+.qn-more > summary {
+  width: fit-content;
+  color: var(--ink3);
+  font-size: 13px;
+  cursor: pointer;
+}
+.qn-more[open] > summary {
+  margin-bottom: var(--s2);
+}
+
+/* What the form says beside a question */
+.qn-also {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s4);
+  margin: 0;
+  font-size: 13px;
+}
+.qn-also dt {
+  color: var(--ink3);
+}
+.qn-also dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* What is left to settle, and answers to pick from */
+.qn-line,
+.qn-open li,
+.qn-found li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+}
+.qn-line > :first-child,
+.qn-open li > :first-child,
+.qn-found li > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.qn-found p {
+  margin: 0;
+}
+.qn-open,
+.qn-found {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.qn-open small {
+  flex: none;
+}
