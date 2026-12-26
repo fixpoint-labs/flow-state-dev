@@ -340,6 +340,14 @@ describe("budget-keeper plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
+  it("adds one page that builds, with a tab that counts", async () => {
+    const app = await openPlugin(SLUG);
+    const page = (await app.fills("pages")).find((fill) => fill.key === SLUG);
+    expect(page).toMatchObject({ title: "Budget Keeper", fields: { icon: "wallet", waiting: "budget-keeper/waiting" } });
+    expect(page?.error).toBeUndefined();
+    expect(page?.url).toBeTruthy();
+  });
+
   it("reads usage Teammates recorded, in the shape the rules take", async () => {
     const { resolver } = models();
     const app = await openPlugin(SLUG, { model: resolver });

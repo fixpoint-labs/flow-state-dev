@@ -8,19 +8,6 @@ export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLBut
   return <button ref={ref} type="button" data-look={look} {...rest} className={`bk-btn ${rest.className ?? ""}`} />;
 });
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="bk-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="bk-launch-words">
-        <span className="bk-launch-name">{name}</span>
-        <span className="bk-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** The first screen: what this is in one line, and one thing to do. */
 export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
   return (

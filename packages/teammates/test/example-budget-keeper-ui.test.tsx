@@ -48,15 +48,21 @@ const generate = (id: string): NonNullable<GeneratorModel["generateStep"]> => as
 const resolver = Object.assign((id: string) => ({ modelId: id, generate: generate(id), generateStep: generate(id) }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
 
 const open = async () => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+  /** Each item the page put in its address. */
+  const opened: (string | undefined)[] = [];
+  /** The page as Teammates draws it: `openPage` puts the item in the address, which draws it again. */
+  function Opened({ item: first, ...links }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page {...links} item={item} openPage={(_page: string, next?: string) => (opened.push(next), setItem(next))} />;
+  }
   const show = (options: { fetcher?: typeof fetch; links?: Record<string, unknown> } = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={options.fetcher ?? app.fetcher}>
-        <Launch />
-        <Sheet {...options.links} />
+        <Opened {...options.links} />
       </FlowProvider>,
     );
-  return { app, show };
+  return { app, show, opened };
 };
 const roster = async (app: OpenedPlugin) => (await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { id: string; settings: { model?: string } }[];
 const work = async (app: OpenedPlugin, worker: string) => {
@@ -214,7 +220,6 @@ describe("budget-keeper screens", () => {
     const price = await app.client().flow(SLUG).send("edit", { edit: { do: "price", model: CHEAP, price: [10_000, 10_000] } } as never, { sessionId: "elsewhere" });
     await price.result();
     expect(await screen.findByText(/over your \$20 budget this month/, {}, later)).toBeTruthy();
-    expect(await screen.findByText(/ over budget$/, {}, later)).toBeTruthy();
     // It stays in sight whichever period is shown, and having been seen it no longer counts on the tab.
     fireEvent.click(screen.getByRole("button", { name: "7 days" }));
     expect(screen.getByText(/over your \$20 budget this month/)).toBeTruthy();
@@ -265,17 +270,12 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }, later)).toBeTruthy();
   });
 
-  it("on its page keeps the open comparison in the address, so a link opens it and an unknown one shows the costs", async () => {
+  it("keeps the open comparison in the address, so a link opens it and an unknown one shows the costs", async () => {
     team.models = [CHEAP, DEAR];
-    const [{ app }, Page] = await Promise.all([open(), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    const { app, show, opened } = await open();
     await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: DEAR } } as never, { sessionId: "set" })).result();
     await work(app, WRITER);
-    const opened: (string | undefined)[] = [];
-    const Address = ({ from }: { from?: string }) => {
-      const [item, setItem] = useState(from);
-      return <Page item={item} openPage={(_key, next) => (opened.push(next), setItem(next))} />;
-    };
-    const visit = (from?: string) => render(<FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}><Address from={from} /></FlowProvider>);
+    const visit = (item?: string) => show({ links: { item } });
     visit();
     fireEvent.click(await screen.findByRole("button", { name: "Compare GPT 6 Luna for Writer" }, later));
     expect(opened).toEqual([WRITER]);

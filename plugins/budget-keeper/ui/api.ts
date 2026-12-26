@@ -96,8 +96,8 @@ type Listed = { id: string; name: string | null; settings: { model?: unknown; su
 type Context = { model: string; models: readonly { id: string; available: boolean }[] };
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
-/** This month's and this week's usage, tries included, as the sidebar row and the sheet both read it. */
-export function useUsage(shown: Shown | undefined) {
+/** This month's and this week's usage, tries included. */
+function useUsage(shown: Shown | undefined) {
   const at = Date.now();
   const days = daysThisMonth(at);
   const month = useLive<{ workers: Usage[] }>(ROSTER, "workerUsage", { days }, 5_000);
@@ -115,7 +115,7 @@ export function useUsage(shown: Shown | undefined) {
 }
 
 /** The plugin's own record and the prices in use. */
-export function useRecord() {
+function useRecord() {
   const show = useLive<Shown>("budget-keeper", "show");
   const fetched = useLive<{ list: PriceList | null }>("budget-keeper", "prices", {}, 30_000);
   const [answered, setAnswered] = useState<Shown>();
@@ -237,7 +237,7 @@ export function useSampleBooks(): Books {
   const [models, setModels] = useState<Readonly<Record<string, string>>>({});
   const latest = useRef(kept);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
-  // The sample answers after a pause; closing the sheet first stops it.
+  // The sample answers after a pause; leaving the page first stops it.
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
   return useMemo(() => {
     const change = (make: (now: Kept) => Kept): string | undefined => {
@@ -289,7 +289,7 @@ export function useSampleBooks(): Books {
 /** `value`, kept in this browser under `key`. */
 export function useKept(key: string, first: string): [string, (value: string) => void] {
   const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
-  // Keeps the value in this browser, so it is there when the sheet opens again.
+  // Keeps the value in this browser, so it is there when the page opens again.
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
 }

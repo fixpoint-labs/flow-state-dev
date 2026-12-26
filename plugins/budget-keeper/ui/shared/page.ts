@@ -2,7 +2,7 @@
  * What the plugin's screens share with the page: its connection, a live read, and a way to run
  * the plugin's actions. Only the page's own libraries.
  */
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { createClient, viewRef, type Client } from "@flow-state-dev/client";
 import { useFlowContext, useView } from "@flow-state-dev/react";
 
@@ -47,32 +47,7 @@ export function useRun(flow: string) {
   );
 }
 
-/** Teammates opens a tall sheet at its end, as it does a conversation. Put this ref on the sheet's outer element to start at its beginning. */
-export function useStartAtTop() {
-  const leave = useRef<() => void>(undefined);
-  return useCallback((node: HTMLElement | null) => {
-    leave.current?.();
-    leave.current = undefined;
-    if (node === null) return;
-    const toTop = () => {
-      for (let up = node.parentElement; up !== null; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
-    };
-    // What arrives late moves the sheet to its end again, so hold it until the user does something.
-    const acts = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
-    const stop = () => {
-      document.removeEventListener("scroll", toTop, true);
-      for (const act of acts) document.removeEventListener(act, stop, true);
-    };
-    document.addEventListener("scroll", toTop, true);
-    for (const act of acts) document.addEventListener(act, stop, { capture: true, passive: true });
-    toTop();
-    leave.current = stop;
-  }, []);
-}
-
-/** What Teammates may hand a sheet, a panel tab or a reply button to open other things with. When one is missing, draw plain text: nothing may need it. */
+/** What the page hands on to open other things with. The sample has no tasks to open, so there it is missing: draw plain text. */
 export type Links = {
-  readonly openTeammate?: (workerId: string) => void;
   readonly openTask?: (task: { sessionId: string; taskId: string }) => void;
-  readonly openSheet?: (key: string, item?: string) => void;
 };

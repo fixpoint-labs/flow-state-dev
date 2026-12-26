@@ -1,4 +1,4 @@
-/** Budget Keeper's screen, the same on its page and in its sheet: what the team costs, and comparisons. A labelled sample while nobody has worked yet. */
+/** Budget Keeper's screen: what the team costs, and comparisons. A labelled sample while nobody has worked yet. */
 import { useState } from "react";
 import { type Books, type Trying, useBooks, useKept, useSampleBooks } from "./api";
 import { Blind } from "./blind";
@@ -10,7 +10,7 @@ import "./budget-keeper.css";
 /** What is open over the costs: a comparison by its id, a teammate to start one for, or nothing. */
 type Opened = { readonly item?: string; readonly onOpen: (item?: string) => void };
 
-export function BudgetKeeper({ openTask, ...opened }: Pick<Links, "openTask"> & Opened) {
+export function BudgetKeeper({ openTask, ...opened }: Links & Opened) {
   const { books, failed, refresh } = useBooks();
   const [hidden, setHidden] = useKept("budget-keeper.sample", "shown");
   const [peek, setPeek] = useState(false);

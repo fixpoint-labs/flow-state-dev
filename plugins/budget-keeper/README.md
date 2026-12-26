@@ -9,13 +9,13 @@ Use it once a week or before a bill arrives: read the total and where the month 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.0.0.fsd-plugin`, approve it and restart.
-3. Open **Budget Keeper**: a tab on the left rail where Teammates has pages, or a row in the sidebar where it doesn't yet. If your team has worked before, you see your own numbers. If not, a sample is open.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.1.0.fsd-plugin`, approve it and restart.
+3. Open **Budget Keeper** from the left rail. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 
 To compare cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
 
-Every comparison you judged stays under **Your comparisons**, up to the last 20. On the page, an open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick, and a budget you passed until you have seen it. **Stop** ends one that is running, and **Delete comparison** takes one away with its verdict.
+Every comparison you judged stays under **Your comparisons**, up to the last 20. An open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick, and a budget you passed until you have seen it. **Stop** ends one that is running, and **Delete comparison** takes one away with its verdict.
 
 ## Where the numbers come from
 
@@ -30,7 +30,7 @@ A comparison sends one job to both models with the teammate's instructions, but 
 
 **Switch** changes the teammate's model, as editing the teammate does. **Switch back** gives it the model it ran on before. If it had none of its own, it now has that one by name, and won't follow a later change to the team's model.
 
-The budget only warns: on this screen, and on Budget Keeper's tab or sidebar row. It doesn't stop anyone.
+The budget only warns: on this screen, and on Budget Keeper's tab. It doesn't stop anyone.
 
 ## Remove it
 

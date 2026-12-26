@@ -1,11 +1,13 @@
 {
   "name": "budget-keeper",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "See what each teammate costs, and compare a cheaper model blind before you switch.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+    "@flow-state-dev/core": ">=0.0.0"
   },
-  "flowState": {}
+  "flowState": {
+    "icon": "icon.svg"
+  }
 }
