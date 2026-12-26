@@ -231,6 +231,11 @@
     // Core's model resolver loads the gateway packages by name at runtime
     // (GATEWAY_PACKAGES in packages/core/src/models/createModelResolver.ts).
     "@ai-sdk/gateway",
-    "@openrouter/ai-sdk-provider"
+    "@openrouter/ai-sdk-provider",
+    // The same resolver loads a provider by name (PROVIDER_PACKAGES there); Teammates ships the
+    // three whose keys Settings takes, so an install reaches each without one of its own.
+    "@ai-sdk/anthropic",
+    "@ai-sdk/google",
+    "@ai-sdk/openai"
   ]
 }

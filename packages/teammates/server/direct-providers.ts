@@ -6,6 +6,7 @@
  * the gateway's budget, with the Anthropic key set.
  */
 import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogle } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 
 /** Anthropic spells a version with a hyphen where the gateways use a dot: `claude-sonnet-5.6` is `claude-sonnet-5-6`. */
@@ -21,5 +22,6 @@ export function directProviders(env: Readonly<Record<string, string | undefined>
     });
   }
   if (env.OPENAI_API_KEY) providers.openai = createOpenAI({ apiKey: env.OPENAI_API_KEY });
+  if (env.GOOGLE_GENERATIVE_AI_API_KEY) providers.google = createGoogle({ apiKey: env.GOOGLE_GENERATIVE_AI_API_KEY });
   return providers;
 }

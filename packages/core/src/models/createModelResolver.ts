@@ -1379,10 +1379,14 @@ export function createModelResolver(
   // -------------------------------------------------------------------------
 
   function noProviderError(providerName: string): Error {
-    const directFailed = directLoadFailed.has(providerName);
+    const envVar = hasRoute(PROVIDER_ENV_VARS, providerName) ? PROVIDER_ENV_VARS[providerName] : undefined;
+    const direct = directLoadFailed.has(providerName)
+      ? "direct package (failed to load)"
+      : envVar === undefined
+        ? "direct package (not installed)"
+        : `direct key (${envVar} is not set)`;
     return new Error(
-      `No provider available for "${providerName}". Tried: ` +
-        `${directFailed ? "direct package (failed to load)" : "direct package (not installed)"}` +
+      `No provider available for "${providerName}". Tried: ${direct}` +
         `, gateways (none configured for this provider). ` +
         `Install the provider package, set its API key, or configure a gateway ` +
         `(e.g. AI_GATEWAY_API_KEY).`

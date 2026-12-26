@@ -63,12 +63,12 @@ const appContextSchema = z.object({
 /** What the lab works on and with, as the view answers it. */
 export type AppContext = z.infer<typeof appContextSchema>;
 
-/** What the host hands the view: the model list as ids, which the view gives routes. */
-export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] };
+/** What the host hands the view: the model list as ids, which the view gives routes in the order calls try them. */
+export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[]; routeOrder?: readonly string[] };
 
 /** The host's answer with each model given its route from this server's keys, by name only. */
-export function withModelRoutes({ models, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
-  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env) })) };
+export function withModelRoutes({ models, routeOrder, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
+  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env, routeOrder) })) };
 }
 
 /** The lab's context view, answering `read()`. */

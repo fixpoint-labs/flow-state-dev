@@ -119,6 +119,8 @@ export interface HireChecks {
    * to a model resolver in code isn't seen. Omitted: any model the flow takes.
    */
   models?: readonly string[];
+  /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
+  routeOrder?: readonly string[];
 }
 
 /** The hire input after the action or tool applies schema defaults. */
@@ -134,7 +136,7 @@ function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (!checks.models.includes(model)) {
     return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
   }
-  const route = describeModelRoute(model, { ...process.env });
+  const route = describeModelRoute(model, { ...process.env }, checks.routeOrder);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;
 }
 
