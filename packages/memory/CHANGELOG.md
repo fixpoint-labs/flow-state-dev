@@ -1,5 +1,13 @@
 # @flow-state-dev/memory
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+  - @flow-state-dev/core@0.9.0
+
 ## 0.4.0
 
 ### Minor Changes

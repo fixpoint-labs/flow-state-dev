@@ -1,5 +1,21 @@
 # @flow-state-dev/harness-manager
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [d8a14f3]
+- Updated dependencies [51fadb2]
+- Updated dependencies [18b47f7]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/workforce@0.6.1
+  - @flow-state-dev/workspace@0.7.1
+  - @flow-state-dev/client@0.7.2
+  - @flow-state-dev/orchestration@0.9.1
+  - @flow-state-dev/projects@0.1.1
+
 ## 0.8.0
 
 ### Minor Changes

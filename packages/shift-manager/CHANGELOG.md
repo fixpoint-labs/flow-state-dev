@@ -1,5 +1,13 @@
 # @flow-state-dev/shift-manager
 
+## 0.5.1
+
+### Patch Changes
+
+- @flow-state-dev/app@0.1.1
+- @flow-state-dev/devtool@0.5.2
+- @flow-state-dev/fsdev@0.6.1
+
 ## 0.5.0
 
 ### Minor Changes

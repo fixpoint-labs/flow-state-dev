@@ -1,5 +1,16 @@
 # @flow-state-dev/bullmq
 
+## 0.5.2
+
+### Patch Changes
+
+- Updated dependencies [d68c099]
+- Updated dependencies [141389c]
+- Updated dependencies [74af4a9]
+- Updated dependencies [b63f512]
+  - @flow-state-dev/core@0.9.0
+  - @flow-state-dev/engine@0.8.1
+
 ## 0.5.1
 
 ### Patch Changes
