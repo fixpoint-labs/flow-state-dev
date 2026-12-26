@@ -33,6 +33,9 @@ const pass = z
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 
+/** One model for a type of work. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(/^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/, "write it as maker/model, such as openai/gpt-6.1-sol");
+
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
  * keys are refused by name, so a misspelled setting never reads as unset.
@@ -52,11 +55,11 @@ export const configSchema = z
       .array(z.string().trim().regex(/^(?!intent\/)[\w-]+\/[^\s/]+$/, "write each as maker/model, such as openai/gpt-6.1-sol"))
       .optional()
       .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
-    utilityModel: z.string().trim().min(1).optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),
-    planModel: z.string().trim().min(1).optional().describe("The model for planning (`intent/plan`). Unset: `model`."),
-    synthesizeModel: z.string().trim().min(1).optional().describe("The model for combining several texts into one (`intent/synthesize`). Unset: `model`."),
-    codeModel: z.string().trim().min(1).optional().describe("The model for code written outside a coding task (`intent/code`). Unset: `model`."),
-    reasonModel: z.string().trim().min(1).optional().describe("The model for hard questions (`intent/reason`). Unset: `model`."),
+    utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),
+    planModel: workModel.optional().describe("The model for planning (`intent/plan`). Unset: `model`."),
+    synthesizeModel: workModel.optional().describe("The model for combining several texts into one (`intent/synthesize`). Unset: `model`."),
+    codeModel: workModel.optional().describe("The model for code written outside a coding task (`intent/code`). Unset: `model`."),
+    reasonModel: workModel.optional().describe("The model for hard questions (`intent/reason`). Unset: `model`."),
     coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
     harness: z.undefined({ invalid_type_error: `\`harness\` ${HARNESS_SETTING_GONE}` }),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),

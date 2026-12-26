@@ -108,6 +108,22 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-5" }), LOAD);
   });
 
+  // The server refuses to start on either, so saving one took the next restart down with it.
+  it("refuses a model for a type of work that isn't written as maker/model", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const plan = await screen.findByLabelText("Planning", undefined, LOAD);
+    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
+    for (const refused of ["intent/chat", "claude-opus-5-5"]) {
+      fireEvent.change(plan, { target: { value: refused } });
+      save();
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("maker/model"), LOAD);
+    }
+    expect(savedSettings(root).planModel).toBeUndefined();
+    fireEvent.change(plan, { target: { value: "vercel:anthropic/claude-opus-5.5" } });
+    save();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "vercel:anthropic/claude-opus-5.5" }), LOAD);
+  });
+
   it("saves whose account is asked first and the backup model, and refuses a name that is neither", async () => {
     const { root } = await drawn(<SettingsScreen />);
     const order = (await screen.findByLabelText("Who to ask first", undefined, LOAD)) as HTMLTextAreaElement;
