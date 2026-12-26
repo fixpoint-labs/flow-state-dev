@@ -1,0 +1,11 @@
+{
+  "name": "feedback-log",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Customer requests, in their own words, grouped into themes with counts that stay true.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.7.0 <0.8.0"
+  },
+  "flowState": {}
+}
