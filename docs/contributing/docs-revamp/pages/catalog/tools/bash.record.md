@@ -41,6 +41,8 @@ Skipped: K-34 is kept in the sitemap, and the page was already at `bash.md`.
 
 - After the mixin variable rename (`bashCap` to `bashMixin`, `cap.with(...)` to `mixin.with(...)` and the like), page sha256 f5731e377a1d: exit 0. Page rules and the retired-terms check on this page alone pass. Type-check of every TypeScript example before and after the edit (apps/kitchen-sink/.docs-tc-fix3256, deleted afterwards): the same errors, the partial examples' missing local modules, only shifted by the longer names.
 
+- After the release docs pass for 2026-12-23, page sha256 6e55f8fd796d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 19fed49fcbc1, and the 31 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run on the release docs pass for 2026-12-07 (page sha256 46b5390a3c9e): every line the pass added or changed was checked against packages/ by a read-only code reader, about 14 claims. None untrue. No untrue claim remains open.
 
 - Re-run on the mixin variable rename (page sha256 f5731e377a1d): the changed lines rename example variables and file names only; no claim changed. None untrue.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 6e55f8fd796d): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

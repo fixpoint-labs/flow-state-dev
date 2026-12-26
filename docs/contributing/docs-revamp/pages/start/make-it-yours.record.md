@@ -34,12 +34,16 @@ Written by `docs-writer` (sonnet), 663 words. Scenario: The Teammates starter: a
 - After revise round 2, page sha256 920bff6ec07d: exit 0.
 - After revise round 3, page sha256 d97fa08bb035: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 64c46002ddb3: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 fb4c1bb2830e, and the 4 Reference row(s) pass 6 moved.
 
 - The code block titled workforce/teams/teammates/workers/researcher/WORKER.md is presented as researcher's file, with one line added ("Add one line to researcher's"). Untrue: The starter's real researcher WORKER.md also has `icon: "🔎"` and `color: teal` in its settings, and the `tools:` list also holds listRoutines, saveRoutine, pauseRoutine and deleteRoutine. After the first paragraph it has a second paragraph on answering other workers, tasks and the user. The page's block drops all of these, so copying it over the file removes them, and it is not 'one line added'. (/home/user/flow-state-dev/labs/teammates/workforce/teams/teammates/workers/researcher/WORKER.md:1-15 (page lines 20-35))
 - Reference row 3: Row 3: the last NDJSON line is `flow_complete` (with output) or `error` plus a non-zero exit code. Untrue: There is a third ending. A run that stops on a held stop (waiting for a person) ends with a `suspended` line and exits 0. The `flow_complete` line also carries `durationMs` and `items`. (/home/user/flow-state-dev/packages/fsdev/src/commands/run.ts:568-585 (also :62-64)) The row is recorded corrected.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 64c46002ddb3): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 12 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

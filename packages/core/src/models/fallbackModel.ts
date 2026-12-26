@@ -7,6 +7,7 @@ import type {
 import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
 import { providerAttachmentAccepts } from "./attachment-accepts";
+import { attemptUsageOf, isNoRestart } from "./step-attempt";
 import { CANDIDATE_PREPARE, PREPARE_EACH_CANDIDATE, type PrepareMessages } from "./prepared-model";
 
 // ---------------------------------------------------------------------------
@@ -38,8 +39,23 @@ interface FallbackModelConfig {
 // Error classification
 // ---------------------------------------------------------------------------
 
+/**
+ * Whether a model call's error is worth another try: the provider's own
+ * `isRetryable`, a 429/5xx status, or a network failure. A wrapper is read
+ * through to what it wraps: the adapter's `ModelStreamError` to its `cause`,
+ * and the AI SDK's `RetryError` (thrown once `maxRetries` is used up) to its
+ * `lastError`. One rule for the fallback list and the adapter's mid-answer
+ * retry.
+ */
 export function isRetryableError(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
+
+  if (error.name === "ModelStreamError" && error.cause !== undefined) {
+    return isRetryableError(error.cause);
+  }
+  if (error.name === "AI_RetryError" && "lastError" in error) {
+    return isRetryableError((error as { lastError: unknown }).lastError);
+  }
 
   // AI SDK APICallError.isRetryable
   if (
@@ -212,8 +228,14 @@ async function executeWithFallback<T>(
 /**
  * Streaming fallback loop shared by `stream` and `streamStep`: try each
  * candidate once, in order; a candidate that fails BEFORE yielding its first
- * chunk falls through to the next one, while an error after content has been
- * emitted surfaces (a restart would duplicate already-yielded output).
+ * chunk falls through to the next one on a retryable error. One that fails
+ * after it started its answer moves on only on the step path (`restartable`,
+ * one call is one step): it yields `step_reset` first, carrying what the
+ * failed call spent, so the half answer is cleared before the next model's
+ * answer. Not when something ran inside the failed call (a `tool_result` it
+ * streamed, or `isNoRestart`), not when no model is left to try, and
+ * never on the multi-step `stream` path, where one call spans steps and tools
+ * and a restart could run a tool twice: there the error surfaces.
  * `pickStream` selects which streaming method to run per candidate
  * (`model.stream` or `model.streamStep`); candidates without it are skipped.
  */
@@ -224,7 +246,8 @@ async function* executeStreamWithFallback(
   pickStream: (
     model: GeneratorModel
   ) => GeneratorModel["stream"] | GeneratorModel["streamStep"],
-  optionsFor: OptionsFor
+  optionsFor: OptionsFor,
+  restartable: boolean
 ): AsyncGenerator<GeneratorModelStreamChunk> {
   const errors: Array<{ modelId: string; error: Error }> = [];
 
@@ -242,6 +265,7 @@ async function* executeStreamWithFallback(
       continue;
     }
     let yieldedFirstChunk = false;
+    let ranInside = false;
     try {
       for await (const chunk of streamFn.call(
         entry.model,
@@ -251,6 +275,7 @@ async function* executeStreamWithFallback(
           yieldedFirstChunk = true;
           onResolved?.(entry);
         }
+        if (chunk.type === "tool_result") ranInside = true;
         yield chunk;
       }
       return;
@@ -271,6 +296,12 @@ async function* executeStreamWithFallback(
 
       if (!isRetryableError(error)) {
         throw error;
+      }
+      if (yieldedFirstChunk) {
+        // With no model left to try, the half answer stays and the error ends the call.
+        const nextModel = models.slice(i + 1).some((next) => pickStream(next.model) !== undefined);
+        if (!restartable || ranInside || isNoRestart(error) || !nextModel) throw error;
+        yield { type: "step_reset", usage: attemptUsageOf(error) };
       }
       // Retryable — fall back to next model
     }
@@ -374,7 +405,8 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
             groupName,
             onResolved,
             (model) => model.stream,
-            optionsFor(options)
+            optionsFor(options),
+            false
           )
       : undefined,
 
@@ -397,7 +429,8 @@ export function createFallbackModel(config: FallbackModelConfig): GeneratorModel
             groupName,
             onResolved,
             (model) => model.streamStep,
-            optionsFor(options)
+            optionsFor(options),
+            true
           )
       : undefined,
 

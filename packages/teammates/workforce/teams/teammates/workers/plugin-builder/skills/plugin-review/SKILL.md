@@ -20,6 +20,9 @@ Check each rule, fix what breaks it, and read the file again:
    `eval` or `new Function` (plugin-kit lists what is refused).
 5. **Every worker's tools exist.** Each name in a `WORKER.md`'s `tools:` line is a tool this plugin
    or Teammates provides.
+6. **The teams are right.** A `TEAM.md` only for a team this plugin owns, never `teammates`. No
+   worker id, `<team>.<id>`, that Teammates or an installed plugin already has
+   (`listInstalledPluginFiles`).
 
 Then call `checkPluginDraft`. It runs what Teammates runs when the operator presses Show the change:
 the `package.json`, the kit's build, and the code check. When it answers a problem, fix the file and

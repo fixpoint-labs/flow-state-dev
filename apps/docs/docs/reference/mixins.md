@@ -1,7 +1,7 @@
 ---
 title: Mixins
 type: reference
-description: "Every field of defineMixin, what a preset can declare, how presets, config and dynamic uses entries work, what each part installs and when, and what the build refuses."
+description: "Every field of defineMixin, what a preset can declare, hooks a preset fills, how presets, config and dynamic uses entries work, what each part installs and when, and what the build refuses."
 ---
 
 # Mixins
@@ -84,6 +84,7 @@ Everything on this page imports from `@flow-state-dev/core`. A mixin is code sha
 | Why did my generator lose the mixin's tools? | It declares `tools:`. [Tools a generator is given](./generators.md#tools-a-generator-is-given) |
 | Why is `ctx.fns.<name>` missing? | The mixin has no `fns`, or the entry is dynamic. [`fns`](#what-each-part-installs) |
 | Where does `.with()` send a key? | To a preset, to config, or it throws. [Routing](#with-routing) |
+| Why was my flow refused for a mixin's hook? | The block that lists it places no such hook block. [Hooks in a preset](#hooks-in-a-preset) |
 | Why is a field missing from `ctx`'s type? | It came from a preset or config, or from a dependency. [Type helpers](./type-helpers.md) |
 
 ## `defineMixin` fields
@@ -131,7 +132,7 @@ defineMixin("<name>"): preset name(s) [<names>] collide with config field name(s
 
 ## What a preset can declare
 
-A preset is a partial block configuration. A config resolver returns the same shape, and so does a preset override function.
+A preset is a partial block configuration. A preset override function returns the same shape, and so does a config resolver, which may not return `hooks`.
 
 Keys any block accepts:
 
@@ -141,6 +142,7 @@ Keys any block accepts:
 | `sessionStateSchema`, `userStateSchema`, `orgStateSchema`, `stateSchema`, `targetStateSchemas` | as in the field table | Same as the top-level field, except that a scope state schema from a preset does not reach the flow's defaults. |
 | `requestStateSchema` | Zod schema | Accepted and ignored. |
 | `sequencerStateSchema` | Zod object | Same as the top-level field. Sequencer only. |
+| `hooks` | map of hook name to blocks | Blocks that fill a hook. [Hooks in a preset](#hooks-in-a-preset) |
 
 Keys only a generator accepts:
 
@@ -155,6 +157,55 @@ Keys only a generator accepts:
 A block kind that cannot take a key throws when the block is built, and [Blocks](./blocks.md) lists which kinds take which. [Generators](./generators.md#options) covers `model`.
 
 A mixin's top-level fields merge first, then each active preset in declaration order, then the config resolver's output. For a setting that holds one value, such as `model`, config overrides a preset.
+
+### Hooks in a preset
+
+A [hook](../concepts/hooks.md) is a named point that a flow places as a block, and that other blocks fill. A preset's `hooks` fills one for every block that lists the mixin with that preset on. Core defines two points around an agent's answer, both exported from `@flow-state-dev/core/hooks`: `answerStarted`, with the turn's input, and `answerCompleted`, with the answer text.
+
+```ts title="src/flows/support/mixins/answer-log.ts"
+import { defineMixin, handler } from "@flow-state-dev/core";
+import { z } from "zod";
+
+const logAnswer = handler({
+  name: "logAnswer",
+  inputSchema: z.string(),
+  execute: (answer) => {
+    console.log(answer);
+    return {};
+  },
+});
+
+export const answerLog = defineMixin({
+  name: "answerLog",
+  presets: { log: { hooks: { answerCompleted: [logAnswer] } } },
+});
+```
+
+The block that lists the mixin also places the point. Here that is the sequencer around the generator, since a generator places no hook blocks.
+
+```ts title="src/flows/support/blocks/answer.ts"
+import { sequencer } from "@flow-state-dev/core";
+import { answerCompleted } from "@flow-state-dev/core/hooks";
+import { z } from "zod";
+import { answerLog } from "../mixins/answer-log";
+import { draftReply } from "./draft-reply";
+
+export const answer = sequencer({ name: "answer", inputSchema: z.string(), uses: [answerLog] })
+  .step(draftReply)
+  .sideChain(answerCompleted.block);
+```
+
+| Question | Answer |
+| --- | --- |
+| Which blocks do the fills reach? | One that lists the mixin in its own `uses`, directly or through another mixin, and places the point. A parent or child block's placement does not count. |
+| Which points need no placing? | `blockCompleted` and `blockErrored`, which every block has. |
+| In what order do fills run? | The block's own `hooks` config, then its mixins in `uses` order, then a kit's fills. |
+| What if the block places no such point? | `defineFlow` throws, naming the mixin, the preset and the point. |
+| How are they turned off? | `answerLog.with({ log: false })`. |
+| Can a config resolver return `hooks`? | No. It throws when the block is built. |
+| Through a dynamic `uses` entry? | Refused by name when the entry resolves, if a preset with hooks is on. |
+
+Placing a point, what a fill returns and what a failed fill does are on [Hooks](./hooks.md).
 
 ### Which presets are on
 
@@ -208,7 +259,7 @@ export const draftReply = generator({
 | What does it return? | A new reference; the original is unchanged. The exception is `.with({})` on a mixin with no `config`, which returns the reference it was called on. |
 | What does the bag accept? | With `config` and presets: the config schema's input type together with `{ presetName: boolean \| fn }`. With no `config`: preset keys only. With no presets: the config value only. Without a schema, the config half is the resolver parameter's type. |
 | What about a config that is not an object? | A string, a number or an array is passed whole: `mixin.with("strict")`. It cannot share a call with preset keys. |
-| What does `.with(a).with(b)` keep? | Presets set in `b` replace all of `a`'s presets, and config set in `b` replaces all of `a`'s config. The half `b` leaves out is kept from `a`. |
+| What does `.with(a).with(b)` keep? | Presets compose per name: `b` sets the ones it names and keeps the rest of `a`'s, so `.with({ context: false }).with({ tools: false })` leaves both off. Config is one value: config in `b` replaces all of `a`'s. |
 | What may the second call hold? | On a reference that already carries config, preset keys alone compile, even when the config has required fields. On a mixin that has not been configured, the bag must supply them. |
 | What is `ConfigCarried`? | A type-only marker on every `.with()` result, saying the reference carries its config. It has no runtime value. |
 | What if one mixin is listed twice? | It installs once. Different config throws; different presets take the first reached. [Composition and refusals](#composition-and-refusals) |
@@ -309,6 +360,7 @@ export const draftReply = generator({
 | State schemas, `stateSchema`, `targetStateSchemas`, `sequencerStateSchema` | Installed | Not installed |
 | `fns` at `ctx.fns.<name>` | Built | Not built |
 | `config` | Allowed | Throws when the function runs |
+| A preset with `hooks` | Filled | Refused when the function runs |
 
 | | Static entry | Dynamic entry |
 | --- | --- | --- |
@@ -332,6 +384,7 @@ A dynamic entry on a handler, router, sequencer or evaluator does nothing: only 
 | `stateSchema` | The block's own state, `ctx.self` | At build | A conflict throws. [Blocks](./blocks.md) |
 | `targetStateSchemas` | `ctx.targets` | At build | A conflict throws. [Blocks](./blocks.md) |
 | `sequencerStateSchema` | The sequencer's state, alongside its own `stateSchema` | At build | A mismatch throws. [Blocks](./blocks.md) |
+| `hooks` | The hook blocks the block places, and its `blockCompleted` and `blockErrored` | At `defineFlow` | All fills run, the block's own first. A hook that returns an answer may allow only one. [Hooks](./hooks.md) |
 | `fns` | `ctx.fns.<name>`, built from `fns(ctx)` with the running block's `ctx` | When the block runs, once per run. A block inside another block that lists the same mixin receives the outer block's helper object, built with the outer block's `ctx`. | Two mixins with one name: an error. |
 
 | Part | Lands on | When | If two sources declare the same thing |
@@ -362,8 +415,8 @@ The block's own declaration wins only for `model`, `providerOptions`, `caching` 
 | The `defineMixin` call | An empty name, and a preset name that overlaps a config field. The overlap check covers object config schemas only. |
 | The `.with()` call | A key that matches neither a preset nor a config field. |
 | The build of a block | Block-kind mismatch, missing or invalid config, conflicting config, cycle, name collision, and every merge conflict above. |
-| `defineFlow` | Scope state fields two declarations disagree on. |
-| A dynamic function running | A mixin with `config` reached through it. |
+| `defineFlow` | Scope state fields two declarations disagree on, and a preset's hook the block does not place. |
+| A dynamic function running | A mixin with `config`, or with an active preset carrying `hooks`, reached through it. |
 
 ## What a mixin stores
 
@@ -380,6 +433,7 @@ A mixin keeps no data. It declares shapes, and the data lives where each part's 
 
 - [Mixins](../concepts/mixins.md), the idea and a worked example.
 - [Write a mixin](../build/write-a-mixin.md), a step by step guide to making one.
+- [Hooks](./hooks.md), placing and filling a hook.
 - [Generators](./generators.md), the `tools:` option and how context and history are assembled.
 - [Type helpers](./type-helpers.md), what `uses` reflects into a block's types.
 - [Resources](./resources.md), the scope and options of the data a mixin installs.

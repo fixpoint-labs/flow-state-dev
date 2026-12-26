@@ -15,7 +15,7 @@
  * - `review-card`: that review's card.
  * - `open-review`: the review Open review opens.
  * - `teammate-conversation`: the conversation of a worker that hands nothing to a coder (Researcher), whose
- *   composer has no *Code with*.
+ *   header counts no coders.
  *
  * The page's clock is fixed and its motion reduced, and what the server writes fresh on every boot (the
  * run's branch, which carries its id, and the run's time) is masked, so a screen a run didn't touch comes
@@ -45,7 +45,7 @@ const FILER = (() => {
   }
   throw new Error("screenshots: no worker in the team names `delegates:`, so none can file the task.");
 })();
-const CODER = "teammates.coder";
+const CODER = "teammates.codex";
 const TASK = { title: "Note the screenshots run", goal: "Write SCRIPTED-RUN.md in the checkout, and commit it." };
 const BOARD = "tasks";
 

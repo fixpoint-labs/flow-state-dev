@@ -440,9 +440,66 @@ A flow is unauthenticated when the resolver its routes would pick is the framewo
 | --- | --- |
 | `fsdev serve` and `fsdev dev`, on a non-loopback host | Refuse to bind, exit code `3`, while any served flow is unauthenticated. The ways out: configure `authentication.resolvePrincipal` or `createFlowState({ resolvePrincipal })`, bind a loopback host, or pass `--allow-unauthenticated` |
 | `serve()` from `@flow-state-dev/node`, on a non-loopback host | Rejects with an `Error` naming the unauthenticated flows and sets no exit code. The ways out are the same, with `allowUnauthenticated: true` in place of the flag |
+| `<app> start` for an app on the app kit, on a non-loopback host | Exits `2` before anything listens unless `<APP>_PASSWORD_HASH` is set where the app is started. There is no override. A hash that doesn't read exits `2` on any host. Plain HTTP is refused (exit `2`) unless `<APP>_SECURE_COOKIE=1` or `<APP>_ALLOW_HTTP=1`. The guard also applies behind the sign-in: a flow on the default resolver is refused (exit `2`, naming it). See [Run an app from a folder](../build/app-from-a-folder.md) |
 | Next, Vercel and AWS Lambda handlers | Check on every call. An unauthenticated app answers `500 { "error": "Internal server error" }`, with the real message logged once. `allowUnauthenticated: true` overrides it |
 
 The guard applies whatever `NODE_ENV` is, unset included.
+
+## Password sign-in
+
+`@flow-state-dev/node/sign-in` puts one password in front of a Node HTTP server. It checks that the caller holds the password. It does not name a principal: that is your resolver's job, from a constant or the operator, never from the request.
+
+```ts title="src/server.ts"
+import { serve } from "@flow-state-dev/node";
+import { createSignIn, plainHttpRefusal } from "@flow-state-dev/node/sign-in";
+import flowState from "../fsdev.config";
+
+export async function start(passwordHash: string, host: string, secureCookie: boolean) {
+  const refusal = plainHttpRefusal(host, {
+    secureCookie,
+    allowHttp: false,
+    names: { secureCookie: "SECURE_COOKIE", allowHttp: "ALLOW_HTTP" },
+  });
+  if (refusal !== undefined) throw new Error(refusal);
+  const signIn = createSignIn({
+    cookie: "support_desk_session",
+    name: "Support desk",
+    passwordHash: () => passwordHash,
+    secureCookie,
+  });
+  return serve(flowState, { host, signIn });
+}
+```
+
+`hashPassword(password)` makes the hash to store, and `isPasswordHash(value)` says whether a string reads as one. Never give `createSignIn` the password itself.
+
+| `createSignIn` option | What it does |
+| --- | --- |
+| `cookie`, `name` | The session cookie's name, and the heading of the sign-in page. Required. |
+| `passwordHash` | A function returning the stored hash. Required. A new hash signs everyone out. |
+| `username` | Also ask for a user name. Omitted, the page asks for the password alone. |
+| `secret` | Signs the cookie. Omitted, random per process, so a restart signs everyone out. Never derive it from the hash. |
+| `secureCookie` | Marks the cookie `Secure`. It is also `Secure` when `x-forwarded-proto` is `https`. |
+| `trustProxy` | A reverse proxy on the same machine forwards every request: failed attempts count against the last `X-Forwarded-For` address, and `serve` accepts the public `Host` header on a loopback bind. |
+
+| Behavior | Detail |
+| --- | --- |
+| Routes | `GET` and `POST /sign-in`, `POST /sign-out`. `GET /healthz` also answers without a session |
+| Without a session | A page load goes to `/sign-in`. Anything else, WebSocket upgrades included, gets `401` |
+| Cookie | `HttpOnly`, `SameSite=Lax`, lasts seven days |
+| Guessing | After five failures from one address (an IPv6 /64 counts as one) each further attempt waits twice as long, up to 15 minutes. Past 60 failures a minute across all addresses, an address that failed within that minute waits |
+
+Behind your own server, call `signIn.handle(req, res)` first; it returns `true` when it answered. Use `signIn.signedIn(req)` on upgrades and `signIn.strip(req.headers)` before passing headers on.
+
+## A route that stores a secret
+
+An adapter route that sets or clears a secret can check its request with `guardSecretRoute(host, request, guard)` from `@flow-state-dev/engine/host`. `guard` holds the `source` and `envelope` the principal lookup needs, and the message for each optional check. It returns the caller's principal, or the `Response` that refuses the request, a `{ error, message }` JSON body.
+
+| Refusal | Status |
+| --- | --- |
+| The browser marks the request cross-site, when `guard.crossSite` is set | `403` |
+| The host's resolver refuses the caller | the refusal's own `4xx` |
+| The body is not `application/json`, when `guard.jsonBody` is set | `415` |
 
 ## Next
 

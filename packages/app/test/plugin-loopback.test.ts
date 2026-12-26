@@ -10,7 +10,7 @@ import { useLibraryRegistry } from "./library-registry";
 
 const box = useSandbox();
 const registry = useLibraryRegistry();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 const user = () => join(box.home, ".flow-state");
 
 /** A plugin folder `name` needing `peers`, under the working root's `src/`. */

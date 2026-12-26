@@ -25,7 +25,7 @@ import { FillLinksProvider } from "./fill-links";
 import { focusComposer, focusWhenDrawn, useAppKeys } from "../lib/keys";
 import { sidebarGroups } from "../lib/first-run";
 import { lookOf as lookOfRow } from "../lib/looks";
-import { displayName, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
+import { displayName, isTeammate, leadFirst, settingOf, takesTasks, useWorkforce } from "../lib/roster";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
 import { UiFillArea } from "@flow-state-dev/app/react";
@@ -77,8 +77,6 @@ import { useLineRenderers } from "./lines";
 // FIX-2624.
 /** The harness kit's readiness view, on the flow it serves it on, read by scope with no session. */
 const READINESS_VIEW = harnessReadinessViewRef("harnesses");
-/** No harness rows: the readiness read hasn't answered yet. */
-const NO_HARNESSES: readonly never[] = [];
 
 /** What `?` lists: every key the lab has. */
 const KEYS = [
@@ -159,7 +157,7 @@ export function App() {
     const stop = workforce.watchRoster((read) => {
       const mine = ++latest;
       const roster = leadFirst(read);
-      const talking = roster.filter((w) => !takesTasks(w));
+      const talking = roster.filter(isTeammate);
       Promise.allSettled(talking.map((w) => calls.open(w.id))).then((opened) => {
         if (!current || mine !== latest) return;
         // Before the page lands, a conversation that won't open is the lab being unreachable.
@@ -234,7 +232,7 @@ export function App() {
     const found = workers.find((w) => w.id === id);
     return lookOfRow(found === undefined ? { id, name: id } : { id, name: displayName(found), icon: settingOf(found, "icon"), color: settingOf(found, "color") });
   }, [workers]);
-  const teammates = workers.filter((w) => !takesTasks(w));
+  const teammates = workers.filter(isTeammate);
   const groups = useMemo(() => sidebarGroups(teammates, context), [teammates, context]);
   const worker = teammates.find((w) => w.id === selected);
   // A user's pick: a step Back returns from, and the teammate opens with the cursor in its composer.
@@ -596,7 +594,7 @@ export function App() {
             }}
           />
           <KeysSheet open={keysOpen} onOpenChange={setKeysOpen} keys={KEYS} />
-          <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses ?? NO_HARNESSES} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
+          <UiFillArea>{popup ? <PopupView popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={workers.find((w) => w.id === filer)} workers={workers} followUp={followUp} onClose={closePopup} onMissing={popup === addressed.current ? dropPopup : undefined} onOpen={openPopup} /> : null}</UiFillArea>
         </div>
         </FillLinksProvider>
       </TaskAnchorsProvider>

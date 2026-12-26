@@ -28,15 +28,19 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { DeclaredDelivery, Task, TaskNotice } from "@flow-state-dev/orchestration/tasks";
 import { FILING_FLOW_STATE_KEY, FILING_SESSION_STATE_KEY } from "../workers/keys";
-import { DISPATCH_ENTRY, TASK_SETTLED_ENTRY } from "./board-entries";
+import { DISPATCH_ENTRY } from "./board-entries";
 import { sessionIdOfFiling } from "./filing-session";
 import { taskTitle } from "@flow-state-dev/orchestration/tasks";
+
+/** The line said when the conversation that filed `task` can't be told how it ended. */
+export function undeliverableLine(task: Task, notice: TaskNotice, detail: string): string {
+  return `The conversation that filed task "${taskTitle(task)}" couldn't be told it ${notice.ending}: ${detail}`;
+}
 
 /** The conversation ledger's delivery. */
 export function conversationDelivery(): DeclaredDelivery {
   return {
     passEntry: DISPATCH_ENTRY,
-    noticeEntry: () => TASK_SETTLED_ENTRY,
     address: (ctx, filer) => {
       if (filer === ctx.session.identity.id) return { session: { id: filer } };
       const { state } = ctx.session;
@@ -49,7 +53,7 @@ export function conversationDelivery(): DeclaredDelivery {
     },
     onUndeliverable: async (ctx: BlockContext, row: Task, notice: TaskNotice, detail: string) => {
       // The task's ending stands; the conversation that filed it can't be told.
-      ctx.emit.message(`The conversation that filed task "${taskTitle(row)}" couldn't be told it ${notice.ending}: ${detail}`);
+      ctx.emit.message(undeliverableLine(row, notice, detail));
     }
   };
 }
