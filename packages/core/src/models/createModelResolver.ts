@@ -504,6 +504,9 @@ function spelledFor(via: string, providerName: string, modelId: string): string 
   return via === DIRECT ? modelId.replaceAll(".", "-") : modelId.replace(/(\d)-(\d{1,2})(?!\d)/, "$1.$2");
 }
 
+/** OpenRouter's own ids for evaluation models that go by another name in a model string. The `~` id is its newest Jev. */
+const OPENROUTER_EVALUATION_IDS: Record<string, string> = { "typesafe-ai/jev": "~typesafe/jev-latest" };
+
 // ---------------------------------------------------------------------------
 // Construction-time validation
 // ---------------------------------------------------------------------------
@@ -1505,10 +1508,12 @@ export function createModelResolver(
     const place = places.find((p) => rests.reasonFor(p) === undefined) ?? places[0];
     if (place === undefined) throw noProviderError(providerName);
     const id = spelledFor(place.via, providerName, modelId);
+    const gatewayId = `${providerName}/${id}`;
+    const onOpenRouter = place.via !== DIRECT && namedGateway(place.via).gwType === "openrouter";
     const model = await resolveNamedEvaluationModel(
       place.via === DIRECT
         ? { kind: "provider", name: providerName, modelId: id }
-        : { kind: "gateway", name: place.via, modelId: `${providerName}/${id}` },
+        : { kind: "gateway", name: place.via, modelId: (onOpenRouter ? OPENROUTER_EVALUATION_IDS[gatewayId] : undefined) ?? gatewayId },
       modelString
     );
     return onEvaluationFailure(model, (error) => {
