@@ -1,0 +1,35 @@
+/**
+ * The types of model work a flow can name without naming a model (`model: "intent/<name>"`), each with
+ * the setting that chooses its model. `intent/chat` is the team's own `model`, so it has no second
+ * setting. Its own file, with no server code: the settings schema, the server and the Settings screen read it.
+ */
+export const WORK_MODELS = {
+  utilityModel: "utility",
+  planModel: "plan",
+  synthesizeModel: "synthesize",
+  codeModel: "code",
+  reasonModel: "reason",
+} as const;
+
+/** The setting that chooses the model for one type of work. */
+export type WorkModelSetting = keyof typeof WORK_MODELS;
+
+/** The model small helper calls (`intent/utility`) run on, unless the first account in the order serves only another maker's. */
+export const UTILITY_MODEL = "openai/gpt-6-luna";
+
+/** Who can be asked to serve a model: your own key with its maker, or a gateway. */
+export const ROUTES = ["direct", "openrouter", "vercel"] as const;
+
+/** Each account's key, and the small model it serves. Your own keys are tried in this order. */
+const SMALL_MODELS: readonly { route: (typeof ROUTES)[number]; key: string; model: string }[] = [
+  { route: "direct", key: "OPENAI_API_KEY", model: UTILITY_MODEL },
+  { route: "direct", key: "ANTHROPIC_API_KEY", model: "anthropic/claude-haiku-5-5" },
+  { route: "direct", key: "GOOGLE_GENERATIVE_AI_API_KEY", model: "google/gemini-3.1-flash-lite" },
+  { route: "openrouter", key: "OPENROUTER_API_KEY", model: UTILITY_MODEL },
+  { route: "vercel", key: "AI_GATEWAY_API_KEY", model: UTILITY_MODEL },
+];
+
+/** The small model on the first account in `order` that has a key in `env`, or `undefined` when none does. */
+export function helperModel(order: readonly string[], env: Readonly<Record<string, string | undefined>>): string | undefined {
+  return order.flatMap((route) => SMALL_MODELS.filter((small) => small.route === route)).find((small) => Boolean(env[small.key]))?.model;
+}

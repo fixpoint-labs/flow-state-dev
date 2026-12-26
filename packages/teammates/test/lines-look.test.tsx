@@ -45,6 +45,14 @@ describe("a task's ending", () => {
   });
 });
 
+describe("a reply", () => {
+  it("says under it when another account answered, and why", () => {
+    const reply = message("m", "q1", "assistant", "Done.");
+    drawLines(linesOf([{ ...reply, model: { actual: "anthropic/claude-sonnet-5-6", gateway: "openrouter", fellBackFrom: [{ model: "anthropic/claude-sonnet-5-6", via: "direct", reason: "out of budget (402)" }] } }]));
+    expect(screen.getByText("Answered through OpenRouter. Your Anthropic key: out of budget (402).")).toBeTruthy();
+  });
+});
+
 describe("a message the worker sent", () => {
   it("is one line that opens its exchange, with how it stands", () => {
     const opened: unknown[] = [];

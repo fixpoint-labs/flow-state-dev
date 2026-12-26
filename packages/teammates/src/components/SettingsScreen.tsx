@@ -17,6 +17,7 @@ import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
+import { ROUTES, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
@@ -35,6 +36,13 @@ const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
   models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
+  routeOrder: { label: "Who to ask first", hint: "One per line, in order: direct (your own key), openrouter, vercel. When one is out of budget, the next is asked for the same model. Leave one out and it is never asked.", read: (v: Saved) => listText(v.routeOrder), write: lines },
+  backupModels: { label: "Backup models", hint: "One per line, as maker/model. They answer when nobody above can serve the model asked for.", read: (v: Saved) => listText(v.backupModels), write: lines },
+  utilityModel: { label: "Small helper jobs", hint: "Titles, labels and short lookups (intent/utility). Empty: a small model from the first one you ask.", read: (v: Saved) => text(v.utilityModel), write: (input: string) => input.trim() },
+  planModel: { label: "Planning", hint: "Working out the steps of a job (intent/plan).", read: (v: Saved) => text(v.planModel), write: (input: string) => input.trim() },
+  synthesizeModel: { label: "Combining sources", hint: "Turning several texts into one answer (intent/synthesize).", read: (v: Saved) => text(v.synthesizeModel), write: (input: string) => input.trim() },
+  codeModel: { label: "Writing code", hint: "Code a plugin writes itself (intent/code). Coding tasks run on a coding agent instead.", read: (v: Saved) => text(v.codeModel), write: (input: string) => input.trim() },
+  reasonModel: { label: "Hard questions", hint: "Work that needs careful reasoning (intent/reason).", read: (v: Saved) => text(v.reasonModel), write: (input: string) => input.trim() },
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
@@ -49,6 +57,12 @@ function lines(text: string): string[] | "" {
 
 const GROUPS: readonly { title: string; description: string; fields: readonly FieldName[] }[] = [
   { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] },
+  { title: "When an account runs out", description: "Whose account pays for a model call, and what answers when none can.", fields: ["routeOrder", "backupModels"] },
+  {
+    title: "Models by type of work",
+    description: "Plugins and helper calls can ask for a type of work instead of a model. A type left empty, or whose model has no key, uses the team's model above.",
+    fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
+  },
   { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
 ];
 
@@ -155,16 +169,16 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { 
               {name === "claudeUserSettings" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
                 <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
-              ) : name === "models" || name === "checks" ? (
-                <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
+              ) : name === "models" || name === "checks" || name === "routeOrder" || name === "backupModels" ? (
+                <textarea {...common} rows={3} value={shown} placeholder={name === "routeOrder" ? ROUTES.join("\n") : undefined} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
               ) : (
                 <input
                   {...common}
                   value={shown}
                   inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
-                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : undefined}
+                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : name in WORK_MODELS ? text(inherited[name]) || (name === "utilityModel" ? "" : context.model) : undefined}
                   onChange={(e) => set(e.target.value)}
-                  className={cn(common.className, (name === "setup" || name === "model") && "font-mono text-xs")}
+                  className={cn(common.className, (name === "setup" || name === "model" || name in WORK_MODELS) && "font-mono text-xs")}
                 />
               )}
             </Field>

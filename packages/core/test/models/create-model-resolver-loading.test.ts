@@ -12,16 +12,28 @@
  * - real provider packages load through the real loader (runtime smoke)
  * - `process.cwd()` resolution fallback for pnpm-strict app installs
  *
- * NOTE: these tests rely on `@ai-sdk/google` NOT being installed in this
- * workspace (`goals/` installs `@ai-sdk/anthropic`), and `@ai-sdk/openai` being a core
- * devDependency (installed for the runtime smoke).
+ * NOTE: these tests rely on `@ai-sdk/google` not being reachable from core, and on
+ * `@ai-sdk/openai` being a core devDependency (installed for the runtime smoke). Other packages
+ * here do install Google's, and pnpm's bin shims put every installed package on `NODE_PATH`, so
+ * it is cleared for this file.
  */
-import { describe, expect, it, vi } from "vitest";
+import { Module } from "node:module";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MockLanguageModelV3 } from "ai/test";
 import { createModelResolver } from "../../src/models/createModelResolver";
+
+/** Set `NODE_PATH` and have Node read it again: it is read once, at start. */
+function setNodePath(value: string | undefined): void {
+  if (value === undefined) delete process.env.NODE_PATH;
+  else process.env.NODE_PATH = value;
+  (Module as unknown as { _initPaths(): void })._initPaths();
+}
+const shimNodePath = process.env.NODE_PATH;
+beforeAll(() => setNodePath(undefined));
+afterAll(() => setNodePath(shimNodePath));
 
 function mockGatewayInstance() {
   return {
@@ -42,7 +54,7 @@ function mockGatewayInstance() {
 
 describe("createModelResolver — provider package loading", () => {
   it("missing provider package with no gateway produces the actionable install error", () => {
-    // `@ai-sdk/google` is not installed in this workspace. A key alone makes
+    // `@ai-sdk/google` is not reachable from core. A key alone makes
     // the provider *detected* but not *loadable*; with no gateway configured
     // the resolver must surface the actionable enumeration, not an opaque
     // module-resolution error.
@@ -160,7 +172,7 @@ describe("createModelResolver — provider package loading", () => {
 
   it("falls back to process.cwd() resolution for pnpm-strict app installs", async () => {
     // Build a fake app root whose node_modules contains `@ai-sdk/google`
-    // (which the workspace does NOT install), exporting the v7 factory name.
+    // (which core can't reach on its own), exporting the v7 factory name.
     // The loader's own-location resolution fails; the cwd fallback must find
     // and execute the app-installed package.
     const appRoot = mkdtempSync(join(tmpdir(), "fsdev-cwd-fallback-"));
