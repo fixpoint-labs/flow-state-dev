@@ -1,0 +1,410 @@
+/* The plugin's own styles. The plant has colors of its own, for Paper and for Night; the rest are Teammates' variables. */
+.op-plant {
+  --op-leaf: #2f8f5b;
+  --op-leaf-shade: #24774a;
+  --op-dull: #c98a1b;
+  --op-dull-shade: #a56a10;
+  --op-rib: #a8d8bd;
+  --op-stem: #4f7d4c;
+  --op-pot: #e4573d;
+  --op-pot-shade: #c9452d;
+  --op-rim: #1b1a15;
+  --op-petal: #f39a86;
+  --op-heart: #fff3cf;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+:root[data-theme="night"] .op-plant {
+  --op-leaf: #4bb27a;
+  --op-leaf-shade: #379563;
+  --op-dull: #e0b04a;
+  --op-dull-shade: #b98a2e;
+  --op-rib: #1f5c3b;
+  --op-stem: #6d9a68;
+  --op-pot: #e0664e;
+  --op-pot-shade: #bd4e38;
+  --op-rim: #f0dccb;
+  --op-petal: #f7b0a0;
+  --op-heart: #7a3b1e;
+}
+.op-stem,
+.op-stalk,
+.op-rib {
+  fill: none;
+  stroke-linecap: round;
+}
+.op-stem {
+  stroke: var(--op-stem);
+  stroke-width: 2.6;
+}
+.op-stalk {
+  stroke: var(--op-stem);
+  stroke-width: 1.1;
+}
+.op-blade {
+  fill: color-mix(in oklab, var(--op-dull) var(--curl), var(--op-leaf));
+}
+.op-shade {
+  fill: color-mix(in oklab, var(--op-dull-shade) var(--curl), var(--op-leaf-shade));
+}
+.op-rib {
+  stroke: var(--op-rib);
+  stroke-width: 0.9;
+  opacity: 0.8;
+}
+.op-pot {
+  fill: var(--op-pot);
+}
+.op-pot-shade {
+  fill: var(--op-pot-shade);
+}
+.op-rim {
+  fill: var(--op-rim);
+}
+.op-petal {
+  fill: var(--op-petal);
+}
+.op-heart {
+  fill: var(--op-heart);
+}
+
+/* The row: the pot stands where a teammate's face would be, and the plant may lean out over the gap. */
+.op-launch {
+  align-items: flex-end;
+}
+.op-launch .op-plant {
+  margin: -6px -10px 0 1px;
+}
+.op-launch .op-launch-words {
+  gap: 2px;
+  align-self: center;
+}
+
+/* Why, beside the row */
+.op-why {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.14);
+  /* A click on it would count as one on the row. */
+  pointer-events: none;
+}
+.op-why strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The review, on the page and in the sheet */
+.op-review {
+  container-type: inline-size;
+  gap: var(--s5);
+}
+.op-scene {
+  /* Stays in sight while you answer, so you see the leaf open. */
+  position: sticky;
+  z-index: 1;
+  /* The sheet's own padding counts as its edge. */
+  top: calc(-1 * var(--s4));
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: var(--s4);
+  margin-top: calc(-1 * var(--s4));
+  margin-bottom: calc(-1 * var(--s3));
+  padding: var(--s3) 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--card);
+}
+/* On the page: the whole width, and no padding but its own. */
+.op-page .op-review {
+  padding: 0 var(--s5) var(--s5);
+}
+.op-page .op-scene {
+  top: 0;
+  margin: 0;
+  background: var(--bg);
+}
+.op-page .op-waiting {
+  max-width: 720px;
+}
+.op-page .op-loading,
+.op-page .op-review > .op-note {
+  margin-top: var(--s5);
+}
+.op-columns,
+.op-columns > div {
+  display: grid;
+  align-content: start;
+  gap: var(--s5);
+  min-width: 0;
+}
+.op-columns > div:empty {
+  display: none;
+}
+/* Room for two: what needs you on the left, the team's work on the right. With nothing on the left, the right one takes both. */
+@container (min-width: 900px) {
+  .op-columns {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s6);
+  }
+  .op-columns > div:empty + div {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--s6);
+  }
+  .op-columns > div:empty + div > :only-child {
+    grid-column: 1 / -1;
+    max-width: 880px;
+  }
+}
+.op-sill .op-plant {
+  /* Room for the leaves that lean out. */
+  margin: 0 var(--s2) 0 var(--s2);
+}
+.op-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s1);
+}
+.op-words h2 {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.op-words h2:focus-visible {
+  outline: none;
+}
+.op-words > p {
+  color: var(--ink3);
+  text-wrap: pretty;
+}
+.op-words .op-btn {
+  margin-top: var(--s2);
+}
+.op-words .op-sample {
+  padding: 2px 8px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 12px;
+}
+.op-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.op-card:focus {
+  outline: none;
+}
+/* Clear of the plant above when the keyboard brings one into sight. */
+.op-card,
+.op-card * {
+  scroll-margin: 150px 0 var(--s4);
+}
+.op-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3) var(--s4) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  animation: op-appear var(--move) both;
+}
+.op-from {
+  display: flex;
+  min-width: 0;
+  gap: var(--s2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.op-from span {
+  overflow: hidden;
+  color: var(--ink3);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.op-from .op-age {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+}
+.op-behind {
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.op-prompt {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.op-reply {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.op-reply .op-field {
+  flex: 1 1 200px;
+  width: auto;
+  min-width: 0;
+  max-height: 160px;
+  resize: none;
+  field-sizing: content;
+}
+.op-btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+.op-hint {
+  color: var(--ink3);
+  font-size: 13px;
+}
+
+/* Failed and finished */
+.op-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.op-section header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.op-section h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.op-section h3 span,
+.op-rows time,
+.op-row-when {
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.op-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.op-periods {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.op-periods button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.op-periods button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 500;
+}
+.op-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.op-rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 84px;
+  align-items: baseline;
+  gap: var(--s3);
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--line);
+}
+.op-row-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+.op-row-title,
+.op-row-error {
+  overflow-wrap: anywhere;
+}
+.op-row-error {
+  color: var(--red);
+  font-size: 13px;
+}
+.op-row-by {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.op-rows time,
+.op-row-when {
+  text-align: right;
+}
+.op-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.op-link:hover {
+  text-decoration: underline;
+}
+.op-more {
+  align-self: flex-start;
+}
+@media (pointer: coarse) {
+  .op-periods button {
+    min-height: 40px;
+  }
+}
+/* Narrow: a smaller plant, and who did it goes under the title. */
+@container (max-width: 520px) {
+  .op-scene {
+    gap: var(--s2);
+  }
+  .op-sill .op-plant {
+    width: 54px;
+    height: auto;
+    margin-left: 0;
+  }
+  .op-words h2 {
+    font-size: 18px;
+  }
+  .op-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 var(--s3);
+  }
+  .op-row-by {
+    grid-row: 2;
+  }
+}
