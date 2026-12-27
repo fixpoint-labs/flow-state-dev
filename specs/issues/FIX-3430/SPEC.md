@@ -2,14 +2,13 @@
 
 **Spec** · [Decisions](DECISIONS.md)
 
-## Seven people, before and after
+## Six people, before and after
 
 | Someone who… | Today | After |
 |---|---|---|
 | **opens Settings to sort out their keys** | One flat list. "Anthropic (also Claude Code)" is the only hint that a key does two jobs | Two sections. **Direct API** holds the keys model calls use. **Harnesses** holds Claude Code, Codex and Cursor, each with its own sign-in or key ([D1](DECISIONS.md#d1)) |
-| **gives a teammate a model** | Types a name by hand. `openrouter:…` or `vercel:…` also picks who is paid, and `anthropic/…` doesn't say | Picks *Claude Sonnet 5.6* from a list we keep up to date. They turn off the ones they don't want, and those can't run ([D2](DECISIONS.md#d2)) |
+| **gives a teammate a model** | Types a name by hand. `openrouter:…` or `vercel:…` also picks who is paid, and `anthropic/…` doesn't say | Picks *Claude Sonnet 5.6* from a list we keep up to date. They turn off the ones they don't want, and those can't run ([D2](DECISIONS.md#d2)). A model can be set to try one provider first, then the normal order ([D4](DECISIONS.md#d4)) |
 | **has Anthropic, OpenRouter and Vercel keys** | Can't see which is used. Vercel comes before OpenRouter, and nothing says so | One order in Settings, theirs to change: own keys, then OpenRouter, then Vercel ([D3](DECISIONS.md#d3)) |
-| **wants one model to come from a particular provider** | Types `openrouter:…`, and when that account fails the turn fails | Sets *try OpenRouter first* on that model. If it can't serve the call, the normal order takes over ([D4](DECISIONS.md#d4)) |
 | **talks to a teammate when a provider is at its limit** | *"Model provider error (402): API key budget exceeded"*, every turn | The same model answers through the next provider. If none can, a backup model does. One line on the turn says what happened |
 | **wants to know what each account is spending** | Tokens by worker and model. Teammates records them and doesn't show them | Tokens beside each key in Settings, with harnesses in their own section |
 | **ran Claude Code on the shared Anthropic key** | Works, billed to the direct key. In Shift Manager and Kitchen Sink the key wins even over a sign-in | Coding stops until they sign in to Claude Code or give it a key. The app says so |
@@ -81,14 +80,14 @@ flowchart LR
   A["anthropic/claude-sonnet-5-6"] -->|"allowed?"| L["model list"]
   L -->|"off, or not listed"| R["refused by name"]
   L -->|"on"| F["this model's try-first provider, if it has one"]
-  F --> O["the rest of the provider order"]
+  F -->|"then the others, in order"| O["provider order"]
   O --> P1["direct key"]
   P1 -->|"out of budget, bad key, busy, no reply"| P2["OpenRouter"]
   P2 -->|"same"| P3["Vercel"]
   P3 -->|"same"| B["backup model, same order"]
 ```
 
-`anthropic/` says who makes the model, not who is paid: the order decides that. A model with a try-first provider starts there, then goes through the order without it. Each provider gets the name in its own spelling. A bad request, a block or refusal, or a cancel stops at once. A provider that is out of budget, rejects the key as bad or never replies is skipped for a few minutes, so a turn pays for that once.
+`anthropic/` says who makes the model, not who is paid: the order decides that. A model with a try-first provider starts there, then goes through the order without it: with OpenRouter first, that is OpenRouter, direct key, Vercel. Each provider gets the name in its own spelling. A bad request, a block or refusal, or a cancel stops at once. A provider that is out of budget, rejects the key as bad or never replies is skipped for a few minutes, so a turn pays for that once.
 
 ## Built in four parts
 
@@ -154,7 +153,10 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 2. **[D1](DECISIONS.md#d1) · A harness never uses a direct key.** If wrong: people who relied on one Anthropic key, in any of our apps, set up Claude Code once for nothing.
 3. **[D2](DECISIONS.md#d2) · We ship the model list, everything on, and each install turns models off.** If wrong: a new, expensive model can be picked before anyone chose to allow it.
 
-4. **[D4](DECISIONS.md#d4) · A model can name a provider to try first, and the order still decides who is allowed.** If wrong: someone who wants OpenRouter for one model only has to keep it in the order for all of them, last.
+
+D1, D2 and D3 are settled. One is asked now:
+
+- **[D4](DECISIONS.md#d4) · A model can name a provider to try first, and the order still decides who is allowed.** If wrong: someone who wants OpenRouter for one model only has to keep it in the order for all of them, last.
 
 **Open: D4**, added on 2026-12-27 at the owner's request. The owner chose D1, D2 and D3 as recommended on 2026-12-24. What lost, and why: [DECISIONS.md](DECISIONS.md).
 

@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Four decisions are the sign-off. The owner chose D1, D2 and D3 as recommended on 2026-12-24, and asked for D4 on 2026-12-27. Everything else is context for them.
+The owner chose D1, D2 and D3 as recommended on 2026-12-24. **D4 is the one asked now.** It comes from the owner's request of 2026-12-27. Everything else is context for them.
 
 ## The tree
 
@@ -77,11 +77,15 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 | | |
 |---|---|
+| **In plain terms** | You set *try OpenRouter first* on Gemini, then take OpenRouter out of the order. Does Gemini still use it? |
 | **Instead of** | Letting a model's try-first provider in even when the order leaves it out |
+| **The trade-off** | One change stops all spending at a provider, but you can't use a provider for one model and no others |
+| **My recommendation** | The order decides |
 | **Because** | You asked to prefer a provider for one model and to fall back *"to our natural order as if the provider was never specified"*. So it changes only where a call starts. [D3](#d3) says that taking a provider out of the order means never, and that should have no exceptions to remember |
 | **Locks in** | The try-first provider is asked first, then the rest of the order without it, then the backup model. What moves on and what stops is D3's table, unchanged. A provider that is out of the order, or has no key, is skipped, and Settings says so on that model. The choice is kept, so putting the provider back restores it |
+| **If wrong** | The provider you wanted for one model stays in the order for all of them, last |
 
-![D4, may a model try a provider that the order leaves out. Chosen: no, the order decides who is allowed. Instead of: yes, for that one model. Decides it: you take a provider out of the order. Price: a provider wanted for one model only must stay in the order. Falling back is a tie](figures/d4-try-first.svg)
+![D4, may a model try a provider that the order leaves out. Recommended: no, the order decides who is allowed. Instead of: yes, for that one model. Decides it: you take a provider out of the order. Price: a provider wanted for one model only must stay in the order. Falling back is a tie](figures/open-try-first.svg)
 
 It comes down to taking a provider out: with the order in charge, one change stops all spending there.
 
@@ -108,7 +112,7 @@ It comes down to taking a provider out: with the order in charge, one change sto
 - **A turn that moved stays moved.** Its later steps skip the provider that failed, so it doesn't switch back and forth.
 - **A name keeps its maker, and either version spelling works.** `anthropic/claude-sonnet-5-6` and `anthropic/claude-sonnet-5.6` are the same model. The prefix keeps names unique, matches what OpenRouter and Vercel use, and leaves today's settings as they are. It never picks the account: only `openrouter:…` or `vercel:…`, in code, does that.
 - **The option is `routeOrder`,** not `providerOrder`, because `providerPreference` already orders makers. It takes the name of any gateway an app configures.
-- **Try-first is its own setting, `routeFirst`:** a model's name, then a provider from `routeOrder`. It sits beside `modelsOff` and `modelsAdded`, which stay plain lists of names, so most installs never see it. It isn't written into the model's name, because `openrouter:…` already means that provider and nothing else. A provider the app doesn't know is refused by name. In Settings it is a choice on the model's row.
+- **Try-first is its own setting, `routeFirst`:** a model's name, then a provider from `routeOrder`. Either spelling of the version matches, as in every other setting. Naming the provider that is already first changes nothing. It sits beside `modelsOff` and `modelsAdded`, which stay plain lists of names, so most installs never see it. It isn't written into the model's name, because `openrouter:…` already means that provider and nothing else. A provider the app doesn't know is refused by name. In Settings it is a choice on the model's row.
 - **Try-first belongs to the model,** so it applies wherever that model is used: a reply, a helper call, a plugin, an evaluator or a backup.
 - **Four minutes without output counts as no reply** (FIX-861). It is long because a model can think that long. Connection failures move on at once.
 - **The GitHub key** gets its own row under Other services.
