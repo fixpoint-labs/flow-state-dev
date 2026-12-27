@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-Three decisions are the sign-off. The owner chose all three as recommended on 2026-12-24. Everything else is context for them.
+Four decisions are the sign-off. The owner chose D1, D2 and D3 as recommended on 2026-12-24, and asked for D4 on 2026-12-27. Everything else is context for them.
 
 ## The tree
 
@@ -14,6 +14,8 @@ flowchart TD
   D2 -.->|"rejected"| X2["each install writes its own list<br/>every install repeats the work"]
   I --> D3["D3 · one provider order, then a backup model"]
   D3 -.->|"rejected"| X3["a hand-written list of routes<br/>one per model and provider"]
+  I --> D4["D4 · a model can try one provider first, within the order"]
+  D4 -.->|"rejected"| X4["try-first also lets in a provider<br/>the order leaves out"]
 ```
 
 Solid edges are what you're signing. Dashed edges lost, and the label says why.
@@ -70,9 +72,24 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 **What would change my mind:** you would rather a bad key stop the turn than move on. Then 401 leaves the first row.
 
+<a name="d4"></a>
+## D4 · A model can name a provider to try first, and the order still decides who is allowed
+
+| | |
+|---|---|
+| **Instead of** | Letting a model's try-first provider in even when the order leaves it out |
+| **Because** | You asked to prefer a provider for one model and to fall back *"to our natural order as if the provider was never specified"*. So it changes only where a call starts. [D3](#d3) says that taking a provider out of the order means never, and that should have no exceptions to remember |
+| **Locks in** | The try-first provider is asked first, then the rest of the order without it, then the backup model. What moves on and what stops is D3's table, unchanged. A provider that is out of the order, or has no key, is skipped, and Settings says so on that model. The choice is kept, so putting the provider back restores it |
+
+![D4, may a model try a provider that the order leaves out. Chosen: no, the order decides who is allowed. Instead of: yes, for that one model. Decides it: you take a provider out of the order. Price: a provider wanted for one model only must stay in the order. Falling back is a tie](figures/d4-try-first.svg)
+
+It comes down to taking a provider out: with the order in charge, one change stops all spending there.
+
+**What would change my mind:** you want a provider used for one model and never for the others, not even last.
+
 ## Who owns each value
 
-| Question | Keys (D1) | Model list (D2) | Order and backups (D3) |
+| Question | Keys (D1) | Model list (D2) | Order, backups and try-first (D3, D4) |
 |---|---|---|---|
 | **Who owns it?** | The install | We own the list; the app owns what is off or added | The app |
 | **Where is it kept?** | The install's one key file | Core; changes in `settings.json` | `settings.json` |
@@ -84,13 +101,15 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 - **Tokens.** Each attempt counts to the provider and key that served it, failed ones included when they report tokens. A key is known by its provider and last four characters, so a replaced key starts its own line. Only those characters are stored, and not on tasks. Use stays per person, as today, so on a shared server each person sees their own. Dollar figures stay as [FIX-2145 D2](../FIX-2145/DECISIONS.md#d2) decided.
 - **The resolver is the one place** that checks the list and applies the order. Replies, helper calls, plugins, memory and evaluators all name their models to it.
-- **One set of options.** `routeOrder`, `backupModels` and `allow` on `createFlowState` are the only thing the resolver reads. Teammates fills them from `settings.json`, with `allow` as the shipped list, plus added, minus off. Other apps set them in code. An app that brings its own `modelResolver` is outside this, and Settings says so.
+- **One set of options.** `routeOrder`, `routeFirst`, `backupModels` and `allow` on `createFlowState` are the only thing the resolver reads. Teammates fills them from `settings.json`, with `allow` as the shipped list, plus added, minus off. Other apps set them in code. An app that brings its own `modelResolver` is outside this, and Settings says so.
 - **Opt-in for other apps, not for Teammates.** An app that sets none of the options keeps today's behavior. Teammates always sets them.
 - **Settings shows what the resolver will do.** `describeModelRoute`, which names the provider in Settings and at hire, reads the same order as the call.
 - **Helper calls follow the order too.** Today they ask for `openai/gpt-6-luna`, so with an Anthropic key and a Vercel key they go to Vercel. The default becomes the small model on the earliest provider in the order. A helper model chosen in Settings wins.
 - **A turn that moved stays moved.** Its later steps skip the provider that failed, so it doesn't switch back and forth.
 - **A name keeps its maker, and either version spelling works.** `anthropic/claude-sonnet-5-6` and `anthropic/claude-sonnet-5.6` are the same model. The prefix keeps names unique, matches what OpenRouter and Vercel use, and leaves today's settings as they are. It never picks the account: only `openrouter:…` or `vercel:…`, in code, does that.
 - **The option is `routeOrder`,** not `providerOrder`, because `providerPreference` already orders makers. It takes the name of any gateway an app configures.
+- **Try-first is its own setting, `routeFirst`:** a model's name, then a provider from `routeOrder`. It sits beside `modelsOff` and `modelsAdded`, which stay plain lists of names, so most installs never see it. It isn't written into the model's name, because `openrouter:…` already means that provider and nothing else. A provider the app doesn't know is refused by name. In Settings it is a choice on the model's row.
+- **Try-first belongs to the model,** so it applies wherever that model is used: a reply, a helper call, a plugin, an evaluator or a backup.
 - **Four minutes without output counts as no reply** (FIX-861). It is long because a model can think that long. Connection failures move on at once.
 - **The GitHub key** gets its own row under Other services.
 
@@ -117,6 +136,7 @@ It comes down to an account at its limit: the order keeps your model, a route li
 | Vercel | [402](https://vercel.com/docs/ai-gateway/faq) |
 
 - **AI SDK sends a name as written.** Through its Anthropic provider, `claude-sonnet-5.6` answers 404 and `claude-sonnet-5-6` works. OpenRouter takes both. Tried on the live APIs, 2026-12-24; Vercel, which lists the dotted form, was over budget. So the resolver does the spelling.
+- **Grok Build can't be a try-first provider.** Cursor is now Grok Build, and its agent does run Gemini. But [its SDK](https://docs.grok.com/build/agents-window/sdk/typescript.md) is *"an agent SDK, not a standalone model-inference or chat-completions API"*, so it can't answer a direct call. xAI's own [model list](https://docs.grok.com/developers/models.md) has no Gemini. A worker on that harness picks Gemini there, on that harness's account, and nothing falls back from a harness to a direct call. Gemini in a direct call comes from a Google key, OpenRouter or Vercel. Read on 2026-12-27.
 - **A set key doesn't mean it is used.** With an Anthropic key and a gateway key, calls went to the gateway while Settings said otherwise (FIX-3427; fix in #6938, not merged yet). So the check reads the providers' logs.
 
 ## Analysis
@@ -137,5 +157,6 @@ It comes down to an account at its limit: the order keeps your model, a route li
 - **Analysis and validation** — a failed provider is skipped for a while; only listed or added models run; no setting can hand a direct key to a harness; use is shown in Settings instead of a new screen; built in four parts.
 - **Review, round 1** — D3 moved on for every 403, which would have sent a call one provider had blocked to the next. Now only a spent account or a bad key moves on, and a spent account is recognized by its code. The change of provider mid-turn was tried. One set of options is named.
 - **Owner's review** — names keep their maker, `anthropic/…`. The draft had dropped it.
+- **Amendment, 2026-12-27** — the owner asked for a provider to try first on a model ([D4](#d4)). It joins part 3. Part 1, already built, doesn't wait for it.
 
-**Open: none.**
+**Open: D4.**
