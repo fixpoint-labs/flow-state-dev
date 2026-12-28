@@ -26,7 +26,6 @@ export const planSchema = z.object({
   text: z.string(),
   phase: z.enum(["none", "reading", "checking", "checked", "unread"]),
   problem: z.string(),
-  model: z.string(),
   run: z.string(),
   since: z.number(),
   background: z.array(z.string()),

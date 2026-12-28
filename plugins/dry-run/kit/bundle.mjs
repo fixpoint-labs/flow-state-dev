@@ -12,7 +12,7 @@ var LONGEST = { text: 12e3, title: 80, step: 600, name: 60, what: 100, task: 120
 var MOST = { steps: 40, gaps: 8, background: 12 };
 var FEWEST_STEPS = 2;
 var TOO_LONG = 12e4;
-var NO_PLAN = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, background: [], deadline: "", written: [], steps: [], gaps: [], changed: false, version: 0 };
+var NO_PLAN = { id: "", title: "", text: "", phase: "none", problem: "", run: "", since: 0, background: [], deadline: "", written: [], steps: [], gaps: [], changed: false, version: 0 };
 var Refused = class extends Error {
 };
 var oneLine = (text) => text.replace(/\s+/g, " ").trim();
@@ -43,8 +43,8 @@ function gapOf(plan, finding, id2) {
   const step2 = at(finding.step);
   const [who, what, task] = [nameOf(finding.who), bare(fit(finding.what, LONGEST.what)), lower(bare(fit(finding.task, LONGEST.task)))];
   if (step2 === void 0 || who === "" || what === "" || task === "") return void 0;
-  const given2 = at(finding.given);
-  if (given2 !== void 0 && finding.given <= finding.step) return void 0;
+  const given = at(finding.given);
+  if (given !== void 0 && finding.given <= finding.step) return void 0;
   const after2 = at(finding.after);
   return {
     id: id2,
@@ -54,8 +54,8 @@ function gapOf(plan, finding, id2) {
     what,
     task,
     why: fit(finding.why, LONGEST.why),
-    later: given2?.id ?? null,
-    after: after2 !== void 0 && after2 !== step2 && after2 !== given2 ? after2.id : null,
+    later: given?.id ?? null,
+    after: after2 !== void 0 && after2 !== step2 && after2 !== given ? after2.id : null,
     state: "open",
     turn: 0
   };
@@ -83,19 +83,19 @@ function placed(steps, gap2) {
   if (inTime(steps, gap2)) return { steps, moved: gap2.later, kind: "move" };
   const here = steps.findIndex((step3) => step3.id === gap2.step);
   const there = steps.findIndex((step3) => step3.id === gap2.later);
-  const ready2 = steps.findIndex((step3) => step3.id === gap2.after);
+  const ready = steps.findIndex((step3) => step3.id === gap2.after);
   if (gap2.later !== null && there > here) {
-    const kind = ready2 < here ? "move" : "delay";
+    const kind = ready < here ? "move" : "delay";
     const [from, to] = kind === "move" ? [there, here] : [here, there];
     const rest = steps.filter((_, i) => i !== from);
     return { steps: [...rest.slice(0, to), { ...steps[from], change: steps[from].change ?? "moved" }, ...rest.slice(to)], moved: steps[from].id, kind };
   }
   const step2 = { id: addedBy(gap2), text: upper(gap2.task), who: gap2.who, change: "added" };
-  if (ready2 > here) {
+  if (ready > here) {
     const waits = { ...steps[here], change: steps[here].change ?? "moved" };
-    return { steps: [...steps.slice(0, here), ...steps.slice(here + 1, ready2 + 1), step2, waits, ...steps.slice(ready2 + 1)], moved: step2.id, kind: "add" };
+    return { steps: [...steps.slice(0, here), ...steps.slice(here + 1, ready + 1), step2, waits, ...steps.slice(ready + 1)], moved: step2.id, kind: "add" };
   }
-  const place = ready2 === -1 ? here : ready2 + 1;
+  const place = ready === -1 ? here : ready + 1;
   return { steps: [...steps.slice(0, place), step2, ...steps.slice(place)], moved: step2.id, kind: "add" };
 }
 var addedBy = (gap2) => `for-${gap2.id}`;
@@ -155,11 +155,11 @@ function after(plan, edit2, now) {
       busy();
       if (edit2.over !== plan.id) throw new Refused(ELSEWHERE);
       const gaps = edit2.keep ? plan.gaps.filter((gap2) => gap2.state === "settled" || gap2.state === "dismissed").map((gap2) => ({ ...gap2, step: "", later: null, after: null, turn: 0 })) : [];
-      return { ...NO_PLAN, version: plan.version, id: edit2.id, text, model: edit2.model, run: edit2.run, since: now, phase: "reading", gaps };
+      return { ...NO_PLAN, version: plan.version, id: edit2.id, text, run: edit2.run, since: now, phase: "reading", gaps };
     }
     case "read": {
       if (plan.phase !== "reading" || plan.run !== edit2.run) return plan;
-      if (edit2.reading === null) return { ...plan, phase: "unread", problem: "The plan couldn't be read. The model didn't answer." };
+      if (edit2.reading === null) return { ...plan, phase: "unread", problem: "The plan couldn't be read. The model didn't answer. If it keeps happening, check the model and its key in Settings." };
       try {
         return { ...plan, ...stepsOf(plan.text, edit2.reading), phase: "checking", since: now };
       } catch (error) {
@@ -169,13 +169,13 @@ function after(plan, edit2, now) {
     }
     case "review": {
       if (plan.phase !== "checking" || plan.run !== edit2.run) return plan;
-      if (edit2.findings === null) return { ...plan, phase: "checked", problem: "The check didn't finish. The model didn't answer.", changed: true };
+      if (edit2.findings === null) return { ...plan, phase: "checked", problem: "The check didn't finish. The model didn't answer. If it keeps happening, check the model and its key in Settings.", changed: true };
       return { ...plan, phase: "checked", problem: "", since: now, changed: false, gaps: merged(plan, edit2.findings, edit2.run) };
     }
     case "again": {
       busy();
       if (plan.steps.length === 0) throw new Refused("There is no plan to check.");
-      return { ...plan, phase: "checking", problem: "", run: edit2.run, model: edit2.model, since: now };
+      return { ...plan, phase: "checking", problem: "", run: edit2.run, since: now };
     }
     case "settle": {
       busy();
@@ -226,7 +226,6 @@ var planSchema = z.object({
   text: z.string(),
   phase: z.enum(["none", "reading", "checking", "checked", "unread"]),
   problem: z.string(),
-  model: z.string(),
   run: z.string(),
   since: z.number(),
   background: z.array(z.string()),
@@ -240,15 +239,6 @@ var planSchema = z.object({
 var resources = {
   dryRun: defineResource({ scope: "user", flowIsolation: false, stateSchema: planSchema, default: NO_PLAN })
 };
-
-// ../../plugins/dry-run/kit/models.ts
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
-var KNOWN = ["openai/gpt-6-luna", "openai/gpt-6-sol", "anthropic/claude-haiku-5-5", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash"];
-var given = () => [process.env.TEAMMATES_MODEL, process.env.TEAMMATES_MODELS].flatMap((list2) => (list2 ?? "").split(",")).map((one) => one.trim()).filter((one) => one !== "");
-function modelFor(wanted) {
-  const usable = [...given(), ...KNOWN].filter((model) => describeModelRoute(model).available);
-  return usable.find((model) => model === wanted) ?? usable.find((model) => extractProviderName(model) === extractProviderName(wanted)) ?? usable[0];
-}
 
 // ../../plugins/dry-run/kit/prompts.ts
 var quoted = (text) => text.replace(/[<>]/g, " ");
@@ -321,17 +311,15 @@ var isOn = (ctx, { run }, phase) => {
   return plan.run === run && plan.phase === phase;
 };
 var none = (name) => handler({ name, inputSchema: z2.unknown(), outputSchema: z2.null(), execute: () => null });
-async function begin(ctx, wanted, edit2) {
+async function begin(ctx, edit2) {
   const run = crypto.randomUUID();
-  const model = modelFor(wanted);
-  if (model === void 0) return { run, refused: "There is no key for a model Dry Run can use. Add one in Settings." };
-  const { refused } = await change(ctx, edit2(run, model));
+  const { refused } = await change(ctx, edit2(run));
   return { run, ...refused === void 0 ? {} : { refused } };
 }
 var readingSchema = z2.object({ title: z2.string(), deadline: z2.string(), background: z2.array(z2.string()), steps: z2.array(z2.object({ text: z2.string(), who: z2.string() })) });
 var read = generator({
   name: "read",
-  model: (_input, ctx) => readPlan(ctx).model,
+  model: "intent/chat",
   inputSchema: cue,
   outputSchema: readingSchema,
   resources,
@@ -343,7 +331,7 @@ var reviewSchema = z2.object({
 });
 var look = generator({
   name: "review",
-  model: (_input, ctx) => readPlan(ctx).model,
+  model: "intent/chat",
   inputSchema: cue,
   outputSchema: reviewSchema,
   resources,
@@ -368,10 +356,10 @@ var checkIt = sequencer({ name: "checkIt", inputSchema: cue }).parallel({ run: k
   })
 );
 var answer = handler({ name: "answer", inputSchema: cue, outputSchema: changed, resources, execute: ({ refused }, ctx) => ({ plan: readPlan(ctx), ...refused === void 0 ? {} : { refused } }) });
-var startInput = z2.object({ id: z2.string().min(1).max(60), over: z2.string().max(60), text: z2.string().max(LONGEST.text * 2), keep: z2.boolean(), model: z2.string().min(1).max(200) });
-var start = sequencer({ name: "start", inputSchema: startInput, outputSchema: changed }).step(handler({ name: "put", inputSchema: startInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, input.model, (run, model) => ({ do: "start", ...input, model, run })) })).tapIf((input, ctx) => isOn(ctx, input, "reading"), readIt).tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt).step(answer);
-var againInput = z2.object({ model: z2.string().min(1).max(200) });
-var again = sequencer({ name: "again", inputSchema: againInput, outputSchema: changed }).step(handler({ name: "checkAgain", inputSchema: againInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, input.model, (run, model) => ({ do: "again", model, run })) })).tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt).step(answer);
+var startInput = z2.object({ id: z2.string().min(1).max(60), over: z2.string().max(60), text: z2.string().max(LONGEST.text * 2), keep: z2.boolean() });
+var start = sequencer({ name: "start", inputSchema: startInput, outputSchema: changed }).step(handler({ name: "put", inputSchema: startInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, (run) => ({ do: "start", ...input, run })) })).tapIf((input, ctx) => isOn(ctx, input, "reading"), readIt).tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt).step(answer);
+var againInput = z2.object({});
+var again = sequencer({ name: "again", inputSchema: againInput, outputSchema: changed }).step(handler({ name: "checkAgain", inputSchema: againInput, outputSchema: cue, resources, execute: (_input, ctx) => begin(ctx, (run) => ({ do: "again", run })) })).tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt).step(answer);
 var editInput = z2.object({
   edit: z2.discriminatedUnion("do", [
     z2.object({ do: z2.literal("settle"), gap: z2.string(), as: z2.enum(["open", "planned", "settled", "dismissed"]) }),
@@ -390,65 +378,22 @@ var waiting = defineView({
   description: "How many things the plan still lacks.",
   block: handler({ name: "waiting", inputSchema: z2.object({}), outputSchema: z2.number(), resources, execute: (_input, ctx) => openGaps(readPlan(ctx)).length })
 });
-var ready = defineView({
-  scope: "user",
-  description: "The model a check would run on, or null when there is no key for one.",
-  inputSchema: againInput,
-  block: handler({ name: "ready", inputSchema: againInput, outputSchema: z2.object({ model: z2.string().nullable() }), execute: ({ model }) => ({ model: modelFor(model) ?? null }) })
-});
 var createFlow = () => defineFlow({
   kind: "dry-run",
   actions: { start: { inputSchema: startInput, block: start }, again: { inputSchema: againInput, block: again }, edit: { inputSchema: editInput, block: edit } },
-  views: { show, waiting, ready }
+  views: { show, waiting }
 })({ id: "dry-run" });
 
-// ../../plugins/dry-run/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given2] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given2 : Array.isArray(had) && Array.isArray(given2) ? [...had, ...given2] : { ...had, ...given2 };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/dry-run/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "dry-run",
   requires: [TEAMMATES],
-  contributes: (input) => fills(
-    mainScreen(input, { slug: "dry-run", title: "Dry Run", icon: "circle-help", waiting: "dry-run/waiting", page: ui("main-page.tsx"), fallback: { sheet: ui("plan-sheet.tsx"), row: ui("launch.tsx") } }),
-    { [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } } }
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "dry-run": { title: "Dry Run", icon: "circle-help", waiting: "dry-run/waiting", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "dry-run": { title: "Check this plan", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

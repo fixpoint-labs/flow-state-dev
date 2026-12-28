@@ -13,11 +13,11 @@ export function useHandedOver(plan: Plan): { state: "now" | "earlier" | "never";
   const now = `${plan.id} ${plan.version}`;
   return { state: last === now ? "now" : last.startsWith(`${plan.id} `) ? "earlier" : "never", keep: () => setLast(now) };
 }
-export function HandedOver({ openTeammate }: Links) {
+export function HandedOver({ openTeammate }: Pick<Links, "openTeammate">) {
   return (
     <div className="dr-note" role="status">
-      <span>Chief of Staff has this plan. {openTeammate === undefined ? "Open Chief of Staff in the sidebar to see the answer." : "The answer comes in that conversation."}</span>
-      {openTeammate === undefined ? null : <Button onClick={() => openTeammate(CHIEF)}>Open it</Button>}
+      <span>Chief of Staff has this plan. The answer comes in that conversation.</span>
+      <Button onClick={() => openTeammate(CHIEF)}>Open it</Button>
     </div>
   );
 }

@@ -95,13 +95,13 @@ export function useStoredPlan() {
   );
 
   const start = useCallback(
-    (text: string, model: string, keep: boolean, over: string) => {
-      const input = { id: newId("plan"), over, text, keep, model };
+    (text: string, keep: boolean, over: string) => {
+      const input = { id: newId("plan"), over, text, keep };
       return send("start", input, { do: "start", ...input, run: "here" });
     },
     [send],
   );
-  const again = useCallback((model: string) => void send("again", { model }, { do: "again", run: "here", model }), [send]);
+  const again = useCallback(() => void send("again", {}, { do: "again", run: "here" }), [send]);
   const change = useCallback((edit: Extract<Edit, { do: "settle" | "own" | "clear" }>) => void send("edit", { edit }, edit), [send]);
   const settle = useCallback((gap: string, as: State) => change({ do: "settle", gap, as }), [change]);
   const own = useCallback((id: string, step: string, who: string) => change({ do: "own", id, step, who }), [change]);
@@ -123,13 +123,6 @@ export function useExample(): Held {
   );
 }
 
-/** The model the teammates answer on, and whether a check can run. `undefined` until read. */
-export function useModel(): { id: string; ready: boolean } | undefined {
-  const { value } = useLive<{ model: string }>("lab-context", "context");
-  const { value: found } = useLive<{ model: string | null }>("dry-run", "ready", { model: value?.model ?? "none" });
-  return value === undefined || found === undefined ? undefined : { id: value.model, ready: found.model !== null };
-}
-
 /** Where a half-written plan is kept in this browser, and whether the form is open over a plan: for a new one, or to edit it. */
 export const DRAFT = "dry-run.draft";
 export const WRITING = "dry-run.writing";
@@ -139,7 +132,7 @@ export function useKept(key: string, first: string): [string, (value: string) =>
     const kept = localStorage.getItem(key);
     return kept !== null && kept.trim() !== "" ? kept : first;
   });
-  // A page reload closes the sheet, so it is written down as it changes.
+  // A page reload draws it all afresh, so it is written down as it changes.
   useEffect(() => localStorage.setItem(key, value), [key, value]);
   return [value, setValue];
 }

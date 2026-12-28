@@ -1,8 +1,8 @@
-/** What the page and the sheet draw: a place for a plan and an example, then the user's own plan with what it still lacks. */
+/** What the page draws: a place for a plan and an example, then the user's own plan with what it still lacks. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Links } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
-import { DRAFT, type Held, useExample, useKept, useModel, useStoredPlan, WRITING } from "./api";
+import { DRAFT, type Held, useExample, useKept, useStoredPlan, WRITING } from "./api";
 import { Copy } from "./copy";
 import { Form, type Stored, Unread, Write } from "./form";
 import { Dealt, Open } from "./gaps";
@@ -82,18 +82,14 @@ function Example({ onHide }: { onHide: () => void }) {
 }
 
 /** The user's plan, from the moment it is being read. */
-function Own({ held, busy, onWrite, openTeammate }: { held: Stored; busy: boolean; onWrite: (what: "new" | "edit") => void } & Links) {
+function Own({ held, busy, onWrite, openTeammate }: { held: Stored; busy: boolean; onWrite: (what: "new" | "edit") => void } & Pick<Links, "openTeammate">) {
   const { plan } = held;
-  const model = useModel();
   const handed = useHandedOver(plan);
   const [handing, setHanding] = useState(false);
   const lost = !busy && (plan.problem !== "" || plan.phase !== "checked");
   // A check that failed leaves what an earlier one found.
   const usable = !busy && (!lost || plan.gaps.length > 0);
   const clear = usable && openGaps(plan).length === 0 && !plan.changed;
-  const again = () => {
-    if (model !== undefined) held.again(model.id);
-  };
   return (
     <>
       <header className="dr-top">
@@ -140,8 +136,8 @@ function Own({ held, busy, onWrite, openTeammate }: { held: Stored; busy: boolea
         <Checked
           held={held}
           lost={lost}
-          onAgain={plan.changed && model?.ready === true ? again : undefined}
-          status={busy ? <Busy>{`Checking ${plan.steps.length} steps for what's missing`}</Busy> : lost ? <Problem onRetry={again}>{plan.problem || "The check stopped halfway."}</Problem> : undefined}
+          onAgain={plan.changed ? held.again : undefined}
+          status={busy ? <Busy>{`Checking ${plan.steps.length} steps for what's missing`}</Busy> : lost ? <Problem onRetry={held.again}>{plan.problem || "The check stopped halfway."}</Problem> : undefined}
         />
       )}
     </>

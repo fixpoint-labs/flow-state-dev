@@ -47,7 +47,6 @@ export interface Plan {
   readonly phase: "none" | "reading" | "checking" | "checked" | "unread";
   /** Why it couldn't be read, or why the check has no answer. */
   readonly problem: string;
-  readonly model: string;
   /** The run that is on: answers from an earlier one are dropped. */
   readonly run: string;
   /** When the run started, or when the plan was last checked. */
@@ -73,7 +72,7 @@ export const MOST = { steps: 40, gaps: 8, background: 12 } as const;
 const FEWEST_STEPS = 2;
 /** After this long without an answer, a run has died (the app was closed in the middle). */
 export const TOO_LONG = 120_000;
-export const NO_PLAN: Plan = { id: "", title: "", text: "", phase: "none", problem: "", model: "", run: "", since: 0, background: [], deadline: "", written: [], steps: [], gaps: [], changed: false, version: 0 };
+export const NO_PLAN: Plan = { id: "", title: "", text: "", phase: "none", problem: "", run: "", since: 0, background: [], deadline: "", written: [], steps: [], gaps: [], changed: false, version: 0 };
 
 /** A change the plan refuses, in words for the user. */
 export class Refused extends Error {}
@@ -354,11 +353,11 @@ function stepsOf(text: string, reading: Reading): Pick<Plan, "title" | "deadline
 
 export type Edit =
   /** Put a new plan in place of plan `over`. `keep`: it is that plan with other words, so what was settled stays settled. */
-  | { readonly do: "start"; readonly id: string; readonly over: string; readonly text: string; readonly keep: boolean; readonly model: string; readonly run: string }
+  | { readonly do: "start"; readonly id: string; readonly over: string; readonly text: string; readonly keep: boolean; readonly run: string }
   | { readonly do: "read"; readonly run: string; readonly reading: Reading | null }
   | { readonly do: "review"; readonly run: string; readonly findings: readonly Finding[] | null }
   /** Check the plan as it is now once more. */
-  | { readonly do: "again"; readonly run: string; readonly model: string }
+  | { readonly do: "again"; readonly run: string }
   /** What to do about a gap. `open` takes that back. */
   | { readonly do: "settle"; readonly gap: string; readonly as: State }
   /** Name who does a step of plan `id`: every plan numbers its steps alike. */
@@ -384,11 +383,11 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
       if (edit.over !== plan.id) throw new Refused(ELSEWHERE);
       // Its steps are read anew, so what a gap says of them can't stay, only that it is dealt with.
       const gaps = edit.keep ? plan.gaps.filter((gap) => gap.state === "settled" || gap.state === "dismissed").map((gap) => ({ ...gap, step: "", later: null, after: null, turn: 0 })) : [];
-      return { ...NO_PLAN, version: plan.version, id: edit.id, text, model: edit.model, run: edit.run, since: now, phase: "reading", gaps };
+      return { ...NO_PLAN, version: plan.version, id: edit.id, text, run: edit.run, since: now, phase: "reading", gaps };
     }
     case "read": {
       if (plan.phase !== "reading" || plan.run !== edit.run) return plan;
-      if (edit.reading === null) return { ...plan, phase: "unread", problem: "The plan couldn't be read. The model didn't answer." };
+      if (edit.reading === null) return { ...plan, phase: "unread", problem: "The plan couldn't be read. The model didn't answer. If it keeps happening, check the model and its key in Settings." };
       try {
         return { ...plan, ...stepsOf(plan.text, edit.reading), phase: "checking", since: now };
       } catch (error) {
@@ -398,13 +397,13 @@ function after(plan: Plan, edit: Edit, now: number): Plan {
     }
     case "review": {
       if (plan.phase !== "checking" || plan.run !== edit.run) return plan;
-      if (edit.findings === null) return { ...plan, phase: "checked", problem: "The check didn't finish. The model didn't answer.", changed: true };
+      if (edit.findings === null) return { ...plan, phase: "checked", problem: "The check didn't finish. The model didn't answer. If it keeps happening, check the model and its key in Settings.", changed: true };
       return { ...plan, phase: "checked", problem: "", since: now, changed: false, gaps: merged(plan, edit.findings, edit.run) };
     }
     case "again": {
       busy();
       if (plan.steps.length === 0) throw new Refused("There is no plan to check.");
-      return { ...plan, phase: "checking", problem: "", run: edit.run, model: edit.model, since: now };
+      return { ...plan, phase: "checking", problem: "", run: edit.run, since: now };
     }
     case "settle": {
       busy();

@@ -3,7 +3,6 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { z } from "zod";
 import { type Edit, LONGEST, openGaps } from "../ui/rules";
 import { planSchema, resources } from "./dry-run-resource";
-import { modelFor } from "./models";
 import { READING, reading, REVIEW, review } from "./prompts";
 import { change, readPlan } from "./store";
 
@@ -19,12 +18,10 @@ const isOn = (ctx: unknown, { run }: Cue, phase: "reading" | "checking") => {
   return plan.run === run && plan.phase === phase;
 };
 const none = (name: string) => handler({ name, inputSchema: z.unknown(), outputSchema: z.null(), execute: () => null });
-/** Make `edit`, with a new run and a model this server allows for `wanted`. */
-async function begin(ctx: unknown, wanted: string, edit: (run: string, model: string) => Edit): Promise<Cue> {
+/** Make `edit`, with a new run. */
+async function begin(ctx: unknown, edit: (run: string) => Edit): Promise<Cue> {
   const run = crypto.randomUUID();
-  const model = modelFor(wanted);
-  if (model === undefined) return { run, refused: "There is no key for a model Dry Run can use. Add one in Settings." };
-  const { refused } = await change(ctx as never, edit(run, model));
+  const { refused } = await change(ctx as never, edit(run));
   return { run, ...(refused === undefined ? {} : { refused }) };
 }
 
@@ -33,7 +30,7 @@ async function begin(ctx: unknown, wanted: string, edit: (run: string, model: st
 const readingSchema = z.object({ title: z.string(), deadline: z.string(), background: z.array(z.string()), steps: z.array(z.object({ text: z.string(), who: z.string() })) });
 const read = generator({
   name: "read",
-  model: (_input: Cue, ctx) => readPlan(ctx as never).model,
+  model: "intent/chat",
   inputSchema: cue,
   outputSchema: readingSchema,
   resources,
@@ -45,7 +42,7 @@ const reviewSchema = z.object({
 });
 const look = generator({
   name: "review",
-  model: (_input: Cue, ctx) => readPlan(ctx as never).model,
+  model: "intent/chat",
   inputSchema: cue,
   outputSchema: reviewSchema,
   resources,
@@ -77,15 +74,15 @@ const checkIt = sequencer({ name: "checkIt", inputSchema: cue })
   );
 const answer = handler({ name: "answer", inputSchema: cue, outputSchema: changed, resources, execute: ({ refused }, ctx) => ({ plan: readPlan(ctx), ...(refused === undefined ? {} : { refused }) }) as never });
 
-const startInput = z.object({ id: z.string().min(1).max(60), over: z.string().max(60), text: z.string().max(LONGEST.text * 2), keep: z.boolean(), model: z.string().min(1).max(200) });
+const startInput = z.object({ id: z.string().min(1).max(60), over: z.string().max(60), text: z.string().max(LONGEST.text * 2), keep: z.boolean() });
 const start = sequencer({ name: "start", inputSchema: startInput, outputSchema: changed })
-  .step(handler({ name: "put", inputSchema: startInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, input.model, (run, model) => ({ do: "start", ...input, model, run })) }))
+  .step(handler({ name: "put", inputSchema: startInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, (run) => ({ do: "start", ...input, run })) }))
   .tapIf((input, ctx) => isOn(ctx, input, "reading"), readIt)
   .tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt)
   .step(answer);
-const againInput = z.object({ model: z.string().min(1).max(200) });
+const againInput = z.object({});
 const again = sequencer({ name: "again", inputSchema: againInput, outputSchema: changed })
-  .step(handler({ name: "checkAgain", inputSchema: againInput, outputSchema: cue, resources, execute: (input, ctx) => begin(ctx, input.model, (run, model) => ({ do: "again", model, run })) }))
+  .step(handler({ name: "checkAgain", inputSchema: againInput, outputSchema: cue, resources, execute: (_input, ctx) => begin(ctx, (run) => ({ do: "again", run })) }))
   .tapIf((input, ctx) => isOn(ctx, input, "checking"), checkIt)
   .step(answer);
 
@@ -111,17 +108,10 @@ const waiting = defineView({
   description: "How many things the plan still lacks.",
   block: handler({ name: "waiting", inputSchema: z.object({}), outputSchema: z.number(), resources, execute: (_input, ctx) => openGaps(readPlan(ctx)).length }),
 });
-/** Whether a check can run, for a user whose teammates answer on `model`. */
-const ready = defineView({
-  scope: "user",
-  description: "The model a check would run on, or null when there is no key for one.",
-  inputSchema: againInput,
-  block: handler({ name: "ready", inputSchema: againInput, outputSchema: z.object({ model: z.string().nullable() }), execute: ({ model }) => ({ model: modelFor(model) ?? null }) }),
-});
 
 export const createFlow = () =>
   defineFlow({
     kind: "dry-run",
     actions: { start: { inputSchema: startInput, block: start }, again: { inputSchema: againInput, block: again }, edit: { inputSchema: editInput, block: edit } },
-    views: { show, waiting, ready },
+    views: { show, waiting },
   } as never)({ id: "dry-run" });

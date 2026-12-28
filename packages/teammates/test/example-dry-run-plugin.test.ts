@@ -2,32 +2,23 @@
  * The `dry-run` example plugin: its rules, which decide what a gap does to a plan, and the packed
  * plugin in the real host with a scripted model. Its screens: `example-dry-run-ui.test.tsx`.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { apply, asDraft, asText, type Finding, handover, headline, LONGEST, looksLikePlan, MOST, NO_PLAN, openGaps, people, placeOf, type Plan, Refused, request, running, TOO_LONG, unmarked, unowned } from "../../../plugins/dry-run/ui/rules";
 import { EXAMPLE } from "../../../plugins/dry-run/ui/example";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
-import { checker, LEGAL, MODEL, READING, send, start, stored, TEXT } from "./example-dry-run-model";
+import { checker, LEGAL, READING, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
-const KEYS = ["AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "OPENAI_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"];
-beforeEach(() => {
-  for (const key of KEYS) vi.stubEnv(key, undefined);
-  // No model is called with it: the scripted one answers.
-  vi.stubEnv("OPENAI_API_KEY", "test");
-});
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await closePlugins();
-});
+afterEach(closePlugins);
 
 // --- The rules --------------------------------------------------------------------------------
 
 const STEPS = ["Builder tears out the kitchen", "Electrician lays the wiring", "Builder closes the walls", "Tiler tiles the floor", "Inspector checks the wiring", "Painter paints"];
 const finding = (over: Partial<Finding> = {}): Finding => ({ step: 3, how: "stops", given: 0, who: "Building office", what: "the building permit", task: "issue the permit", after: 0, why: "Work without a permit is stopped.", ...over });
 const reading = (steps = STEPS) => ({ title: "New kitchen", deadline: "", background: [], steps: steps.map((text) => ({ who: text.split(" ")[0]!, text })) });
-const putOn = (steps = STEPS): Plan => apply(apply(NO_PLAN, { do: "start", id: "p", over: "", text: steps.join("\n"), keep: false, model: "m", run: "r" }, 0), { do: "read", run: "r", reading: reading(steps) }, 0);
+const putOn = (steps = STEPS): Plan => apply(apply(NO_PLAN, { do: "start", id: "p", over: "", text: steps.join("\n"), keep: false, run: "r" }, 0), { do: "read", run: "r", reading: reading(steps) }, 0);
 const checked = (...findings: Finding[]): Plan => apply(putOn(), { do: "review", run: "r", findings }, 0);
 const settle = (plan: Plan, as: "open" | "planned" | "settled" | "dismissed", at = 0) => apply(plan, { do: "settle", gap: plan.gaps[at]!.id, as }, 0);
 const words = (plan: Plan) => plan.steps.map((step) => step.text);
@@ -109,7 +100,7 @@ describe("putting a gap into the plan", () => {
   });
   it("drops a gap about a step that went with another one's undo", () => {
     const first = settle(checked(finding()), "planned");
-    const again = apply(apply(first, { do: "again", run: "r2", model: "m" }, 0), { do: "review", run: "r2", findings: [finding({ step: 3, who: "Architect", what: "the drawings", task: "draw the plans" })] }, 0);
+    const again = apply(apply(first, { do: "again", run: "r2" }, 0), { do: "review", run: "r2", findings: [finding({ step: 3, who: "Architect", what: "the drawings", task: "draw the plans" })] }, 0);
     const both = settle(again, "planned");
     expect(both.steps).toHaveLength(8);
     const back = apply(both, { do: "settle", gap: first.gaps[0]!.id, as: "open" }, 0);
@@ -145,7 +136,7 @@ describe("putting a gap into the plan", () => {
 });
 
 describe("checking a plan again", () => {
-  const again = (plan: Plan, ...findings: Finding[]) => apply(apply(plan, { do: "again", run: "r2", model: "m" }, 0), { do: "review", run: "r2", findings }, 0);
+  const again = (plan: Plan, ...findings: Finding[]) => apply(apply(plan, { do: "again", run: "r2" }, 0), { do: "review", run: "r2", findings }, 0);
   it("doesn't raise what the user has dealt with, and drops an open gap that isn't found any more", () => {
     for (const as of ["settled", "dismissed", "planned"] as const) expect(openGaps(again(settle(checked(finding()), as), finding({ step: 3, what: "a building permit" })))).toEqual([]);
     expect(again(checked(finding())).gaps).toEqual([]);
@@ -159,25 +150,25 @@ describe("checking a plan again", () => {
   });
   it("keeps what was settled when the plan is edited, and forgets it for another plan", () => {
     const plan = settle(checked(finding()), "settled");
-    const over = (keep: boolean) => apply(plan, { do: "start", id: "q", over: "p", text: "x", keep, model: "m", run: "q" }, 0);
+    const over = (keep: boolean) => apply(plan, { do: "start", id: "q", over: "p", text: "x", keep, run: "q" }, 0);
     expect(over(true).gaps).toMatchObject([{ state: "settled", what: "the building permit" }]);
     expect(over(false).gaps).toEqual([]);
     expect(openGaps(apply(apply(over(true), { do: "read", run: "q", reading: reading() }, 0), { do: "review", run: "q", findings: [finding()] }, 0))).toEqual([]);
   });
   it("wants another check when an answer from before an edit is taken back, since its step is gone", () => {
-    const kept = apply(settle(checked(finding()), "settled"), { do: "start", id: "q", over: "p", text: "x", keep: true, model: "m", run: "q" }, 0);
+    const kept = apply(settle(checked(finding()), "settled"), { do: "start", id: "q", over: "p", text: "x", keep: true, run: "q" }, 0);
     const plan = apply(apply(kept, { do: "read", run: "q", reading: reading() }, 0), { do: "review", run: "q", findings: [] }, 0);
     expect(settle(plan, "open")).toMatchObject({ gaps: [], changed: true });
   });
   it("drops an answer from an earlier run, and lets a check that died be started again", () => {
-    const plan = apply(checked(finding()), { do: "again", run: "r2", model: "m" }, 0);
+    const plan = apply(checked(finding()), { do: "again", run: "r2" }, 0);
     expect(apply(plan, { do: "review", run: "r", findings: [] }, 0)).toBe(plan);
     expect(running(plan, TOO_LONG - 1)).toBe(true);
-    expect(() => apply(plan, { do: "again", run: "r3", model: "m" }, 1)).toThrow("Wait for it to finish");
-    expect(apply(plan, { do: "again", run: "r3", model: "m" }, TOO_LONG).run).toBe("r3");
+    expect(() => apply(plan, { do: "again", run: "r3" }, 1)).toThrow("Wait for it to finish");
+    expect(apply(plan, { do: "again", run: "r3" }, TOO_LONG).run).toBe("r3");
   });
   it("keeps the steps and the open gaps when the model doesn't answer", () => {
-    const plan = apply(apply(checked(finding()), { do: "again", run: "r2", model: "m" }, 0), { do: "review", run: "r2", findings: null }, 0);
+    const plan = apply(apply(checked(finding()), { do: "again", run: "r2" }, 0), { do: "review", run: "r2", findings: null }, 0);
     expect(plan).toMatchObject({ phase: "checked", problem: expect.stringContaining("didn't finish") });
     expect(plan.steps).toHaveLength(6);
     expect(openGaps(plan)).toHaveLength(1);
@@ -187,7 +178,7 @@ describe("checking a plan again", () => {
 describe("reading and sharing a plan", () => {
   it("gives a name one spelling, and nobody's step no owner", () => {
     const plan = apply(putOn(), { do: "clear", id: "p" }, TOO_LONG);
-    const start = apply(plan, { do: "start", id: "q", over: "", text: "x\ny", keep: false, model: "m", run: "q" }, TOO_LONG);
+    const start = apply(plan, { do: "start", id: "q", over: "", text: "x\ny", keep: false, run: "q" }, TOO_LONG);
     const read = apply(start, { do: "read", run: "q", reading: { title: "T.", deadline: "", background: [], steps: [{ who: "the Legal team", text: "1. Read it" }, { who: "legal", text: "- Sign it" }, { who: "Nobody", text: "Send it" }] } }, TOO_LONG);
     expect(read.steps.map((step) => step.who)).toEqual(["Legal team", "Legal team", ""]);
     expect(read.steps.map((step) => step.text)).toEqual(["Read it", "Sign it", "Send it"]);
@@ -195,7 +186,7 @@ describe("reading and sharing a plan", () => {
     expect(apply(read, { do: "review", run: "q", findings: [] }, TOO_LONG).phase).toBe("checked");
   });
   it("refuses in words", () => {
-    const put = (over: object) => ({ do: "start", id: "q", over: "", text: "x", keep: false, model: "m", run: "q", ...over }) as const;
+    const put = (over: object) => ({ do: "start", id: "q", over: "", text: "x", keep: false, run: "q", ...over }) as const;
     expect(() => apply(NO_PLAN, put({ text: "  " }), 0)).toThrow(Refused);
     expect(() => apply(NO_PLAN, put({ text: "x".repeat(LONGEST.text + 1) }), 0)).toThrow("too long");
     expect(() => apply(checked(), put({}), 0)).toThrow("another window");
@@ -218,12 +209,12 @@ describe("reading and sharing a plan", () => {
     expect(asText(plan)).toContain("New kitchen\nDeadline: 1 March\n");
   });
   it("names an owner the step's words don't", () => {
-    const start = apply(NO_PLAN, { do: "start", id: "p", over: "", text: "x\ny", keep: false, model: "m", run: "r" }, 0);
+    const start = apply(NO_PLAN, { do: "start", id: "p", over: "", text: "x\ny", keep: false, run: "r" }, 0);
     const plan = apply(start, { do: "read", run: "r", reading: { ...reading([]), steps: [{ who: "IT", text: "Check that it works" }, { who: "Ana", text: "Ana sends it, “Save the date” before “RSVP”" }] } }, 0);
     expect(asText(plan)).toContain("1. IT: Check that it works\n2. Ana sends it, “Save the date” before “RSVP”");
   });
   it("keeps the doer's name in the words of a step when the model leaves it out", () => {
-    const start = apply(NO_PLAN, { do: "start", id: "p", over: "", text: "1. Nora picks the date\n2. Legal: Review it", keep: false, model: "m", run: "r" }, 0);
+    const start = apply(NO_PLAN, { do: "start", id: "p", over: "", text: "1. Nora picks the date\n2. Legal: Review it", keep: false, run: "r" }, 0);
     const plan = apply(start, { do: "read", run: "r", reading: { ...reading([]), steps: [{ who: "Nora", text: "picks the date" }, { who: "Legal", text: "Legal: Review it" }] } }, 0);
     expect(words(plan)).toEqual(["Nora picks the date", "Review it"]);
   });
@@ -268,7 +259,7 @@ describe("dry-run plugin", () => {
     let app = await openPlugin(SLUG, { model: resolver });
     const { plan } = await start(app);
     expect(openGaps(plan).map(headline)).toEqual(["Legal needs to approve the new terms"]);
-    expect(calls.map((call) => [call.kind, call.model])).toEqual([["read", MODEL], ["review", MODEL]]);
+    expect(calls.map((call) => [call.kind, call.model])).toEqual([["read", "intent/chat"], ["review", "intent/chat"]]);
     // No words of the plan are among a model's rules, or a step could be written to change them.
     for (const { system } of calls) for (const word of ["Marketing emails", "New prices", "budget"]) expect(system).not.toContain(word);
     // What the plan says is settled reaches the check, and so does its deadline.
@@ -286,7 +277,7 @@ describe("dry-run plugin", () => {
     expect(calls).toHaveLength(2);
     expect(fixed.steps[1]).toMatchObject({ who: "Legal", change: "added" });
     script.findings = [];
-    const { plan: end } = await send(app, "again", { model: MODEL });
+    const { plan: end } = await send(app, "again");
     expect([openGaps(end), end.changed]).toEqual([[], false]);
     expect(calls[2]!.user).toContain("2. [Legal] Approve the new terms");
   });
@@ -298,7 +289,7 @@ describe("dry-run plugin", () => {
     const { plan } = await start(app);
     await send(app, "edit", { edit: { do: "settle", gap: plan.gaps[0]!.id, as: "settled" } });
     await send(app, "edit", { edit: { do: "settle", gap: plan.gaps[1]!.id, as: "dismissed" } });
-    const { plan: end } = await send(app, "again", { model: MODEL });
+    const { plan: end } = await send(app, "again");
     expect(calls.at(-1)!.user).toMatch(/<settled>[^<]*Legal: the new terms approved\n<\/settled>\s*<decided_not_to>\n- Support: the answers/);
     expect(openGaps(end)).toEqual([]);
   });
@@ -315,7 +306,7 @@ describe("dry-run plugin", () => {
     expect(half).toMatchObject({ phase: "checked", problem: expect.stringContaining("didn't finish") });
     expect(half.steps).toHaveLength(4);
     script.findings = [LEGAL];
-    expect((await send(app, "again", { model: MODEL })).plan).toMatchObject({ problem: "", gaps: [{ who: "Legal" }] });
+    expect((await send(app, "again")).plan).toMatchObject({ problem: "", gaps: [{ who: "Legal" }] });
   });
 
   it("answers a plan started over another window's in words, runs no model for it, and changes nothing", async () => {
@@ -329,30 +320,27 @@ describe("dry-run plugin", () => {
     expect(calls).toEqual([]);
   });
 
-  it("runs only a model it allows and has a key for, whatever a request names", async () => {
+  it("runs on the team's model, whatever a request names", async () => {
     const { resolver, calls } = checker();
     const app = await openPlugin(SLUG, { model: resolver });
-    const check = async (model: string) => send(app, "start", { id: `for-${model}`, over: (await stored(app)).id, text: TEXT, keep: false, model });
-    vi.stubEnv("OPENAI_API_KEY", undefined);
-    expect((await check("openai/gpt-6-luna")).refused).toContain("no key for a model");
-    expect(calls).toEqual([]);
-    vi.stubEnv("OPENAI_API_KEY", "k");
-    expect((await check("anthropic/claude-opus-5-6")).plan.model).toBe("openai/gpt-6-luna");
-    // Allowed, but without a key.
-    expect((await check("anthropic/claude-haiku-5-5")).plan.model).toBe("openai/gpt-6-luna");
-    // From the same maker, when there is a key for one.
-    vi.stubEnv("ANTHROPIC_API_KEY", "k");
-    expect((await check("anthropic/claude-opus-5-6")).plan.model).toBe("anthropic/claude-haiku-5-5");
-    // Unless whoever runs the server chose it.
-    vi.stubEnv("TEAMMATES_MODELS", "openai/gpt-6-luna, anthropic/claude-opus-5-6");
-    expect((await check("anthropic/claude-opus-5-6")).plan.model).toBe("anthropic/claude-opus-5-6");
-    expect(new Set(calls.map((call) => call.model))).toEqual(new Set(["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "anthropic/claude-opus-5-6"]));
-  }, 20_000);
+    await send(app, "start", { id: "p", over: "", text: TEXT, keep: false, model: "anthropic/claude-opus-5-6" });
+    await send(app, "again", { model: "anthropic/claude-opus-5-6" });
+    expect(calls.map((call) => call.model)).toEqual(["intent/chat", "intent/chat", "intent/chat"]);
+  });
+
+  it("adds a page with a count on its tab, and nothing to the sidebar", async () => {
+    const app = await openPlugin(SLUG);
+    const [page] = (await app.fills("pages")).filter((fill) => fill.key === "dry-run");
+    expect(page).toMatchObject({ title: "Dry Run", fields: { icon: "circle-help", waiting: "dry-run/waiting" } });
+    expect(page!.error).toBeUndefined();
+    expect((await app.fills("replyButtons")).find((fill) => fill.key === "dry-run")?.error).toBeUndefined();
+    for (const slot of ["sectionItems", "sheets"]) expect((await app.fills(slot)).filter((fill) => fill.key.includes("dry-run"))).toEqual([]);
+  });
 
   it("gives no teammate a tool, and none can touch the plan by asking for one", async () => {
     const { resolver: checks } = checker();
     const script = scriptedModel([callTool("again", {}), say("Hello.")]);
-    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (id === MODEL ? checks : script.resolver)(id), { resolveId: (id: string) => id }) as typeof checks });
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (id === "intent/chat" ? checks : script.resolver)(id), { resolveId: (id: string) => id }) as typeof checks });
     const { plan: before } = await start(app);
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });

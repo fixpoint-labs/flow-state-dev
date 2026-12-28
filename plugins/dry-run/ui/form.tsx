@@ -1,6 +1,6 @@
 /** The forms a plan is written in: the first one, another plan over it, and one that couldn't be read. */
 import { type FormEvent, type ReactNode, useState } from "react";
-import { DRAFT, useKept, useModel, type useStoredPlan } from "./api";
+import { DRAFT, useKept, type useStoredPlan } from "./api";
 import { LONGEST, MOST } from "./rules";
 import { Button, Problem } from "./shared/parts";
 
@@ -17,13 +17,12 @@ export function Form({ held, keep, first = "", focus = false, onStarted, onRefus
   const [text, setText] = useKept(DRAFT, first);
   // The plan this was opened over. If another window starts one meanwhile, that one isn't replaced unseen.
   const [over] = useState(held.plan.id);
-  const model = useModel();
   const some = text.trim() !== "";
   const extra = text.trim().length - LONGEST.text;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!some || model === undefined) return;
-    const taken = held.start(text, model.id, keep, over);
+    if (!some) return;
+    const taken = held.start(text, keep, over);
     onStarted();
     if (!(await taken)) onRefused();
     // Another draft may have been put there meanwhile.
@@ -37,9 +36,8 @@ export function Form({ held, keep, first = "", focus = false, onStarted, onRefus
         {extra > 0 ? `${extra} characters too long. Try one part of it.` : `One step a line, with who does it. Add the deadline and what's already agreed, too. Up to ${MOST.steps} steps.`}
       </p>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
-      {model?.ready === false ? <Problem>There's no model to check it with yet. Add a key in Settings first.</Problem> : null}
       <div className="dr-acts">
-        <Button type="submit" look="primary" disabled={!some || extra > 0 || model === undefined || !model.ready}>
+        <Button type="submit" look="primary" disabled={!some || extra > 0}>
           Check the plan
         </Button>
         {children}

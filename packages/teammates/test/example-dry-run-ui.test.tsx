@@ -1,5 +1,4 @@
 /** The `dry-run` example plugin's screens, built as the page builds them, over the real host. */
-import type { ComponentType } from "react";
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,16 +9,9 @@ import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 import { checker, send, start, stored, TEXT } from "./example-dry-run-model";
 
 const SLUG = "dry-run";
-const KEYS = ["OPENAI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"];
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => {
-  localStorage.clear();
-  // Whether the form is open to press depends on the machine's keys. No model is called with this one.
-  for (const key of KEYS) vi.stubEnv(key, undefined);
-  vi.stubEnv("OPENAI_API_KEY", "test");
-});
+beforeEach(() => localStorage.clear());
 afterEach(async () => {
-  vi.unstubAllEnvs();
   cleanup();
   await closePlugins();
 });
@@ -27,12 +19,11 @@ const later = { timeout: 8_000 };
 
 const open = async () => {
   const model = checker();
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen(SLUG, "plan-sheet.tsx") as Promise<ComponentType<Record<string, unknown>>>, loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
   const show = (fetcher = app.fetcher, props: Record<string, unknown> = {}) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Launch />
-        <Sheet {...props} />
+        <Page openPage={() => {}} openTeammate={() => {}} {...props} />
       </FlowProvider>,
     );
   return { app, show, ...model };
@@ -46,7 +37,7 @@ describe("dry-run screens", () => {
   it("opens on a form and an example whose gaps can be sorted out, and stores none of that", async () => {
     const { app, show } = await open();
     show();
-    expect(await screen.findByText("Check a plan")).toBeTruthy();
+    expect(await screen.findByLabelText("Your plan")).toBeTruthy();
     const example = within(await screen.findByRole("region", { name: "Example" }));
     expect(example.getByRole("heading", { name: "2 things would stop this plan, 1 to confirm" })).toBeTruthy();
     fireEvent.click(example.getByRole("button", { name: "Add as step 2" }));
@@ -86,15 +77,6 @@ describe("dry-run screens", () => {
     expect(localStorage.getItem("dry-run.draft")).toBeNull();
     expect((await stored(app)).steps).toHaveLength(5);
   }, 20_000);
-
-  it("can't check without a model, and says why", async () => {
-    vi.stubEnv("OPENAI_API_KEY", undefined);
-    const { show } = await open();
-    show();
-    fireEvent.change(await screen.findByLabelText("Your plan"), { target: { value: TEXT } });
-    expect(await screen.findByText(/no model to check it with/, {}, later)).toBeTruthy();
-    expect(await button("Check the plan")).toHaveProperty("disabled", true);
-  });
 
   it("names an owner in the table, and leaves it alone on Escape", async () => {
     const { app, show } = await open();
@@ -193,16 +175,11 @@ describe("dry-run screens", () => {
     expect(screen.getByRole("button", { name: "Copy the plan" })).toBeTruthy();
   }, 20_000);
 
-  it("draws the same on a page of its own", async () => {
-    const { app, script } = await open();
+  it("says so when a check finds nothing", async () => {
+    const { app, show, script } = await open();
     script.findings = [];
     await start(app);
-    const Page = await loadScreen(SLUG, "main-page.tsx");
-    render(
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Page />
-      </FlowProvider>,
-    );
+    show();
     expect(await screen.findByRole("heading", { name: "Nothing is missing" }, later)).toBeTruthy();
   });
 
@@ -285,14 +262,14 @@ describe("dry-run screens", () => {
 
   it("adds its button only under a reply that holds a plan, and fills the form in without starting it", async () => {
     const { app, show, calls } = await open();
-    const Button = (await loadScreen(SLUG, "reply-button.tsx")) as ComponentType<Record<string, unknown>>;
+    const Button = await loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx");
     const opened: string[] = [];
-    const props = { openSheet: (key: string) => opened.push(key), ReplyButton: ({ onClick, children }: { onClick: () => void; children: string }) => <button onClick={onClick}>{children}</button> };
+    const props = { openPage: (...to: string[]) => opened.push(...to), ReplyButton: ({ onClick, children }: { onClick: () => void; children: string }) => <button onClick={onClick}>{children}</button> };
     const { rerender } = render(<Button {...props} text="Sure, I'll do that." />);
     expect(screen.queryByText("Check this plan")).toBeNull();
     rerender(<Button {...props} text={TEXT} />);
     fireEvent.click(screen.getByText("Check this plan"));
-    expect(opened).toEqual(["dry-run/main"]);
+    expect(opened).toEqual(["dry-run"]);
     cleanup();
     show();
     expect(await screen.findByLabelText("Your plan")).toHaveProperty("value", TEXT);

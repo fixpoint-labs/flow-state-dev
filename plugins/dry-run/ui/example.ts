@@ -14,7 +14,7 @@ const reading: Reading = { title: "New prices", deadline: "1 March", background:
 const TEXT = LINES.map(([, text], i) => `${i + 1}. ${text}`).join("\n");
 
 const run = "example";
-const read = apply(apply(NO_PLAN, { do: "start", id: run, over: "", text: TEXT, keep: false, model: "", run }, 0), { do: "read", run, reading }, 0);
+const read = apply(apply(NO_PLAN, { do: "start", id: run, over: "", text: TEXT, keep: false, run }, 0), { do: "read", run, reading }, 0);
 export const EXAMPLE: Plan = apply(
   read,
   {

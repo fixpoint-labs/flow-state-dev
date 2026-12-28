@@ -1,13 +1,9 @@
-/* The plan sheet. Colour carries one meaning: red stops a step, the “needs you” colour is worth a question, green is clear. */
+/* The plan. Colour carries one meaning: red stops a step, the “needs you” colour is worth a question, green is clear. */
 .dr-page {
   padding: 24px 28px 48px;
 }
-.dr-sheet:focus-visible {
-  outline: none;
-}
 /* What is in these lays itself out by their width, not the window's. */
 .dr-page,
-.dr-sheet,
 .dr-example {
   container-type: inline-size;
 }

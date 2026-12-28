@@ -1,4 +1,4 @@
-/** Dry Run as a page in the main content area, where Teammates has pages. */
+/** Dry Run as a page in the main content area. */
 import type { Links } from "./shared/page";
 import { Planner } from "./planner";
 
