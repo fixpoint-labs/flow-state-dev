@@ -86,7 +86,7 @@ export interface ModelChoices {
 }
 
 /** The app's models: a tick for each we ship, and the ones this install added, each with a Remove. The team's own model can't be turned off. */
-export function EnabledModels({ label, disabled, routes, teamModel, off, added, onChange }: Common & ModelChoices & { teamModel: string; onChange: (next: ModelChoices) => void }) {
+export function EnabledModels({ label, disabled, routes, teamModel, off, added, onChange }: Common & ModelChoices & { teamModel: string; /** Called with only the list that changed. */ onChange: (next: Partial<ModelChoices>) => void }) {
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string>();
   const without = (ids: readonly string[], id: string) => ids.filter((each) => !sameModel(each, id));
@@ -95,7 +95,7 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
   const add = () => {
     const id = typed.trim();
     if (!MODEL_ID.test(id)) return setProblem(`To add a model, ${MODEL_ID_PROBLEM}.`);
-    onChange({ off: without(off, id), added: namesModel([...shipped, ...own], id) ? added : [...added, id] });
+    onChange({ ...(namesModel(off, id) ? { off: without(off, id) } : {}), ...(namesModel([...shipped, ...own], id) ? {} : { added: [...added, id] }) });
     setTyped("");
     setProblem(undefined);
   };
@@ -115,7 +115,7 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
                 aria-label={modelName(id)}
                 checked={sameModel(id, teamModel) || !namesModel(off, id)}
                 disabled={disabled || sameModel(id, teamModel)}
-                onChange={(e) => onChange({ off: e.target.checked ? without(off, id) : [...off, id], added })}
+                onChange={(e) => onChange({ off: e.target.checked ? without(off, id) : [...off, id] })}
                 className="size-4 accent-brand disabled:opacity-60"
               />
               {words(id)}
@@ -126,7 +126,7 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
           <li key={id} className="flex items-center gap-2 px-2 py-1.5">
             {words(id)}
             {sameModel(id, teamModel) ? null : (
-              <button type="button" className={small} disabled={disabled} aria-label={`Remove ${id}`} onClick={() => onChange({ off, added: without(added, id) })}>
+              <button type="button" className={small} disabled={disabled} aria-label={`Remove ${id}`} onClick={() => onChange({ added: without(added, id) })}>
                 Remove
               </button>
             )}

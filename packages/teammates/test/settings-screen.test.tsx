@@ -178,6 +178,19 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root)).toEqual({ model: "openai/gpt-6.2-sol", modelsAdded: ["acme/one"] }), LOAD);
   });
 
+  // A folder's copy of a list stops it following the user settings, so only the list that changed is saved.
+  it("changes one list without copying the other from the user settings", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: ["anthropic/claude-opus-5-6"], modelsAdded: ["acme/one"] } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.change(await screen.findByLabelText("Add another model", undefined, LOAD), { target: { value: "acme/two" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsAdded: ["acme/one", "acme/two"] }), LOAD);
+  });
+
   // The folder's list wins over the user settings', so emptying it must save an empty one or the user's comes back.
   it("empties a list the user settings fill", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });

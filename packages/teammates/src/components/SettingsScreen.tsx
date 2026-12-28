@@ -234,7 +234,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
               <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-2">{spec.label}</span>
                 {name === "modelsOff" ? (
-                  <EnabledModels {...models} teamModel={teamModel} off={off} added={added} onChange={(next) => setDraft((before) => ({ ...before, modelsOff: listDraft("modelsOff", next.off), modelsAdded: listDraft("modelsAdded", next.added) }))} />
+                  <EnabledModels {...models} teamModel={teamModel} off={off} added={added} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }) }))} />
                 ) : (
                   <BackupModels {...models} enabled={enabled.filter((id) => BACKUP_MODEL_ID.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
                 )}
