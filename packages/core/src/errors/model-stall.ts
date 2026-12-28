@@ -1,7 +1,7 @@
 // FIX-861.
 /**
  * The one recognizer of a model call that stalled: a limit on the call
- * (`timeout` on a generator) fired because the model sent nothing in
+ * (`timeout` on a generator or an evaluator) fired because the model sent nothing in
  * time. The AI SDK adapter reads it to name the limit on the call's error, the
  * fallback list reads it to move past a model that sent nothing, and the
  * engine's provider-error classifier reads it to give the turn `timeout_error`.

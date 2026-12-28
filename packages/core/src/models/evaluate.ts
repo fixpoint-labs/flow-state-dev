@@ -41,7 +41,11 @@ export interface RunEvaluationOptions {
   state: EvaluationInput;
   questions: EvaluatorQuestions;
   signal?: AbortSignal;
-  /** The longest the call may take, in milliseconds. Omitted, it has no limit. */
+  /**
+   * The longest the call may take, in milliseconds. Omitted, this call has no
+   * limit; the `evaluator()` block passes its 4-minute default unless the
+   * block sets `timeout: false`.
+   */
   stepMs?: number;
   /**
    * The model the author asked for: the block's model string, or
