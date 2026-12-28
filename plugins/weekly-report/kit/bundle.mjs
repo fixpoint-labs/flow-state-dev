@@ -106,13 +106,14 @@ var Unread = class extends Error {
 };
 var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
 var LONGEST_STACK = 10;
+var API = "https://api.github.com";
 var token;
 async function get(path) {
   token ??= readOperatorGitHubToken().token;
   if (token === void 0) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
   let answer;
   try {
-    answer = await fetch(`https://api.github.com${path}`, {
+    answer = await fetch(`${API}${path}`, {
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
       signal: AbortSignal.timeout(2e4)
     });

@@ -12,6 +12,7 @@ export class Unread extends Error {}
 const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
 /** How many pull requests may have carried one on. It ends a loop of branches merged into each other. */
 const LONGEST_STACK = 10;
+const API = "https://api.github.com";
 let token: string | undefined;
 
 async function get<T>(path: string): Promise<T> {
@@ -20,7 +21,7 @@ async function get<T>(path: string): Promise<T> {
   if (token === undefined) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
   let answer: Response;
   try {
-    answer = await fetch(`https://api.github.com${path}`, {
+    answer = await fetch(`${API}${path}`, {
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
       signal: AbortSignal.timeout(20_000),
     });
