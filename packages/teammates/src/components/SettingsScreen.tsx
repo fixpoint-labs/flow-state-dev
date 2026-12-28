@@ -21,11 +21,13 @@ import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
+import { enabledModels, modelName, namesModel, SHIPPED_MODELS } from "../../server/model-list.ts";
+import { BACKUP_MODEL_ID, DEFAULT_MODEL, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
+import { BackupModels, EnabledModels, ModelSelect } from "./ModelFields";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -36,15 +38,23 @@ type Context = NonNullable<ReturnType<typeof useView<typeof appContextView>>["va
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : "");
 
+/** A list of models as text, one per line. `NO_MODELS` is a list saved empty, which a list left unset (`""`) is not: that one takes the user settings'. */
+const NO_MODELS = "\n";
+const modelsText = (value: unknown) => (Array.isArray(value) ? value.join("\n") || NO_MODELS : "");
+const modelsOf = (input: string) => input.split("\n").filter((id) => id !== "");
+const writeModels = (input: string) => (input === "" ? "" : modelsOf(input));
+
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
-  model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
-  models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
+  model: { label: "Model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
+  // Both drawn as one list (`EnabledModels`), under the first one's label.
+  modelsOff: { label: "Enabled models", hint: "Every model choice offers these: on this screen, and when you hire or edit a teammate.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
+  modelsAdded: { label: "Added models", hint: "", read: (v: Saved) => modelsText(v.modelsAdded), write: writeModels },
   // Drawn as the Direct API section's rows (`RouteOrder`).
   routeOrder: { label: "Order", hint: "", read: (v: Saved) => listText(v.routeOrder), write: lines },
-  backupModels: { label: "Backup models", hint: "One per line, as maker/model. They answer when no account above can serve the model asked for.", read: (v: Saved) => listText(v.backupModels), write: lines },
-  utilityModel: { label: "Small helper jobs", hint: "Titles, labels and short lookups (intent/utility). Empty: a small model from the first one you ask.", read: (v: Saved) => text(v.utilityModel), write: (input: string) => input.trim() },
+  backupModels: { label: "Backup models", hint: "They answer, in this order, when no account above can serve the model asked for.", read: (v: Saved) => modelsText(v.backupModels), write: writeModels },
+  utilityModel: { label: "Small helper jobs", hint: "Titles, labels and short lookups (intent/utility).", read: (v: Saved) => text(v.utilityModel), write: (input: string) => input.trim() },
   planModel: { label: "Planning", hint: "Working out the steps of a job (intent/plan).", read: (v: Saved) => text(v.planModel), write: (input: string) => input.trim() },
   synthesizeModel: { label: "Combining sources", hint: "Turning several texts into one answer (intent/synthesize).", read: (v: Saved) => text(v.synthesizeModel), write: (input: string) => input.trim() },
   codeModel: { label: "Writing code", hint: "Code a plugin writes itself (intent/code). Coding tasks run on a coding agent instead.", read: (v: Saved) => text(v.codeModel), write: (input: string) => input.trim() },
@@ -66,12 +76,12 @@ interface Group {
   readonly description: ReactNode;
   readonly fields: readonly FieldName[];
 }
-const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] };
+const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded"] };
 const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"] } as const;
 const GROUPS: readonly Group[] = [
   {
     title: "Models by type of work",
-    description: "Plugins and helper calls can ask for a type of work instead of a model. A type left empty, or whose model has no key, uses the team's model above.",
+    description: "Plugins and helper calls can ask for a type of work instead of a model. A type whose model has no key uses the team's model.",
     fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
   },
   { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
@@ -158,6 +168,25 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
   const pinned = new Map((context.pinned ?? []).map((p) => [p.setting, p]));
   const changed = group.fields.filter((name) => draft[name] !== saved[name]);
 
+  /** A setting as it stands: what a variable pins, else this form's edit or the folder's, else the user settings'. */
+  const standing = (name: "model" | "modelsOff" | "modelsAdded" | "backupModels") => {
+    const spec = FIELDS[name];
+    const pin = pinned.get(name);
+    return pin !== undefined ? spec.read({ [name]: pin.value }) : (draft[name] ?? spec.read(folder)) || spec.read(inherited);
+  };
+  const teamModel = standing("model") || DEFAULT_MODEL;
+  const off = modelsOf(standing("modelsOff"));
+  const added = modelsOf(standing("modelsAdded"));
+  const enabled = enabledModels({ model: teamModel, off, added });
+  /** A list of models as the draft holds it: emptied, it is saved empty only where the user settings' would come back. */
+  const listDraft = (name: "modelsOff" | "modelsAdded" | "backupModels", ids: readonly string[]) => ids.join("\n") || (modelsOf(FIELDS[name].read(inherited)).length > 0 ? NO_MODELS : "");
+
+  /** A team's model we don't ship is enabled only by being it, so picking another keeps the one it replaces in the list. */
+  const pickTeamModel = (model: string) => {
+    const listed = namesModel([...SHIPPED_MODELS.map(({ id }) => id), ...added], teamModel);
+    setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, teamModel]) }) }));
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -190,7 +219,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
     <ScreenSection title={group.title} description={group.description}>
       {children?.(order)}
       <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
-        {group.fields.filter((name) => name !== "routeOrder").map((name) => {
+        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded").map((name) => {
           const spec = FIELDS[name];
           const pin = pinned.get(name);
           const variable = pin?.variable;
@@ -198,21 +227,41 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
           const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
           const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
+          const models = { label: spec.label, disabled: common.disabled, routes: context.models };
+          if (name === "modelsOff" || name === "backupModels") {
+            return (
+              // Not a label: a click on its words would press the first control in the list.
+              <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
+                <span className="text-xs font-medium text-text-2">{spec.label}</span>
+                {name === "modelsOff" ? (
+                  <EnabledModels {...models} teamModel={teamModel} off={off} added={added} onChange={(next) => setDraft((before) => ({ ...before, modelsOff: listDraft("modelsOff", next.off), modelsAdded: listDraft("modelsAdded", next.added) }))} />
+                ) : (
+                  <BackupModels {...models} enabled={enabled.filter((id) => BACKUP_MODEL_ID.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
+                )}
+                <span className="text-xs text-text-3">{hint}</span>
+              </div>
+            );
+          }
+          const isModel = name === "model" || name in WORK_MODELS;
+          const own = isModel ? text(inherited[name]) : "";
+          const unset = own !== "" ? `${modelName(own)} · from your user settings` : name === "model" ? `${modelName(DEFAULT_MODEL)} · the default` : name === "utilityModel" ? "Automatic: a small model from the first account with a key" : `The team's model · ${modelName(teamModel)}`;
           return (
             <Field key={name} label={spec.label} hint={hint}>
-              {name === "claudeUserSettings" ? (
+              {isModel ? (
+                <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
+              ) : name === "claudeUserSettings" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
                 <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
-              ) : name === "models" || name === "checks" || name === "backupModels" ? (
+              ) : name === "checks" ? (
                 <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
               ) : (
                 <input
                   {...common}
                   value={shown}
                   inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
-                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : name in WORK_MODELS ? text(inherited[name]) || (name === "utilityModel" ? "" : context.model) : undefined}
+                  placeholder={name === "name" ? "Teammates" : undefined}
                   onChange={(e) => set(e.target.value)}
-                  className={cn(common.className, (name === "setup" || name === "model" || name in WORK_MODELS) && "font-mono text-xs")}
+                  className={cn(common.className, name === "setup" && "font-mono text-xs")}
                 />
               )}
             </Field>
