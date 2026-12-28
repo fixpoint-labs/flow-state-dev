@@ -164,11 +164,12 @@ describe("the Settings screen", () => {
 
   // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
   it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
-    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "openai/gpt-6-2-sol", codeModel: "acme/two" } });
-    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("GPT-6.2 Sol");
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", modelsAdded: ["openrouter:anthropic/claude-sonnet-5.6"], planModel: "openrouter:anthropic/claude-sonnet-5-6", codeModel: "openai/gpt-6-2-sol" } });
+    expect((await select("Planning")).value).toBe("openrouter:anthropic/claude-sonnet-5.6");
     const code = await select("Writing code");
-    expect(code.value).toBe("acme/two");
-    expect(code.selectedOptions[0]!.textContent).toBe("acme/two · not an enabled model");
+    // Only Anthropic's versions have two spellings: this is not the shipped openai/gpt-6.2-sol.
+    expect(code.value).toBe("openai/gpt-6-2-sol");
+    expect(code.selectedOptions[0]!.textContent).toBe("openai/gpt-6-2-sol · not an enabled model");
   });
 
   it("keeps the model the team leaves on the list when we don't ship it", async () => {

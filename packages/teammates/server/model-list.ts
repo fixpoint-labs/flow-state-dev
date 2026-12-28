@@ -20,8 +20,10 @@ export const SHIPPED_MODELS: readonly { readonly id: string; readonly name: stri
   { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
 ];
 
-/** Whether two ids name one model: a version is written `5-6` by its maker and `5.6` by the gateways. */
-export const sameModel = (a: string, b: string): boolean => a.replaceAll(".", "-") === b.replaceAll(".", "-");
+/** An Anthropic id with its version as Anthropic writes it (`5-6`; the gateways write `5.6`). Other makers use one spelling. */
+const spelled = (id: string): string => (/(^|:)anthropic[/:]/.test(id) ? id.replaceAll(".", "-") : id);
+/** Whether two ids name one model. */
+export const sameModel = (a: string, b: string): boolean => spelled(a) === spelled(b);
 /** Whether `ids` names `id`, in either spelling. */
 export const namesModel = (ids: readonly string[], id: string): boolean => ids.some((each) => sameModel(each, id));
 
