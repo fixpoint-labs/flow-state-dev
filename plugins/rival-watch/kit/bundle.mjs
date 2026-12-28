@@ -560,7 +560,7 @@ function linesOf(html) {
   let broken = 0;
   const lines2 = [];
   let text = "";
-  let row2 = false;
+  let row = false;
   const flush = () => {
     lines2.push(text);
     text = "";
@@ -623,9 +623,9 @@ function linesOf(html) {
     }
     if (aside?.name === name && !empty && (aside.depth += closes ? -1 : 1) === 0) settle2();
     if (name === "sup" && !closes && /\d$/.test(text)) text += /^\d\d\s*</.test(html.slice(at, at + 12)) ? "." : /^\d/.test(html.slice(at, at + 1)) ? " " : "";
-    if (name === "tr" || name === "table") row2 = !closes && name === "tr";
-    if (row2 && (name === "td" || name === "th")) text += closes ? "" : " | ";
-    else if (row2 && (name === "div" || name === "p" || name === "br") && text.length < 300) text += " ";
+    if (name === "tr" || name === "table") row = !closes && name === "tr";
+    if (row && (name === "td" || name === "th")) text += closes ? "" : " | ";
+    else if (row && (name === "div" || name === "p" || name === "br") && text.length < 300) text += " ";
     else if (!INLINE.has(name)) flush();
     else if (name === "a") text += " ";
     if (!closes && !empty && SKIP.has(name)) skipping = { name, depth: 1 };
@@ -657,11 +657,6 @@ function tidy(raw) {
 }
 
 // ../../plugins/rival-watch/kit/reader.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
-var SMALL = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-function readingModel(env = process.env) {
-  return env.TEAMMATES_MODEL?.trim() || (SMALL.find((model) => describeModelRoute(model, env).available) ?? SMALL[0]);
-}
 var TASK = `You read what changed on a competitor's web page, for someone who sells against them.
 
 Say what happened, whether it matters, and what to do about it.
@@ -830,7 +825,7 @@ var id = z2.string().min(1).max(80);
 var one = z2.object({ id });
 var read = generator({
   name: "read",
-  model: () => readingModel(),
+  model: "intent/utility",
   inputSchema: one,
   outputSchema: readingSchema,
   resources,
@@ -991,69 +986,22 @@ var waiting = defineView({
     }
   })
 });
-var row = defineView({
-  scope: "user",
-  description: "The newest news in one line, for the sidebar.",
-  block: handler({
-    name: "row",
-    inputSchema: z2.object({}),
-    outputSchema: z2.object({ pages: z2.number(), fresh: z2.number(), newest: z2.string().nullable() }),
-    resources,
-    execute: (_input, ctx) => {
-      const { pages, changes } = readWatch(ctx);
-      const news = changes.filter(isNews);
-      return { pages: pages.length, fresh: news.filter((entry) => !entry.seen).length, newest: news[0] === void 0 ? null : headlineOf(news[0]) };
-    }
-  })
-});
 var actions = { watch: watchPage, stop, check, accept, again, act };
 var createFlow = () => defineFlow({
   kind: "rival-watch",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
-  views: { show, row, waiting },
+  views: { show, waiting },
   schedules: { static: { morning: { cron: "0 * * * *", input: { which: "due" }, block: check, description: "Reads the watched pages once a morning, and catches up a morning that was missed." } } }
 })({ id: "rival-watch" });
 
-// ../../plugins/rival-watch/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-
 // ../../plugins/rival-watch/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "rival-watch",
   requires: [TEAMMATES],
-  contributes: (input) => mainScreen(input, {
-    slug: "rival-watch",
-    title: "Rival Watch",
-    icon: "globe",
-    waiting: "rival-watch/waiting",
-    page: ui("main-page.tsx"),
-    fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "rival-watch": { title: "Rival Watch", icon: "globe", waiting: "rival-watch/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

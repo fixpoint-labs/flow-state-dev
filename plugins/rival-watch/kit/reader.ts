@@ -1,16 +1,5 @@
 /** What a model is told about one change. It gets no tools: a page's text has nothing here to take over. */
-import { describeModelRoute } from "@flow-state-dev/core/models";
 import { type Change, fit, headlineOf, LONGEST, sameRival, type Watch } from "../ui/rules";
-
-/** Small models that read a page well. Teammates runs its own helper calls on the first. */
-const SMALL = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-/**
- * The model to read with: the one the server's owner pins, or a small one this server has a key for. A
- * plugin's server side can't see the model picked in Settings, and a page mustn't be the one to name it.
- */
-export function readingModel(env: Readonly<Record<string, string | undefined>> = process.env): string {
-  return env.TEAMMATES_MODEL?.trim() || (SMALL.find((model) => describeModelRoute(model, env).available) ?? SMALL[0]!);
-}
 
 export const TASK = `You read what changed on a competitor's web page, for someone who sells against them.
 

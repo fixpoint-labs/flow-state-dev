@@ -1,5 +1,4 @@
-/** The plugin's screen: the log of changes, and the pages being checked. The page and the sheet both draw this. */
-import type { Ref } from "react";
+/** The plugin's screen: the log of changes, and the pages being checked. */
 import { isChecking, type Watch } from "./rules";
 import { focusOn, type Held, useKept, useSampleWatch, useStoredWatch, useWriter } from "./api";
 import { Changes } from "./changes";
@@ -10,18 +9,18 @@ import type { Links } from "./shared/page";
 import { inLine, stampOf } from "./times";
 import "./rival-watch.css";
 
-function Sample({ onRemove, page }: { onRemove: () => void; page: MainPage | undefined }) {
+function Sample({ onRemove, page, openTeammate }: { onRemove: () => void; page: MainPage } & Pick<Links, "openTeammate">) {
   const held = useSampleWatch(sampleWatch, SAMPLE_DRAFT);
   const writer = useWriter() ?? { id: "sample", name: "Writer" };
   return (
     <div className="rw-sample">
       <SampleNote onRemove={onRemove}>Three made-up competitors over six months. Nothing here is sent.</SampleNote>
-      <Changes held={held} writer={writer} sample page={page} />
+      <Changes held={held} writer={writer} sample openTeammate={openTeammate} page={page} />
     </div>
   );
 }
 
-/** The screen as a page: which item its address names, and a way to another. A sheet has neither. */
+/** Which item the address names, and a way to another. */
 export interface MainPage {
   readonly item: string | undefined;
   readonly open: (item?: string) => void;
@@ -32,14 +31,14 @@ const hasLog = (watch: Watch) => watch.changes.length + watch.small.length > 0;
 
 const PROMISE = "Add a competitor's pricing or product page. It is read every morning, and each change is logged here with the text before and after.";
 
-function Status({ held, page, tab }: { held: Held; page: MainPage | undefined; tab: "changes" | "pages" }) {
+function Status({ held, page, tab }: { held: Held; page: MainPage; tab: "changes" | "pages" }) {
   const { watch } = held;
   const running = held.busy === "check" || isChecking(watch, Date.now());
   const last = Math.max(0, ...watch.pages.map((page) => page.triedAt));
   const troubled = watch.pages.filter((page) => page.trouble !== null).length;
   return (
     <header className="rw-status">
-      {page === undefined || !hasLog(watch) ? null : (
+      {!hasLog(watch) ? null : (
         <nav aria-label="Rival Watch">
           <button type="button" aria-current={tab === "changes" ? "page" : undefined} onClick={() => page.open()}>
             Changes
@@ -52,7 +51,7 @@ function Status({ held, page, tab }: { held: Held; page: MainPage | undefined; t
       <p>
         <span role="status">{running ? `Reading ${watch.pages.length === 1 ? "the page" : `${watch.pages.length} pages`}…` : held.said !== "" ? held.said : last === 0 ? "No pages yet" : `Last checked ${inLine(stampOf(last))}`}</span>
         <small>
-          {troubled > 0 && !running ? <button type="button" className="rw-link" onClick={() => (page?.open(PAGES), focusOn("#rw-pages"))}>{troubled === 1 ? "1 page needs a look" : `${troubled} pages need a look`}</button> : watch.paused ? "The daily check is off" : "Checked every morning"}
+          {troubled > 0 && !running ? <button type="button" className="rw-link" onClick={() => (page.open(PAGES), focusOn("#rw-pages"))}>{troubled === 1 ? "1 page needs a look" : `${troubled} pages need a look`}</button> : watch.paused ? "The daily check is off" : "Checked every morning"}
         </small>
       </p>
       {watch.pages.length === 0 ? null : (
@@ -64,12 +63,11 @@ function Status({ held, page, tab }: { held: Held; page: MainPage | undefined; t
   );
 }
 
-export function Screen({ openTeammate, page, root }: Pick<Links, "openTeammate"> & { page?: MainPage; root?: Ref<HTMLDivElement> }) {
+export function Screen({ openTeammate, page }: Pick<Links, "openTeammate"> & { page: MainPage }) {
   const { watch, failed, refresh, ...rest } = useStoredWatch();
   const [sampleGone, setSampleGone] = useKept("rival-watch.sample-removed");
   const typed = useTyped();
   const writer = useWriter();
-  const look = page === undefined ? "rw-root" : "rw-root rw-full";
   const trouble = (
     <>
       {rest.problem === undefined ? null : <Problem>{rest.problem}</Problem>}
@@ -78,7 +76,7 @@ export function Screen({ openTeammate, page, root }: Pick<Links, "openTeammate">
   );
   if (watch === undefined)
     return (
-      <div className={look} ref={root} tabIndex={-1}>
+      <div className="rw-root">
         {trouble}
         {failed === undefined ? <Loading /> : null}
       </div>
@@ -86,7 +84,7 @@ export function Screen({ openTeammate, page, root }: Pick<Links, "openTeammate">
   const held: Held = { ...rest, watch };
   if (watch.pages.length === 0 && watch.changes.length === 0)
     return (
-      <div className={look} ref={root} tabIndex={-1}>
+      <div className="rw-root">
         {sampleGone === undefined ? (
           <>
             <header className="rw-hello">
@@ -95,7 +93,7 @@ export function Screen({ openTeammate, page, root }: Pick<Links, "openTeammate">
             </header>
             {trouble}
             <AddPage held={held} typed={typed} first />
-            <Sample page={page} onRemove={() => (setSampleGone("yes"), focusOn(".rw-add input"))} />
+            <Sample page={page} openTeammate={openTeammate} onRemove={() => (setSampleGone("yes"), focusOn(".rw-add input"))} />
           </>
         ) : (
           <>
@@ -116,13 +114,12 @@ export function Screen({ openTeammate, page, root }: Pick<Links, "openTeammate">
       </div>
     );
   // Until something changed, what the pages say now is all there is to see.
-  const tab = page !== undefined && (page.item === PAGES || !hasLog(watch)) ? "pages" : "changes";
+  const tab = page.item === PAGES || !hasLog(watch) ? "pages" : "changes";
   return (
-    <div className={look} ref={root} tabIndex={-1}>
+    <div className="rw-root">
       <Status held={held} page={page} tab={tab} />
       {trouble}
-      {tab === "changes" ? <Changes held={held} writer={writer} sample={false} openTeammate={openTeammate} page={page} /> : null}
-      {tab === "pages" || page === undefined ? <Pages held={held} typed={typed} /> : null}
+      {tab === "changes" ? <Changes held={held} writer={writer} sample={false} openTeammate={openTeammate} page={page} /> : <Pages held={held} typed={typed} />}
     </div>
   );
 }

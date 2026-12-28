@@ -8,10 +8,10 @@ import type { Links } from "./shared/page";
 
 const BUSY_FOR = 60_000;
 
-export function Details({ id, change, held, writer, sample, openTeammate }: { id: string; change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate?: Links["openTeammate"] }) {
+export function Details({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
   const adds = pattern(held.watch.changes, change);
   return (
-    <div className="rw-details" id={id}>
+    <div className="rw-details">
       {change.reading === null ? <NotRead change={change} held={held} /> : <p className="rw-why">{change.reading.why}</p>}
       <Compare change={change} />
       <p className="rw-quiet">
@@ -37,7 +37,7 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
   );
 }
 
-function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate?: Links["openTeammate"] }) {
+function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
   const { handover } = change;
   const field = useId();
   const suggested = change.reading?.response ?? "";
@@ -64,7 +64,7 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
 
   const request = typed ?? handover?.request ?? suggested;
   if (handedOver) {
-    const name = openTeammate === undefined || sample ? handover.name : (
+    const name = sample ? handover.name : (
       <button type="button" className="rw-link" onClick={() => openTeammate(handover.to)}>
         {handover.name}
       </button>

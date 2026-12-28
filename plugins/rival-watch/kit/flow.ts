@@ -1,5 +1,5 @@
 /**
- * The watch's flow. `show` and `row` are what the screens read. Teammates runs the `morning` schedule
+ * The watch's flow. `show` is what the page reads, `waiting` its tab. Teammates runs the `morning` schedule
  * every hour, and it reads the pages whose morning check is due: so a morning the computer slept through
  * is caught up, each user's own time zone counts, and nothing keeps running once the plugin is removed.
  */
@@ -7,9 +7,9 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { mapLimit } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { type Act, addressOf, freshRival, headlineOf, isChecking, isDue, isNews, LONGEST, type Page, Refused, tellingLines, countWords, unread } from "../ui/rules";
+import { type Act, addressOf, freshRival, isChecking, isDue, isNews, LONGEST, type Page, Refused, tellingLines, countWords, unread } from "../ui/rules";
 import { readPage, Unreadable } from "./page";
-import { changeInWords, fitted, readingModel, TASK } from "./reader";
+import { changeInWords, fitted, TASK } from "./reader";
 import { change, changedSchema, dropText, keepReading, leftBehind, readingSchema, readWatch, resources, startText, watchSchema } from "./store";
 
 const id = z.string().min(1).max(80);
@@ -19,7 +19,7 @@ const id = z.string().min(1).max(80);
 const one = z.object({ id });
 const read = generator({
   name: "read",
-  model: () => readingModel(),
+  model: "intent/utility",
   inputSchema: one,
   outputSchema: readingSchema,
   resources,
@@ -199,27 +199,11 @@ const waiting = defineView({
     },
   }),
 });
-const row = defineView({
-  scope: "user",
-  description: "The newest news in one line, for the sidebar.",
-  block: handler({
-    name: "row",
-    inputSchema: z.object({}),
-    outputSchema: z.object({ pages: z.number(), fresh: z.number(), newest: z.string().nullable() }),
-    resources,
-    execute: (_input, ctx) => {
-      const { pages, changes } = readWatch(ctx);
-      const news = changes.filter(isNews);
-      return { pages: pages.length, fresh: news.filter((entry) => !entry.seen).length, newest: news[0] === undefined ? null : headlineOf(news[0]) };
-    },
-  }),
-});
-
 const actions = { watch: watchPage, stop, check, accept, again, act };
 export const createFlow = () =>
   defineFlow({
     kind: "rival-watch",
     actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { show, row, waiting },
+    views: { show, waiting },
     schedules: { static: { morning: { cron: "0 * * * *", input: { which: "due" }, block: check, description: "Reads the watched pages once a morning, and catches up a morning that was missed." } } },
   })({ id: "rival-watch" });

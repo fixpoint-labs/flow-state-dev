@@ -41,17 +41,15 @@ const hour = async (app: Opened) => {
 };
 
 describe("rival-watch plugin", () => {
-  it("is packed as committed, and adds a row and a sheet that build", async () => {
+  it("is packed as committed, and adds a page that builds", async () => {
     const { files, committed, built } = await packExample(SLUG);
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
     expect(files).not.toContain("screenshot.png");
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/rival-watch"], ["sheets", "rival-watch/main"]] as const) {
-      const fill = (await app.fills(slot)).find((entry) => entry.key === key);
-      expect(fill).toBeDefined();
-      expect(fill!.error).toBeUndefined();
-    }
+    const fill = (await app.fills("pages")).find((entry) => entry.key === SLUG);
+    expect(fill).toBeDefined();
+    expect(fill!.error).toBeUndefined();
   });
 
   it("finds in the morning that the free plan is gone, with nobody there, and has it read", async () => {
@@ -368,12 +366,14 @@ describe("rival-watch rules", () => {
     expect(compare(["Exports ✓"], ["Exports ✗"]).edits).toHaveLength(1);
   });
 
-  it("reads with a model this server can reach", async () => {
-    const { readingModel } = await kit("reader");
-    // A name nothing stands behind fails only with a real model, never with a scripted one.
-    expect(readingModel({ ANTHROPIC_API_KEY: "k" })).toBe("anthropic/claude-haiku-5-5");
-    expect(readingModel({ AI_GATEWAY_API_KEY: "k" })).toBe("openai/gpt-6-luna");
-    expect(readingModel({ ANTHROPIC_API_KEY: "k", TEAMMATES_MODEL: "openai/gpt-6-sol" })).toBe("openai/gpt-6-sol");
+  it("reads on the team's helper model, and names none of its own", async () => {
+    const model = readerModel();
+    const asked: string[] = [];
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (asked.push(id), model.resolver(id)), model.resolver) as never });
+    await watchIt(app);
+    rival.set("/pricing", pricing({ free: false }));
+    expect((await run(app, "check", { which: "all" })).watch.changes[0]!.reading).toBeTruthy();
+    expect([...new Set(asked)]).toEqual(["intent/utility"]);
   });
 
   it("names a rival after its address", () => {

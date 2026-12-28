@@ -9,7 +9,7 @@ import { closePlugins, loadScreen, type ModelCall, openPlugin, say, scriptedMode
 import { pricing, readerModel, serveRival, type Rival } from "./example-rival-watch-rival";
 
 const SLUG = "rival-watch";
-type Sheet = { openTeammate?: (id: string) => void };
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTeammate: (id: string) => void };
 let rival: Rival;
 beforeAll(() => provideHostLibraries({}));
 beforeEach(async () => {
@@ -22,37 +22,45 @@ afterEach(async () => {
   await rival.close();
 });
 
-async function open(model: Pick<ReturnType<typeof readerModel>, "resolver"> = readerModel(), props: Sheet = {}) {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<Sheet>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
-  const windowOf = () =>
-    render(
+async function open(model: Pick<ReturnType<typeof readerModel>, "resolver"> = readerModel(), openTeammate: PageProps["openTeammate"] = () => {}) {
+  const app = await openPlugin(SLUG, { model: model.resolver });
+  const visited: (string | undefined)[] = [];
+  /** One more window: like a browser's, it loads the screen for itself. */
+  const windowOf = async () => {
+    const Page = await loadScreen<PageProps>(SLUG, "main-page.tsx");
+    // Teammates keeps the open item in the address, outside the page.
+    const Address = () => {
+      const [item, setItem] = useState<string>();
+      return <Page item={item} openTeammate={openTeammate} openPage={(key, next) => (expect(key).toBe(SLUG), visited.push(next), setItem(next))} />;
+    };
+    return render(
       <FlowProvider userId="alice" baseUrl="" fetcher={(...args) => app.fetcher(...args)}>
-        <Launch />
-        <Sheet {...props} />
+        <Address />
       </FlowProvider>,
     );
-  return { app, windowOf, first: within(windowOf().container) };
+  };
+  return { app, windowOf, visited, first: within((await windowOf()).container) };
 }
 type Window = Awaited<ReturnType<typeof open>>["first"];
 const SLOW = { timeout: 8_000 };
 const press = (on: Window, name: string | RegExp) => fireEvent.click(on.getByRole("button", { name }));
-const headline = (on: Window) => on.queryAllByRole("button", { expanded: true }).map((one) => one.querySelector(".rw-entry-what")?.textContent).find(Boolean);
+const headline = (on: Window) => on.queryByRole("article")?.querySelector("h2")?.textContent;
 
-async function watchTallyfern(on: Window, shows: RegExp = /^No changes yet/) {
+async function watchTallyfern(on: Window) {
   fireEvent.change(await on.findByLabelText("Competitor's page"), { target: { value: rival.url("/pricing") } });
   fireEvent.change(on.getByLabelText("Name"), { target: { value: "Tallyfern" } });
   press(on, "Add page");
-  await on.findByText(shows, {}, SLOW);
+  await on.findByText(/^Says now: Free: \$0 · Pro: \$19/, {}, SLOW);
 }
 
 describe("rival-watch screens", () => {
   it("tells the news, before and now, gets a draft from Writer, in every window", async () => {
     const openTeammate = vi.fn();
-    const { first, windowOf } = await open(readerModel(), { openTeammate });
+    const { first, windowOf } = await open(readerModel(), openTeammate);
     await watchTallyfern(first);
     expect(first.getByLabelText<HTMLInputElement>("Competitor's page").value).toBe("");
     expect(first.queryByText("Sample.")).toBeNull();
-    const second = within(windowOf().container);
+    const second = within((await windowOf()).container);
 
     rival.set("/pricing", pricing({ free: false }));
     press(first, "Check now");
@@ -185,10 +193,12 @@ describe("rival-watch screens", () => {
     expect(await first.findByText(/Most of this page's text is gone/, {}, SLOW)).toBeTruthy();
     expect(headline(first)).toBeUndefined();
     press(first, "Yes, log it as it is now");
+    await waitFor(() => press(first, "Changes"), SLOW);
     await waitFor(() => expect(headline(first)).toBeTruthy(), SLOW);
 
     rival.redirect("/pricing", "/other");
     press(first, "Check now");
+    fireEvent.click(await first.findByRole("button", { name: "1 page needs a look" }, SLOW));
     expect(await first.findByText(/^This address now leads to another page/, {}, SLOW)).toBeTruthy();
     expect(first.getByRole("button", { name: "Yes, compare with that page" })).toBeTruthy();
     // One press on Stop only asks: the text to compare with goes for good.
@@ -200,38 +210,25 @@ describe("rival-watch screens", () => {
     expect(await first.findByText(/Tallyfern is no longer checked/, {}, SLOW)).toBeTruthy();
   }, 60_000);
 
-  it("as a page, keeps the open change in the address and its details beside the log", async () => {
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: readerModel().resolver }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
-    const visited: (string | undefined)[] = [];
-    const Address = () => {
-      const [item, setItem] = useState<string>();
-      return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), visited.push(next), setItem(next))} />;
-    };
-    const on = within(
-      render(
-        <FlowProvider userId="alice" baseUrl="" fetcher={(...args) => app.fetcher(...args)}>
-          <Address />
-        </FlowProvider>,
-      ).container,
-    );
-    const title = () => on.queryByRole("article")?.querySelector("h2")?.textContent;
-    await on.findByText("Sample.");
-    expect(title()).toBe("Tallyfern dropped its free plan");
-    press(on, /Tallyfern raised Pro from/);
-    expect(title()).toBe("Tallyfern raised Pro from $15 to $19");
+  it("keeps the open change in the address and its details beside the log", async () => {
+    const { first, visited } = await open();
+    await first.findByText("Sample.");
+    expect(headline(first)).toBe("Tallyfern dropped its free plan");
+    press(first, /Tallyfern raised Pro from/);
+    expect(headline(first)).toBe("Tallyfern raised Pro from $15 to $19");
     expect(visited).toEqual(["sample-2"]);
-    press(on, "Back to all changes");
-    expect(title()).toBe("Tallyfern dropped its free plan");
+    press(first, "Back to all changes");
+    expect(headline(first)).toBe("Tallyfern dropped its free plan");
 
     // With a page and no change yet, the pages are what there is to see.
-    await watchTallyfern(on, /^Says now: Free: \$0 · Pro: \$19/);
+    await watchTallyfern(first);
     rival.set("/pricing", pricing({ free: false }));
-    press(on, "Check now");
-    await waitFor(() => expect(title()).toBe("Tallyfern dropped its free plan"), SLOW);
-    expect(on.queryByRole("heading", { name: "Pages" })).toBeNull();
-    press(on, /^Pages/);
+    press(first, "Check now");
+    await waitFor(() => expect(headline(first)).toBe("Tallyfern dropped its free plan"), SLOW);
+    expect(first.queryByRole("heading", { name: "Pages" })).toBeNull();
+    press(first, /^Pages/);
     expect(visited.at(-1)).toBe("pages");
-    expect(on.getByRole("heading", { name: "Pages" })).toBeTruthy();
-    expect(title()).toBeUndefined();
+    expect(first.getByRole("heading", { name: "Pages" })).toBeTruthy();
+    expect(headline(first)).toBeUndefined();
   }, 60_000);
 });

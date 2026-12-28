@@ -5,13 +5,6 @@ import { errorText, messageTeammate, useLive, usePageClient, useRun, useTeam } f
 import { type Act, apply, type Change, isNews, LONGEST, messageFor, Refused, type Watch } from "./rules";
 
 const FLOW = "rival-watch";
-export interface Row {
-  readonly pages: number;
-  readonly fresh: number;
-  readonly newest: string | null;
-}
-export const useRow = () => useLive<Row>(FLOW, "row").value;
-
 export interface Teammate {
   readonly id: string;
   readonly name: string;
