@@ -23,7 +23,7 @@ export default defineKit({
     [WORKFORCE.slots.uses]: [threadsMixin],
     [WORKFORCE.slots.requestStarted]: [holdToUser],
     [TEAMMATES.slots.replyButtons]: { threads: { title: "Start thread", entry: ui("thread-button.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { threads: { title: "Threads", entry: ui("threads-tab.tsx") } },
+    [TEAMMATES.slots.panelTabs]: { threads: { title: "Threads", icon: "message", entry: ui("threads-tab.tsx") } },
     [TEAMMATES.slots.sheets]: { "threads/thread": { title: "Thread", entry: ui("thread.tsx") } },
   }),
   install: () => ({ flows: [threadsFlow] }),

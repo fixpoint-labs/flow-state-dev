@@ -19,10 +19,10 @@ Pack the folder:
 pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/threads --out ../../plugins/threads
 ```
 
-1. Add `threads-0.3.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add plugins/threads/threads-0.3.0.fsd-plugin`. Restart when it asks.
+1. Add `threads-0.4.0.fsd-plugin`: drop it on the Teammates window, upload it under **Settings → Plugins**, or run `teammates add plugins/threads/threads-0.4.0.fsd-plugin`. Restart when it asks.
 2. Ask a teammate, such as Researcher, for two short ideas.
 3. Press **Start thread** under the reply. Ask about one of them.
-4. Close the sheet, then press **T** in the right panel's rail to find the thread again.
+4. Close the sheet, then press the message icon in the right panel's rail to find the thread again.
 
 ## Good to know
 

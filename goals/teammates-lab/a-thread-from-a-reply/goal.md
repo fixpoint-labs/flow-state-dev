@@ -10,6 +10,7 @@
 - `a:label`: only the reply with a thread reads *Open thread*.
 - `a:untasked`: the thread's turns are offered `tell` and not `createTask`; the main conversation's are offered both.
 - `b:list`: *Close thread* folds it under *Closed*; its reply still reads *Open thread* and shows every message; reading leaves it closed, and a new message brings it back.
+- `b:icon`: the Threads tab's button in the right panel shows a picture and no letter.
 - `b:keys`: with both conversations answering, Ctrl+. in the sheet stops the thread's answer and not the main one, also when pressed again.
 - `b:answer`: an approval and a question asked in the thread are answered there, and none of it reaches the main conversation.
 - `c:kept`: after a server restart, in a new browser profile, the button, the tab and the messages are there.
@@ -52,3 +53,4 @@
 | 2026-12-23 | 7fbac982b + main at 6d8c75c65 + `createTask` off in a thread | scripted | PASS (legs a to e) | `a:untasked` is new, and failed before the change |
 | 2026-12-23 | same | scripted | FAIL (expected) | `tasks-on`: a:untasked, alone |
 | 2026-12-26 | df39ee817 + main at 5606669a7 (Teammates 0.8.0) | scripted | PASS (legs a to e) | the plugin takes any `@flow-state-dev/core` version |
+| 2026-12-28 | e7ec04c47 + main at 0569c3585 + the tab's icon | scripted | PASS (legs a to e) | `b:icon` is new, and failed before the change: the button showed "T" |

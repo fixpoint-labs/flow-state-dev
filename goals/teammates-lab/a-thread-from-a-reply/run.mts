@@ -221,6 +221,8 @@ await goal("teammates-lab › a thread from a reply", { model: "openai/gpt-6-lun
     const statuses = async (session: string) => ((await (await me()).view(sessionTurnsViewRef(), { sessionId: session })).value as { status: string }[]).map((turn) => turn.status);
 
     let tab = await threadsTab(page);
+    const button = page.getByRole("tab", { name: "Threads" });
+    if (equal("icon", [await button.locator("svg").count(), await button.innerText()], [1, ""], "the pictures and the letters on the Threads tab's button")) evidence("icon: a picture, no letter");
     includes("list", await tab.innerText(), "(3", "the Threads tab");
     await tab.getByRole("button", { name: /\(3[12]\)/ }).click();
     await page.getByRole("button", { name: "Close thread" }).click();
