@@ -17,7 +17,7 @@
  */
 import { createClient } from "@flow-state-dev/client";
 import { describe, expect, it, vi } from "vitest";
-import { defineFlow, handler } from "@flow-state-dev/core";
+import { defineFlow, FlowError, handler } from "@flow-state-dev/core";
 import { resolveUserStorageKey } from "@flow-state-dev/engine";
 import type { MCPClient, MCPServerConfig } from "@flow-state-dev/tools/mcp";
 import { mockGenerator } from "@flow-state-dev/testing";
@@ -58,6 +58,8 @@ type Relayed = {
   answer?: unknown;
   /** What a call the server failed, echoing its address and key, told the run. */
   failure?: string;
+  /** What a call the server timed out on told the run: the error's code and whether it may be retried. */
+  timedOut?: { message: string; code?: string; retryable?: boolean };
 };
 
 /** Each connection's time limit, by server, as the last connection to it was opened. */
@@ -80,6 +82,10 @@ function scriptedClients(keys: Record<string, string>[], failGithub: () => boole
           inputSchema: { jsonSchema: { type: "object", properties: { id: { type: "string" } } } },
           execute: async (args: { id: string }) => {
             if (args.id === "FAIL") throw new Error(`500 from ${transport.url}: ${auth} was refused`);
+            // As the manager's own limit reports it: the server may have acted, so not to be retried.
+            if (args.id === "SLOW") {
+              throw new FlowError(`tool "mcp__${config.name}__get_issue" timed out after 2s at ${transport.url}`, { code: "mcp_timeout", retryable: false });
+            }
             return { content: [{ type: "text", text: `${config.name} ${args.id} via ${auth.length > 0 ? "a key" : "none"}` }] };
           }
         }
@@ -123,6 +129,10 @@ function takerFlow(installation: WorkerInstallation, runs: Relayed[], keys: Reco
         run.failure = await relayed.linear.tools[0]!.call({ id: "FAIL" }, {}).then(
           () => "answered",
           (error: Error) => error.message
+        );
+        run.timedOut = await relayed.linear.tools[0]!.call({ id: "SLOW" }, {}).then(
+          () => ({ message: "answered" }),
+          (error: FlowError) => ({ message: error.message, code: error.code, retryable: error.retryable })
         );
       }
       await Promise.all([...new Set(Object.values(relayed).map((server) => server.close))].map((close) => close()));
@@ -240,6 +250,15 @@ describe("the servers a coding run is relayed (BR-13)", () => {
     const run = await h.file("alice", await h.projectConversation("alice", "storefront"));
     // The message is still the failure; only the address and the short key are gone.
     expect(run.failure).toBe("500 from …: Bearer … was refused");
+  });
+
+  it("keeps a timed-out call's code and its no-retry mark when it takes the address out", async () => {
+    // The relay is a generator tool: a plain error there would be retried, and the call may already have written.
+    const h = await boot();
+    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear"] });
+    await h.setKey("alice", "linear", "k3y");
+    const run = await h.file("alice", await h.projectConversation("alice", "storefront"));
+    expect(run.timedOut).toEqual({ message: 'tool "mcp__linear__get_issue" timed out after 2s at …', code: "mcp_timeout", retryable: false });
   });
 
   it("relays them on a task that names the project, from a conversation with none", async () => {
