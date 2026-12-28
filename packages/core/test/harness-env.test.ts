@@ -6,7 +6,7 @@
  * that was not named must never reach it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv, parseHarnessPass } from "../src/harness";
+import { appendGitConfigEnv, HARNESS_BASE_PASS, harnessEnv, parseHarnessPass, withoutDirectApiKeys } from "../src/harness";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -171,5 +171,13 @@ describe("parseHarnessPass", () => {
   it("reads nothing as no names", () => {
     expect(parseHarnessPass(undefined)).toEqual({ names: [], invalid: [], direct: [] });
     expect(parseHarnessPass("  ")).toEqual({ names: [], invalid: [], direct: [] });
+  });
+});
+
+describe("withoutDirectApiKeys", () => {
+  it("drops the providers' and the gateways' keys, keeps a harness's own, and leaves its input alone", () => {
+    const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o", AI_GATEWAY_API_KEY: "v", CLAUDE_CODE_API_KEY: "c", PATH: "/bin" };
+    expect(withoutDirectApiKeys(env)).toEqual({ CLAUDE_CODE_API_KEY: "c", PATH: "/bin" });
+    expect(env.ANTHROPIC_API_KEY).toBe("a");
   });
 });
