@@ -1,8 +1,9 @@
-/** What Budget Keeper keeps: one record per user, and the price list last fetched, apart because it is long and rarely changes. */
+/** What Budget Keeper keeps: one record per user, and the lists last fetched (prices, and what models can do), apart because they are long and rarely change. */
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
+import type { Catalog } from "../ui/fit";
 import { cutOff, type DayUsage, dayOf, EMPTY, type Kept, type PriceList, Refused, type Shown, shown } from "../ui/rules";
 
 const id = z.string().min(1).max(200);
@@ -60,6 +61,15 @@ export const priceResources = {
   budgetKeeperPrices: defineResource({ ...scope, stateSchema: z.object({ list: listSchema.nullable().default(null) }), default: { list: null } }),
 } as const;
 
+export const catalogSchema = z.object({
+  at: z.number(),
+  models: z.array(z.object({ id: z.string(), about: z.string(), added: z.string().nullable(), context: z.number().nullable(), reads: z.array(z.string()), tools: z.boolean(), scores: z.record(z.number()) })),
+});
+/** What a block that reads or changes the fetched list of what models can do declares. */
+export const catalogResources = {
+  budgetKeeperCatalog: defineResource({ ...scope, stateSchema: z.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } }),
+} as const;
+
 const usageRecord = z.object({ worker: z.string().default(""), day: z.string().default(""), sources: z.array(z.unknown()).default([]) });
 /**
  * Workforce's own usage records, one for each teammate and UTC day, only ever read here. Its `workerUsage`
@@ -91,6 +101,9 @@ const pricesRef = (ctx: BlockContext) => (ctx.resources as unknown as { budgetKe
 export const readShown = (ctx: BlockContext): Shown => shown(cutOff(recordOf(ctx).state, RUN));
 export const readList = (ctx: BlockContext): PriceList | null => pricesRef(ctx).state.list;
 export const keepList = (ctx: BlockContext, list: PriceList): Promise<void> => pricesRef(ctx).setState({ list });
+const catalogRef = (ctx: BlockContext) => (ctx.resources as unknown as { budgetKeeperCatalog: { readonly state: { catalog: Catalog | null }; setState(next: { catalog: Catalog }): Promise<void> } }).budgetKeeperCatalog;
+export const readKeptCatalog = (ctx: BlockContext): Catalog | null => catalogRef(ctx).state.catalog;
+export const keepCatalog = (ctx: BlockContext, catalog: Catalog): Promise<void> => catalogRef(ctx).setState({ catalog });
 
 /** Change the record as it is now, in one step. A refusal comes back in words and changes nothing. */
 export async function keep(ctx: BlockContext, change: (now: Kept) => Kept): Promise<{ shown: Shown; refused?: string }> {

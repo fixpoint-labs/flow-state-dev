@@ -1,21 +1,32 @@
 # Budget Keeper
 
-See what each teammate and task costs, find cheaper models, and compare one on a real job before you switch.
+See what each teammate and task costs, what each of your models is good at, and compare two on a real job before you switch.
 
-![This month's total with a table of teammates and cheaper models. Beside it, a finished comparison: You preferred Haiku 5.5, which cost 98% less.](screenshot.png)
+![Costs: this month's total with a table of teammates and cheaper models. Beside it, Models: each model with its score for a kind of work, its price, and the month's cost on it.](screenshot.png)
 
 Use it once a week or before a bill arrives: read the total and where the month is heading, open the costliest teammate, and check whether a cheaper model does its work well enough. **Download CSV** takes the numbers to a spreadsheet, for teammates and for tasks.
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Budget Keeper** from the left rail. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 
 To compare cheaper models with your own team, list them in **Settings**, under **Models a teammate can be given**. With one model there is nothing to compare, and **See a sample** shows how it works.
 
 Every comparison you judged stays under **Your comparisons**, up to the last 20. An open comparison has its own address, so you can go back to it or reload. The tab counts the comparisons that wait for your pick, and a budget you passed until you have seen it. **Stop** ends one that is running, and **Delete comparison** takes one away with its verdict.
+
+## Pick a model for the work
+
+**Models** lists every model Teammates is set up with, and what uses each: the team, a teammate, a type of work in Settings, or a backup. Choose a kind of work, such as coding, legal or websites, and the list sorts by how well each model scores at it, next to its price and what your whole month would have cost on it. Open a model for its other scores, what it can read and how much it takes at once, and to compare it or give it to a teammate.
+
+- **Better fits on your team** are models you have that score higher for no more money, or about the same for at least 30% less. One that is stronger but dearer, or cheaper but weaker, isn't called a better fit: the table shows the trade.
+- **Worth adding** does the same with up to three models you don't have. Whether your keys reach one shows in Teammates once you add it.
+
+The scores are others' tests, not Budget Keeper's. They come through [OpenRouter's public model list](https://openrouter.ai/models): indexes by [Artificial Analysis](https://artificialanalysis.ai/methodology/capability-indices), out of 100, and ratings by [Design Arena](https://designarena.org), where people pick the better of two results. An index is a model's best result at any reasoning level, so yours may do less at a lower one. Up to 3 points on an index, or 30 on a rating, count as level. A model without a score says so. No test there covers everyday writing or your own work, which is what **Compare** is for.
+
+Teammates' server reads the list when you open **Models** and the last read is over a day old. The request carries nothing about you, your team or its work, and the screen shows the day it was read.
 
 ## Where the numbers come from
 

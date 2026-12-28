@@ -213,7 +213,7 @@ function Offers({ books, offers, nameOf, period, onTry, move, busy, lead }: { bo
 }
 
 /** Every teammate switched from here, and the way back for each and for all: removing the plugin leaves them as they are. */
-function Moved({ books, moved, nameOf, move, busy }: { books: Books; moved: readonly Switch[]; nameOf: (worker: string) => string; move: Move; busy: boolean }) {
+export function Moved({ books, moved, nameOf, move, busy }: { books: Books; moved: readonly Switch[]; nameOf: (worker: string) => string; move: Move; busy: boolean }) {
   const backAll = async () => {
     let problem: string | undefined;
     // One that fails doesn't keep the others from going back.
@@ -348,7 +348,7 @@ function CostEntry({ cost, name, books, options, onTry, period }: { cost: Cost; 
   );
 }
 
-const Chevron = () => (
+export const Chevron = () => (
   <svg className="bk-chevron" width="12" height="12" viewBox="0 0 12 12" aria-hidden>
     <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
@@ -441,7 +441,7 @@ function Judged({ books, nameOf, onOpen }: { books: Books; nameOf: (worker: stri
 }
 
 /** Moves teammates to other models, then shows what moved. */
-type Move = (doing: () => Promise<string | undefined>) => Promise<void>;
+export type Move = (doing: () => Promise<string | undefined>) => Promise<void>;
 type Act = (what: string, doing: () => Promise<string | undefined>) => Promise<boolean>;
 
 /** The month against its budget, whichever period is shown. */
@@ -572,7 +572,7 @@ function PriceList({ books, act, busy }: { books: Books; act: Act; busy: string 
   );
 }
 
-const listPrice = (usd: number) => `$${usd.toFixed(Math.max(2, (String(usd).split(".")[1] ?? "").length))}`;
+export const listPrice = (usd: number) => `$${usd.toFixed(Math.max(2, (String(usd).split(".")[1] ?? "").length))}`;
 
 function PriceEntry({ model, found, books, act, busy }: { model: string; found: ReturnType<Books["prices"]>; books: Books; act: Act; busy: boolean }) {
   const [typed, setTyped] = useState<readonly [string, string]>();

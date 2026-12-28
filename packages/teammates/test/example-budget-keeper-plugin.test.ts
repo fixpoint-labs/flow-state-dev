@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
+import { readCatalog } from "../../../plugins/budget-keeper/kit/catalog";
 import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
+import { factsOf, fitLine, fitOf, fitsFor, leads, outsideFits, workOf } from "../../../plugins/budget-keeper/ui/fit";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
   amountOf, apply, begin, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf,
@@ -185,6 +187,81 @@ function judged(sides: ("from" | "to" | "same")[]): Kept {
     return apply(answered, { do: "pick", id, pick: side === "same" ? "same" : side === "to" ? "first" : "second" });
   }, EMPTY);
 }
+
+describe("which model fits a kind of work", () => {
+  const row = (id: string, over: object = {}) => ({ id, description: "", architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], ...over });
+  const scored = (id: string, coding: number | null, elo?: number) =>
+    row(id, { benchmarks: { artificial_analysis: { coding_agent_index: coding }, ...(elo === undefined ? {} : { design_arena: [{ arena: "models", category: "website", elo }] }) } });
+  const tokens = { input: 900_000, output: 100_000 };
+  const costs = pricesOf({}, { on: "2026-12-28", prices: { "a/now": [2, 10], "a/same-price": [2, 10], "a/cheap": [0.2, 1], "a/bit-cheaper": [1.8, 9], "a/dear": [4, 20], "z/out": [1, 5], "z/out-worse": [1, 5] }, long: {} });
+  const weigh = (rows: object[], work = "coding") => ({ work: workOf(work), facts: factsOf(readCatalog({ data: rows }, 0)), prices: costs });
+
+  it("reads the public list, and leaves out what isn't one text model you could name", () => {
+    const { models } = readCatalog(
+      {
+        data: [
+          { ...scored("openai/gpt-6-luna", 26, 1262.04), description: "Fast, see [the post](https://evil.example).", created: 1_791_397_883, context_length: 1_050_000, architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] } },
+          scored("openai/gpt-6-luna:batch", 99),
+          scored("~openai/latest", 99),
+          row("x/painter", { architecture: { input_modalities: ["text"], output_modalities: ["image"] } }),
+          { id: 5 },
+          row("x/unscored", { benchmarks: { artificial_analysis: { coding_agent_index: "high" }, design_arena: [null, { arena: "models" }] } }),
+        ],
+      },
+      7,
+    );
+    expect(models).toEqual([
+      { id: "openai/gpt-6-luna", about: "Fast, see the post.", added: "2026-10-07", context: 1_050_000, reads: ["image"], tools: true, scores: { coding: 26, websites: 1262 } },
+      { id: "x/unscored", about: "", added: null, context: null, reads: [], tools: true, scores: {} },
+    ]);
+    // An answer without one score would wipe out a good list.
+    expect(() => readCatalog({ data: [row("x/unscored")] }, 7)).toThrow(/empty/);
+  });
+
+  it("finds a model however its id is written, and never takes a longer name for it", () => {
+    const facts = factsOf(readCatalog({ data: [scored("z-ai/glm-5.4", 50), scored("z-ai/glm-5.4-pro", 70)] }, 0));
+    expect(facts("zai/glm-5-4")?.scores.coding).toBe(50);
+    expect(facts("zai/glm-5")).toBeUndefined();
+  });
+
+  it("calls a model a better fit only when nothing is given up for it", () => {
+    const at = (to: string, score: number | null) => fitOf(weigh([scored("a/now", 50), scored(to, score)]), "a/now", to, tokens)?.why ?? null;
+    expect(at("a/same-price", 60)).toBe("stronger");
+    expect(at("a/cheap", 48)).toBe("cheaper");
+    expect(at("a/cheap", 60)).toBe("both");
+    // Stronger but dearer, or cheaper but weaker, is a trade. A few points or a few cents are neither.
+    expect(at("a/dear", 90)).toBeNull();
+    expect(at("a/cheap", 40)).toBeNull();
+    expect(at("a/same-price", 52)).toBeNull();
+    expect(at("a/bit-cheaper", 50)).toBeNull();
+    // Without a score or a price nothing is claimed.
+    expect(at("a/cheap", null)).toBeNull();
+    expect(at("a/unpriced", 90)).toBeNull();
+  });
+
+  it("weighs a rating on its own scale, where 20 points are nothing", () => {
+    const rows = [scored("a/now", null, 1300), scored("a/same-price", null, 1320), scored("a/cheap", null, 1280)];
+    expect(fitOf(weigh(rows, "websites"), "a/now", "a/same-price", tokens)).toBeNull();
+    expect(fitOf(weigh(rows, "websites"), "a/now", "a/cheap", tokens)?.why).toBe("cheaper");
+  });
+
+  it("offers the strongest and the cheapest, and says each in words", () => {
+    const weighing = weigh([scored("a/now", 50), scored("a/same-price", 60), scored("a/cheap", 49)]);
+    const fits = fitsFor(weighing, "a/now", ["a/now", "a/same-price", "a/cheap"], tokens);
+    expect(fits.map((one) => fitLine(one, weighing.work, percent))).toEqual(["Scores 10 points higher and costs the same.", "Scores about the same (1 point lower) and costs 90% less."]);
+  });
+
+  it("suggests from outside only what beats one of the team's and nothing else beats", () => {
+    const weighing = weigh([scored("a/now", 50), scored("a/cheap", 20), scored("z/out", 55), scored("z/out-worse", 54), scored("a/dear", 90)]);
+    const found = outsideFits(weighing, ["a/now", "a/cheap"], ["a/now", "z/out", "z/out-worse", "a/dear"], tokens, 4);
+    expect(found.map(({ model, than, why }) => ({ model, than, why }))).toEqual([{ model: "z/out", than: "a/now", why: "both" }]);
+  });
+
+  it("says a model leads only where another of the team's was measured too", () => {
+    const facts = factsOf(readCatalog({ data: [scored("a/now", 50, 1300), scored("a/cheap", 20)] }, 0));
+    expect(leads(facts, "a/now", ["a/now", "a/cheap"]).map((one) => one.id)).toEqual(["coding"]);
+  });
+});
 
 describe("the month and the file", () => {
   it("reckons the month from the pace so far, and says nothing in its first three days", () => {

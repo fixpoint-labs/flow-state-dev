@@ -30,7 +30,7 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
     setProblem(undefined);
     const begun = books.start({ worker: trying.worker, name, job, from: books.modelOf(trying.worker), to });
     setAsked(begun.id);
-    onTry({ worker: trying.worker, to, id: begun.id, period: trying.period });
+    onTry({ worker: trying.worker, to, id: begun.id, period: trying.period, back: trying.back });
     void begun.done.then((why) => {
       setProblem(why);
       if (why !== undefined) setAsked(undefined);
@@ -38,7 +38,7 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
   };
   const again = () => {
     setProblem(undefined);
-    onTry({ worker: trying.worker, to: trying.to ?? one?.to, period: trying.period });
+    onTry({ worker: trying.worker, to: trying.to ?? one?.to, period: trying.period, back: trying.back });
   };
   const act = async (doing: () => Promise<string | undefined>) => setProblem(await doing());
   const remove = async ({ id }: ShownTry) => {
@@ -51,7 +51,7 @@ export function Blind({ books, trying, onTry, onClose }: { books: Books; trying:
   return (
     <div className="bk-blind" data-state={state}>
       <Button look="quiet" className="bk-back" onClick={onClose}>
-        ← All costs
+        ← {trying.back === "models" ? "Models" : "All costs"}
       </Button>
       <h2 ref={title} tabIndex={-1}>
         {titles[state]}
@@ -112,7 +112,9 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
   const from = books.modelOf(worker);
   const cost = spendOf(books.usage[period], books.prices).costs.find((one) => one.worker === worker);
   const cheaper = cost === undefined ? [] : cheaperFor(cost, from, books.available, books.prices, books.shown.tries);
-  const options = cheaper.filter((one) => comparable(books.list, from, one.model));
+  // A model asked for by name, from the list of models, may be compared at any price.
+  const named = to !== undefined && !sameModel(to, from) && !cheaper.some((one) => sameModel(one.model, to)) ? [{ model: to, saves: 0, verdict: verdictOf(books.shown.tries, worker, from, to) }] : [];
+  const options = [...named, ...cheaper].filter((one) => comparable(books.list, from, one.model));
   const [model, setModel] = useState(() => to ?? options[0]?.model ?? "");
   const [typed, setTyped] = useKept(books.sample ? "budget-keeper.sample-job" : `budget-keeper.job.${books.user}.${worker}`, "");
   const job = books.sample ? SAMPLE_JOB : typed;
@@ -130,7 +132,7 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
     event.preventDefault();
     if (job.trim() !== "" && !long && chosen !== undefined) onStart(job, chosen.model);
   };
-  if (options.length === 0) return <p>{cheaper[0] === undefined ? `None of your team's models would do ${name}'s work for much less.` : whyNot(books.list, from, cheaper[0].model)}</p>;
+  if (options.length === 0) return <p>{(named[0] ?? cheaper[0]) === undefined ? `None of your team's models would do ${name}'s work for much less.` : whyNot(books.list, from, (named[0] ?? cheaper[0])!.model)}</p>;
   return (
     <form className="bk-setup" onSubmit={submit}>
       <p className="bk-dim">The same job goes to both models. You pick the better answer without knowing which model wrote it, then see both names and costs.</p>
@@ -141,11 +143,11 @@ function Setup({ books, worker, to, period, onStart }: { books: Books; worker: s
         </span>
         <span aria-hidden>vs</span>
         <label>
-          <span className="bk-dim">Cheaper</span>
+          <span className="bk-dim">Instead</span>
           <select className="bk-field" value={chosen?.model} onChange={(event) => setModel(event.target.value)}>
             {options.map((one) => (
               <option key={one.model} value={one.model}>
-                {modelName(one.model)}, {percent(one.saves)} cheaper
+                {modelName(one.model)}{one.saves > 0 ? `, ${percent(one.saves)} cheaper` : ""}
               </option>
             ))}
           </select>

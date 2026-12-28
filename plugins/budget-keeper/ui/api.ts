@@ -1,8 +1,9 @@
 /** What the screens read and change: the user's own numbers from Teammates and the plugin's record, or the sample, which only the page has. Both have one shape. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { type Catalog, STALE } from "./fit";
 import { LISTED } from "./listed";
-import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
+import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -28,6 +29,16 @@ export interface Task {
   readonly updatedAt: number | null;
   readonly completedAt: number | null;
 }
+/** A model Teammates is set up with. */
+export interface Configured {
+  readonly id: string;
+  /** Whether a teammate can be given it: it is on the team's list, and an account that serves it has a key. */
+  readonly ready: boolean;
+  /** Why it can't answer, where that is known. */
+  readonly why: string | null;
+  /** What Settings use it for, in words. Not its teammates. */
+  readonly jobs: readonly string[];
+}
 /** What a try is asked with. */
 export interface Asked {
   readonly worker: string;
@@ -43,6 +54,8 @@ export interface Trying {
   readonly id?: string;
   /** The period the offer was read from, so the form offers the same. */
   readonly period: Period;
+  /** The view it was opened from, when that isn't the costs. */
+  readonly back?: "models";
 }
 
 /** Each change resolves with nothing when it was made, or with why not in words. */
@@ -58,6 +71,7 @@ export interface Books {
   /** What each teammate used on each day of either period. */
   readonly days: readonly DayUsage[];
   readonly tasks: readonly Task[];
+  readonly team: readonly Teammate[];
   readonly teamOf: (worker: string) => Teammate;
   /** Whether `worker` is still on the team. */
   readonly here: (worker: string) => boolean;
@@ -66,6 +80,8 @@ export interface Books {
   /** The model a teammate runs on when it has none of its own. */
   readonly teamModel: string;
   readonly available: readonly string[];
+  /** Every model Teammates is set up with, and what each is for. */
+  readonly models: readonly Configured[];
   readonly edit: (edit: Edit) => Done;
   /** Put a job to both models. Resolves once both answered. */
   readonly start: (asked: Asked) => { readonly id: string; readonly done: Done };
@@ -93,7 +109,29 @@ const teamFrom = (team: readonly Teammate[]) => {
 
 const ROSTER = "workforce-roster";
 type Listed = { id: string; name: string | null; settings: { model?: unknown; suggestions?: unknown } };
-type Context = { model: string; models: readonly { id: string; available: boolean }[] };
+type Context = { model: string; models: readonly { id: string; available: boolean; reason?: string }[] };
+type Settings = { app: { user: Record<string, unknown> | null; folder: Record<string, unknown> | null } | null };
+/** The settings that give a model a job of its own, as the Settings screen names them. */
+const JOBS = { utilityModel: "Small helper jobs", planModel: "Planning", synthesizeModel: "Combining sources", codeModel: "Writing code", reasonModel: "Hard questions" } as const;
+/** Every model there is a setting for, the team's own first. `settings` is missing where this user may not read them: then only the list is known. */
+function configured(context: Context, settings: Settings | undefined, team: readonly Teammate[]): Configured[] {
+  const saved = { ...settings?.app?.user, ...settings?.app?.folder };
+  const jobs = new Map<string, string[]>();
+  const give = (model: unknown, job?: string) => {
+    if (typeof model !== "string" || model === "") return;
+    const id = [...jobs.keys()].find((one) => sameModel(one, model)) ?? model;
+    jobs.set(id, [...(jobs.get(id) ?? []), ...(job === undefined ? [] : [job])]);
+  };
+  give(context.model, "The team's model");
+  context.models.forEach((one) => give(one.id));
+  for (const [setting, job] of Object.entries(JOBS)) give(saved[setting], job);
+  if (Array.isArray(saved.backupModels)) saved.backupModels.forEach((one) => give(one, "Backup"));
+  team.forEach((one) => give(one.model));
+  return [...jobs].map(([id, uses]) => {
+    const listed = context.models.find((one) => sameModel(one.id, id));
+    return { id, ready: listed?.available === true, why: listed === undefined || listed.available ? null : (listed.reason ?? "No key serves it"), jobs: uses };
+  });
+}
 const text = (value: unknown) => (typeof value === "string" && value !== "" ? value : null);
 
 /** This month's and this week's usage, tries included. */
@@ -137,6 +175,8 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
   const used = useUsage(shown);
   const roster = useLive<Listed[]>(ROSTER, "roster", {}, 5_000);
   const context = useLive<Context>("lab-context", "context", {}, 30_000);
+  // Only the person who runs Teammates may read these. Without them the page still has the team's list.
+  const settings = useLive<Settings>("app-admin", "settings", {}, 30_000);
   const daily = useLive<{ days: DayUsage[] }>("budget-keeper", "days", { days: Math.max(daysThisMonth(Date.now()), 7) }, 5_000);
   const inbox = useLive<{ tasks: Task[] }>(ROSTER, "inbox", { done: true }, 5_000);
   const refresh = () => [record, used, roster, context, daily, inbox].forEach((one) => one.refresh());
@@ -191,10 +231,12 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
       usage,
       days: daily.value.days,
       tasks: inbox.value.tasks,
+      team,
       teamOf,
       modelOf,
       teamModel,
       available: context.value.models.filter((one) => one.available).map((one) => one.id),
+      models: configured(context.value, settings.value, team),
       edit: (edit) => says("edit", { edit }),
       start: (asked) => {
         const id = newId("try");
@@ -227,8 +269,37 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
         }
       },
     };
-  }, [shown, usage, roster.value, context.value, daily.value, inbox.value, prices, list, says, run, runRoster, client]);
+  }, [shown, usage, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
   return { books, failed, refresh };
+}
+
+/** What models can do. Read from the public list when the screen opens and the last read is over a day old, or on `again`. */
+export function useCatalog() {
+  const run = useRun("budget-keeper");
+  const kept = useLive<{ catalog: Catalog | null }>("budget-keeper", "catalog", {}, 60_000);
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const asked = useRef(false);
+  const catalog = kept.value?.catalog ?? null;
+  const again = useCallback(async () => {
+    asked.current = true;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      await run("look");
+      await kept.refresh();
+    } catch (error) {
+      setProblem(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }, [run, kept.refresh]);
+  const wanted = kept.value !== undefined && (catalog === null || Date.now() - catalog.at > STALE);
+  // Once for each visit: a list that can't be reached is asked for again only by hand.
+  useEffect(() => {
+    if (wanted && !asked.current) void again();
+  }, [wanted, again]);
+  return { catalog, busy: busy || (kept.value === undefined && kept.failed === undefined), problem: problem ?? kept.failed, again };
 }
 
 /** The sample's numbers. Changes stay in this page. */
@@ -249,7 +320,8 @@ export function useSampleBooks(): Books {
         throw error;
       }
     };
-    const teamOf = teamFrom(SAMPLE_TEAM.map((one) => (models[one.id] === undefined ? one : { ...one, model: models[one.id]! })));
+    const team = SAMPLE_TEAM.map((one) => (models[one.id] === undefined ? one : { ...one, model: models[one.id]! }));
+    const teamOf = teamFrom(team);
     const modelOf = (worker: string) => teamOf(worker).model ?? SAMPLE_MODELS[0];
     const setModel = async (worker: string, model: string, then: Edit) => {
       setModels((now) => ({ ...now, [worker]: model }));
@@ -265,10 +337,12 @@ export function useSampleBooks(): Books {
       usage: SAMPLE_USAGE,
       days: SAMPLE_USAGE.month.map(({ worker, bySource }) => ({ day: dayOf(Date.now()), worker, bySource })),
       tasks: SAMPLE_TASKS,
+      team,
       teamOf,
       modelOf,
       teamModel: SAMPLE_MODELS[0],
       available: SAMPLE_MODELS,
+      models: SAMPLE_MODELS.map((id, at) => ({ id, ready: true, why: null, jobs: at === 0 ? ["The team's model"] : [] })),
       edit: async (edit: Edit) => change((now) => apply(now, edit)),
       start: (asked: Asked) => {
         const id = newId("try");

@@ -1,11 +1,12 @@
-/** Budget Keeper's flow: `show`, `prices`, `days` and `waiting` are what the screens read, `edit` changes the record, `try` puts one job to two models. */
+/** Budget Keeper's flow: `show`, `prices`, `catalog`, `days` and `waiting` are what the screens read, `edit` changes the record, `refresh` and `look` fetch the public lists, `try` puts one job to two models. */
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { LISTED } from "../ui/listed";
 import { apply, begin, comparable, daysThisMonth, finish, LONGEST, overUnseen, plainId, pricesOf, Refused, spendOf, stateOf, type Tokens, triesUsage } from "../ui/rules";
+import { fetchCatalog } from "./catalog";
 import { fetchPrices } from "./prices";
-import { askedSchema, editSchema, keep, keepList, listSchema, priceResources, readDays, readList, readShown, resources, RUN, shownSchema, usageResources } from "./store";
+import { askedSchema, catalogResources, catalogSchema, editSchema, keep, keepCatalog, keepList, listSchema, priceResources, readDays, readKeptCatalog, readList, readShown, resources, RUN, shownSchema, usageResources } from "./store";
 
 const answered = z.object({ shown: shownSchema, refused: z.string().optional() });
 
@@ -27,6 +28,19 @@ const refresh = handler({
     const list = await fetchPrices(Date.now());
     await keepList(ctx, list);
     return list as never;
+  },
+});
+
+/** Fetch what models can do. Answers only when, since the list itself is long and the `catalog` view has it. */
+const look = handler({
+  name: "budget-keeper-look",
+  inputSchema: z.object({}),
+  outputSchema: z.object({ at: z.number() }),
+  resources: catalogResources,
+  execute: async (_input, ctx) => {
+    const found = await fetchCatalog(Date.now());
+    await keepCatalog(ctx, found);
+    return { at: found.at };
   },
 });
 
@@ -125,6 +139,11 @@ const prices = defineView({
   description: "The price list last fetched, or null while the one that came with the plugin is in use.",
   block: handler({ name: "budget-keeper-prices", inputSchema: z.object({}), outputSchema: z.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) as never }),
 });
+const catalog = defineView({
+  scope: "user",
+  description: "What models can do, as last fetched: published test scores and facts, or null before the first time.",
+  block: handler({ name: "budget-keeper-catalog", inputSchema: z.object({}), outputSchema: z.object({ catalog: catalogSchema.nullable() }), resources: catalogResources, execute: (_input, ctx) => ({ catalog: readKeptCatalog(ctx) }) as never }),
+});
 
 const dayInput = z.object({ days: z.number().int().min(1).max(31) });
 const days = defineView({
@@ -165,6 +184,6 @@ const waiting = defineView({
 export const createFlow = () =>
   defineFlow({
     kind: "budget-keeper",
-    actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z.object({}), block: refresh }, try: { inputSchema: tryInput, block: tryBoth } },
-    views: { show, prices, days, waiting },
+    actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z.object({}), block: refresh }, look: { inputSchema: z.object({}), block: look }, try: { inputSchema: tryInput, block: tryBoth } },
+    views: { show, prices, catalog, days, waiting },
   })({ id: "budget-keeper" });

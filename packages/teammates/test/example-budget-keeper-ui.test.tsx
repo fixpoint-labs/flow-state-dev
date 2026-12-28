@@ -24,6 +24,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   await closePlugins();
 });
 /** The models the team may use, which a user lists in Settings. Set before `open`. */
@@ -375,5 +376,101 @@ describe("budget-keeper screens", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Teammates you switched" })).toBeNull(), later);
     const models = (await roster(app)).filter((one) => [WRITER, RESEARCHER].includes(one.id)).map((one) => one.settings.model);
     expect(models).toEqual([DEAR, DEAR]);
+  });
+});
+
+/** Teammates' server asks OpenRouter for the scores: this answers instead, and says how often it was asked and with what. */
+const scoresAnswer = (coding: Record<string, number>) => {
+  const asked: { url: string; init?: RequestInit }[] = [];
+  let down = false;
+  const real = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://openrouter.ai/")) return real(input, init);
+    asked.push({ url, init });
+    if (down) return new Response("", { status: 503 });
+    const row = ([id, score]: [string, number]) => ({ id, description: `About ${id}.`, context_length: 1_000_000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], benchmarks: { artificial_analysis: { coding_agent_index: score } } });
+    return Response.json({ data: Object.entries(coding).map(row) });
+  });
+  return { asked, fail: (on: boolean) => (down = on) };
+};
+const codingWork = () => localStorage.setItem("budget-keeper.work", "coding");
+
+describe("budget-keeper models", () => {
+  it("lists every model with its use, score and price before anyone has worked, and asks for scores with nothing about the user", async () => {
+    codingWork();
+    team.models = [CHEAP, DEAR];
+    const { asked } = scoresAnswer({ [CHEAP]: 26, [DEAR]: 48 });
+    const { show, opened } = await open();
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: "Models" }, later));
+    expect(opened).toEqual(["models"]);
+    expect(screen.queryByText("Sample.")).toBeNull();
+    expect(await screen.findByText("GPT 6 Sol scores highest at coding.", {}, later)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "2 models are set up" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^GPT 6/ }).map((one) => one.textContent)).toEqual([expect.stringMatching(/^GPT 6 Sol.*48/), expect.stringMatching(/^GPT 6 Luna.*26/)]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.url).toBe("https://openrouter.ai/api/v1/models");
+    expect(asked[0]!.init?.headers).toBeUndefined();
+    expect(asked[0]!.init?.body).toBeUndefined();
+    // Whose scores, and from when.
+    expect(screen.getByRole("link", { name: "Artificial Analysis" })).toBeTruthy();
+    expect(screen.getByText(/through .*read|^Scores by/).textContent).toContain(String(new Date().getFullYear()));
+    // Read today, so opening it again asks nobody.
+    cleanup();
+    show({ links: { item: "models" } });
+    await screen.findByText("GPT 6 Sol scores highest at coding.", {}, later);
+    expect(asked).toHaveLength(1);
+  });
+
+  it("offers the better fit for a teammate, compares it and comes back to the models", async () => {
+    codingWork();
+    team.models = [CHEAP, DEAR];
+    scoresAnswer({ [CHEAP]: 50, [DEAR]: 48 });
+    const { app, show, opened } = await open();
+    await (await app.client().flow("workforce-roster").send("edit", { id: WRITER, settingsPatch: { model: DEAR } } as never, { sessionId: "set" })).result();
+    show({ links: { item: "models" } });
+    expect(await screen.findByText(/^Scores about the same \(2 points higher\) and costs 95% less\.$/, {}, later)).toBeTruthy();
+    // Nobody has worked, and a comparison still runs for real.
+    fireEvent.click(screen.getByRole("button", { name: "Compare GPT 6 Luna for Writer" }));
+    fireEvent.change(await screen.findByLabelText("A job Writer really does"), { target: { value: "Write a note." } });
+    fireEvent.click(screen.getByRole("button", { name: "Run comparison" }));
+    fireEvent.click(await screen.findByRole("button", { name: "No difference" }, later));
+    await screen.findByRole("heading", { name: /^You saw no difference/ }, later);
+    fireEvent.click(screen.getByRole("button", { name: "← Models" }));
+    expect(opened.at(-1)).toBe("models");
+    expect(await screen.findByText(/As good or better in 1 of 1 blind comparison/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch Writer to GPT 6 Luna" }));
+    await waitFor(async () => expect((await roster(app)).find((one) => one.id === WRITER)!.settings.model).toBe(CHEAP), later);
+    expect(await screen.findByRole("button", { name: "Switch back Writer to GPT 6 Sol" }, later)).toBeTruthy();
+  });
+
+  it("lets a dearer model be tried from its own row, where it is never called a better fit", async () => {
+    codingWork();
+    team.models = [CHEAP, DEAR];
+    scoresAnswer({ [CHEAP]: 26, [DEAR]: 48 });
+    const { show } = await open();
+    show({ links: { item: "models" } });
+    expect(await screen.findByText(/^Nobody would plainly gain from a swap at coding/, {}, later)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^GPT 6 Sol/ }));
+    expect(screen.getByText(/^About openai\/gpt-6-sol\./).textContent).toContain("OpenRouter's description.");
+    fireEvent.click(screen.getByRole("button", { name: /^Compare GPT 6 Sol for/ }));
+    expect(((await screen.findByLabelText("Instead")) as HTMLSelectElement).selectedOptions[0]!.textContent).toBe("GPT 6 Sol");
+  });
+
+  it("shows prices when the scores can't be had, says so once, and tries again by hand", async () => {
+    codingWork();
+    const answering = scoresAnswer({ [CHEAP]: 26 });
+    answering.fail(true);
+    const { show } = await open();
+    show({ links: { item: "models" } });
+    expect((await screen.findByRole("alert", {}, later)).textContent).toMatch(/only prices are shown.*503/);
+    expect(screen.getByRole("button", { name: /^GPT 6 Luna.*\$0\.10 \/ \$0\.50/ })).toBeTruthy();
+    expect(screen.queryByText("no score")).toBeNull();
+    expect(answering.asked).toHaveLength(1);
+    answering.fail(false);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull(), later);
+    expect(await screen.findByRole("button", { name: /^GPT 6 Luna.*26/ }, later)).toBeTruthy();
   });
 });

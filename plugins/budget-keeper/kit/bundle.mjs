@@ -5,7 +5,7 @@ import { defineKit } from "@flow-state-dev/core";
 
 // ../../plugins/budget-keeper/kit/flow.ts
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 
 // ../../plugins/budget-keeper/ui/listed.ts
 var LISTED = {
@@ -313,33 +313,33 @@ var Refused = class extends Error {
 var dayOf = (at) => new Date(at).toISOString().slice(0, 10);
 var monthOf = (at) => dayOf(at).slice(0, 7);
 var daysThisMonth = (at) => new Date(at).getUTCDate();
-var plainId = (model2) => model2.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{6}$/, "");
+var plainId = (model3) => model3.toLowerCase().replace(/^[a-z-]+:(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{6}$/, "");
 var sameModel = (a, b) => plainId(a) === plainId(b);
-function modelName(model2) {
-  if (model2.startsWith("intent/")) return `Teammates' ${model2.slice(7)} model`;
-  const words = model2.slice(model2.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
+function modelName(model3) {
+  if (model3.startsWith("intent/")) return `Teammates' ${model3.slice(7)} model`;
+  const words = model3.slice(model3.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words[0]?.toLowerCase() === "claude" && words.length > 1 ? words.slice(1) : words;
   return named.map((word) => /^(gpt|glm)$/i.test(word) ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1)).join(" ").replace(/(\d) (\d)/g, "$1.$2");
 }
 function pricesOf(own, list) {
   const index = (prices2) => new Map(Object.entries(prices2).map(([id2, price2]) => [plainId(id2), price2]));
-  const [mine, listed2, long] = [index(own), index(list.prices), index(list.long)];
-  return (model2) => {
-    const id2 = plainId(model2);
+  const [mine, listed3, long] = [index(own), index(list.prices), index(list.long)];
+  return (model3) => {
+    const id2 = plainId(model3);
     const typed = mine.get(id2);
     if (typed !== void 0) return { price: typed, own: true };
-    const price2 = listed2.get(id2);
+    const price2 = listed3.get(id2);
     return price2 === void 0 ? null : { price: price2, own: false, long: long.get(id2) };
   };
 }
 var DEAREST = [10, 50];
 var comparable = (list, from, to) => whyNot(list, from, to) === null;
 function whyNot(list, from, to) {
-  const listed2 = pricesOf({}, list);
-  for (const model2 of [from, to]) {
-    const price2 = listed2(model2)?.price;
-    if (price2 === void 0) return `Can't be compared here: ${modelName(model2)} isn't on the public price list.`;
-    if (price2[0] > DEAREST[0] || price2[1] > DEAREST[1]) return `Can't be compared here: ${modelName(model2)} is over the price limit for a comparison.`;
+  const listed3 = pricesOf({}, list);
+  for (const model3 of [from, to]) {
+    const price2 = listed3(model3)?.price;
+    if (price2 === void 0) return `Can't be compared here: ${modelName(model3)} isn't on the public price list.`;
+    if (price2[0] > DEAREST[0] || price2[1] > DEAREST[1]) return `Can't be compared here: ${modelName(model3)} is over the price limit for a comparison.`;
   }
   return null;
 }
@@ -489,10 +489,10 @@ function finish(now, asked, came, at) {
     const used = came.used[side2];
     if (used === null) continue;
     const day = dayOf(at);
-    const model2 = asked[side2];
-    const was = spent.findIndex((one) => one.day === day && one.model === model2);
-    if (was < 0) spent.push({ day, model: model2, ...used });
-    else spent[was] = { day, model: model2, input: spent[was].input + used.input, output: spent[was].output + used.output };
+    const model3 = asked[side2];
+    const was = spent.findIndex((one) => one.day === day && one.model === model3);
+    if (was < 0) spent.push({ day, model: model3, ...used });
+    else spent[was] = { day, model: model3, input: spent[was].input + used.input, output: spent[was].output + used.output };
   }
   const silent = ["from", "to"].filter((side2) => (came.answers[side2] ?? "").trim() === "");
   const failed = silent.length === 0 ? null : `${silent.map((side2) => modelName(asked[side2])).join(" and ")} didn't answer.${came.why === null ? "" : ` ${oneLine(came.why).slice(0, 200)}`}`;
@@ -508,7 +508,7 @@ function finish(now, asked, came, at) {
 }
 function shown(now) {
   const blind = now.tries.filter((one) => one.answers !== null && one.pick === null);
-  const hidden = (day, model2, part) => blind.filter((one) => one.counted === day).reduce((sum, one) => sum + (one.from === model2 ? one.used.from?.[part] ?? 0 : 0) + (one.to === model2 ? one.used.to?.[part] ?? 0 : 0), 0);
+  const hidden = (day, model3, part) => blind.filter((one) => one.counted === day).reduce((sum, one) => sum + (one.from === model3 ? one.used.from?.[part] ?? 0 : 0) + (one.to === model3 ? one.used.to?.[part] ?? 0 : 0), 0);
   return {
     ...now,
     spent: now.spent.map((one) => ({ ...one, input: one.input - hidden(one.day, one.model, "input"), output: one.output - hidden(one.day, one.model, "output") })).filter((one) => tokensOf(one) > 0),
@@ -521,19 +521,93 @@ function shown(now) {
   };
 }
 
-// ../../plugins/budget-keeper/kit/prices.ts
+// ../../plugins/budget-keeper/kit/catalog.ts
 import { z } from "zod";
-var LIST = "https://ai-gateway.vercel.sh/v1/models";
-var amount = z.coerce.number().finite().nonnegative();
+
+// ../../plugins/budget-keeper/ui/fit.ts
+var WORKS = [
+  { id: "overall", label: "Overall", from: "aa", field: "intelligence_index" },
+  { id: "coding", label: "Coding", from: "aa", field: "coding_agent_index" },
+  { id: "engineering", label: "Engineering", from: "aa", field: "engineering_index" },
+  { id: "finance", label: "Finance and accounting", from: "aa", field: "finance_and_accounting_index" },
+  { id: "strategy", label: "Strategy and operations", from: "aa", field: "strategy_and_ops_index" },
+  { id: "economics", label: "Economics", from: "aa", field: "economics_index" },
+  { id: "legal", label: "Legal", from: "aa", field: "legal_index" },
+  { id: "health", label: "Health and medicine", from: "aa", field: "healthcare_and_medical_index" },
+  { id: "security", label: "Security", from: "aa", field: "cyber_index" },
+  { id: "languages", label: "Other languages", from: "aa", field: "multilingual_index" },
+  { id: "websites", label: "Websites", from: "da", field: "models/website" },
+  { id: "webapps", label: "Web apps", from: "da", field: "agents/webapps" },
+  { id: "charts", label: "Charts", from: "da", field: "models/dataviz" },
+  { id: "spreadsheets", label: "Spreadsheets", from: "da", field: "agents/spreadsheet" }
+];
+var STALE = 24 * 60 * 6e4;
+
+// ../../plugins/budget-keeper/kit/catalog.ts
+var LIST = "https://openrouter.ai/api/v1/models";
+var ABOUT = 400;
 var listed = z.object({ data: z.array(z.unknown()) });
-var tiers = z.array(z.object({ cost: amount, min: z.coerce.number() })).optional().catch(void 0);
-var model = z.object({ id: z.string().max(200), type: z.literal("language"), pricing: z.object({ input: amount, output: amount, input_tiers: tiers, output_tiers: tiers }) });
+var score = z.number().finite().nullish().catch(null);
+var model = z.object({
+  // `:free` and `:batch` are other ways to buy a model, and `~` marks a name that moves from one to the next.
+  id: z.string().max(200).regex(/^[^~:][^:]*$/),
+  description: z.string().catch(""),
+  created: z.number().positive().nullish().catch(null),
+  context_length: z.number().positive().nullish().catch(null),
+  architecture: z.object({ input_modalities: z.array(z.string().max(20)).max(10).catch([]), output_modalities: z.array(z.string()).catch([]) }),
+  supported_parameters: z.array(z.string()).catch([]),
+  benchmarks: z.object({
+    artificial_analysis: z.record(score).nullish().catch(null),
+    design_arena: z.array(z.object({ arena: z.string(), category: z.string(), elo: score }).nullable().catch(null)).nullish().catch(null)
+  }).nullish().catch(null)
+});
+function readCatalog(answer, at) {
+  const models = [];
+  for (const row of listed.parse(answer).data) {
+    const one = model.safeParse(row);
+    if (!one.success || !one.data.architecture.output_modalities.includes("text")) continue;
+    const { id: id2, description, created, context_length: context, architecture, supported_parameters: takes, benchmarks } = one.data;
+    const found = {
+      aa: new Map(Object.entries(benchmarks?.artificial_analysis ?? {})),
+      da: new Map((benchmarks?.design_arena ?? []).flatMap((each) => each === null ? [] : [[`${each.arena}/${each.category}`, each.elo]]))
+    };
+    const scores = {};
+    for (const work of WORKS) {
+      const value = found[work.from].get(work.field);
+      if (value != null) scores[work.id] = Math.round(value * 10) / 10;
+    }
+    models.push({
+      id: id2,
+      about: description.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim().slice(0, ABOUT),
+      added: created == null ? null : dayOf(created * 1e3),
+      context: context ?? null,
+      reads: architecture.input_modalities.filter((kind) => kind !== "text"),
+      tools: takes.includes("tools"),
+      scores
+    });
+  }
+  if (!models.some((one) => Object.keys(one.scores).length > 0)) throw new Error("The list of test scores came back empty.");
+  return { at, models };
+}
+async function fetchCatalog(at) {
+  const answer = await fetch(LIST, { signal: AbortSignal.timeout(2e4) });
+  if (!answer.ok) throw new Error(`OpenRouter's model list answered ${answer.status}.`);
+  return readCatalog(await answer.json(), at);
+}
+
+// ../../plugins/budget-keeper/kit/prices.ts
+import { z as z2 } from "zod";
+var LIST2 = "https://ai-gateway.vercel.sh/v1/models";
+var amount = z2.coerce.number().finite().nonnegative();
+var listed2 = z2.object({ data: z2.array(z2.unknown()) });
+var tiers = z2.array(z2.object({ cost: amount, min: z2.coerce.number() })).optional().catch(void 0);
+var model2 = z2.object({ id: z2.string().max(200), type: z2.literal("language"), pricing: z2.object({ input: amount, output: amount, input_tiers: tiers, output_tiers: tiers }) });
 var million = (usd) => Number((usd * 1e6).toPrecision(6));
 function readPrices(answer, at) {
   const prices2 = {};
   const long = {};
-  for (const row of listed.parse(answer).data) {
-    const one = model.safeParse(row);
+  for (const row of listed2.parse(answer).data) {
+    const one = model2.safeParse(row);
     if (!one.success || /-(batch|fast)$/.test(one.data.id)) continue;
     const { input, output, input_tiers: reading, output_tiers: writing } = one.data.pricing;
     if (input === 0 && output === 0) continue;
@@ -545,7 +619,7 @@ function readPrices(answer, at) {
   return { on: dayOf(at), prices: prices2, long };
 }
 async function fetchPrices(at) {
-  const answer = await fetch(LIST, { signal: AbortSignal.timeout(15e3) });
+  const answer = await fetch(LIST2, { signal: AbortSignal.timeout(15e3) });
   if (!answer.ok) throw new Error(`The price list answered ${answer.status}.`);
   return readPrices(await answer.json(), at);
 }
@@ -553,55 +627,62 @@ async function fetchPrices(at) {
 // ../../plugins/budget-keeper/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
-import { z as z2 } from "zod";
-var id = z2.string().min(1).max(200);
-var price = z2.tuple([z2.number(), z2.number()]);
-var tokens = z2.object({ input: z2.number(), output: z2.number() });
-var side = z2.enum(["from", "to"]);
-var choice = z2.enum(["first", "second", "same"]);
-var move = z2.object({ worker: id, from: id, to: id });
-var switched = z2.object({ worker: id, from: id, to: z2.array(id).max(20) });
-var askedSchema = z2.object({ id, worker: id, name: z2.string().max(200), job: z2.string(), from: id, to: id });
+import { z as z3 } from "zod";
+var id = z3.string().min(1).max(200);
+var price = z3.tuple([z3.number(), z3.number()]);
+var tokens = z3.object({ input: z3.number(), output: z3.number() });
+var side = z3.enum(["from", "to"]);
+var choice = z3.enum(["first", "second", "same"]);
+var move = z3.object({ worker: id, from: id, to: id });
+var switched = z3.object({ worker: id, from: id, to: z3.array(id).max(20) });
+var askedSchema = z3.object({ id, worker: id, name: z3.string().max(200), job: z3.string(), from: id, to: id });
 var trySchema = askedSchema.extend({
   first: side,
-  at: z2.number(),
-  run: z2.string(),
-  answers: z2.object({ from: z2.string(), to: z2.string() }).nullable().default(null),
-  used: z2.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
-  counted: z2.string().nullable().default(null),
-  failed: z2.string().nullable().default(null),
+  at: z3.number(),
+  run: z3.string(),
+  answers: z3.object({ from: z3.string(), to: z3.string() }).nullable().default(null),
+  used: z3.object({ from: tokens.nullable().default(null), to: tokens.nullable().default(null) }),
+  counted: z3.string().nullable().default(null),
+  failed: z3.string().nullable().default(null),
   pick: choice.nullable().default(null)
 });
-var keptSchema = z2.object({
-  budget: z2.number().nullable().default(null),
-  told: z2.string().nullable().default(null),
-  own: z2.record(price),
-  tries: z2.array(trySchema),
-  spent: z2.array(tokens.extend({ day: z2.string(), model: z2.string() })),
-  switches: z2.array(switched),
-  version: z2.number()
+var keptSchema = z3.object({
+  budget: z3.number().nullable().default(null),
+  told: z3.string().nullable().default(null),
+  own: z3.record(price),
+  tries: z3.array(trySchema),
+  spent: z3.array(tokens.extend({ day: z3.string(), model: z3.string() })),
+  switches: z3.array(switched),
+  version: z3.number()
 });
 var shownSchema = keptSchema.extend({
-  tries: z2.array(trySchema.omit({ counted: true, run: true }).extend({ first: side.nullable(), answers: z2.tuple([z2.string(), z2.string()]).nullable(), used: trySchema.shape.used.nullable() }))
+  tries: z3.array(trySchema.omit({ counted: true, run: true }).extend({ first: side.nullable(), answers: z3.tuple([z3.string(), z3.string()]).nullable(), used: trySchema.shape.used.nullable() }))
 });
-var listSchema = z2.object({ on: z2.string(), prices: z2.record(price), long: z2.record(z2.tuple([z2.number(), z2.number(), z2.number()])) });
-var editSchema = z2.discriminatedUnion("do", [
-  z2.object({ do: z2.literal("budget"), usd: z2.number().nullable() }),
-  z2.object({ do: z2.literal("told"), month: z2.string().regex(/^\d{4}-\d\d$/) }),
-  z2.object({ do: z2.literal("price"), model: id, price: price.nullable() }),
-  z2.object({ do: z2.literal("pick"), id, pick: choice }),
-  z2.object({ do: z2.literal("drop"), id }),
-  z2.object({ do: z2.literal("switched"), change: move }),
-  z2.object({ do: z2.literal("unswitched"), undone: switched })
+var listSchema = z3.object({ on: z3.string(), prices: z3.record(price), long: z3.record(z3.tuple([z3.number(), z3.number(), z3.number()])) });
+var editSchema = z3.discriminatedUnion("do", [
+  z3.object({ do: z3.literal("budget"), usd: z3.number().nullable() }),
+  z3.object({ do: z3.literal("told"), month: z3.string().regex(/^\d{4}-\d\d$/) }),
+  z3.object({ do: z3.literal("price"), model: id, price: price.nullable() }),
+  z3.object({ do: z3.literal("pick"), id, pick: choice }),
+  z3.object({ do: z3.literal("drop"), id }),
+  z3.object({ do: z3.literal("switched"), change: move }),
+  z3.object({ do: z3.literal("unswitched"), undone: switched })
 ]);
 var scope = { scope: "user", flowIsolation: false };
 var resources = {
   budgetKeeper: defineResource({ ...scope, stateSchema: keptSchema, default: EMPTY })
 };
 var priceResources = {
-  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z2.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
+  budgetKeeperPrices: defineResource({ ...scope, stateSchema: z3.object({ list: listSchema.nullable().default(null) }), default: { list: null } })
 };
-var usageRecord = z2.object({ worker: z2.string().default(""), day: z2.string().default(""), sources: z2.array(z2.unknown()).default([]) });
+var catalogSchema = z3.object({
+  at: z3.number(),
+  models: z3.array(z3.object({ id: z3.string(), about: z3.string(), added: z3.string().nullable(), context: z3.number().nullable(), reads: z3.array(z3.string()), tools: z3.boolean(), scores: z3.record(z3.number()) }))
+});
+var catalogResources = {
+  budgetKeeperCatalog: defineResource({ ...scope, stateSchema: z3.object({ catalog: catalogSchema.nullable().default(null) }), default: { catalog: null } })
+};
+var usageRecord = z3.object({ worker: z3.string().default(""), day: z3.string().default(""), sources: z3.array(z3.unknown()).default([]) });
 var usageResources = {
   "worker-usage": defineResourceCollection({ pattern: "worker-usage/**", scope: "user", flowIsolation: false, prefetchMode: "lazy", stateSchema: usageRecord, llmWritable: false })
 };
@@ -620,6 +701,9 @@ var pricesRef = (ctx) => ctx.resources.budgetKeeperPrices;
 var readShown = (ctx) => shown(cutOff(recordOf(ctx).state, RUN));
 var readList = (ctx) => pricesRef(ctx).state.list;
 var keepList = (ctx, list) => pricesRef(ctx).setState({ list });
+var catalogRef = (ctx) => ctx.resources.budgetKeeperCatalog;
+var readKeptCatalog = (ctx) => catalogRef(ctx).state.catalog;
+var keepCatalog = (ctx, catalog2) => catalogRef(ctx).setState({ catalog: catalog2 });
 async function keep(ctx, change2) {
   const once = (now) => {
     try {
@@ -634,8 +718,8 @@ async function keep(ctx, change2) {
 }
 
 // ../../plugins/budget-keeper/kit/flow.ts
-var answered = z3.object({ shown: shownSchema, refused: z3.string().optional() });
-var editInput = z3.object({ edit: editSchema });
+var answered = z4.object({ shown: shownSchema, refused: z4.string().optional() });
+var editInput = z4.object({ edit: editSchema });
 var edit = handler({
   name: "budget-keeper-edit",
   inputSchema: editInput,
@@ -645,7 +729,7 @@ var edit = handler({
 });
 var refresh = handler({
   name: "budget-keeper-refresh",
-  inputSchema: z3.object({}),
+  inputSchema: z4.object({}),
   outputSchema: listSchema,
   resources: priceResources,
   execute: async (_input, ctx) => {
@@ -654,8 +738,19 @@ var refresh = handler({
     return list;
   }
 });
-var tryInput = askedSchema.extend({ instructions: z3.string().transform((text) => text.slice(0, LONGEST.instructions)) });
-var oneAnswer = z3.object({ text: z3.string().nullable(), why: z3.string().nullable() });
+var look = handler({
+  name: "budget-keeper-look",
+  inputSchema: z4.object({}),
+  outputSchema: z4.object({ at: z4.number() }),
+  resources: catalogResources,
+  execute: async (_input, ctx) => {
+    const found = await fetchCatalog(Date.now());
+    await keepCatalog(ctx, found);
+    return { at: found.at };
+  }
+});
+var tryInput = askedSchema.extend({ instructions: z4.string().transform((text) => text.slice(0, LONGEST.instructions)) });
+var oneAnswer = z4.object({ text: z4.string().nullable(), why: z4.string().nullable() });
 var NO_TOOLS = "You have no tools or files here, and this is the only message you will get. Do the whole job in this one reply, from the words you were given. Don't ask questions back.";
 var answerOn = (side2) => sequencer({ name: `budget-keeper-${side2}`, inputSchema: tryInput }).step(
   generator({
@@ -672,7 +767,7 @@ ${NO_TOOLS}`,
   {
     block: handler({
       name: `budget-keeper-silent-${side2}`,
-      inputSchema: z3.any(),
+      inputSchema: z4.any(),
       outputSchema: oneAnswer,
       execute: (failed) => ({ text: null, why: whyOf(failed) })
     })
@@ -683,15 +778,15 @@ function whyOf(failed) {
   const message = error?.message;
   return typeof message === "string" ? message : null;
 }
-function usedBy(ctx, model2) {
-  const id2 = plainId(model2);
+function usedBy(ctx, model3) {
+  const id2 = plainId(model3);
   const found = Object.entries(ctx.request.tokenUsage.byModel).find(([called]) => plainId(called) === id2)?.[1];
   return found === void 0 ? null : { input: found.prompt, output: found.completion };
 }
 var whichTry = askedSchema.pick({ id: true, from: true, to: true });
 var settle = handler({
   name: "budget-keeper-settle",
-  inputSchema: z3.object({ from: oneAnswer, to: oneAnswer, asked: whichTry }),
+  inputSchema: z4.object({ from: oneAnswer, to: oneAnswer, asked: whichTry }),
   outputSchema: answered,
   resources,
   execute: async ({ from, to, asked }, ctx) => {
@@ -724,21 +819,26 @@ tryBoth.validate();
 var show = defineView({
   scope: "user",
   description: "Budget Keeper's record: the budget, typed prices, blind tries and switches.",
-  block: handler({ name: "budget-keeper-show", inputSchema: z3.object({}), outputSchema: shownSchema, resources, execute: (_input, ctx) => readShown(ctx) })
+  block: handler({ name: "budget-keeper-show", inputSchema: z4.object({}), outputSchema: shownSchema, resources, execute: (_input, ctx) => readShown(ctx) })
 });
 var prices = defineView({
   scope: "user",
   description: "The price list last fetched, or null while the one that came with the plugin is in use.",
-  block: handler({ name: "budget-keeper-prices", inputSchema: z3.object({}), outputSchema: z3.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) })
+  block: handler({ name: "budget-keeper-prices", inputSchema: z4.object({}), outputSchema: z4.object({ list: listSchema.nullable() }), resources: priceResources, execute: (_input, ctx) => ({ list: readList(ctx) }) })
 });
-var dayInput = z3.object({ days: z3.number().int().min(1).max(31) });
+var catalog = defineView({
+  scope: "user",
+  description: "What models can do, as last fetched: published test scores and facts, or null before the first time.",
+  block: handler({ name: "budget-keeper-catalog", inputSchema: z4.object({}), outputSchema: z4.object({ catalog: catalogSchema.nullable() }), resources: catalogResources, execute: (_input, ctx) => ({ catalog: readKeptCatalog(ctx) }) })
+});
+var dayInput = z4.object({ days: z4.number().int().min(1).max(31) });
 var days = defineView({
   scope: "user",
   description: "What each teammate used on each of the last `days` UTC days, by model and coding tool.",
   block: handler({
     name: "budget-keeper-days",
     inputSchema: dayInput,
-    outputSchema: z3.object({ days: z3.array(z3.object({ day: z3.string(), worker: z3.string(), bySource: z3.array(z3.any()) })) }),
+    outputSchema: z4.object({ days: z4.array(z4.object({ day: z4.string(), worker: z4.string(), bySource: z4.array(z4.any()) })) }),
     resources: usageResources,
     execute: async (input, ctx) => ({ days: await readDays(ctx, input.days, Date.now()) })
   })
@@ -748,8 +848,8 @@ var waiting = defineView({
   description: "What waits on the user, as the count on Budget Keeper's tab: finished comparisons without a pick, and one for a budget passed this month and not seen yet.",
   block: handler({
     name: "budget-keeper-waiting",
-    inputSchema: z3.object({}),
-    outputSchema: z3.number(),
+    inputSchema: z4.object({}),
+    outputSchema: z4.number(),
     resources: { ...resources, ...priceResources, ...usageResources },
     execute: async (_input, ctx) => {
       const at = Date.now();
@@ -766,8 +866,8 @@ var waiting = defineView({
 });
 var createFlow = () => defineFlow({
   kind: "budget-keeper",
-  actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z3.object({}), block: refresh }, try: { inputSchema: tryInput, block: tryBoth } },
-  views: { show, prices, days, waiting }
+  actions: { edit: { inputSchema: editInput, block: edit }, refresh: { inputSchema: z4.object({}), block: refresh }, look: { inputSchema: z4.object({}), block: look }, try: { inputSchema: tryInput, block: tryBoth } },
+  views: { show, prices, catalog, days, waiting }
 })({ id: "budget-keeper" });
 
 // ../../plugins/budget-keeper/kit/index.ts
