@@ -172,6 +172,27 @@ describe("the Settings screen", () => {
     expect(code.selectedOptions[0]!.textContent).toBe("openai/gpt-6-2-sol · not an enabled model");
   });
 
+  // `models` is written by hand: the screen turns its models on and off without rewriting it.
+  it("starts the list from the models setting, offers the shipped ones to turn on, and leaves the setting as written", async () => {
+    const models = ["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/one"];
+    const { root } = await drawn(<SettingsScreen />, { settings: { models } });
+    const plan = await select("Planning");
+    expect(choices(plan)).toEqual(["", ...models]);
+    const tick = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    expect([tick("GPT-6.2 Sol").checked, tick("acme/one").checked, tick("Claude Opus 5.6").checked]).toEqual([true, true, false]);
+    fireEvent.click(tick("acme/one"));
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ models, modelsOff: ["acme/one"], modelsAdded: ["anthropic/claude-opus-5-6"] }), LOAD);
+    // Turned back, nothing is left of either change. The screen has read the save once nothing is left to reset.
+    const reset = within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Reset" }) as HTMLButtonElement;
+    await waitFor(() => expect([tick("acme/one").disabled, reset.disabled]).toEqual([false, true]), LOAD);
+    fireEvent.click(tick("acme/one"));
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ models }), LOAD);
+  });
+
   it("keeps the model the team leaves on the list when we don't ship it", async () => {
     const { root } = await drawn(<SettingsScreen />, { settings: { model: "acme/one" } });
     fireEvent.change(await select("Model"), { target: { value: "openai/gpt-6.2-sol" } });

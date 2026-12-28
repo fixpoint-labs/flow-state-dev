@@ -52,11 +52,13 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
   });
 
-  // Ignored, a list someone wrote would silently stop deciding what is offered.
-  it("refuses the removed models setting and its variable, naming modelsAdded", async () => {
-    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6-sol"] } }) });
-    await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(/models.*modelsAdded/s);
-    expect(() => resolveSettings({}, { TEAMMATES_MODELS: "openai/gpt-6-sol" })).toThrow(/TEAMMATES_MODELS.*modelsAdded/);
+  // The folder's own list takes the shipped one's place, and what Settings turns on and off still applies to it.
+  it("starts from the models setting or its variable when one is set, then takes modelsOff and modelsAdded", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6.2-sol", "acme/one"], modelsOff: ["acme/one"], modelsAdded: ["acme/two"] } }) });
+    const saved = await kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect(resolveSettings(saved, {}).models).toEqual(["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/two"]);
+    expect(resolveSettings(saved, { TEAMMATES_MODELS: "acme/three, acme/one" }).models).toEqual(["openai/gpt-6-luna", "acme/three", "acme/two"]);
+    expect(resolveSettings({ models: [] }, {}).models).toEqual(["openai/gpt-6-luna"]);
   });
 
   it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {
