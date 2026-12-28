@@ -4,6 +4,7 @@ import { attemptRunningMs, harnessOf, modelOf, taskStanding, taskStatus, workerO
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
+import { useNow } from "../lib/use-watch";
 import { Spend } from "@flow-state-dev/ui/components/spend.tsx";
 import { HarnessMark } from "./HarnessLogo";
 
@@ -105,7 +106,8 @@ export const TaskCard = memo(function TaskCard({
   const runs = { harness: harnessOf(task), model: modelOf(task) };
   // The tile's mark names the harness, so the line names only the model.
   const on = coding ? runs.model : undefined;
-  const now = Date.now();
+  // A clock that ticks while a lease is on it (its run's or filed work's), so the card leaves Running when that lease lapses, as the panel's does.
+  const now = useNow(1_000, !stale && (task.leaseUntil != null || task.filedWork != null));
   const standing = taskStanding(task, now, { stale });
   const state = taskPresentation(task, undefined, standing);
   const status = taskStatus(task);

@@ -271,6 +271,9 @@ describe("the coding board view, for one open task", () => {
     // A second run under it renews later but started earlier: the lease is the latest, the note stays the last-started run's.
     await put({ ...entry, id: "sibling", parent: parentId, holds: undefined, status: "running", leaseUntil: leaseUntil + 30_000, statusNote: "Running the tests", startedAt: 50 });
     expect((await parent()).filedWork).toEqual({ leaseUntil: leaseUntil + 30_000, statusNote: "Reading ui/topics-harness.ts" });
+    // The last-started run stops renewing while its sibling runs on: it is stuck, so it lends neither its lease nor its note.
+    await put({ ...grandchild, status: "running", leaseUntil: Date.now() - 1_000, statusNote: "Reading ui/topics-harness.ts", startedAt: 100 });
+    expect((await parent()).filedWork).toEqual({ leaseUntil: leaseUntil + 30_000, statusNote: "Running the tests" });
   });
 
   it("carries the answer of the task its input names, cut as getTask cuts it, and on no other entry or read", async () => {

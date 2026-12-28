@@ -418,6 +418,13 @@ describe("a task's line in the conversation", () => {
     }
   });
 
+  it("leaves running on its own clock when its run's lease lapses, as the panel does, with no new read of the board", async () => {
+    const lapsesAt = Date.now() + 1_500;
+    render(<TaskCard task={task("lapsing", { leaseUntil: lapsesAt }, { startedAt: NOW - MIN })} nameOf={(id) => id} onOpen={() => {}} />);
+    expect(document.querySelector("[data-task-status]")!.textContent).toBe("running");
+    await waitFor(() => expect(document.querySelector("[data-task-status]")!.textContent).toBe("idle"), { timeout: 4_000 });
+  });
+
   it("is one control: a keyboard reaches the card once, and one press opens it once", () => {
     // A clickable card wrapping its own Open button gave two targets for one action, the card itself mouse-only.
     const opened: string[] = [];

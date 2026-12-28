@@ -19,7 +19,7 @@ import { requireRequestHost } from "@flow-state-dev/core/internal";
 import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { listedTaskSchema, readable, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
-import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
+import { isTerminalStatus, leaseLapsed, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
   boardTasksIn,
@@ -180,7 +180,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
           return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
         };
         // What runs under each row, at any depth: one read of the owner's open tasks, walked up from each running one.
-        const filedWork = workingUnder(await openTasks(ctx));
+        const filedWork = workingUnder(await openTasks(ctx), Date.now());
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
@@ -242,13 +242,15 @@ type Working = { leaseUntil: number; startedAt: number; statusNote: string | nul
 /**
  * For each task with filed work running under it, at any depth, what runs there: the latest
  * lease among those runs, and the note of the one that started last. Walked up `parent` from
- * each running task with a lease, through `open`; a seen set guards the walk.
+ * each running task whose lease hasn't lapsed at `now` (the board's rule, `leaseLapsed`), through
+ * `open`; a seen set guards the walk. A run that stopped renewing is stuck, not working: it lends
+ * neither its lease nor its note.
  */
-function workingUnder(open: readonly Task[]): Map<string, { leaseUntil: number; statusNote: string | null }> {
+function workingUnder(open: readonly Task[], now: number): Map<string, { leaseUntil: number; statusNote: string | null }> {
   const byId = new Map(open.map((task) => [task.id, task]));
   const best = new Map<string, { leaseUntil: number; latest: Working }>();
   for (const task of open) {
-    if (task.status !== "running" || task.leaseUntil == null) continue;
+    if (task.status !== "running" || task.leaseUntil == null || leaseLapsed(task, now)) continue;
     const run: Working = { leaseUntil: task.leaseUntil, startedAt: task.run?.startedAt ?? task.startedAt ?? 0, statusNote: task.statusNote ?? null };
     const seen = new Set<string>([task.id]);
     for (let parent = task.parent; parent !== undefined && !seen.has(parent); parent = byId.get(parent)?.parent) {
