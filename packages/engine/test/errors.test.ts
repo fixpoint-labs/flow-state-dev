@@ -52,6 +52,17 @@ describe("error model", () => {
 });
 
 describe("normalizeError", () => {
+  it("wraps a stop's DOMException without throwing, and keeps it as the cause", () => {
+    // A request's stop rejects with its signal's reason, a DOMException. Its
+    // name and message are getters that only work on the DOMException itself.
+    const controller = new AbortController();
+    controller.abort();
+    const reason = controller.signal.reason as Error;
+    const normalized = normalizeError(reason);
+    expect(normalized.cause).toBe(reason);
+    expect(normalized.message).toMatch(/abort/i);
+  });
+
   it("normalizes non-error values and unknown payloads", () => {
     const fromString = normalizeError("failure");
     const fromUnknown = normalizeError({ message: "x" });

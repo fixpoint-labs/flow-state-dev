@@ -391,8 +391,13 @@ function maybeWriteCache(
 /** `work`, or a rejection with the signal's reason once `signal` aborts, whichever comes first. */
 function untilSignalEnds<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (signal === undefined) return work;
-  if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
+    if (signal.aborted) {
+      // The work still settles later; observe it so its rejection is not unhandled.
+      work.catch(() => undefined);
+      reject(signal.reason);
+      return;
+    }
     const onAbort = () => reject(signal.reason);
     signal.addEventListener("abort", onAbort, { once: true });
     work.then(
