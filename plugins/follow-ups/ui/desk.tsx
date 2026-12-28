@@ -1,5 +1,5 @@
-/** Follow-ups' screen, drawn by the page and by the sheet. */
-import { useEffect, useRef, useState, type Ref } from "react";
+/** Follow-ups' screen, as the page draws it. */
+import { useEffect, useRef, useState } from "react";
 import { Button, Loading, Problem, SampleNote } from "./shared/parts";
 import { PluginIcon } from "./shared/icon";
 import { focusOn, type Held, useHeld, useToday, readDraft } from "./api";
@@ -14,11 +14,11 @@ import "./follow-ups.css";
 interface Shown {
   /** What is open: a promise's id, or "add" for the paste box. */
   readonly item: string | undefined;
-  /** Opens another item, where the address holds it. Without it the screen keeps it itself. */
-  readonly onItem?: (item?: string) => void;
+  /** Opens another item: the address holds which one it is. */
+  readonly onItem: (item?: string) => void;
 }
 
-export function FollowUps({ item, onItem, top }: Shown & { top?: Ref<HTMLDivElement> }) {
+export function FollowUps({ item, onItem }: Shown) {
   const held = useHeld();
   const today = useToday();
   const { book, failed, refresh } = held;
@@ -32,7 +32,7 @@ export function FollowUps({ item, onItem, top }: Shown & { top?: Ref<HTMLDivElem
   }, [book === undefined, empty]);
   return (
     // A new element when the first screen gives way, so the next one starts at its beginning too.
-    <div key={empty ? "first" : "desk"} className="fu-root" ref={top}>
+    <div key={empty ? "first" : "desk"} className="fu-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{book === undefined ? "This didn't load." : "This may be out of date."}</Problem>}
       {book === undefined ? failed === undefined ? <Loading /> : null : empty ? <First book={book} today={today} held={held} /> : <Desk book={book} today={today} held={held} item={item} onItem={onItem} />}
     </div>
@@ -69,11 +69,8 @@ function First({ book, today, held }: { book: Book; today: string; held: Held })
   );
 }
 
-function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; today: string; held: Held }) {
-  const [kept, setKept] = useState(item);
-  const open = onItem === undefined ? kept : item;
-  const setOpen = onItem ?? setKept;
-  const adding = item === "add";
+function Desk({ book, today, held: whole, item: open, onItem: setOpen }: Shown & { book: Book; today: string; held: Held }) {
+  const adding = open === "add";
   const [form, setForm] = useState<"notes" | "one">();
   const [source, setSource] = useState<Said>();
   const [done, setDone] = useState<{ said: string; of: number | undefined }>();
@@ -159,7 +156,7 @@ function Desk({ book, today, held: whole, item, onItem }: Shown & { book: Book; 
           {/* In a column beside the list where there is room. */}
           <NewPromises {...parts} />
           {listing ? <List {...parts} tab={tab} person={person} onTab={setTab} onPerson={setPerson} opened={open} onOpened={setOpen} /> : null}
-          <Library book={book} today={today} held={held} open={onItem !== undefined} onOpen={onOpen} onDone={onDone} />
+          <Library book={book} today={today} held={held} onOpen={onOpen} onDone={onDone} />
         </div>
         <div role="status" className="fu-done" data-shown={done !== undefined || undefined}>
           {done === undefined ? null : (

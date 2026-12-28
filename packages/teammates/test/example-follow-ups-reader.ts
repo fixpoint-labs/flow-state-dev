@@ -13,6 +13,7 @@ export const update = (promise: string, change: Update["change"], quote: string,
 export function reader(answers: readonly (Reading | "broken")[]) {
   const prompts: string[] = [];
   const tools: number[] = [];
+  const models = new Set<string>();
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     if (!prompt.includes("<notes>")) return say('{"items":[]}');
@@ -23,7 +24,7 @@ export function reader(answers: readonly (Reading | "broken")[]) {
     return say(JSON.stringify(answer));
   };
   const model: GeneratorModel = { modelId: "scripted/follow-ups", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }) as ModelResolver, prompts, tools };
+  return { resolver: Object.assign((id: string) => (models.add(id), model), { resolveId: (id: string) => id }) as ModelResolver, prompts, tools, models };
 }
 
 let sessions = 0;

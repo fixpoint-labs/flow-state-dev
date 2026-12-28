@@ -7,7 +7,7 @@ const FLOW = "follow-ups";
 export const useBook = () => useLive<Book>(FLOW, "show");
 export const useNoteText = (id: string) => useLive<{ text: string | null }>(FLOW, "note", { id });
 
-/** The user's own day, also when the sheet stays open past midnight. */
+/** The user's own day, also when the page stays open past midnight. */
 export function useToday(): string {
   const [today, setToday] = useState(() => dayOf(new Date()));
   useEffect(() => {
@@ -63,7 +63,7 @@ export function useHeld(): Held {
   return { book, failed, refresh, problem, refused, busy: running > 0, send, act: useCallback((act: Act) => send("act", { act }), [send]) };
 }
 
-// --- Notes not sent yet, kept in this browser: a reload closes the sheet --------------------------
+// --- Notes not sent yet, kept in this browser: a reload would lose them ---------------------------
 
 const DRAFT = "follow-ups.draft";
 export interface Draft {
@@ -98,8 +98,7 @@ export async function copy(text: string): Promise<boolean> {
     field.value = text;
     field.style.position = "fixed";
     field.style.opacity = "0";
-    // Inside the sheet, which keeps the keyboard to itself.
-    (before?.parentElement ?? document.body).append(field);
+    document.body.append(field);
     field.select();
     const done = document.execCommand?.("copy") ?? false;
     field.remove();
@@ -117,7 +116,7 @@ export function download(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1_000);
 }
 
-/** Escape inside `T` closes only that. Teammates' sheet would otherwise hear it first, and close with all that was typed. */
+/** Escape inside `T` closes only that, and nothing around it hears the key. */
 export function useEscape<T extends HTMLElement>(onClose: () => void): RefObject<T | null> {
   const node = useRef<T>(null);
   const close = useRef(onClose);

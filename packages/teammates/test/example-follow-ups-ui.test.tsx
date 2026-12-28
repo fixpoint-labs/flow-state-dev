@@ -1,6 +1,6 @@
 /** The `follow-ups` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -20,13 +20,18 @@ afterEach(async () => {
 
 const button = (name: string | RegExp) => screen.findByRole("button", { name }, LONG);
 const press = async (name: string | RegExp) => fireEvent.click(await button(name));
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
 async function open(model = reader([]), windows = 1) {
-  const [app, Sheet, Launch] = await Promise.all([openedFollowUps(model), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openedFollowUps(model), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
+  // As Teammates draws it: which promise is open is held outside the page.
+  function Opened() {
+    const [item, setItem] = useState<string>();
+    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+  }
   const views = Array.from({ length: windows }, () =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Launch />
-        <Sheet />
+        <Opened />
       </FlowProvider>,
     ),
   );
@@ -72,11 +77,10 @@ describe("follow-ups screens", () => {
     await press("Back");
     await press("Remove sample");
     expect(await screen.findByText(/Keep track of what people promised/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("Promises from meetings")).toBeTruthy(), LONG);
   }, 60_000);
 
-  it("works as a page too: the address says which promise is open, and a link finds one that is closed", async () => {
-    const [app, Page] = await Promise.all([openedFollowUps(reader([])), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+  it("follows its address: it says which promise is open, and a link finds one that is closed", async () => {
+    const [app, Page] = await Promise.all([openedFollowUps(reader([])), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
     await app.run("loadSample", { today: "2026-12-22" });
     const { promises, changes } = await app.show();
     const [here, closed] = [promises.find((one) => one.status === "open" && !changes.some((change) => change.promise === one.id))!, promises.find((one) => one.status === "done")!];
@@ -173,20 +177,16 @@ describe("follow-ups screens", () => {
     await waitFor(() => expect(one!.queryByRole("button", { name: "Done: Book five usability sessions" })).toBeNull(), LONG);
   }, 60_000);
 
-  it("puts a teammate's reply below notes not sent yet, once, and opens the page or the sheet", async () => {
-    type Props = { text: string; openPage?: (key: string, item?: string) => void; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> };
+  it("puts a teammate's reply below notes not sent yet, once, and opens the page", async () => {
+    type Props = { text: string; openPage: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> };
     const Find = await loadScreen<Props>(SLUG, "reply-button.tsx");
     const opened: unknown[] = [];
     const reply = "Summary of the call. ".repeat(6);
     localStorage.setItem("follow-ups.draft", JSON.stringify({ text: "My own notes" }));
-    render(<Find text={reply} openSheet={(...to) => opened.push(to)} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />);
+    render(<Find text={reply} openPage={(...to) => opened.push(to)} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />);
     await press("Find follow-ups");
     await press("Find follow-ups");
     expect(JSON.parse(localStorage.getItem("follow-ups.draft")!).text).toBe(`My own notes\n\n${reply}`);
-    expect(opened[0]).toEqual(["follow-ups/main", "add"]);
-    cleanup();
-    render(<Find text={reply} openPage={(...to) => opened.push(to)} openSheet={() => undefined} ReplyButton={({ onClick, children }) => <button onClick={onClick}>{children}</button>} />);
-    await press("Find follow-ups");
-    expect(opened.at(-1)).toEqual(["follow-ups", "add"]);
+    expect(opened[0]).toEqual(["follow-ups", "add"]);
   });
 });

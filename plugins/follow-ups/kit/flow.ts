@@ -4,7 +4,6 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Act, clean, isDay, LONGEST, oldLines, type Reading, Refused, waiting, weigh } from "../ui/rules";
 import { sampleBook, sampleTexts } from "../ui/sample";
-import { readingModel } from "./models";
 import { notesInWords, readingSchema, TASK } from "./reader";
 import { bookSchema, change, changedSchema, dropTexts, keepText, readBook, resources, textOf } from "./store";
 
@@ -65,7 +64,7 @@ const read = generator({
   inputSchema: asRead,
   outputSchema: readingSchema,
   itemVisibility: { client: false, history: false },
-  model: () => readingModel(),
+  model: "intent/chat",
   prompt: TASK,
   user: (input: z.infer<typeof asRead>) => input.words,
 });

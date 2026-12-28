@@ -580,18 +580,6 @@ export function pressing(book: Book, today: string): { group: Group | "Updates";
     ...(soon > 0 ? [{ group: "Next 7 days" as const, text: `${soon} due in the next 7 days` }] : []),
   ];
 }
-/** The sidebar row's second line. */
-export function inShort(book: Book, now: number, today: string): string {
-  if (book.notes.some((note) => isReading(note, now))) return "Reading your notes";
-  const { changes, fresh } = waiting(book);
-  if (changes.length + fresh.length > 0) return `${changes.length + fresh.length} to confirm`;
-  const open = book.promises.filter((one) => one.status === "open");
-  const late = open.filter((one) => groupOf(one, today) === "Late").length;
-  const due = open.filter((one) => one.due === today).length;
-  if (late + due > 0) return [late > 0 ? `${late} late` : "", due > 0 ? `${due} due today` : ""].filter((part) => part !== "").join(", ");
-  return open.length === 0 ? "Nothing open" : `${open.length} open`;
-}
-
 // --- Writing it out ------------------------------------------------------------------------------
 
 /** What `who` owes the user that is worth a word now: late or due within the week, else all that is open. Always with the one named by `about`. */

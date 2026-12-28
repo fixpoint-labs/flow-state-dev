@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { notesInWords, readingSchema } from "../../../plugins/follow-ups/kit/reader";
-import { apply, type Book, EMPTY, groupOf, inShort, isWhose, people, settled, titleOf, listed, locate, nudge, oldLines, plainTranscript, plusDays, pressing, saidSince, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
+import { apply, type Book, EMPTY, groupOf, isWhose, people, settled, titleOf, listed, locate, nudge, oldLines, plainTranscript, plusDays, pressing, saidSince, toCsv, toMarkdown, toNudge, weigh, type Reading } from "../../../plugins/follow-ups/ui/rules";
 import { sampleBook, sampleTexts } from "../../../plugins/follow-ups/ui/sample";
 import { openedFollowUps, promised, reader, update } from "./example-follow-ups-reader";
 import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -22,7 +22,7 @@ const read = (id: string, text: string, day = FIRST) => ({ id, title: "Weekly sy
 const numbers = promised(PROMISE, { who: "Dana", what: "send the Q3 numbers to finance", due_words: "by Friday", due: "2026-12-04" });
 
 describe("follow-ups plugin", () => {
-  it("is packed as committed, and adds a row, a sheet and a reply button that build, and no tools for anyone", async () => {
+  it("is packed as committed, and adds a page and a reply button that build, and no tools for anyone", async () => {
     const { files, committed, built } = await packExample(SLUG);
     expect(built).toEqual(committed);
     expect(files).toContain("icon.svg");
@@ -30,7 +30,7 @@ describe("follow-ups plugin", () => {
     // A teammate that tries anyway: the plugin's action isn't a tool, so nothing reaches the list.
     const { resolver, calls } = scriptedModel([callTool("loadSample", {}), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
-    for (const [slot, key] of [["sectionItems", "workers/follow-ups"], ["sheets", "follow-ups/main"], ["replyButtons", "follow-ups"]] as const) {
+    for (const [slot, key] of [["pages", "follow-ups"], ["replyButtons", "follow-ups"]] as const) {
       const fill = (await app.fills(slot)).find((entry) => entry.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
@@ -54,6 +54,8 @@ describe("follow-ups plugin", () => {
     // What the model was given: the open promise by its id, and no tools.
     expect(model.prompts[1]).toContain("p1 | Dana | send the Q3 numbers to finance");
     expect(model.tools).toEqual([0, 0]);
+    // The team's model from Settings, and no model of the plugin's own.
+    expect([...model.models]).toEqual(["intent/chat"]);
     // Proposed, not done: only the user closes.
     expect(later.book.promises[0]!.status).toBe("open");
     expect(later.book.changes).toMatchObject([{ promise: "p1", kind: "done", said: { note: "n2", quote: DONE } }]);
@@ -301,14 +303,12 @@ describe("the record's rules", () => {
     expect(titleOf("- numbers")).toBe("");
   });
 
-  it("sorts by how pressing it is, and says so in the sidebar", () => {
+  it("sorts by how pressing it is", () => {
     const today = "2026-12-05";
     expect(groupOf(withNumbers.promises[0]!, today)).toBe("Late");
     expect(groupOf(withNumbers.promises[0]!, "2026-12-04")).toBe("Next 7 days");
     const more = apply(withNumbers, { do: "add", who: "you", what: "call the bank", due: today, day: today }, NOW);
     expect(listed(more, "mine", today).flatMap((one) => one.promises.map((promise) => promise.what))).toEqual(["call the bank"]);
-    const settled = { ...more, notes: more.notes.map((one) => ({ ...one, state: "read" as const })) };
-    expect(inShort(settled, NOW, today)).toBe("1 late, 1 due today");
     // Where the list is far down, the line that leads to it names the closings first.
     expect(pressing(sampleBook(LATER), LATER)[0]).toEqual({ group: "Updates", text: "2 updates from your notes" });
   });

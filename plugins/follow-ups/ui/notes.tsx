@@ -43,13 +43,13 @@ export function Source({ said, book, today, onBack }: { said: Said; book: Book; 
 }
 
 /** Everything read so far, export, and deleting. */
-export function Library({ book, today, held, open, onOpen, onDone }: { book: Book; today: string; held: Held; open: boolean; onOpen: (said: Said) => void; onDone: Done }) {
+export function Library({ book, today, held, onOpen, onDone }: { book: Book; today: string; held: Held; onOpen: (said: Said) => void; onDone: Done }) {
   const [asking, setAsking] = useState<string>();
   const [said, setSaid] = useState("");
   const closed = book.promises.filter((one) => one.status === "done" || one.status === "dropped").length;
   const kept = book.promises.filter((one) => one.status !== "proposed" && one.status !== "skipped").length;
   return (
-    <details className="fu-library" open={open}>
+    <details className="fu-library" open>
       <summary>Notes and export</summary>
       <div className="fu-actions">
         <Button disabled={kept === 0} onClick={async () => setSaid((await copy(toMarkdown(book, "all", today))) ? "Copied the open list." : "Couldn't copy.")}>
