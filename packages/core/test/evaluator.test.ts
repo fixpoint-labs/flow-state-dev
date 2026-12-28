@@ -525,6 +525,21 @@ describe("evaluator — the call's time limit (timeout.stepMs)", () => {
     expect(modelStallOf(error)).toBeUndefined();
   });
 
+  it("ends at a person's stop, not at the limit, when the provider ignores the abort", async () => {
+    const { model } = hangingModel();
+    const controller = new AbortController();
+    const started = Date.now();
+    const run = runForTest(
+      evaluator({ name: "triage", model, questions: ticketQuestions, timeout: { stepMs: 5_000 } }),
+      "x",
+      spyContext({ signal: controller.signal }).ctx
+    ).catch((e: unknown) => e);
+    setTimeout(() => controller.abort(), 20);
+    const error = await run;
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(modelStallOf(error)).toBeUndefined();
+  });
+
   it("leaves no clock running once the call has answered", async () => {
     vi.useFakeTimers();
     try {

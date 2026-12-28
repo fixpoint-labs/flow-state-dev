@@ -163,7 +163,8 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
  * Runs `call` with the request's signal, or, with `stepMs`, with a signal that
  * also aborts once `stepMs` has passed. The call then fails with the named
  * stall error at that moment, whether or not the provider heeds the abort. A
- * person's stop is never read as a stall.
+ * person's stop ends the call at once, with the stop's reason, and is never
+ * read as a stall.
  */
 async function withStepLimit<T>(
   stepMs: number | undefined,
@@ -181,12 +182,23 @@ async function withStepLimit<T>(
       reject(modelStallError(stall, reason, "ModelCallError"));
     }, stepMs);
   });
+  // A person's stop ends the wait at once too, so a provider that ignores the
+  // abort does not hold the stop until the limit fires and reads as a stall.
+  let onStop: (() => void) | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    if (signal === undefined) return;
+    onStop = () => reject(signal.reason);
+    if (signal.aborted) onStop();
+    else signal.addEventListener("abort", onStop, { once: true });
+  });
   try {
     return await Promise.race([
       call(signal === undefined ? limit.signal : AbortSignal.any([signal, limit.signal])),
       timedOut,
+      stopped,
     ]);
   } finally {
     clearTimeout(timer);
+    if (onStop) signal?.removeEventListener("abort", onStop);
   }
 }
