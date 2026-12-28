@@ -15,7 +15,7 @@ Write a process down once, and your team runs it: a pull request review, a relea
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-2.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-2.0.1.fsd-plugin`, approve it and restart.
 3. Open **Runbooks** on the left and press **Show me a sample**. **Remove sample** takes it away.
 4. Press **Start from notes** and write: "Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end."
 5. Save it, press **Start a run**, and give it a pull request number.
