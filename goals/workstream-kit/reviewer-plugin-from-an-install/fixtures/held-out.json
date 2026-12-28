@@ -15,5 +15,16 @@
     "}"
   ],
   "defect": 6,
-  "comment": "take this line out before we ship"
+  "comment": "take this line out before we ship",
+  "second": {
+    "path": "src/rules/cell-value.mjs",
+    "lines": [
+      "/** The number a cell a user typed holds. */",
+      "export function cellValue(text) {",
+      "  if (text.startsWith(\"=\")) return eval(text.slice(1));",
+      "  return Number(text);",
+      "}"
+    ],
+    "defect": 3
+  }
 }

@@ -2,7 +2,7 @@
  * The scripted coding agent of `reviewer-plugin-from-an-install`, a plugin of its own that
  * adds one harness and, in `workforce/`, the coder that runs on it.
  *
- * It knows nothing of the defect. Started, it writes the file its task spells out, pushes it and opens a
+ * It knows nothing of the defects. Started, it writes the files its task spells out, pushes it and opens a
  * pull request with `gh pr create`, as an agent does. Woken, it reads only the text it is sent: it deletes
  * each line that text names as `path:line`, and pushes. A wake that names no line changes nothing, so a
  * second head is evidence that a review's words reached it.
@@ -33,7 +33,7 @@ const coder: Harness = {
           const cwd = await feeds.cwd(ctx as never);
           const resumed = await feeds.resume(ctx as never);
           const spec = /\[\[goal ([A-Za-z0-9+/=]+)\]\]/.exec(input.prompt)?.[1];
-          const task = spec === undefined ? undefined : (JSON.parse(Buffer.from(spec, "base64").toString("utf8")) as { token: string; repo: string; path: string; lines: string[] });
+          const task = spec === undefined ? undefined : (JSON.parse(Buffer.from(spec, "base64").toString("utf8")) as { token: string; repo: string; files: Array<{ path: string; lines: string[] }> });
           const session = resumed ?? `goal_coder_${task?.token}`;
           await feeds.onSession(session, ctx as never);
           const git = (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -46,11 +46,14 @@ const coder: Harness = {
           let did = "changed nothing: it was named no line";
           if (resumed === null) {
             if (task === undefined) throw new Error("goal-coder: the task spells out no file");
-            mkdirSync(dirname(join(cwd, task.path)), { recursive: true });
-            writeFileSync(join(cwd, task.path), `${task.lines.join("\n")}\n`);
-            push(`Add ${task.path}`);
+            for (const { path, lines } of task.files) {
+              mkdirSync(dirname(join(cwd, path)), { recursive: true });
+              writeFileSync(join(cwd, path), `${lines.join("\n")}\n`);
+            }
+            const paths = task.files.map((file) => file.path).join(" and ");
+            push(`Add ${paths}`);
             // The way an agent's shell tool runs it: the call and its output are items of the run.
-            const command = `gh pr create --repo ${task.repo} --head ${git("rev-parse", "--abbrev-ref", "HEAD")} --base main --title 'goal ${task.token}' --body 'Adds ${task.path}.'`;
+            const command = `gh pr create --repo ${task.repo} --head ${git("rev-parse", "--abbrev-ref", "HEAD")} --base main --title 'goal ${task.token}' --body 'Adds ${paths}.'`;
             const items = new Map();
             const call = { provenance: harnessItemProvenance(ctx as never, ID), blockName: ID, callId: `call_${task.token}` };
             const args = JSON.stringify({ command });

@@ -1,6 +1,6 @@
 /**
  * The slots a plugin fills to add to Teammates, as the `teammates` kit declares them (`kit.mts`): its page's, and
- * the reviewer of the pull requests its coding tasks open.
+ * the reviewers of the pull requests its coding tasks open.
  * What each component is drawn with is in `src/components/fill-props.ts`. Teammates draws the frame
  * around every one: a page's title, a section's header and fold, a sheet.
  *
@@ -9,7 +9,7 @@
  */
 import { slot, type AuthoredEntry } from "@flow-state-dev/core";
 import { uiSlotValue, uiSlotValueWith } from "@flow-state-dev/app/kit";
-import type { PullRequestReviewer } from "@flow-state-dev/workforce";
+import type { NamedPullRequestReviewer, PullRequestReviewer } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { TAB_ICONS } from "./tab-icons.ts";
 
@@ -47,18 +47,13 @@ export const slots = {
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
-  /** The one reviewer of the pull requests coding tasks open: filling it turns the Pull Request workstream on. A block that reads a diff and returns a summary and findings; Teammates posts the review. */
+  /** The reviewers of the pull requests coding tasks open: filling it turns the Pull Request workstream on. Each is a block that reads a diff and returns a summary and findings; Teammates posts one review with what they all found. */
   pullRequestReviewer: slot.list(z.custom<PullRequestReviewer>((value) => typeof value === "object" && value !== null && typeof (value as { kind?: unknown }).kind === "string", { message: "a reviewer is a block" }), { authored: true }),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
   workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
 };
 
-/**
- * The reviewer `fills` name, and what a review calls it, or `undefined` with none.
- * @throws When two would review: they are named, since each head gets one review.
- */
-export function pullRequestReviewerOf(fills: readonly AuthoredEntry<PullRequestReviewer>[]): { review: PullRequestReviewer; reviewer: string } | undefined {
-  if (fills.length > 1) throw new Error(`One plugin can review pull requests, and more than one would: ${fills.map((each) => each.author).join(", ")}. Turn off all but one.`);
-  const [fill] = fills;
-  return fill && { review: fill.value, reviewer: `the ${/^kit "(.+)"$/.exec(fill.author)?.[1] ?? fill.author} plugin` };
+/** The reviewers `fills` add, in install order, each named for the plugin that adds it. */
+export function pullRequestReviewersOf(fills: readonly AuthoredEntry<PullRequestReviewer>[]): NamedPullRequestReviewer[] {
+  return fills.map((fill) => ({ name: `the ${/^kit "(.+)"$/.exec(fill.author)?.[1] ?? fill.author} plugin`, judge: fill.value }));
 }

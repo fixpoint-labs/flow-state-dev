@@ -3,18 +3,21 @@
  * Teammates installs the Pull Request workstream only when a plugin's kit fills its
  * `pullRequestReviewer` slot: its host then serves the workstreams kit's flow, whose message entry
  * hears what a pull request's follow delivers. With the slot empty there is no workstream flow, and a
- * task's pull request is followed as before. Each head gets one review, so two reviewers are refused
- * when it starts, by name, rather than one silently winning.
+ * task's pull request is followed as before. Several plugins may each add a reviewer: every one is asked, and
+ * the review names it by its plugin.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { slotFills } from "@flow-state-dev/app/host";
 import { defineKit, handler } from "@flow-state-dev/core";
 import { pullRequestDiffSchema, pullRequestReviewSchema } from "@flow-state-dev/workforce";
 import { WORKSTREAM_FLOW } from "@flow-state-dev/workstreams";
 import { openTeammates } from "../host.mts";
+import { teammates } from "../kit.mts";
+import { pullRequestReviewersOf } from "../server/slots.ts";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -61,8 +64,11 @@ describe("Teammates' Pull Request workstream", () => {
     expect(runtime.registry.get(WORKSTREAM_FLOW)).toBeUndefined();
   });
 
-  it("refuses two reviewers at start, naming both", async () => {
-    await expect(openHost(reviewerPlugin("careful"), reviewerPlugin("hasty"))).rejects.toThrow(/careful.*hasty/);
+  it("asks every plugin's reviewer, each named for its plugin, in install order", async () => {
+    const kits = [teammates(), reviewerPlugin("careful"), reviewerPlugin("hasty")];
+    const reviewers = pullRequestReviewersOf(slotFills(kits, teammates.slots.pullRequestReviewer) as never);
+    expect(reviewers.map(({ name, judge }) => [name, judge.name])).toEqual([["the careful plugin", "careful-judge"], ["the hasty plugin", "hasty-judge"]]);
+    expect((await openHost(reviewerPlugin("careful"), reviewerPlugin("hasty"))).registry.get(WORKSTREAM_FLOW)).toBeDefined();
   });
 
   it("refuses a fill that is no block", async () => {

@@ -4,9 +4,10 @@
  * GitHub account and no code of their own. What each leg proves is `goal.md` beside it.
  *
  * Teammates as a release packs it, npm-installed outside this workspace, `teammates start` on a clone of the
- * scratch GitHub repository `GOAL_PR_REPO` names, with two plugins packed and added by its own commands:
- * the reviewer, and `coder-plugin/`, the scripted coding agent. `GOAL_REHEARSAL=1` runs it against a
- * scripted GitHub, polled each minute: it shows the check can pass and fail, and is never the verdict.
+ * scratch GitHub repository `GOAL_PR_REPO` names, with its plugins packed and added by its own commands:
+ * the reviewer, `coder-plugin/`, the scripted coding agent, and in one leg `second-reviewer-plugin/`.
+ * `GOAL_REHEARSAL=1` runs it against a scripted GitHub, polled each minute: it shows the check can pass and
+ * fail, and is never the verdict.
  *
  * Run: GOAL_PR_REPO=owner/name GITHUB_TOKEN=<token> AI_GATEWAY_API_KEY=<key> \
  *        pnpm tsx goals/workstream-kit/reviewer-plugin-from-an-install/run.mts
@@ -28,7 +29,7 @@ import { onTerminal } from "../../lib/terminal.mts";
 import { installedTeammatesBin, serveTeammatesFolder, teammatesFolder } from "../../teammates-lab/lab.mts";
 import { scriptedGitHub } from "../pull-request-reviewed-to-merge/scripted-github.mts";
 
-const fixture = loadFixture<{ filer: string; coder: string; path: string; lines: string[]; defect: number; comment: string }>(import.meta.url, `${process.env.GOAL_INPUT ?? "input"}.json`);
+const fixture = loadFixture<{ filer: string; coder: string; path: string; lines: string[]; defect: number; comment: string; second: { path: string; lines: string[]; defect: number } }>(import.meta.url, `${process.env.GOAL_INPUT ?? "input"}.json`);
 const REHEARSAL = process.env.GOAL_REHEARSAL === "1";
 /** How long one step that waits on a poll may take: a real poll runs each five minutes. */
 const STEP_MS = REHEARSAL ? 5 * 60_000 : 25 * 60_000;
@@ -38,6 +39,7 @@ const USER = "alice";
 const BOARD = "tasks";
 const REVIEWER = repoPath("plugins", "pull-request-reviewer");
 const CODER = here(import.meta.url, "coder-plugin");
+const SECOND = here(import.meta.url, "second-reviewer-plugin");
 
 const WORKFORCE = "node_modules/@flow-state-dev/workforce/dist";
 /** A rehearsal's poll runs each minute; nothing else of Teammates changes. */
@@ -54,7 +56,7 @@ const UNRECOGNISED: ModulePatch = {
 
 type Json = Record<string, any>;
 interface Lab {
-  /** File the task that writes the fixture's file. Its id, and the title of the pull request it opens. */
+  /** File the task that writes the fixture's file, and the second reviewer's when it is there. Its id, and the title of the pull request it opens. */
   file: () => Promise<{ task: string; title: string }>;
   steers: (task: string) => Promise<Json[]>;
   /** The workstream of pull request `n`, as its progress reads now. */
@@ -65,7 +67,7 @@ interface Shared {
   github: (method: string, path: string, body?: unknown) => Promise<any>;
   login: string;
   /** Install Teammates in a folder of its own, a clone of the repository, and start it. */
-  serve: (name: string, options: { reviewer: boolean; keys: boolean }) => Promise<Lab>;
+  serve: (name: string, options: { reviewer: boolean; second?: boolean; keys: boolean }) => Promise<Lab>;
 }
 
 const drops: string[] = [];
@@ -106,7 +108,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
   const { permission } = await github("GET", `collaborators/${login}/permission`);
   if (permission !== "admin" && permission !== "write") throw new Error(`blocked: ${login} has ${permission} on ${repo}, and it opens the pull requests`);
 
-  // ── the packed release, and the two plugins its own command packs ──
+  // ── the packed release, and the plugins its own command packs ──
   const project = process.env.GOAL_PROJECT ?? installPackedRelease(scratch).project;
   // The install blocked this process for minutes; let it see the connections closed meanwhile.
   await sleep(500);
@@ -122,7 +124,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
     if (packed.status !== 0 || file === undefined) throw new Error(`setup: teammates pack ${dir} exited ${packed.status}: ${packed.stdout}${packed.stderr}`);
     return file;
   };
-  const plugins = { reviewer: pack(REVIEWER), coder: pack(CODER) };
+  const plugins = { reviewer: pack(REVIEWER), coder: pack(CODER), second: pack(SECOND) };
 
   // ── the machine: signed in to git as the one account ──
   const home = join(scratch, "home");
@@ -143,7 +145,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
       for (const pr of (await github("GET", "pulls?state=open&per_page=100")) as Json[]) if (tokens.some((each) => pr.title === `goal ${each}`)) await github("PATCH", `pulls/${pr.number}`, { state: "closed" });
     });
 
-  const serve: Shared["serve"] = async (name, { reviewer, keys }) => {
+  const serve: Shared["serve"] = async (name, { reviewer, second = false, keys }) => {
     const dir = join(scratch, name);
     const workdir = join(dir, "app");
     mkdirSync(dir, { recursive: true });
@@ -154,7 +156,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
     };
     execFileSync("git", ["clone", "-q", rehearsed?.remote ?? `https://github.com/${repo}.git`, workdir], { env: { ...process.env, ...base }, stdio: "pipe" });
     const env = teammatesFolder(workdir, home, base, bin);
-    for (const file of [plugins.coder, ...(reviewer ? [plugins.reviewer] : [])]) {
+    for (const file of [plugins.coder, ...(reviewer ? [plugins.reviewer] : []), ...(second ? [plugins.second] : [])]) {
       const added = await onTerminal([process.execPath, bin, "add", file], { cwd: workdir, env });
       if (added.code !== 0 || !added.output.includes("Added ")) throw new Error(`setup: teammates add ${file} exited ${added.code}: ${added.output.slice(-2000)}`);
     }
@@ -165,7 +167,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
     defer(() => stopProcessGroup(lab.child));
     if (lab.exited !== undefined) throw new Error(`setup: teammates start exited (${lab.exited}); log tail:\n${lab.log().slice(-3000)}`);
     if (patches.length > 0) assertPatched(patches, project, mark);
-    say(`teammates start on ${lab.origin} in ${workdir}, ${repo}${reviewer ? "" : ", no reviewer plugin"}${keys ? "" : ", no model key"}`);
+    say(`teammates start on ${lab.origin} in ${workdir}, ${repo}${reviewer ? "" : ", no reviewer plugin"}${second ? ", a second reviewer" : ""}${keys ? "" : ", no model key"}`);
 
     const alice = createClient({ userId: USER, baseUrl: lab.origin, fetcher: patient });
     const conversation = await createWorkforceClient(alice).ensureWorkerSession({ worker: fixture.filer });
@@ -181,7 +183,7 @@ async function setup(ctx: LegContext): Promise<Shared> {
       file: async () => {
         const mine = randomBytes(4).toString("hex");
         tokens.push(mine);
-        const spec = Buffer.from(JSON.stringify({ token: mine, repo, path: fixture.path, lines: fixture.lines })).toString("base64");
+        const spec = Buffer.from(JSON.stringify({ token: mine, repo, files: [fixture, ...(second ? [fixture.second] : [])].map(({ path, lines }) => ({ path, lines })) })).toString("base64");
         const filed = await act("createTask", { assignee: fixture.coder, title: `Add ${fixture.path}`, goal: `Add the file this spells out. [[goal ${spec}]]` });
         if (filed?.ok !== true) throw new Error(`setup: createTask refused: ${JSON.stringify(filed)}`);
         return { task: filed.taskId as string, title: `goal ${mine}` };
@@ -203,8 +205,10 @@ async function setup(ctx: LegContext): Promise<Shared> {
 }
 
 type Leg = LegContext & Shared;
-/** How the plugin's review of `sha` starts, as Teammates writes it. */
-const reviewOf = (sha: string) => `Review of ${sha.slice(0, 7)} by the pull-request-reviewer plugin.`;
+const FIRST_PARTY = "the pull-request-reviewer plugin";
+const ALSO = "the goal-second-reviewer plugin";
+/** How the review of `sha` starts, as Teammates writes it: every reviewer, in the order they were added. */
+const reviewOf = (sha: string, both = false) => `Review of ${sha.slice(0, 7)} by ${FIRST_PARTY}${both ? ` and ${ALSO}` : ""}.`;
 /** The pull request titled `title`, once the coding task opened it. */
 async function opened({ github, until }: Leg, lab: Lab, title: string): Promise<Json> {
   const found = await until(async () => ((await github("GET", "pulls?state=all&per_page=100")) as Json[]).find((pr) => pr.title === title), (pr) => pr !== undefined, { ms: STEP_MS, every: 3_000 });
@@ -212,52 +216,58 @@ async function opened({ github, until }: Leg, lab: Lab, title: string): Promise<
   return found;
 }
 
+/** Legs a and c: each head gets one review, by the reviewer or by it and the second (`both`), and the task fixes what the first one names. */
+async function reviewed(ctx: Leg, name: string, both: boolean): Promise<void> {
+  const { github, login, serve, until, check, equal, over, evidence, control } = ctx;
+  const lab = await serve(name, { reviewer: control !== "plugin-off", second: both, keys: true });
+  const { task, title } = await lab.file();
+  const { number: n, head, user } = await opened(ctx, lab, title);
+  const first = head.sha as string;
+  // Posted before the review is heard, and worded as a finding: a poll that brings the review brings this too.
+  const comment = `- \`${fixture.path}:1\`: ${fixture.comment}`;
+  await github("POST", `issues/${n}/comments`, { body: comment });
+  const reviews = async (): Promise<Json[]> => github("GET", `pulls/${n}/reviews?per_page=100`);
+  const on = async (sha: string) => (await reviews()).filter((review) => review.commit_id === sha);
+  const isOurs = (review: Json, sha: string) => review.state === "COMMENTED" && review.user.login === login && user.login === login && String(review.body).startsWith(reviewOf(sha, both));
+
+  // One real model call; no poll is waited on. A question instead of a review is this check's failure, so it isn't waited out.
+  await until(async () => (await on(first)).length > 0 || ((await lab.workstream(n))?.question ?? null) !== null, (done) => done, { ms: control === "plugin-off" ? QUIET_MS : STEP_MS, every: 3_000 });
+  const got = await on(first);
+  if (!check("review-on-head-1", got.length === 1 && isOurs(got[0]!, first), `GitHub holds ${JSON.stringify(got.map((r) => [r.user.login, r.state, String(r.body).slice(0, 200)]))} on ${first.slice(0, 7)}; the workstream reads ${JSON.stringify(await lab.workstream(n))}`)) return;
+  const body = String(got[0]!.body);
+  // With one reviewer the first line says whose a finding is; with two, each finding does.
+  const named = (at: { path: string; defect: number }, by: string) => body.includes(`\`${at.path}:${at.defect}\`${both ? ` (${by})` : ""}:`);
+  const names = check("names-the-defect", named(fixture, FIRST_PARTY), `the first review doesn't name ${fixture.path}:${fixture.defect}:\n${body}`);
+  if (both) check("names-the-second-defect", named(fixture.second, ALSO), `the first review doesn't name ${fixture.second.path}:${fixture.second.defect} as the second reviewer's:\n${body}`);
+
+  // The coder deletes only the lines it is told of, so a second head is the review's words at work.
+  const carrying = async (text: string) => (await lab.steers(task)).filter((steer) => String(steer.message).includes(text)).length;
+  await until(() => carrying(reviewOf(first, both)), (count) => count > 0, { ms: control === "unrecognised" ? QUIET_MS : STEP_MS, every: 5_000 });
+  const woken = (await carrying(reviewOf(first, both))) > 0;
+  const headNow = async () => (await github("GET", `pulls/${n}`)).head.sha as string;
+  const second = await until(headNow, (sha) => sha !== first, { ms: woken ? STEP_MS : 5_000, every: 3_000 });
+  if (check("fix-pushed", second !== first, `the task pushed nothing after the review; it was sent ${JSON.stringify((await lab.steers(task)).map((s) => String(s.message).slice(0, 200)))}`)) {
+    await until(() => on(second), (all) => all.length > 0, { ms: STEP_MS, every: 3_000 });
+    const again = await on(second);
+    check("review-on-head-2", again.length === 1 && isOurs(again[0]!, second), `GitHub holds ${JSON.stringify(again.map((r) => [r.user.login, r.state, String(r.body).slice(0, 200)]))} on ${second.slice(0, 7)}`);
+  }
+  // Two more polls: a second wake, or the comment heard late, would have come by then.
+  await sleep(QUIET_MS);
+  equal("wakes-the-task-once", await carrying(reviewOf(first, both)), 1, "steers that carry the first head's review");
+  if (woken) {
+    const steers = over("the task's steers", await lab.steers(task));
+    equal("comment-unheard", steers.filter((steer) => String(steer.message).includes(fixture.comment)).length, 0, "steers that carry the account's own comment");
+  }
+  equal("one-review-a-head", (await on(first)).length, 1, `reviews on ${first.slice(0, 7)} at the end`);
+  evidence(`#${n} by ${login}: ${(await reviews()).map((r) => `${String(r.commit_id).slice(0, 7)} ${r.state}`).join(", ")}; the first ${names ? "named" : "missed"} ${fixture.path}:${fixture.defect}; ${drops.length} reads asked again`);
+  evidence(`the first review:\n${body.replace(/^/gm, "    ")}`);
+}
+
 await goal("workstream-kit › a reviewer plugin, from an install", { model: "the install's default", issue: "FIX-3353" })
   .control("plugin-off", { mustFail: ["a:review-on-head-1"], legs: ["a"] })
   .control("unrecognised", { mustFail: ["a:wakes-the-task-once"], alsoRed: ["a:fix-pushed"], legs: ["a"] })
   .setup(setup)
-  .leg("a", "each head gets one review, and the task fixes what the first one names", async (ctx: Leg) => {
-    const { github, login, serve, until, check, equal, over, evidence, control } = ctx;
-    const lab = await serve("a", { reviewer: control !== "plugin-off", keys: true });
-    const { task, title } = await lab.file();
-    const { number: n, head, user } = await opened(ctx, lab, title);
-    const first = head.sha as string;
-    // Posted before the review is heard, and worded as a finding: a poll that brings the review brings this too.
-    const comment = `- \`${fixture.path}:1\`: ${fixture.comment}`;
-    await github("POST", `issues/${n}/comments`, { body: comment });
-    const reviews = async (): Promise<Json[]> => github("GET", `pulls/${n}/reviews?per_page=100`);
-    const on = async (sha: string) => (await reviews()).filter((review) => review.commit_id === sha);
-    const isOurs = (review: Json, sha: string) => review.state === "COMMENTED" && review.user.login === login && user.login === login && String(review.body).startsWith(reviewOf(sha));
-
-    // One real model call; no poll is waited on. A question instead of a review is this check's failure, so it isn't waited out.
-    await until(async () => (await on(first)).length > 0 || ((await lab.workstream(n))?.question ?? null) !== null, (done) => done, { ms: control === "plugin-off" ? QUIET_MS : STEP_MS, every: 3_000 });
-    const got = await on(first);
-    if (!check("review-on-head-1", got.length === 1 && isOurs(got[0]!, first), `GitHub holds ${JSON.stringify(got.map((r) => [r.user.login, r.state, String(r.body).slice(0, 200)]))} on ${first.slice(0, 7)}; the workstream reads ${JSON.stringify(await lab.workstream(n))}`)) return;
-    const body = String(got[0]!.body);
-    const names = check("names-the-defect", body.includes(`\`${fixture.path}:${fixture.defect}\``), `the first review doesn't name ${fixture.path}:${fixture.defect}:\n${body}`);
-
-    // The coder deletes only the lines it is told of, so a second head is the review's words at work.
-    const carrying = async (text: string) => (await lab.steers(task)).filter((steer) => String(steer.message).includes(text)).length;
-    await until(() => carrying(reviewOf(first)), (count) => count > 0, { ms: control === "unrecognised" ? QUIET_MS : STEP_MS, every: 5_000 });
-    const woken = (await carrying(reviewOf(first))) > 0;
-    const headNow = async () => (await github("GET", `pulls/${n}`)).head.sha as string;
-    const second = await until(headNow, (sha) => sha !== first, { ms: woken ? STEP_MS : 5_000, every: 3_000 });
-    if (check("fix-pushed", second !== first, `the task pushed nothing after the review; it was sent ${JSON.stringify((await lab.steers(task)).map((s) => String(s.message).slice(0, 200)))}`)) {
-      await until(() => on(second), (all) => all.length > 0, { ms: STEP_MS, every: 3_000 });
-      const again = await on(second);
-      check("review-on-head-2", again.length === 1 && isOurs(again[0]!, second), `GitHub holds ${JSON.stringify(again.map((r) => [r.user.login, r.state, String(r.body).slice(0, 200)]))} on ${second.slice(0, 7)}`);
-    }
-    // Two more polls: a second wake, or the comment heard late, would have come by then.
-    await sleep(QUIET_MS);
-    equal("wakes-the-task-once", await carrying(reviewOf(first)), 1, "steers that carry the first head's review");
-    if (woken) {
-      const steers = over("the task's steers", await lab.steers(task));
-      equal("comment-unheard", steers.filter((steer) => String(steer.message).includes(fixture.comment)).length, 0, "steers that carry the account's own comment");
-    }
-    equal("one-review-a-head", (await on(first)).length, 1, `reviews on ${first.slice(0, 7)} at the end`);
-    evidence(`#${n} by ${login}: ${(await reviews()).map((r) => `${String(r.commit_id).slice(0, 7)} ${r.state}`).join(", ")}; the first ${names ? "named" : "missed"} ${fixture.path}:${fixture.defect}; ${drops.length} reads asked again`);
-    evidence(`the first review:\n${body.replace(/^/gm, "    ")}`);
-  })
+  .leg("a", "each head gets one review, and the task fixes what the first one names", (ctx: Leg) => reviewed(ctx, "a", false))
   .leg("b", "with no model key, no review is posted, the head isn't counted, and the question says why", async (ctx: Leg) => {
     const { github, serve, until, check, equal, evidence } = ctx;
     const lab = await serve("b", { reviewer: true, keys: false });
@@ -270,4 +280,5 @@ await goal("workstream-kit › a reviewer plugin, from an install", { model: "th
     equal("nothing-posted", ((await github("GET", `pulls/${n}/reviews?per_page=100`)) as Json[]).length, 0, "reviews on the pull request");
     evidence(`#${n}: ${question}`);
   })
+  .leg("c", "with a second reviewer plugin each head still gets one review, which says who found what", (ctx: Leg) => reviewed(ctx, "c", true))
   .run();

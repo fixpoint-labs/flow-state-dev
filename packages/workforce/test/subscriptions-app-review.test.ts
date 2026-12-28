@@ -34,7 +34,7 @@ function boot(says: PullRequestReview | (() => PullRequestReview) = FINDING, opt
   // Nobody is listed. The one permission endpoint it would ask doesn't exist, so asking it fails the screen.
   const reviewers = githubTrustedReviewers({ operator: "alice", judgeModel: "test/judge", holders: ["eng.lead"], env: {} });
   const { screens } = operatorGitHub({ operator: "alice", token: "operator-token", apiUrl: "http://127.0.0.1:1", reviewers });
-  const workstream = pullRequestWorkstream({ review, github: gh });
+  const workstream = pullRequestWorkstream({ reviewers: [{ name: "scripted-reviewer", judge: review }], github: gh });
   const provider = { ...github, screens: screens! };
   const host = bootSubscriptionsHost({
     ...(options.poll === undefined ? {} : { poll: options.poll }),

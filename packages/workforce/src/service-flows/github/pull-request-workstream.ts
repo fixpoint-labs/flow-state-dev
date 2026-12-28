@@ -2,11 +2,11 @@
 /**
  * The Pull Request workstream: every pull request a coding task opens, reviewed to its merge.
  *
- * `pullRequestWorkstream({ review, github })` is a workstream of three milestones, each named for
+ * `pullRequestWorkstream({ reviewers, github })` is a workstream of three milestones, each named for
  * what it achieves:
  *
- * - **`reviewed`**: the app's reviewer (`review`) judges the pull request's current head, and the
- *   workstream posts what it says as one GitHub review (`./pull-request-review`). Its judge passes
+ * - **`reviewed`**: the app's reviewers (`reviewers`) judge the pull request's current head, side by side,
+ *   and the workstream posts what they say as one GitHub review (`./pull-request-review`). Its judge passes
  *   once the app's own review is on the current head: nobody else's counts. When the review
  *   couldn't be made, or GitHub can't be read, the user is asked at once, with the reason; when the
  *   head moved while it was reviewed, it goes again.
@@ -59,7 +59,7 @@ import type { WorkerInstallation } from "../../workers/installation";
 import { appReviewResources } from "../../subscriptions/app-reviews";
 import { subscriptionsOf } from "../../subscriptions/rows";
 import { lastPageOf, MAX_PAGES, type GitHubCall } from "./poll";
-import { appReviewed, pullRequestReviewAct, readPullRequest, reviewFailed, type PullRequestReviewer, type PullRequestReviewGitHub } from "./pull-request-review";
+import { appReviewed, pullRequestReviewAct, readPullRequest, reviewFailed, type NamedPullRequestReviewer, type PullRequestReviewGitHub } from "./pull-request-review";
 import { patientCall } from "./request";
 
 /** The Pull Request workstream's name. */
@@ -91,12 +91,11 @@ export type PullRequestWorkstreamInput = z.infer<typeof pullRequestWorkstreamInp
 /** What {@link pullRequestWorkstream} is built with. */
 export interface PullRequestWorkstreamOptions {
   /**
-   * The app's reviewer: a block that reads a pull request's diff and returns a summary and findings.
-   * The workstream reads the diff, posts the review and records it, so the coding task hears it.
+   * The app's reviewers, one or more: each a block that reads a pull request's diff and returns a summary
+   * and findings, and the name the review gives it. The workstream reads the diff, asks them all, posts
+   * one review with what every one found and records it, so the coding task hears it once.
    */
-  readonly review: PullRequestReviewer;
-  /** What the review's first line calls the reviewer. Default the block's name. */
-  readonly reviewer?: string;
+  readonly reviewers: readonly NamedPullRequestReviewer[];
   /** GitHub, as the workstream's user: `githubSubscriptionProvider`'s or `operatorGitHub`'s. */
   readonly github: PullRequestReviewGitHub;
 }

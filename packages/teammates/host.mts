@@ -28,7 +28,7 @@ import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, teammates, teammatesSidebar } from "./kit.mts";
-import { pullRequestReviewerOf } from "./server/slots.ts";
+import { pullRequestReviewersOf } from "./server/slots.ts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -169,9 +169,9 @@ export async function openTeammates(options: TeammatesOptions) {
   // Adds no flow: how the coders' line reads the roster is the installation the kit hands a `flows` fill.
   // Project skills only; search pre-approval permits paths outside the checkout, as the existing Bash tool already does.
   const fill = { ...team.fill, [workforce.slots.flows]: { installation: (on: WorkerInstallation) => ((installation = on), []) }, ...(agents === undefined ? {} : { [harnesses.slots.harnesses]: [...(scripted === undefined ? agents.harnesses() : [stub("claude-code", "Claude Code"), stub("codex", "Codex"), stub("cursor", "Cursor")]), ...(options.moreHarnesses ?? [])] }) };
-  // A plugin that reviews pull requests turns the Pull Request workstream on; the review says which one wrote it.
-  const reviewer = pullRequestReviewerOf(slotFills(kits, teammates.slots.pullRequestReviewer, fill) as Parameters<typeof pullRequestReviewerOf>[0]);
-  if (reviewer !== undefined) kits.push((prWorkstream = pullRequestWorkstreamKit({ ...reviewer, github, installation: () => installation })).kit);
+  // Plugins that review pull requests turn the Pull Request workstream on; the review says which ones wrote it.
+  const judges = pullRequestReviewersOf(slotFills(kits, teammates.slots.pullRequestReviewer, fill) as Parameters<typeof pullRequestReviewersOf>[0]);
+  if (judges.length > 0) kits.push((prWorkstream = pullRequestWorkstreamKit({ reviewers: judges, github, installation: () => installation })).kit);
   // Every UI slot's fills (the sidebar's tabs, items and sheets), built now and listed to the page by a view: a plugin's draws after a restart, with no page build.
   const ui = serveUiFills(await buildUiFills(kits, options.uiFillsDir ?? join(dirname(options.runsRoot), "ui-fills"), { fill }));
   team.listSlots(kits, fill, options.kits ?? []); // what Plugin Manager's slot tools list

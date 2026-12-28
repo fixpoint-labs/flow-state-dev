@@ -10,18 +10,19 @@
  * answer), so the task never hears a review twice. A task that fails or is cancelled leaves no
  * workstream waiting.
  */
+import { handler } from "@flow-state-dev/core";
 import { WORKSTREAM_FLOW, workstreams } from "@flow-state-dev/workstreams";
 import { describe, expect, it } from "vitest";
-import { followPullRequest, pullRequestWorkstream, workstreamMessages } from "../src/service-flows";
+import { followPullRequest, pullRequestDiffSchema, pullRequestReviewSchema, pullRequestWorkstream, workstreamMessages, type NamedPullRequestReviewer, type PullRequestReview } from "../src/service-flows";
 import { messageOf } from "./conversation-board-harness";
 import { PR, scriptedGitHub, scriptedReviewer, sha } from "./subscriptions-pull-request-github";
 import { bootSubscriptionsHost, event, github, type SubscriptionsHost } from "./subscriptions-harness";
 
 /** A host whose follow opens the Pull Request workstream, its reviewer finding nothing unless `say` says more. */
-function bootHost(options: { hold?: Promise<void>; withWorkstream?: boolean; say?: Parameters<typeof scriptedReviewer>[0] } = {}) {
+function bootHost(options: { hold?: Promise<void>; withWorkstream?: boolean; say?: Parameters<typeof scriptedReviewer>[0]; also?: NamedPullRequestReviewer[] } = {}) {
   const gh = scriptedGitHub();
   const { review, read } = scriptedReviewer(options.say);
-  const workstream = pullRequestWorkstream({ review, github: gh });
+  const workstream = pullRequestWorkstream({ reviewers: [{ name: "scripted-reviewer", judge: review }, ...(options.also ?? [])], github: gh });
   const host = bootSubscriptionsHost({
     durable: true,
     ...(options.hold === undefined ? {} : { hold: options.hold }),
@@ -459,8 +460,8 @@ describe("the Pull Request workstream", () => {
 // FIX-3353 D2.
 describe("one review of a head", () => {
   /** A pull request alice's task opened, its workstream's session, and what its reviewer was handed. */
-  async function opened(n: number, arrange: (gh: ReturnType<typeof scriptedGitHub>) => void, say?: Parameters<typeof scriptedReviewer>[0]) {
-    const { host, gh, read } = bootHost(say === undefined ? {} : { say: (diff) => say(diff) });
+  async function opened(n: number, arrange: (gh: ReturnType<typeof scriptedGitHub>) => void, say?: Parameters<typeof scriptedReviewer>[0], also: NamedPullRequestReviewer[] = []) {
+    const { host, gh, read } = bootHost({ also, ...(say === undefined ? {} : { say: (diff) => say(diff) }) });
     arrange(gh);
     const session = await host.follower("alice");
     await host.act("alice", session, "respond", { message: `opened it [follow-pr:${n}] [run-task:task-7]` }, "follower");
@@ -531,6 +532,54 @@ describe("one review of a head", () => {
       expect(after).toMatchObject({ milestone: "checksGreen", question: null });
       expect(gh.posts).toHaveLength(1);
       expect(await host.heard(session)).toEqual([]);
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  /** A second reviewer, beside the scripted one. */
+  const second = (says: () => PullRequestReview): NamedPullRequestReviewer => ({
+    name: "the security plugin",
+    judge: handler({ name: "scripted-reviewer", inputSchema: pullRequestDiffSchema, outputSchema: pullRequestReviewSchema, execute: says }),
+  });
+
+  it("posts one review for several reviewers, saying who found what", async () => {
+    const { host, gh, state } = await opened(
+      441,
+      () => undefined,
+      () => ({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "Wrong total." }] }),
+      [second(() => ({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "Unchecked input." }] }))],
+    );
+    try {
+      expect(gh.posts.map((p) => p.body.body)).toEqual([
+        `Review of ${gh.pr(441).head.slice(0, 7)} by scripted-reviewer and the security plugin.\n\n- \`src/a.ts:1\` (scripted-reviewer): Wrong total.\n- \`src/a.ts:1\` (the security plugin): Unchecked input.`,
+      ]);
+      expect((await state()).milestone).toBe("checksGreen");
+    } finally {
+      await host.dispose();
+    }
+  });
+
+  // Posting the other's findings would count the head as reviewed with, say, its security review missing.
+  it("posts nothing when one of several fails, asks naming it, and asks them all again when told to", async () => {
+    let up = false;
+    const { host, gh, read, ws, state } = await opened(442, () => undefined, undefined, [
+      second(() => {
+        if (!up) throw new Error(`no API key for openai ${"x".repeat(400)}`);
+        return { summary: "", findings: [] };
+      }),
+    ]);
+    try {
+      const asked = await state();
+      expect(asked).toMatchObject({ milestone: "reviewed" });
+      expect(asked.question).toContain("the security plugin: no API key for openai");
+      expect(asked.question).not.toContain("scripted-reviewer:");
+      expect(gh.posts).toEqual([]);
+      up = true;
+      await answer(host, (await stopOf(host, ws))!, { verdict: "push" });
+      await waitFor(state, (s) => s.milestone === "checksGreen");
+      expect(gh.posts).toHaveLength(1);
+      expect(read).toHaveLength(2);
     } finally {
       await host.dispose();
     }

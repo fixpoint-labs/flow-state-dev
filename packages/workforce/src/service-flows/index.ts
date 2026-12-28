@@ -55,6 +55,7 @@ export { pullRequestWorkstream, pullRequestWorkstreamKit, workstreamMessages, ty
 export {
   pullRequestDiffSchema,
   pullRequestReviewSchema,
+  type NamedPullRequestReviewer,
   type PullRequestDiff,
   type PullRequestReview,
   type PullRequestReviewer,
