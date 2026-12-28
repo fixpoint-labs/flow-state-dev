@@ -162,25 +162,11 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
   const setWords = (next: string | undefined) => type(rule.id, next);
   const [all, setAll] = useState(false);
   const change = useRef<HTMLButtonElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const close = () => {
     setWords(undefined);
     requestAnimationFrame(() => change.current?.focus({ preventScroll: true }));
   };
   const long = (words?.length ?? 0) > LONGEST.rule;
-  const changing = words !== undefined;
-  useEffect(() => {
-    if (!changing) return;
-    // Esc leaves the field, not the sheet. The sheet listens on the document before the field does, so this is on the window.
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || document.activeElement !== field.current) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      close();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [changing]);
   const save = async (event: FormEvent) => {
     event.preventDefault();
     if (words !== undefined && words.trim() !== rule.text && (await act("reword", { id: rule.id, text: words })) === undefined) return;
@@ -215,7 +201,7 @@ function OneRule({ rule, act, fresh, onDelete }: { rule: Rule; act: Act; fresh: 
             aria-invalid={long || undefined}
             value={words}
             onChange={(event) => setWords(event.target.value)}
-            ref={field}
+            onKeyDown={(event) => event.key === "Escape" && !event.nativeEvent.isComposing && close()}
           />
           <span>
             <Button type="submit" look="primary" disabled={long || words.trim() === ""}>

@@ -2,11 +2,10 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { inUse, LONGEST, MOST, ownWords, placed, Refused } from "../ui/rules";
-import { pickReader } from "./models";
 import { readVoice, resources } from "./store";
 
-export const checkInput = z.object({ text: z.string().max(LONGEST.check), /** The app's own model: a wish, as in `learn`. */ model: z.string().min(1).max(200) });
-const job = z.object({ text: z.string(), model: z.string(), rules: z.array(z.string()), /** Passages the rules were agreed on. */ own: z.array(z.string()) });
+export const checkInput = z.object({ text: z.string().max(LONGEST.check) });
+const job = z.object({ text: z.string(), rules: z.array(z.string()), /** Passages the rules were agreed on. */ own: z.array(z.string()) });
 const answer = z.object({
   suggestions: z.array(
     z.object({
@@ -37,7 +36,7 @@ const begin = handler({
     const rules = inUse(readVoice(ctx).rules);
     if (input.text.trim() === "") throw new Refused("Paste a text first.");
     if (rules.length === 0) throw new Refused("There are no rules in use to check against yet.");
-    return { text: input.text, model: pickReader(input.model), rules: rules.map((rule) => rule.text), own: ownWords(rules) };
+    return { text: input.text, rules: rules.map((rule) => rule.text), own: ownWords(rules) };
   },
 });
 
@@ -45,7 +44,7 @@ const checker = generator({
   name: "checkText",
   inputSchema: job,
   outputSchema: answer,
-  model: (input: { model: string }) => input.model,
+  model: "intent/chat",
   prompt: [
     "You check a text against one person's own style rules. You are not an editor: point only at passages that break one of the numbered rules, and leave everything else as it is, even if you would write it differently.",
     `- Go through the text once for each rule. List every passage that breaks it, in the order of the text, at most ${MOST.suggestions} in all.`,

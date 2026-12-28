@@ -49,18 +49,16 @@ export function useActs(refresh: () => void) {
   return { act, problem, clear: useCallback(() => setProblem(undefined), []) };
 }
 
-/** Run an action that asks a model, naming the app's own. Not in the queue of other changes: a model takes its time. */
+/** Run an action that asks a model. Not in the queue of other changes: a model takes its time. */
 function useAskModel() {
   const run = useRun(FLOW);
-  const model = useLive<{ model?: string }>("lab-context", "context").value?.model;
   return useCallback(
     async <T>(action: string, input: Record<string, unknown>): Promise<T> => {
-      if (model === undefined) throw new Error("Teammates hasn't said which model it uses yet. Try again in a moment.");
-      const out = await run<T & { problem?: string }>(action, { ...input, model });
+      const out = await run<T & { problem?: string }>(action, input);
       if (out?.problem !== undefined) throw new Error(out.problem);
       return out;
     },
-    [run, model],
+    [run],
   );
 }
 /** Learn from something the user wrote. Answers with how many rules were added; throws in words. */

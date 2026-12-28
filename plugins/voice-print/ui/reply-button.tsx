@@ -3,10 +3,10 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { nameOfMate, replyDraft, useActs, useShown } from "./api";
 import { wordsOf } from "./edits";
 import { said } from "./rules";
-import { type MainScreenLinks, mainScreenOpener } from "./shared/main-screen";
 import { usePageClient } from "./shared/page";
 
-interface Props extends MainScreenLinks {
+interface Props {
+  readonly openPage: (key: string, item?: string) => void;
   readonly workerId: string;
   readonly replyId: string;
   readonly text: string;
@@ -15,14 +15,13 @@ interface Props extends MainScreenLinks {
 /** Shorter replies are answers, not drafts. */
 const DRAFT_WORDS = 25;
 
-export default function ReplyEntry({ workerId, replyId, text, ReplyButton, ...links }: Props) {
-  const open = mainScreenOpener(links, "voice-print");
+export default function ReplyEntry({ workerId, replyId, text, ReplyButton, openPage }: Props) {
+  const open = (id: string) => openPage("voice-print", id);
   const { value, refresh } = useShown();
   const { act, problem } = useActs(refresh);
   const client = usePageClient();
   const [busy, setBusy] = useState(false);
   const mine = value?.drafts.find((draft) => draft.id === replyDraft(replyId));
-  if (open === undefined) return null;
   if (mine === undefined && wordsOf(text) < DRAFT_WORDS) return null;
   const take = async () => {
     setBusy(true);

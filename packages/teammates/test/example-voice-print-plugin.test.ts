@@ -2,7 +2,7 @@
  * The `voice-print` example plugin in the real Teammates host: how edits are counted, what may
  * become a rule, and who is told the rules. Its screens: `example-voice-print-ui.test.tsx`.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -13,7 +13,6 @@ import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say
 
 const SLUG = "voice-print";
 afterEach(closePlugins);
-afterEach(() => void vi.unstubAllEnvs());
 
 const pairs = (before: string, after: string) => compare(before, after).edits.map((edit) => [edit.before, edit.after]);
 
@@ -407,7 +406,7 @@ describe("reading a text", () => {
 
   it("learns rules from the user's writing without putting the writing in their record, and only for that user", async () => {
     const app = await openPlugin(SLUG, { model: reader("Their writing:", { rules: [{ rule: "Write numbers as figures.", quotes: ["We found 2 bugs."], again: "" }, { rule: "Made up.", quotes: ["Not there."], again: "" }] }).resolver });
-    expect((await act(app, "study", { text: TEXT, model: "any" })).output).toEqual({ added: 1 });
+    expect((await act(app, "study", { text: TEXT })).output).toEqual({ added: 1 });
     expect((await shown(app)).voice.rules.map((rule) => rule.text)).toEqual(["Write numbers as figures."]);
     expect(JSON.stringify(await shown(app))).not.toContain("Refunds");
     expect((await shown(app, "bob")).voice.rules).toEqual([]);
@@ -416,10 +415,10 @@ describe("reading a text", () => {
   it("checks a text against the rules, and leaves them as they are", async () => {
     const { resolver, prompts } = reader("The text to check:", { suggestions: [{ rule: 1, sentence: "", quote: "two", better: "2" }, { rule: 1, sentence: "", quote: "nine", better: "9" }] });
     const app = await openPlugin(SLUG, { model: resolver });
-    expect((await act(app, "check", { text: "We have two.", model: "any" })).status).not.toBe("completed");
+    expect((await act(app, "check", { text: "We have two." })).status).not.toBe("completed");
     await act(app, "add", { text: "Write numbers as figures." });
     const before = await shown(app);
-    expect((await act(app, "check", { text: "We have two.", model: "any" })).output).toEqual({ suggestions: [{ at: 8, before: "two", after: "2", rule: "Write numbers as figures." }], rules: 1, left: 1 });
+    expect((await act(app, "check", { text: "We have two." })).output).toEqual({ suggestions: [{ at: 8, before: "two", after: "2", rule: "Write numbers as figures." }], rules: 1, left: 1 });
     expect(prompts[0]).toContain("1. Write numbers as figures.");
     expect(await shown(app)).toEqual(before);
   });
@@ -427,31 +426,25 @@ describe("reading a text", () => {
   it("says so when the model fails, and changes nothing", async () => {
     const app = await openPlugin(SLUG, { model: reader("", "fail").resolver });
     await act(app, "add", { text: "Write numbers as figures." });
-    expect((await act(app, "study", { text: TEXT, model: "any" })).output).toMatchObject({ added: 0, problem: expect.stringContaining("couldn't be read") });
-    expect((await act(app, "check", { text: TEXT, model: "any" })).output).toMatchObject({ suggestions: [], problem: expect.stringContaining("didn't finish") });
+    expect((await act(app, "study", { text: TEXT })).output).toMatchObject({ added: 0, problem: expect.stringContaining("couldn't be read") });
+    expect((await act(app, "check", { text: TEXT })).output).toMatchObject({ suggestions: [], problem: expect.stringContaining("didn't finish") });
     expect((await shown(app)).voice.rules).toHaveLength(1);
   });
 });
 
-describe("the model that reads the edits", () => {
-  const keys = (...set: string[]) => {
-    for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "AI_GATEWAY_API_KEY", "VERCEL_OIDC_TOKEN", "OPENROUTER_API_KEY"]) vi.stubEnv(key, set.includes(key) ? "k" : "");
-  };
-
-  it.each([
-    ["the app's own when it is a known one", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "openai/gpt-6-sol", "openai/gpt-6-sol"],
-    ["a known one from the same maker, never a costlier one a request names", ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "anthropic/claude-opus-5-6", "anthropic/claude-haiku-5-5"],
-    ["one this server has a key for", ["ANTHROPIC_API_KEY"], "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"],
-    ["never one from outside the list, also when there is a key for none of it", [], "someone/else", "openai/gpt-6-luna"],
-  ])("is %s", async (_, set, named, used) => {
-    keys(...set);
-    const { resolver } = model([], [[{ rule: "No greeting.", edits: [1], again: "" }]]);
+describe("the model that reads", () => {
+  it("is the team's own for every kind of reading, whatever a request names", async () => {
     const asked: string[] = [];
-    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (asked.push(id), (resolver as unknown as () => GeneratorModel)()), { resolveId: (id: string) => id }) as unknown as ModelResolver });
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => say(JSON.stringify(JSON.stringify(options.messages).includes("The text to check:") ? { suggestions: [] } : { rules: [] }));
+    const app = await openPlugin(SLUG, { model: Object.assign((id: string) => (asked.push(id), { modelId: id, generate: step, generateStep: step }), { resolveId: (id: string) => id }) as unknown as ModelResolver });
     await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "d", final: "It is here." });
-    expect((await act(app, "learn", { id: "d", model: named })).output).toEqual({ ok: true });
-    expect([...new Set(asked)]).toEqual([used]);
+    await act(app, "add", { text: "No greeting." });
+    for (const [action, input] of [["learn", { id: "d" }], ["study", { text: "It is here." }], ["check", { text: "Hi all!" }]] as const) {
+      asked.length = 0;
+      expect((await act(app, action, { ...input, model: "openai/gpt-6-sol" })).status).toBe("completed");
+      expect([...new Set(asked)]).toEqual(["intent/chat"]);
+    }
   });
 });
 
@@ -471,7 +464,7 @@ describe("voice-print plugin", () => {
 
     await act(app, "take", { id: "d1", text: first, by: "Writer" });
     await act(app, "finish", { id: "d1", final: "We ship 2 things." });
-    expect((await act(app, "learn", { id: "d1", model: "any" })).output).toEqual({ ok: true });
+    expect((await act(app, "learn", { id: "d1" })).output).toEqual({ ok: true });
     expect(read[0]).toContain('1. "Hi all!" became (nothing)');
     expect((await shown(app)).voice.rules.map((rule) => rule.text)).toEqual(["Open with the news.", "Write numbers as figures."]);
     expect((await shown(app)).drafts[0]).toMatchObject({ learning: "read", state: "done" });
@@ -501,7 +494,7 @@ describe("voice-print plugin", () => {
     const app = await openPlugin(SLUG, { model: resolver });
     await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "d", final: "It is here." });
-    await act(app, "learn", { id: "d", model: "any" });
+    await act(app, "learn", { id: "d" });
     await act(app, "accept", { ids: [(await shown(app)).voice.rules[0]!.id] });
     await turn(app, "teammates.chief-of-staff", "Get me a launch note");
     const told = () => calls.filter((call) => call.prompt.includes("Open with the news."));
@@ -519,9 +512,9 @@ describe("voice-print plugin", () => {
       await act(app, "take", { id, text: `Hi all! Draft ${id} is here.`, by: "Writer" });
       await act(app, "finish", { id, final: `Draft ${id} is here.` });
     }
-    await act(app, "learn", { id: "a", model: "any" });
+    await act(app, "learn", { id: "a" });
     await act(app, "drop", { id: (await shown(app)).voice.rules[0]!.id });
-    await act(app, "learn", { id: "b", model: "any" });
+    await act(app, "learn", { id: "b" });
     expect(read[1]).toContain("- No greeting.");
     expect((await shown(app)).voice.rules).toEqual([]);
     await turn(app, WRITER, "Hi");
@@ -535,11 +528,11 @@ describe("voice-print plugin", () => {
     const app = await openPlugin(SLUG, { model: down.resolver });
     await act(app, "take", { id: "a", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "a", final: "It is here." });
-    expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: false });
+    expect((await act(app, "learn", { id: "a" })).output).toEqual({ ok: false });
     expect((await shown(app)).drafts[0]).toMatchObject({ learning: "waiting", problem: expect.stringContaining("are safe") });
     fails.splice(0, fails.length);
     (fails as unknown[]).push(...Array.from({ length: 12 }, () => [{ rule: "No greeting.", edits: [1], again: "" }]));
-    expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: true });
+    expect((await act(app, "learn", { id: "a" })).output).toEqual({ ok: true });
     expect((await shown(app)).voice.rules).toHaveLength(1);
   });
 
@@ -549,7 +542,7 @@ describe("voice-print plugin", () => {
     app = await openPlugin(SLUG, { model: resolver });
     await act(app, "take", { id: "a", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "a", final: "It is here." });
-    expect((await act(app, "learn", { id: "a", model: "any" })).output).toEqual({ ok: false });
+    expect((await act(app, "learn", { id: "a" })).output).toEqual({ ok: false });
     expect(read).toHaveLength(1);
     expect((await shown(app)).voice.rules).toEqual([]);
   });
@@ -565,9 +558,9 @@ describe("voice-print plugin", () => {
     expect(now.voice.writers).toContain("teammates.researcher");
   });
 
-  it("adds a sidebar row, a sheet and a button under replies, all of which build", async () => {
+  it("adds a page and a button under replies, both of which build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/voice-print"], ["sheets", "voice-print/main"], ["replyButtons", "voice-print"]] as const) {
+    for (const [slot, key] of [["pages", "voice-print"], ["replyButtons", "voice-print"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();

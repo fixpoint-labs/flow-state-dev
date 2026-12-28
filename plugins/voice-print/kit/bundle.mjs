@@ -425,14 +425,6 @@ function editsInWords(edits) {
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../plugins/voice-print/kit/models.ts
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
-var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash", "openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
-function pickReader(app) {
-  const usable = KNOWN.filter((model) => describeModelRoute(model).available);
-  return usable.find((model) => model === app) ?? usable.find((model) => extractProviderName(model) === extractProviderName(app)) ?? usable[0] ?? KNOWN[0];
-}
-
 // ../../plugins/voice-print/kit/store.ts
 import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
@@ -484,14 +476,9 @@ async function told(make) {
 }
 
 // ../../plugins/voice-print/kit/check.ts
-var checkInput = z2.object({
-  text: z2.string().max(LONGEST.check),
-  /** The app's own model: a wish, as in `learn`. */
-  model: z2.string().min(1).max(200)
-});
+var checkInput = z2.object({ text: z2.string().max(LONGEST.check) });
 var job = z2.object({
   text: z2.string(),
-  model: z2.string(),
   rules: z2.array(z2.string()),
   /** Passages the rules were agreed on. */
   own: z2.array(z2.string())
@@ -525,14 +512,14 @@ var begin = handler({
     const rules = inUse(readVoice(ctx).rules);
     if (input.text.trim() === "") throw new Refused("Paste a text first.");
     if (rules.length === 0) throw new Refused("There are no rules in use to check against yet.");
-    return { text: input.text, model: pickReader(input.model), rules: rules.map((rule) => rule.text), own: ownWords(rules) };
+    return { text: input.text, rules: rules.map((rule) => rule.text), own: ownWords(rules) };
   }
 });
 var checker = generator({
   name: "checkText",
   inputSchema: job,
   outputSchema: answer,
-  model: (input) => input.model,
+  model: "intent/chat",
   prompt: [
     "You check a text against one person's own style rules. You are not an editor: point only at passages that break one of the numbered rules, and leave everything else as it is, even if you would write it differently.",
     `- Go through the text once for each rule. List every passage that breaks it, in the order of the text, at most ${MOST.suggestions} in all.`,
@@ -574,8 +561,8 @@ var check = sequencer({ name: "check", inputSchema: checkInput }).step(begin).st
 // ../../plugins/voice-print/kit/learn.ts
 import { generator as generator2, handler as handler2, sequencer as sequencer2 } from "@flow-state-dev/core";
 import { z as z3 } from "zod";
-var learnInput = z3.object({ id: z3.string().min(1).max(80), model: z3.string().min(1).max(200) });
-var job2 = z3.object({ id: z3.string(), model: z3.string(), edits: z3.string(), rules: z3.string(), dropped: z3.string(), since: z3.number(), cleared: z3.number() });
+var learnInput = z3.object({ id: z3.string().min(1).max(80) });
+var job2 = z3.object({ id: z3.string(), edits: z3.string(), rules: z3.string(), dropped: z3.string(), since: z3.number(), cleared: z3.number() });
 var answer2 = z3.object({
   rules: z3.array(
     z3.object({
@@ -597,7 +584,6 @@ var begin2 = handler2({
     const voice = readVoice(ctx);
     return {
       id: input.id,
-      model: pickReader(input.model),
       edits: editsInWords(compare(draft2.original, draft2.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text2) => `- ${text2}`).join("\n") || "None.",
@@ -610,7 +596,7 @@ var reader = generator2({
   name: "readEdits",
   inputSchema: job2,
   outputSchema: answer2,
-  model: (input) => input.model,
+  model: "intent/chat",
   prompt: [
     "You learn how one person writes from the edits they made to a draft someone else wrote. Your rules are given to the writer of their next draft, so that it needs no edits.",
     `Name each habit the edits show, as a short instruction the writer can follow and check on any subject: "Open with the date or the decision", "No exclamation marks", "Write numbers as figures". At most ${MOST.perDraft} new rules.`,
@@ -668,12 +654,8 @@ var learn = sequencer2({ name: "learn", inputSchema: learnInput }).step(begin2).
 // ../../plugins/voice-print/kit/study.ts
 import { generator as generator3, handler as handler3, sequencer as sequencer3 } from "@flow-state-dev/core";
 import { z as z4 } from "zod";
-var studyInput = z4.object({
-  text: z4.string().max(LONGEST.writing),
-  /** The app's own model: a wish, as in `learn`. */
-  model: z4.string().min(1).max(200)
-});
-var job3 = z4.object({ text: z4.string(), model: z4.string(), rules: z4.string(), dropped: z4.string(), cleared: z4.number() });
+var studyInput = z4.object({ text: z4.string().max(LONGEST.writing) });
+var job3 = z4.object({ text: z4.string(), rules: z4.string(), dropped: z4.string(), cleared: z4.number() });
 var answer3 = z4.object({
   rules: z4.array(
     z4.object({
@@ -699,7 +681,6 @@ var begin3 = handler3({
     const voice = readVoice(ctx);
     return {
       text: input.text,
-      model: pickReader(input.model),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text2) => `- ${text2}`).join("\n") || "None.",
       cleared: voice.cleared
@@ -710,7 +691,7 @@ var reader2 = generator3({
   name: "readWriting",
   inputSchema: job3,
   outputSchema: answer3,
-  model: (input) => input.model,
+  model: "intent/chat",
   prompt: [
     "You learn how one person writes from something they wrote. Your rules are given to others who draft for them, so that the drafts sound like this person.",
     `Name the habits that set this writing apart from the usual polite business prose of an assistant, at most ${MOST.perWriting}, the most telling first. Look at how it opens and closes, sentence length, words it prefers, how it addresses people, numbers, lists, punctuation, and how direct it is.`,
@@ -845,43 +826,6 @@ var createFlow = () => defineFlow({
   views: { show, draft, waiting }
 })({ id: "voice-print" });
 
-// ../../plugins/voice-print/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/voice-print/kit/mixin.ts
 import { defineMixin } from "@flow-state-dev/core";
 var mixin = defineMixin({
@@ -896,26 +840,17 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/voice-print/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "voice-print",
   requires: [TEAMMATES, WORKFORCE],
-  contributes: (input) => fills(
-    {
-      [WORKFORCE.slots.uses]: [mixin],
-      [TEAMMATES.slots.replyButtons]: { "voice-print": { title: "Edit as mine", entry: ui("reply-button.tsx") } }
-    },
-    mainScreen(input, {
-      slug: "voice-print",
-      title: "Voice Print",
-      icon: "pencil",
-      waiting: "voice-print/waiting",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [WORKFORCE.slots.uses]: [mixin],
+    [TEAMMATES.slots.pages]: { "voice-print": { title: "Voice Print", icon: "pencil", waiting: "voice-print/waiting", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "voice-print": { title: "Edit as mine", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

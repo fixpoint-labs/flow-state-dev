@@ -3,12 +3,10 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { compare } from "../ui/edits";
 import { answered, editsInWords, type Found, learned, LONGEST, MOST, read, reading } from "../ui/rules";
-import { pickReader } from "./models";
 import { changeDrafts, changeVoice, readVoice, resources } from "./store";
 
-/** `model` is the app's own, which the page reads from Teammates: a plugin can't on the server. It is a wish: `pickReader` decides. */
-export const learnInput = z.object({ id: z.string().min(1).max(80), model: z.string().min(1).max(200) });
-const job = z.object({ id: z.string(), model: z.string(), edits: z.string(), rules: z.string(), dropped: z.string(), since: z.number(), cleared: z.number() });
+export const learnInput = z.object({ id: z.string().min(1).max(80) });
+const job = z.object({ id: z.string(), edits: z.string(), rules: z.string(), dropped: z.string(), since: z.number(), cleared: z.number() });
 const answer = z.object({
   rules: z.array(
     z.object({
@@ -31,7 +29,6 @@ const begin = handler({
     const voice = readVoice(ctx);
     return {
       id: input.id,
-      model: pickReader(input.model),
       edits: editsInWords(compare(draft.original, draft.final).edits),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text) => `- ${text}`).join("\n") || "None.",
@@ -45,7 +42,7 @@ const reader = generator({
   name: "readEdits",
   inputSchema: job,
   outputSchema: answer,
-  model: (input: { model: string }) => input.model,
+  model: "intent/chat",
   prompt: [
     "You learn how one person writes from the edits they made to a draft someone else wrote. Your rules are given to the writer of their next draft, so that it needs no edits.",
     `Name each habit the edits show, as a short instruction the writer can follow and check on any subject: "Open with the date or the decision", "No exclamation marks", "Write numbers as figures". At most ${MOST.perDraft} new rules.`,

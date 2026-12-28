@@ -2,11 +2,10 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { freshId, type Habit, LONGEST, MOST, Refused, studied } from "../ui/rules";
-import { pickReader } from "./models";
 import { changeVoice, readVoice, resources } from "./store";
 
-export const studyInput = z.object({ text: z.string().max(LONGEST.writing), /** The app's own model: a wish, as in `learn`. */ model: z.string().min(1).max(200) });
-const job = z.object({ text: z.string(), model: z.string(), rules: z.string(), dropped: z.string(), cleared: z.number() });
+export const studyInput = z.object({ text: z.string().max(LONGEST.writing) });
+const job = z.object({ text: z.string(), rules: z.string(), dropped: z.string(), cleared: z.number() });
 const answer = z.object({
   rules: z.array(
     z.object({
@@ -29,7 +28,6 @@ const begin = handler({
     const voice = readVoice(ctx);
     return {
       text: input.text,
-      model: pickReader(input.model),
       rules: voice.rules.map((rule) => `${rule.id}: ${rule.text}`).join("\n") || "None yet.",
       dropped: voice.dropped.map((text) => `- ${text}`).join("\n") || "None.",
       cleared: voice.cleared,
@@ -41,7 +39,7 @@ const reader = generator({
   name: "readWriting",
   inputSchema: job,
   outputSchema: answer,
-  model: (input: { model: string }) => input.model,
+  model: "intent/chat",
   prompt: [
     "You learn how one person writes from something they wrote. Your rules are given to others who draft for them, so that the drafts sound like this person.",
     `Name the habits that set this writing apart from the usual polite business prose of an assistant, at most ${MOST.perWriting}, the most telling first. Look at how it opens and closes, sentence length, words it prefers, how it addresses people, numbers, lists, punctuation, and how direct it is.`,

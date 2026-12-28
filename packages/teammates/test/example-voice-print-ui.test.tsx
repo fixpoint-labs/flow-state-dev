@@ -1,5 +1,6 @@
 /** The `voice-print` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -33,12 +34,16 @@ function model(teammates: string[]) {
   return { resolver: Object.assign(() => scripted, { resolveId: (id: string) => id }) as ModelResolver, calls: talk.calls };
 }
 const open = async (resolver?: ModelResolver) => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, resolver === undefined ? {} : { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, resolver === undefined ? {} : { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx")]);
+  /** The page as Teammates draws it: what is open is held outside it, in the address. */
+  function Opened({ item: first }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
+  }
   const show = (props: { item?: string } = {}, fetcher = app.fetcher) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
-        <Launch />
-        <Sheet {...props} />
+        <Opened {...props} />
       </FlowProvider>,
     );
   return { app, show };
@@ -184,7 +189,7 @@ describe("voice-print screens", () => {
     expect(await screen.findByRole("heading", { name: "Your first draft took 1 edit. The last took none." }, later)).toBeTruthy();
   }, 40_000);
 
-  it("holds what was typed when the sheet closes, and shows it in another window", async () => {
+  it("holds what was typed when the page closes, and shows it in another window", async () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
     const first = show({ item: "d" });
@@ -201,9 +206,9 @@ describe("voice-print screens", () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
     const lose = async (words: string) => {
-      const sheet = show({ item: "d" }, (input, init) => (String(input).includes("typed") ? Promise.reject(new Error("closed")) : app.fetcher(input, init)));
+      const page = show({ item: "d" }, (input, init) => (String(input).includes("typed") ? Promise.reject(new Error("closed")) : app.fetcher(input, init)));
       fireEvent.change(await editor(), { target: { value: words } });
-      sheet.unmount();
+      page.unmount();
     };
     await lose("My last words.");
     const next = show({ item: "d" });
@@ -267,12 +272,12 @@ describe("voice-print screens", () => {
     expect(await screen.findByRole("button", { name: /We ship today/ }, later)).toBeTruthy();
   }, 40_000);
 
-  it("saves what was typed when the sheet closes, even after a save that failed", async () => {
+  it("saves what was typed when the page closes, even after a save that failed", async () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
     let failing = true;
     let failed = 0;
-    const sheet = show({ item: "d" }, (input, init) => {
+    const page = show({ item: "d" }, (input, init) => {
       if (!failing || !String(init?.body ?? "").includes("Fewer words")) return app.fetcher(input, init);
       failed += 1;
       return Promise.reject(new Error("offline"));
@@ -281,12 +286,12 @@ describe("voice-print screens", () => {
     await waitFor(() => expect(failed).toBeGreaterThan(0), later);
     await screen.findByText(/That wasn't confirmed/, {}, later);
     failing = false;
-    sheet.unmount();
+    page.unmount();
     show({ item: "d" });
     await waitFor(async () => expect((await editor()).value).toBe("Fewer words."), later);
   }, 30_000);
 
-  it("saves what was typed when the sheet closes while a save is still on its way, and that save fails", async () => {
+  it("saves what was typed when the page closes while a save is still on its way, and that save fails", async () => {
     const { app, show } = await open();
     await act(app, "take", { id: "d", text: "Some words that were written here.", by: "Writer" });
     let fail: ((error: Error) => void) | undefined;
@@ -328,7 +333,6 @@ describe("voice-print screens", () => {
     const field = "Have a draft written";
     fireEvent.change(await screen.findByLabelText(field), { target: { value: "Half typed" } });
     fireEvent.change(await editor(), { target: { value: "We ship today." } });
-    expect(screen.queryByLabelText(field)).toBeNull();
     fireEvent.click(await screen.findByRole("button", { name: /^Learn from/ }));
     expect(((await screen.findByLabelText(/^Have a draft written/, {}, later)) as HTMLTextAreaElement).value).toBe("Half typed");
     fireEvent.click(await screen.findByRole("button", { name: /Another.*Didn’t come/ }, later));
@@ -350,15 +354,11 @@ describe("voice-print screens", () => {
     const { app, show } = await open(model([]).resolver);
     await act(app, "take", { id: "d", text: "Hi all! It is here.", by: "Writer" });
     await act(app, "finish", { id: "d", final: "It is here." });
-    await act(app, "learn", { id: "d", model: "any" });
+    await act(app, "learn", { id: "d" });
     show();
     fireEvent.click(await screen.findByRole("button", { name: "Change “No greeting.”" }));
-    // Esc leaves the field. The app's sheet listens on the document, before the field does, and must not hear it.
-    const sheet = vi.fn();
-    document.addEventListener("keydown", sheet, true);
+    // Esc leaves the field, and the rule as it was.
     fireEvent.keyDown(screen.getByLabelText("The rule"), { key: "Escape" });
-    document.removeEventListener("keydown", sheet, true);
-    expect(sheet).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Change “No greeting.”" }));
     fireEvent.change(screen.getByLabelText("The rule"), { target: { value: "Start with the news." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -417,7 +417,7 @@ describe("the button under a reply", () => {
     let reads = 0;
     const counted: typeof app.fetcher = (input, init) => ((reads += String(input instanceof Request ? input.url : input).includes(`${SLUG}`) ? 1 : 0), app.fetcher(input, init));
     const ReplyButton = (props: { onClick: () => void; children: React.ReactNode }) => <button {...props} />;
-    const under = (at: number) => <Button key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={"One of many words here. ".repeat(8)} openSheet={() => {}} ReplyButton={ReplyButton} />;
+    const under = (at: number) => <Button key={at} workerId="teammates.writer" sessionId="s" replyId={`r${at}`} text={"One of many words here. ".repeat(8)} openPage={() => {}} ReplyButton={ReplyButton} />;
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={counted}>
         {Array.from({ length: 20 }, (_, at) => under(at))}
@@ -431,9 +431,9 @@ describe("the button under a reply", () => {
 
   it("takes a reply long enough to be a draft, opens it, and then says how many edits it took", async () => {
     const [{ app }, Button] = await Promise.all([open(), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx")]);
-    const openSheet = vi.fn();
+    const openPage = vi.fn();
     const ReplyButton = (props: { onClick: () => void; disabled?: boolean; children: React.ReactNode }) => <button {...props} />;
-    const under = (replyId: string, text: string) => <Button workerId="teammates.writer" sessionId="s" replyId={replyId} text={text} openSheet={openSheet} ReplyButton={ReplyButton} />;
+    const under = (replyId: string, text: string) => <Button workerId="teammates.writer" sessionId="s" replyId={replyId} text={text} openPage={openPage} ReplyButton={ReplyButton} />;
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
         {under("1", LONG)}
@@ -442,7 +442,7 @@ describe("the button under a reply", () => {
     );
     expect(screen.getAllByRole("button")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Edit as mine" }));
-    await waitFor(() => expect(openSheet).toHaveBeenCalledWith("voice-print/main", "reply-1"), later);
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("voice-print", "reply-1"), later);
     await act(app, "finish", { id: "reply-1", final: LONG.replace("two", "2") });
     expect(await screen.findByRole("button", { name: "You made 1 edit" }, later)).toBeTruthy();
   }, 30_000);

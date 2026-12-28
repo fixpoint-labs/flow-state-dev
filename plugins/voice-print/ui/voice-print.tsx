@@ -1,4 +1,4 @@
-/** Voice Print's screen: the rules, a check of any text against them, and drafts to edit. The page and the sheet both draw it. */
+/** Voice Print's screen: the rules, a check of any text against them, and drafts to edit. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type Line, useActs, useArrivals, useAskFor, useCheck, useLearn, useMates, useShown, useStudy } from "./api";
 import { lostFocus, Sure } from "./buttons";
@@ -9,7 +9,7 @@ import { Marked } from "./marked";
 import { inUse, MOST, type Rule, said, verdict } from "./rules";
 import { type Deleted, FromWriting, Rules, Writers } from "./rules-list";
 import { SAMPLE } from "./sample";
-import { errorText, useStartAtTop } from "./shared/page";
+import { errorText } from "./shared/page";
 import { Announce, Button, Loading, Problem } from "./shared/parts";
 import "./voice-print.css";
 
@@ -21,15 +21,12 @@ export interface VoicePrintProps {
   /** What is open: a tab, or the id of a draft. Nothing: where there is something to go on with. */
   readonly at: string | undefined;
   readonly go: (at: string) => void;
-  /** Room for two columns: a list and what it opens side by side. */
-  readonly wide?: boolean;
 }
-export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
+export function VoicePrint({ at, go }: VoicePrintProps) {
   const { value, failed, refresh } = useShown();
   const { act, problem } = useActs(refresh);
   const learn = useLearn(refresh);
   const mates = useMates();
-  const top = useStartAtTop(at === undefined || isTab(at) ? undefined : ".vp-detail");
   useArrivals(value?.drafts, act);
   const drafts = value?.drafts;
   const rules = value?.voice.rules ?? [];
@@ -105,7 +102,7 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
   const opened = drafts?.find((draft) => draft.id === open);
   const detail = (draft: Line) => <Opened key={draft.id} draft={draft} act={act} onCount={onCount} onFinish={finish} onLearn={learn} onAgain={again} rules={rules} onRemoved={() => go("drafts")} />;
   return (
-    <div className="vp-root" ref={wide ? undefined : top} data-wide={wide || undefined}>
+    <div className="vp-root">
       {failed === undefined ? null : <Problem onRetry={refresh}>{value === undefined ? "Your drafts didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {drafts === undefined ? (
@@ -154,22 +151,13 @@ export function VoicePrint({ at, go, wide = false }: VoicePrintProps) {
                 </h2>
               )}
               <Announce>{title}</Announce>
-              {wide ? (
-                <div className="vp-split">
-                  <div>
-                    {waiting ? null : ask}
-                    <DraftList drafts={drafts} open={open} onOpen={onOpen} live={edits} />
-                  </div>
-                  {opened === undefined ? <p className="vp-hint">{drafts.length === 0 ? "Drafts you ask for show here, to edit." : "Pick a draft to see its edits."}</p> : <div className="vp-detail">{detail(opened)}</div>}
+              <div className="vp-split">
+                <div>
+                  {waiting ? null : ask}
+                  <DraftList drafts={drafts} open={open} onOpen={onOpen} live={edits} />
                 </div>
-              ) : (
-                <>
-                  <DraftList drafts={drafts} open={open} onOpen={onOpen} live={edits}>
-                    {detail}
-                  </DraftList>
-                  {editing || waiting ? null : ask}
-                </>
-              )}
+                {opened === undefined ? <p className="vp-hint">{drafts.length === 0 ? "Drafts you ask for show here, to edit." : "Pick a draft to see its edits."}</p> : <div className="vp-detail">{detail(opened)}</div>}
+              </div>
             </>
           )}
         </>

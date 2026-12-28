@@ -8,7 +8,7 @@ export default function MainPage({ item, openPage }: { item?: string; openPage: 
   const go = useCallback((at: string) => latest.current("voice-print", at), []);
   return (
     <div className="vp-page">
-      <VoicePrint at={item} go={go} wide />
+      <VoicePrint at={item} go={go} />
     </div>
   );
 }
