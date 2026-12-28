@@ -36,6 +36,13 @@ const routes: Record<string, (res: ServerResponse, accept: string) => void> = {
     res.writeHead(200, { "content-type": "text/html" });
     res.write("<html>");
   },
+  // Answers after a pause, so a deadline of zero would fail it.
+  "/slow": (res) => {
+    setTimeout(() => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<p>late</p>");
+    }, 50);
+  },
   "/big": (res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end("x".repeat(2048));
@@ -81,6 +88,13 @@ describe("fetchValidated bounds", () => {
     await expect(readBody()).rejects.toMatchObject({
       name: "TimeoutError",
     });
+  });
+
+  // `false` is how a fetch tool with no limit of its own reaches here; the tool's caller bounds it instead.
+  it("sets no deadline when told there is none", async () => {
+    const { readBody } = await fetchValidated(`${base}/slow`, { timeoutMs: false });
+
+    expect(await readBody()).toBe("<p>late</p>");
   });
 
   it("cuts off a body past the byte cap", async () => {
