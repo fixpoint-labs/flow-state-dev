@@ -152,12 +152,8 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 1. **[D3](DECISIONS.md#d3) · Try the same model at each provider in one order, own keys first, then a backup model.** If wrong: a dead key moves spending to another account until someone reads the line.
 2. **[D1](DECISIONS.md#d1) · A harness never uses a direct key.** If wrong: people who relied on one Anthropic key, in any of our apps, set up Claude Code once for nothing.
 3. **[D2](DECISIONS.md#d2) · We ship the model list, everything on, and each install turns models off.** If wrong: a new, expensive model can be picked before anyone chose to allow it.
+4. **[D4](DECISIONS.md#d4) · A model can name a provider to try first, and the order still decides who is allowed.** If wrong: someone who wants OpenRouter for one model only has to keep it in the order for all of them, last.
 
-
-D1, D2 and D3 are settled. One is asked now:
-
-- **[D4](DECISIONS.md#d4) · A model can name a provider to try first, and the order still decides who is allowed.** If wrong: someone who wants OpenRouter for one model only has to keep it in the order for all of them, last.
-
-**Open: D4**, added on 2026-12-27 at the owner's request. The owner chose D1, D2 and D3 as recommended on 2026-12-24. What lost, and why: [DECISIONS.md](DECISIONS.md).
+**Open: none.** The owner chose D1, D2 and D3 as recommended on 2026-12-24, and D4 on 2026-12-27. What lost, and why: [DECISIONS.md](DECISIONS.md).
 
 Feature · `core`, `contracts`, `engine`, `claude-code`, `orchestration`, `workforce`, `teammates` · large, four parts · no epic · blocked by FIX-3418 (#6902) and, for `stalled`, FIX-861 (#6776)

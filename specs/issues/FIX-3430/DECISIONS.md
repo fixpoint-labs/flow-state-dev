@@ -2,7 +2,7 @@
 
 [Spec](SPEC.md) · **Decisions**
 
-The owner chose D1, D2 and D3 as recommended on 2026-12-24. **D4 is the one asked now.** It comes from the owner's request of 2026-12-27. Everything else is context for them.
+The owner chose D1, D2 and D3 as recommended on 2026-12-24, and D4 on 2026-12-27. Everything else is context for them.
 
 ## The tree
 
@@ -77,15 +77,11 @@ It comes down to an account at its limit: the order keeps your model, a route li
 
 | | |
 |---|---|
-| **In plain terms** | You set *try OpenRouter first* on Gemini, then take OpenRouter out of the order. Does Gemini still use it? |
 | **Instead of** | Letting a model's try-first provider in even when the order leaves it out |
-| **The trade-off** | One change stops all spending at a provider, but you can't use a provider for one model and no others |
-| **My recommendation** | The order decides |
 | **Because** | You asked to prefer a provider for one model and to fall back *"to our natural order as if the provider was never specified"*. So it changes only where a call starts. [D3](#d3) says that taking a provider out of the order means never, and that should have no exceptions to remember |
-| **Locks in** | The try-first provider is asked first, then the rest of the order without it, then the backup model. What moves on and what stops is D3's table, unchanged. A provider that is out of the order, or has no key, is skipped, and Settings says so on that model. The choice is kept, so putting the provider back restores it |
-| **If wrong** | The provider you wanted for one model stays in the order for all of them, last |
+| **Locks in** | The try-first provider is asked first, then the rest of the order without it, then the backup model. What moves on and what stops is D3's table, unchanged. A provider that is out of the order, or has no key, is skipped, and Settings says so on that model. The choice is kept, so putting the provider back restores it. A provider you want for one model stays in the order for all of them, last |
 
-![D4, may a model try a provider that the order leaves out. Recommended: no, the order decides who is allowed. Instead of: yes, for that one model. Decides it: you take a provider out of the order. Price: a provider wanted for one model only must stay in the order. Falling back is a tie](figures/open-try-first.svg)
+![D4, may a model try a provider that the order leaves out. Chosen: no, the order decides who is allowed. Instead of: yes, for that one model. Decides it: you take a provider out of the order. Price: a provider wanted for one model only must stay in the order. Falling back is a tie](figures/d4-try-first.svg)
 
 It comes down to taking a provider out: with the order in charge, one change stops all spending there.
 
@@ -161,6 +157,6 @@ It comes down to taking a provider out: with the order in charge, one change sto
 - **Analysis and validation** — a failed provider is skipped for a while; only listed or added models run; no setting can hand a direct key to a harness; use is shown in Settings instead of a new screen; built in four parts.
 - **Review, round 1** — D3 moved on for every 403, which would have sent a call one provider had blocked to the next. Now only a spent account or a bad key moves on, and a spent account is recognized by its code. The change of provider mid-turn was tried. One set of options is named.
 - **Owner's review** — names keep their maker, `anthropic/…`. The draft had dropped it.
-- **Amendment, 2026-12-27** — the owner asked for a provider to try first on a model ([D4](#d4)). It joins part 3. Part 1, already built, doesn't wait for it.
+- **Amendment, 2026-12-27** — the owner asked for a provider to try first on a model ([D4](#d4)). It joins part 3. Part 1, already built, doesn't wait for it. The owner chose D4 as recommended the same day.
 
-**Open: D4.**
+**Open: none.**
