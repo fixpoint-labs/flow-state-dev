@@ -5,7 +5,7 @@
  */
 import { defineFlow, generator, router, sequencer, DEFAULT_ORG_ID } from "@flow-state-dev/core";
 import type { BlockTraceItem } from "@flow-state-dev/core/items";
-import type { BlockDefinition, GeneratorModel } from "@flow-state-dev/core/types";
+import type { BlockDefinition, GeneratorModel, ToolsConfig } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
 import { runAction } from "../src";
@@ -84,10 +84,10 @@ const places: Record<string, (block: AnyBlock) => AnyBlock> = {
   "generator tool": callsTool,
 };
 
-async function run(block: AnyBlock) {
+async function run(block: AnyBlock, tools?: ToolsConfig) {
   const result = await runAction({
     orgId: DEFAULT_ORG_ID,
-    flow: defineFlow({ kind: "trace-rows", actions: { run: { block, inputSchema: z.any() } } })(),
+    flow: defineFlow({ kind: "trace-rows", actions: { run: { block, inputSchema: z.any() } }, tools })(),
     actionName: "run",
     input: {},
     requestId: "req_rows",
@@ -97,7 +97,7 @@ async function run(block: AnyBlock) {
     runtimeConfig: {},
   });
   const traces = (result.items as BlockTraceItem[]).filter((i) => i.type === "block_trace");
-  return traces.find((trace) => trace.blockName === "called")!;
+  return traces.filter((trace) => trace.blockName === "called");
 }
 
 describe.each(Object.keys(places))("a generator run as: %s", (place) => {
@@ -107,8 +107,41 @@ describe.each(Object.keys(places))("a generator run as: %s", (place) => {
     ["completed", true],
     ["failed", true],
   ] as const)("records its spend and the model that answered when it %s (streaming: %s)", async (status, streaming) => {
-    const trace = await run(places[place]!(replies(status === "completed", streaming)));
+    const [trace] = await run(places[place]!(replies(status === "completed", streaming)));
 
     expect(trace).toMatchObject({ status, ...recorded });
   });
+});
+
+/**
+ * A model that ignores its signal still answers after the tool limit ended its attempt. That late answer
+ * must not land on the row of the retry that replaced it. The retry's model names nobody, so a name on
+ * its row could only be the late one's.
+ */
+it("keeps a timed-out attempt's late answer off the row of its retry", async () => {
+  const text = JSON.stringify({ ok: true });
+  let calls = 0;
+  let lateAnswer!: () => void;
+  const late = new Promise<void>((resolve) => (lateAnswer = resolve));
+  const model: GeneratorModel = {
+    modelId: "model",
+    async generate() {
+      calls += 1;
+      const reply = { text, structuredOutput: { ok: true }, ...answer };
+      if (calls === 1) {
+        await late;
+        return { ...reply, resolvedIdentity: { actual: "acme/too-late" } };
+      }
+      lateAnswer();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return reply;
+    },
+  };
+  const called = generator({ name: "called", inputSchema: z.any(), outputSchema: z.object({ ok: z.boolean() }), model, prompt: "p" });
+
+  const traces = await run(callsTool(called), { defaults: { timeoutMs: 50, retry: { maxAttempts: 2, baseDelayMs: 0 } } });
+
+  expect(traces.map((trace) => trace.status)).toEqual(["failed", "completed"]);
+  expect(traces[1]!.modelUsage).toEqual(recorded.modelUsage);
+  expect(traces[1]!.model).toBeUndefined();
 });

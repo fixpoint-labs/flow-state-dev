@@ -22,6 +22,22 @@ export function markEvaluationModelGateway<TModel extends object>(model: TModel,
   return model;
 }
 
+const failureByModel = new WeakMap<object, (error: unknown) => void>();
+
+/**
+ * Have a failed call of `model` reported to `report`, so the resolver's next
+ * evaluator goes to another account. Returns the model unchanged.
+ */
+export function onEvaluationFailure<TModel extends object>(model: TModel, report: (error: unknown) => void): TModel {
+  failureByModel.set(model, report);
+  return model;
+}
+
+/** Report `error` from a call of `model` to the resolver that made it, when one asked. */
+export function reportEvaluationFailure(model: object, error: unknown): void {
+  failureByModel.get(model)?.(error);
+}
+
 /** The gateway that serves `model`, when the model resolver recorded one. */
 export function evaluationModelGateway(model: object): string | undefined {
   return gatewayByModel.get(model);

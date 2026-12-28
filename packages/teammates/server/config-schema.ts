@@ -1,7 +1,7 @@
 /**
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
- * `teammates`. The fields that run a command on this machine, choose who and what runs it, or hand
- * a run the server's keys (`user`, `coding`, `harness`, `setup`, `checks`, `pass`,
+ * `teammates`. The fields that run a command on this machine, choose who runs it, or hand
+ * a run the server's keys (`user`, `coding`, `setup`, `checks`, `pass`,
  * `claudeUserSettings`) are `trustedOnly`:
  * a folder nobody trusted can't set them.
  */
@@ -9,7 +9,10 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { HARNESSES } from "./harnesses.ts";
+import { ROUTES } from "./work-models.ts";
+
+/** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
+export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
 
 /** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
 const command = z
@@ -30,17 +33,35 @@ const pass = z
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 
+/** One model for a type of work. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(/^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/, "write it as maker/model, such as openai/gpt-6.1-sol");
+
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
  * keys are refused by name, so a misspelled setting never reads as unset.
  */
 export const configSchema = z
   .object({
-    name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
+    name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
+    routeOrder: z
+      .array(z.enum(ROUTES))
+      .min(1)
+      .refine((order) => new Set(order).size === order.length, "names the same one twice")
+      .optional()
+      .describe("Who is asked to serve a model, in order: `direct` (your own key with the model's maker), `openrouter`, `vercel`. One left out is never asked. Default all three, in that order."),
+    backupModels: z
+      .array(z.string().trim().regex(/^(?!intent\/)[\w-]+\/[^\s/]+$/, "write each as maker/model, such as openai/gpt-6.1-sol"))
+      .optional()
+      .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
+    utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),
+    planModel: workModel.optional().describe("The model for planning (`intent/plan`). Unset: `model`."),
+    synthesizeModel: workModel.optional().describe("The model for combining several texts into one (`intent/synthesize`). Unset: `model`."),
+    codeModel: workModel.optional().describe("The model for code written outside a coding task (`intent/code`). Unset: `model`."),
+    reasonModel: workModel.optional().describe("The model for hard questions (`intent/reason`). Unset: `model`."),
     coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
-    harness: trustedOnly(z.enum(HARNESSES)).optional().describe("The coding agent a conversation with no *Code with* pick runs its tasks on."),
+    harness: z.undefined({ invalid_type_error: `\`harness\` ${HARNESS_SETTING_GONE}` }),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),

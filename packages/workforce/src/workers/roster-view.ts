@@ -17,6 +17,7 @@ import type { BlockDefinition, ProjectedResourceCollectionRef, ResourceCollectio
 import { z } from "zod";
 import type { WorkerInstallation } from "./installation";
 import { isCopyOf, withFileLocked } from "./copy-settings";
+import { userSessionOf, userSessionSchema } from "./user-session";
 import { STANDARD_WORKERS_RESOURCE, WORKERS_RESOURCE } from "./keys";
 
 /** One worker on a user's roster, as the roster view answers it. */
@@ -46,10 +47,25 @@ const rosterEntrySchema = z.object({
   edited: z.boolean(),
   /**
    * The settings its flow shows (`showSettings` where the app registers the
-   * flow), with the worker's values: a coding worker's `harness`, say. Only
-   * the keys the worker sets; `{}` when its flow shows none.
+   * flow), with the worker's values: a coding worker's `harness`, say. And
+   * any worker's `delegates` and `delegatesExcept`, who it can hand work to.
+   * Only the keys the worker sets.
    */
-  settings: z.record(z.unknown())
+  settings: z.record(z.unknown()),
+  /**
+   * The names of the settings its flow shows (`showSettings`), set on this
+   * worker or not: what an edit form can offer. Its flow may refuse any other.
+   * `delegates` and `delegatesExcept` are every worker's, so they aren't named.
+   */
+  shownSettings: z.array(z.string()),
+  /**
+   * How to offer it to its user by default: `ongoing` (one long-lived
+   * session), `as-needed` (a session for each piece of work) or `none` (leave
+   * it out of a list of who to talk to). A default for the screen: any of them
+   * still opens a session and answers a message. A worker that says nothing is
+   * `as-needed`; one whose flow answers only inside a task is always `none`.
+   */
+  userSession: userSessionSchema
 });
 
 /** One worker on a user's roster. */
@@ -61,7 +77,8 @@ const rosterSchema = z.array(rosterEntrySchema);
 export type RosterView = ViewDefinition<BlockDefinition<z.ZodObject<Record<string, never>>, typeof rosterSchema>, "user">;
 
 type StoredEntry = { path: string; state: Record<string, unknown> };
-type RosterResources = {
+/** The worker collections {@link readRosterEntries} reads. */
+export type RosterResources = {
   [WORKERS_RESOURCE]: Pick<ResourceCollectionRef, "list">;
   [STANDARD_WORKERS_RESOURCE]: Pick<ProjectedResourceCollectionRef, "list">;
 };
@@ -118,17 +135,28 @@ export async function readRosterEntries(
   };
   const byPath = (a: StoredEntry, b: StoredEntry) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const [ownEntriesStored, standardStored] = (await Promise.all([resources[WORKERS_RESOURCE].list(), everyStandard()])).map((entries) => [...entries].sort(byPath));
-  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): RosterEntry => ({
-    id: stored.path.slice(stored.path.lastIndexOf("/") + 1),
-    flow: String(data.flow),
-    standard: isStandard,
-    description: textOrNull(data.description),
-    name: textOrNull(data.name),
-    teamName: isStandard ? textOrNull(data.teamName) : null,
-    forkedFrom: isStandard ? null : textOrNull(data.forkedFrom),
-    edited: false,
-    settings: recordOf(data.settings)
-  });
+  const flows = installation.workerFlows();
+  const entryOf = (stored: StoredEntry, data: Record<string, unknown>, isStandard: boolean): RosterEntry => {
+    const id = stored.path.slice(stored.path.lastIndexOf("/") + 1);
+    const flow = String(data.flow);
+    const forkedFrom = isStandard ? null : textOrNull(data.forkedFrom);
+    // The user's own value; else the file's, for a standard worker and for the user's copy of one.
+    const own = isStandard ? undefined : recordOf(stored.state.settings).userSession;
+    const file = isStandard || isCopyOf(id, { forkedFrom }) ? installation.standardWorker(id)?.declared.userSession : undefined;
+    return {
+      id,
+      flow,
+      standard: isStandard,
+      description: textOrNull(data.description),
+      name: textOrNull(data.name),
+      teamName: isStandard ? textOrNull(data.teamName) : null,
+      forkedFrom,
+      edited: false,
+      settings: recordOf(data.settings),
+      shownSettings: [...(flows[flow]?.showSettings ?? [])],
+      userSession: userSessionOf(flows[flow]?.flow, own ?? file)
+    };
+  };
   const ownEntries = ownEntriesStored.map((stored) => entryOf(stored, recordOf(project(stored.state)), false));
   const copies = new Map(ownEntries.map((entry) => [entry.id, entry]));
   // A standard worker the user edited is listed once, as their copy:

@@ -35,7 +35,18 @@ interface ListedModel {
   description?: unknown;
   hidden?: unknown;
   isDefault?: unknown;
+  supportedReasoningEfforts?: unknown;
 }
+
+/** One of a model's effort levels, as a selection of it: `{ id, params }` runs the model at that effort. */
+export interface CodexModelVariant {
+  params: { effort: string };
+  /** `effort <level>`. */
+  label: string;
+}
+
+/** A listed model, with its effort levels as variants when Codex reports any. */
+export type CodexModelInfo = HarnessModelInfo & { variants?: CodexModelVariant[] };
 
 /** A page of `model/list`. */
 interface ModelPage {
@@ -51,7 +62,7 @@ const MAX_PAGES = 10;
  *
  * @returns `models`, the default first, or `failed` with a reason. Never throws.
  */
-export async function listCodexModels(options: ListCodexModelsOptions): Promise<HarnessModelList> {
+export async function listCodexModels(options: ListCodexModelsOptions): Promise<HarnessModelList<CodexModelInfo>> {
   const timeoutMs = options.timeoutMs ?? 10_000;
   let program: CodexProgram;
   try {
@@ -85,17 +96,26 @@ export async function listCodexModels(options: ListCodexModelsOptions): Promise<
 }
 
 /** Codex's rows as models: the ones its picker shows, one per id, the default first. */
-function toModels(rows: readonly ListedModel[]): HarnessModelInfo[] {
+function toModels(rows: readonly ListedModel[]): CodexModelInfo[] {
   const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
-  const byId = new Map<string, HarnessModelInfo>();
+  const byId = new Map<string, CodexModelInfo>();
   for (const row of rows) {
     if (row.hidden === true) continue;
     const id = text(row.model) ?? text(row.id);
     if (id === undefined || byId.has(id)) continue;
     const description = text(row.description);
-    byId.set(id, { id, label: text(row.displayName) ?? id, ...(description === undefined ? {} : { description }), isDefault: row.isDefault === true });
+    byId.set(id, { id, label: text(row.displayName) ?? id, ...(description === undefined ? {} : { description }), isDefault: row.isDefault === true, ...effortVariants(row) });
   }
   const models = [...byId.values()];
   const first = models.findIndex((model) => model.isDefault);
   return first <= 0 ? models : [models[first]!, ...models.slice(0, first), ...models.slice(first + 1)];
+}
+
+/** A listed model's effort levels as variants; none when it reports none. */
+function effortVariants(listed: ListedModel): { variants?: CodexModelVariant[] } {
+  if (!Array.isArray(listed.supportedReasoningEfforts)) return {};
+  const levels = listed.supportedReasoningEfforts
+    .map((option: { reasoningEffort?: unknown } | null) => option?.reasoningEffort)
+    .filter((level): level is string => typeof level === "string" && level !== "");
+  return levels.length === 0 ? {} : { variants: levels.map((effort) => ({ params: { effort }, label: `effort ${effort}` })) };
 }

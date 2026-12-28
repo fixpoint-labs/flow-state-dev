@@ -41,6 +41,7 @@ import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
 import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
+import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
@@ -227,7 +228,9 @@ async function buildDraft(draft: string, name: string, into: string): Promise<Pl
   for (const file of files) await copyNoFollow(join(draft, file), join(tree, file));
   let named: string;
   try {
-    named = readPluginManifest(tree).name;
+    const manifest = readPluginManifest(tree);
+    named = manifest.name;
+    if (manifest.flowState.icon !== undefined) readPluginIcon(tree, manifest.flowState.icon);
   } catch (error) {
     throw new PluginChangeRefused(`The draft's ${PLUGIN_MANIFEST}: ${errorText(error).split(tree).join(`the draft "${name}"`)}`, 400);
   }
@@ -290,10 +293,12 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     const scope = slot.scope ?? "folder";
     const resolved = await stageDependencies(from.workingRoot, manifest, scope);
     const shown = await showLibraries({ tree: slot.tree, files, hash, manifest, label: "The staged plugin" }, resolved.dependencies, { workingRoot: from.workingRoot, scope });
+    const icon = shownPluginIcon(slot.tree, manifest.flowState.icon);
     const answer = {
       ok: true as const,
       name: manifest.name,
       version: manifest.version,
+      ...(icon === undefined ? {} : { icon }),
       files: [...files],
       hash,
       source: slot.source,
@@ -467,7 +472,8 @@ export async function turnOn(from: ReadFrom, principals: Principals, scope: Sett
   if (hash === undefined) {
     const shown = await inspectPluginTree(dir, `"${name}"`);
     if (shown.manifest.name !== name) throw new Error(`plugins/${name}/${PLUGIN_MANIFEST} names "${shown.manifest.name}", not "${name}".`);
-    return { enabled: false, name, files: [...shown.files], hash: shown.hash };
+    const icon = shownPluginIcon(dir, shown.manifest.flowState.icon);
+    return { enabled: false, name, ...(icon === undefined ? {} : { icon }), files: [...shown.files], hash: shown.hash };
   }
   let files: readonly string[] = [];
   const added = await addPlugin(

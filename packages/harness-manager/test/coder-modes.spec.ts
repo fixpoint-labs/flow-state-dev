@@ -228,15 +228,8 @@ describe("which mode a task runs", () => {
     expect(runModeOfTask({}, registered, true)).toBe("answer");
   });
 
-  it("never lets a mode a filer wrote on a row the check didn't stamp choose the run", () => {
-    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toBe("answer");
-    expect(runModeOfTask({ mode: "bogus" }, registered, false)).toBe("answer");
-  });
-
-  it("keys no run by a task the claim refuses, and lets any other fault surface", () => {
-    expect(runModeOfTask({ harnessFeature: { issue: "FIX-12" } }, registered, false)).toBeUndefined();
-    const broken = Object.defineProperty({}, "description", { enumerable: true, get: () => { throw new Error("the store handed back a broken row"); } });
-    expect(() => runModeOfTask(broken, registered, false)).toThrow("the store handed back a broken row");
+  it("keys no run by a task the filing check didn't stamp: its claim refuses it", () => {
+    expect(runModeOfTask({ mode: "implement", issue: "FIX-12" }, registered, false)).toBeUndefined();
   });
 });
 

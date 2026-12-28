@@ -360,7 +360,7 @@ async function startListeners(o: ListenerOptions): Promise<AppHost> {
       ? createVitePages({
           root: appPages.root,
           viteEntry: appPages.viteEntry,
-          htmlTransform: createPageHtmlTransform({ host, devtoolConfig: o.devtoolConfig, pageMeta, pageScript: reload?.pageScript }),
+          htmlTransform: createPageHtmlTransform({ host, devtoolConfig: o.devtoolConfig, signedIn: o.signIn !== undefined, pageMeta, pageScript: reload?.pageScript }),
         })
       : undefined;
   const pageHandler = reload === undefined ? vite?.handler : chainPageHandlers(reload.handler, vite?.handler);

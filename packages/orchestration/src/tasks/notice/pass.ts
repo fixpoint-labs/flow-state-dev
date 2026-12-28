@@ -84,12 +84,6 @@ export interface PayBoardDebtsOptions {
    */
   readonly resend?: boolean;
   /**
-   * The session that filed a row, as the board's delivery resolves it. Names a
-   * notice's cancelled dependents by the same rule the cascade suppressed their
-   * notices by.
-   */
-  readonly filerOf?: (row: Task) => string | undefined;
-  /**
    * `false`: a claimed row's lease end is no debt the answer counts. A
    * session that can no longer run a pass (its every turn is refused) can't
    * reclaim a row, so its lease ends owe it nothing. Default `true`.
@@ -154,7 +148,7 @@ export async function payBoardDebts(
     if (due === undefined || options.resend === false) continue;
     // A failure's or a cancel's notice names what it cancelled: read them before it is built.
     if (row.status === "failed" || row.status === "cancelled") await ref.loadCancelledBy?.(row.id);
-    const owed = owedNotices(row, ref.collectionId, ref.list(), options.filerOf);
+    const owed = owedNotices(row, ref.collectionId, ref.list());
     const sendsNow = (notice: TaskNotice): boolean => {
       const heldFor = heldWhileRunning(row, notice);
       return heldFor !== undefined && released.has(heldFor);

@@ -48,6 +48,8 @@ Written by `docs-writer` (sonnet), 3185 words. Scenario: The `support` team of o
 
 - After the mixins rename (capabilities became mixins), page sha256 34c91657011e: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
 
+- After the release docs pass for 2026-12-23, page sha256 ff5e743377da: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 12a384d093bd, and the 11 Reference row(s) pass 6 moved.
@@ -69,6 +71,8 @@ Final fact check of the page as it closed, sha256 c3d0597a0131: 3 untrue, fixed 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 dd7e7850334d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 10 claims. None untrue. No untrue claim remains open.
 
 - Re-run on the mixins rename (page sha256 34c91657011e): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 ff5e743377da): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 55 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

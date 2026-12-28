@@ -39,7 +39,7 @@ filing is read off the stored row's `input.project`, not the reply.
 
 | Control | Perturbs | Goes red on |
 |---|---|---|
-| `no-harness-label` | the lab opened without `coderHarness`, so no coder's description names its agent | `cursor:files-for-the-coder-in-fsd`: the coordinator can't confirm the coder runs on Cursor, so it files nothing |
+| `no-harness-label` | the lab's harness with no label, so no coder's description names its agent | `cursor:files-for-the-coder-in-fsd`: the coordinator can't confirm the coder runs on Cursor, so it files nothing |
 
 **Model:** `anthropic/claude-haiku-5-5` for the Shift Coordinator (its file's), through the AI
 Gateway; other blocks on the models they name. Reports `blocked` when no key serves it. The

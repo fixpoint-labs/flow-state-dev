@@ -16,7 +16,7 @@
 <text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="374" y="78">tasks</text>
 <line class="hi" fill="none" stroke="rgba(27, 26, 21, 0.25)" stroke-width="1" x1="360" y1="92" x2="560" y2="92"/>
 <text class="c" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12.5px" font-weight="500" x="374" y="116">Fix the login redirect</text>
-<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="374" y="136">in_progress</text>
+<text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="374" y="136">running</text>
 <text class="sub" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" x="374" y="152">to desk.coder</text>
 <rect fill="url(#hatch)" x="692" y="24" width="200" height="10"/><line class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x1="692" y1="34.5" x2="892" y2="34.5"/>
 <rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="692" y="24" width="200" height="140"/>

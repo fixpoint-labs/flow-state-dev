@@ -469,7 +469,7 @@ describe("a task for the coder, from a conversation (FIX-1866)", () => {
     const stub = readsMarker();
     const { lab } = await openCoderLab(scriptedCoder([fileForCoder("ship it", { project: STOREFRONT, harnessFeature: { issue: "greeting" } })]), stub);
     const outputs = await fileRefused(lab);
-    expect(outputs).toEqual([{ ok: false, error: expect.stringMatching(/^legacy_marker: harnessFeature is no longer accepted; file mode: "implement" with issue instead/) }]);
+    expect(outputs).toEqual([{ ok: false, error: expect.stringMatching(/^harnessFeature_refused: a coding task takes no harnessFeature/) }]);
     expect(stub.runs).toHaveLength(0);
   });
 

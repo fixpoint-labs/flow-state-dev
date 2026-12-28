@@ -222,7 +222,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     // What each one does (its WORKER.md description) and takes: both flows take a conversation's
     // tasks (FIX-1866, FIX-2083). What the Shift Coordinator picks a routed task and a filing by.
     // On this projects workspace a coding task needs a project, which the coder's input schema says (FIX-2894),
-    // beside the mode and issue a filer writes and none of the run settings only the server writes (FIX-2878).
+    // beside the mode, issue and model a filer writes; the coding agent is the coder's own, so it is no field (FIX-3351).
     expect(listed.output.delegates).toEqual([
       { worker: "eng.em", description: EM_DESCRIPTION, takes: "tasks", inputSchema: null },
       {
@@ -237,6 +237,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
             properties: {
               mode: { type: "string", minLength: 1, description: expect.stringContaining("one of this app's modes") },
               issue: { type: "string", description: expect.stringContaining("tracker issue") },
+              model: expect.objectContaining({ description: expect.any(String) }),
             },
             additionalProperties: true,
           },
@@ -320,10 +321,10 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     const [record] = items.filter((item) => item.type === "data" && item.dataType === "coordinator-route");
     expect(record.value).toMatchObject({ by: "evaluated", delegates: [{ worker: "eng.em", outcome: "delivered" }] });
     // The coder's task, on the board of the EM session the post reached: feature work, in the implement
-    // mode on its issue, for the coder, carrying the lab's default harness, which the server wrote (FIX-2878).
+    // mode on its issue, for the coder, whose own coding agent runs it: the task names none (FIX-3351).
     const filed = Object.values(await stored(lab, "tasks/")).filter((row: any) => row.input?.issue === issue);
     expect(filed).toEqual([
-      expect.objectContaining({ goal: "show a badge on the cart", assignee: "eng.coder", input: { mode: PHASE, issue, project: STOREFRONT, harness: "stub", plan: false } }),
+      expect.objectContaining({ goal: "show a badge on the cart", assignee: "eng.coder", input: { mode: PHASE, issue, project: STOREFRONT } }),
     ]);
     // The EM's answer lands under its name, once.
     const answers = items.filter((item) => item.type === "message" && item.agentName === "eng.em").map(textOf);

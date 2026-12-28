@@ -297,8 +297,8 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
   };
   const checks: PreviewState["checks"] = {};
   const digest = createHash("sha256").update(JSON.stringify(options.checks ?? [])).digest("hex").slice(0, 12);
-  const mergeOne = async (name: string) =>
-    await mergeInCheckout(git, restoreGit, primary, name, {
+  const mergeOne = async (name: string) => {
+    const merged = await mergeInCheckout(git, restoreGit, primary, name, {
       noFastForward: true,
       replayResolutions: (fromCommit, files) => resolvedByHand(git, primary, own, fromCommit, files),
       notRestored: (before, error) =>
@@ -308,6 +308,13 @@ async function build(options: PreviewOptions, primary: string, branch: string, c
             `Check it for a merge in progress (git merge --abort) before building again.`,
         ),
     });
+    if (merged.kind !== "unconfirmed") return merged;
+    throw new WorkspaceRefusedError(
+      "merge-failed",
+      `Git finished merging "${name}" into ${branch}, but couldn't be asked whether it took: ${firstLine(merged.error) ?? "git gave no reason"}. ` +
+        `Build again: a build starts over from the base.`,
+    );
+  };
   const accepted: Array<{ branch: string; tip: string }> = [];
   for (const name of flight.branches) {
     const tip = await git(primary, ["rev-parse", `refs/heads/${name}^{commit}`]);

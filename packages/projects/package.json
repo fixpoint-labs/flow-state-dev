@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/projects",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Projects for flow-state-dev: shared and private project entries, their files, MCP servers and keys, and the writes and reads on them.",
   "keywords": [
     "ai",

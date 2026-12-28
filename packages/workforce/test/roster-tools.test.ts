@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, SuspensionRecord } from "@flow-state-dev/core/types";
 import type { HireChecks } from "../src/workers/hire-blocks";
-import { hireWorkersMixin } from "../src/workers/roster-tools";
+import { hireQuestion, hireWorkersMixin } from "../src/workers/roster-tools";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
@@ -114,6 +114,28 @@ describe("hire from a conversation", () => {
     } finally {
       await lab.h.dispose();
     }
+  });
+
+  // A hired worker's coding agent and delegates decide what may run for it: the yes covers them, so the question names them.
+  it("names the delegates it would get, before anything is written", async () => {
+    const lab = open([callOn("Hire a planner", "hire", { ...analyst, settings: { ...analyst.settings, delegates: ["otto"] } })]);
+    try {
+      const asked = await lab.say(await lab.conversation(), "Hire a planner.");
+      expect(asked.pending[0]?.message).toBe('Hire worker "analyst" on flow "agent", handing tasks to otto?');
+      expect(asked.pending[0]?.data).toMatchObject({ delegates: ["otto"] });
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  it.each([
+    [{ harness: "codex" }, 'Hire worker "x" on flow "coder", running codex?'],
+    [{ delegates: "all", delegatesExcept: ["a.cursor", "a.codex"] }, 'Hire worker "x" on flow "coder", handing tasks to every worker except a.cursor, a.codex?'],
+    [{ delegates: "all" }, 'Hire worker "x" on flow "coder", handing tasks to every worker?'],
+    [{ delegates: ["a.cursor", "a.codex"], delegatesExcept: ["a.cursor"], tools: ["read"] }, 'Hire worker "x" on flow "coder" with tools read, handing tasks to a.codex?'],
+    [{ delegates: [] }, 'Hire worker "x" on flow "coder"?']
+  ])("asks about %j as what the hire would get", (settings, question) => {
+    expect(hireQuestion("x", "coder", settings)).toBe(question);
   });
 
   // A task's turn, a delivered message or a routine is no message of the user's: text read there could ask for a hire.

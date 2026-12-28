@@ -391,7 +391,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     const me = createClient({ userId: "u_goal", baseUrl: origin });
     const session = await createWorkforceClient(me).ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     const flow = session.flowId ?? session.flowKind;
-    const sent = await me.flow(flow).send("createTask_tasks", { assignee: "teammates.coder", title: "Ask about the release", goal: "Ask which release this targets." }, { sessionId: session.id });
+    const sent = await me.flow(flow).send("createTask_tasks", { assignee: "teammates.cursor", title: "Ask about the release", goal: "Ask which release this targets." }, { sessionId: session.id });
     const ended = (await sent.wait()) as { id?: string };
     const requests = await me.sessions.requests(session.id, { limit: 50, includeResultOutput: true });
     const out = requests.find((r) => r.id === ended.id)?.result?.output as { ok?: boolean; taskId?: string } | undefined;
