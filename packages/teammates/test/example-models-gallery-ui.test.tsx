@@ -1,0 +1,82 @@
+/** The `models-gallery` example plugin's screens, built as the page builds them, over the real host. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
+
+const SLUG = "models-gallery";
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  await closePlugins();
+});
+
+const model = (id: string, name: string, score: number, price: string) => ({
+  id,
+  name,
+  created: Date.parse("2026-06-01") / 1000,
+  architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+  pricing: { prompt: price, completion: price },
+  supported_parameters: ["tools"],
+  benchmarks: { artificial_analysis: { intelligence_index: score } },
+});
+const LIST = { data: [model("openai/gpt-6-luna", "OpenAI: GPT-6 Luna", 24, "0.0000001"), model("anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", 65, "0.000004"), model("x/plain", "X: Plain", 20, "0.000004")] };
+
+type Props = { item?: string; openPage: (key: string, item?: string) => void };
+async function openGallery(answer: () => Response) {
+  // Only the public lists go out: the page itself talks to the host in this process.
+  const out = vi.fn(async () => answer());
+  vi.stubGlobal("fetch", out);
+  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Props>(SLUG, "main-page.tsx")]);
+  function Window() {
+    const [item, setItem] = useState<string>();
+    return <Page item={item} openPage={(_key, next) => setItem(next)} />;
+  }
+  render(
+    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      <Window />
+    </FlowProvider>,
+  );
+  return { app, out };
+}
+
+describe("models-gallery screens", () => {
+  it("fetches the list by itself, features what is missing with why, and opens one", async () => {
+    for (const name of Object.keys(process.env)) if (/_API_KEY$/.test(name)) vi.stubEnv(name, "");
+    await openGallery(() => Response.json(LIST));
+    const cards = await screen.findByRole("list", { name: "Worth trying" }, { timeout: 5_000 });
+    expect(within(cards).getByText("Highest overall score of any model here")).toBeTruthy();
+    expect(within(cards).queryByText("GPT-6 Luna")).toBeNull();
+    // No key reaches it, so it says so where it would offer to add it.
+    fireEvent.click(within(cards).getAllByRole("button", { name: "Needs a key" })[0]!);
+    expect(await screen.findByRole("heading", { name: "Claude Opus 5.6" })).toBeTruthy();
+    expect(screen.getByText(/None of your keys reach Claude Opus 5.6. An Anthropic, OpenRouter or Vercel AI Gateway key would/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "← All models" }));
+
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Only ones I don't have" }));
+    const ranked = () => screen.getAllByRole("listitem").map((one) => one.querySelector(".mg-name b")?.textContent).filter(Boolean);
+    // Hiding yours doesn't move the others up: the rank is among all.
+    expect(ranked()).toEqual(["Claude Opus 5.6", "Plain"]);
+    expect(screen.getAllByText("3").length).toBe(1);
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nothing like it" } });
+    expect(screen.getByText("No model here matches “nothing like it”.")).toBeTruthy();
+  });
+
+  it("says when the list doesn't load, and tries again on request", async () => {
+    let down = true;
+    const { out } = await openGallery(() => (down ? new Response("", { status: 503 }) : Response.json(LIST)));
+    expect((await screen.findByRole("alert", {}, { timeout: 5_000 })).textContent).toContain("The list of models didn't load.");
+    down = false;
+    const before = out.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Worth trying" }, { timeout: 5_000 })).toBeTruthy();
+    await waitFor(() => expect(out.mock.calls.length).toBe(before + 2));
+  });
+});

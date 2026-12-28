@@ -1,0 +1,378 @@
+/* The plugin's own styles. Every class starts with "mg-"; colours are Teammates' variables. */
+.mg-page {
+  container: mg / inline-size;
+  padding: 20px 24px 40px;
+}
+.mg-root h2 {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+.mg-root h2:focus-visible {
+  outline: none;
+}
+.mg-root h3 {
+  margin: var(--s3) 0 var(--s1);
+  font-size: 15px;
+  font-weight: 600;
+}
+.mg-root a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+}
+.mg-root a:hover {
+  text-decoration-color: currentColor;
+}
+.mg-dim {
+  color: var(--ink3);
+}
+.mg-small {
+  font-size: 12.5px;
+}
+.mg-wrong {
+  color: var(--red);
+  font-size: 13px;
+}
+.mg-num {
+  font-variant-numeric: tabular-nums;
+}
+.mg-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s3) var(--s4);
+}
+.mg-head > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+.mg-when {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.mg-back {
+  align-self: flex-start;
+  margin-left: calc(-1 * var(--s3));
+}
+.mg-tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--wash2);
+  color: var(--ink2);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.mg-tag[data-tone="new"] {
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+/* Worth trying */
+.mg-cards,
+.mg-why,
+.mg-rows,
+.mg-team {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mg-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--s3);
+}
+.mg-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s4);
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+.mg-open,
+.mg-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mg-open,
+button.mg-name {
+  cursor: pointer;
+}
+.mg-open strong {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.mg-open:hover strong,
+button.mg-name:hover b {
+  text-decoration: underline;
+  text-decoration-color: var(--line3);
+  text-underline-offset: 3px;
+}
+.mg-why {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.mg-why li + li {
+  color: var(--ink3);
+}
+.mg-card > :last-child {
+  align-self: flex-start;
+}
+.mg-add {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.mg-card > .mg-needs {
+  margin-left: calc(-1 * var(--s3));
+}
+
+/* Every model */
+.mg-bar,
+.mg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}
+.mg-bar {
+  justify-content: space-between;
+  margin: var(--s3) 0 var(--s2);
+}
+.mg-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.mg-tabs button {
+  min-height: 28px;
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mg-tabs button:hover {
+  color: var(--ink);
+}
+.mg-tabs button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line);
+}
+.mg-root .mg-filters .mg-field {
+  width: auto;
+  padding: 5px 8px;
+  font-size: 13px;
+}
+.mg-root .mg-filters .mg-search {
+  width: 150px;
+}
+.mg-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.mg-row {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 170px 150px 150px;
+  align-items: center;
+  gap: var(--s3);
+  min-height: 52px;
+  padding: 6px var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.mg-columns {
+  min-height: 0;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.mg-rank {
+  color: var(--ink3);
+  font-size: 13px;
+  text-align: right;
+}
+.mg-name {
+  line-height: 1.35;
+}
+.mg-name > * {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mg-name b {
+  font-weight: 500;
+}
+.mg-score {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: 13px;
+}
+.mg-score b {
+  min-width: 34px;
+  font-weight: 600;
+  text-align: right;
+}
+.mg-score > i {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--wash2);
+}
+.mg-score > i > i {
+  display: block;
+  height: 100%;
+  background: var(--ink3);
+}
+.mg-price {
+  font-size: 13px;
+  color: var(--ink2);
+  text-align: right;
+}
+.mg-columns .mg-price {
+  color: inherit;
+  font-size: inherit;
+}
+.mg-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.mg-end .mg-btn {
+  min-height: 28px;
+}
+.mg-more {
+  margin-top: var(--s3);
+}
+.mg-under {
+  max-width: 90ch;
+  padding: var(--s3) 0 0;
+}
+.mg-none {
+  padding: var(--s4) var(--s2);
+  color: var(--ink2);
+}
+
+/* One model */
+.mg-about {
+  max-width: 75ch;
+}
+.mg-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3) var(--s5);
+  margin: 0;
+}
+.mg-facts dt {
+  color: var(--ink3);
+  font-size: 12.5px;
+}
+.mg-facts dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.mg-team {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: var(--s2) var(--s4);
+  margin: var(--s3) 0;
+}
+.mg-scores {
+  width: 100%;
+  max-width: 640px;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mg-scores th,
+.mg-scores td {
+  padding: 6px var(--s3) 6px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 400;
+  text-align: right;
+}
+.mg-scores th:first-child {
+  text-align: left;
+}
+.mg-scores thead th {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.mg-scores td[data-best] {
+  font-weight: 600;
+}
+
+@container mg (max-width: 700px) {
+  .mg-columns {
+    display: none;
+  }
+  .mg-row {
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    gap: 2px var(--s2);
+    padding: var(--s2) 0;
+  }
+  .mg-row > :nth-child(3) {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .mg-row > .mg-price {
+    grid-column: 2;
+    grid-row: 3;
+    text-align: left;
+  }
+  .mg-row > .mg-end {
+    grid-column: 3;
+    grid-row: 1 / 4;
+  }
+  .mg-score b {
+    min-width: 0;
+  }
+  .mg-score > i {
+    max-width: 120px;
+  }
+  .mg-filters > * {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 520px) {
+  .mg-page {
+    padding: 16px 16px 32px;
+  }
+}
