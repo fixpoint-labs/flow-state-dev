@@ -26,7 +26,7 @@ import { deepEqual, isPlainObject } from "@flow-state-dev/contracts/helpers/deep
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { ZodIssue } from "zod";
-import type { TaskInputFollowUp, TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
+import type { TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 // FIX-2894.
@@ -86,8 +86,6 @@ export interface FilingCheck {
   readonly kept?: TaskInputRecord;
   /** The board's own rewrite of the input before the parse (the session's project over a named one). */
   readonly rewrite?: (input: TaskInputRecord) => TaskInputRecord;
-  /** The follow-up this filing is, handed to `fill`. */
-  readonly followUp?: TaskInputFollowUp;
   /** Whether the task has a project to work in, asked only for a declaration that requires one. */
   readonly hasProject?: (input: TaskInputRecord) => Promise<boolean>;
   /** The `no_project` refusal's text, for a declaration that requires a project. */
@@ -111,15 +109,15 @@ const NOTHING_FILED = "Nothing was filed.";
  */
 export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   const { declaration } = run;
-  const { id: assignee, flow, config, fromFile } = run.worker;
-  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config, ...(fromFile === true ? { fromFile } : {}) }, flow };
+  const { id: assignee, flow, config } = run.worker;
+  const hooks = { ctx: run.ctx, assignee, worker: { id: assignee, config }, flow };
   // Only a missing input reads as none: `null` is an input, and the schema decides it.
   const sent = asRecord(run.sent === undefined ? {} : run.sent);
   if (sent === undefined) throw misfit(assignee, flow, "the input is not an object");
   await declaration.refuse?.(sent, hooks);
   const owned = new Set(declaration.serverOwned);
   const filerFields = Object.fromEntries(Object.entries(sent).filter(([name]) => !owned.has(name)));
-  const serverValues = pick(run.kept ?? ((await declaration.fill?.({ ...hooks, at: "filing", input: filerFields, ...(run.followUp === undefined ? {} : { followUp: run.followUp }) })) ?? {}), owned);
+  const serverValues = pick(run.kept ?? ((await declaration.fill?.({ ...hooks, at: "filing", input: filerFields })) ?? {}), owned);
   const rewritten = run.rewrite === undefined ? { ...filerFields, ...serverValues } : run.rewrite({ ...filerFields, ...serverValues });
   const parsed = parseOrRefuse(declaration, rewritten, assignee, flow);
   // The baseline: a deep, independent copy of each server-owned value, taken
@@ -232,7 +230,7 @@ export async function claimInput(run: ClaimInput): Promise<TaskInputRecord> {
     const filled =
       declaration.fill === undefined
         ? {}
-        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config, ...(worker.fromFile === true ? { fromFile: true } : {}) }, flow }), owned);
+        : pick(await declaration.fill({ ctx: run.ctx, at: "claim", input: filerFields, assignee: worker.id, worker: { id: worker.id, config: worker.config }, flow }), owned);
     input = { ...filerFields, ...filled };
   }
   const parsed = declaration.schema.safeParse(input);

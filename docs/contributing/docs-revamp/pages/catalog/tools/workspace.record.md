@@ -42,6 +42,8 @@ Skipped: K-35 is kept in the sitemap, and the page was already at `workspace.md`
 
 - After the release docs pass for 2026-12-07, page sha256 489669f900d6: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 e79cbceed861: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 107389add4bc, and the 21 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: the edit changed link targets only, so no claim changed. Each new target is a sitemap entry (specs/epics/FIX-2696/SITEMAP/*.md) that covers what the link text names.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 489669f900d6): every line the pass added or changed was checked against packages/ by a read-only code reader, about 12 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 e79cbceed861): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 3 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

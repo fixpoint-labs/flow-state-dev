@@ -226,7 +226,7 @@ describe("a refused session's other board debts", () => {
   /**
    * A fired coordinator's conversation, with `task` written onto its own
    * board as a crash would leave it, and one refused turn of it. The task as
-   * the board then holds it, and the turn's error.
+   * the board then holds it, the turn's error, and what the conversation says.
    */
   async function refusedOwing(host: BoardHost, shape: (template: Task) => Task, turns = 1) {
     const hired = await host.hire("alice", {
@@ -253,8 +253,30 @@ describe("a refused session's other board debts", () => {
       }
       await host.settled();
     }
-    return { task: await host.row("alice", filing, task.id), errors };
+    const said = (await host.messages(conv)).map((message) => message.text);
+    return { task: await host.row("alice", filing, task.id), errors, said };
   }
+
+  it("name an untitled task by its short title in the line for a notice nobody can take", async () => {
+    // Why: a goal is the task's full brief. Said whole, one line about a task
+    // fills the conversation with paragraphs nobody asked to read again.
+    const host = bootBoardHost();
+    try {
+      const { said } = await refusedOwing(host, (template) => ({
+        ...template,
+        id: "task_untitled",
+        title: undefined,
+        goal: "Count the licenses in the repository.\n\nOpen every package file.\n\nWrite the totals down.",
+        status: "done",
+        metadata: { "noticeOwed:1:completed": { attempt: 1, ending: "completed" } }
+      }) as Task);
+      expect(said.filter((text) => text.includes("Count the licenses"))).toEqual([
+        'The conversation that filed task "Count the licenses in the repository." couldn\'t be told it completed: its worker was fired'
+      ]);
+    } finally {
+      await host.dispose();
+    }
+  });
 
   it("pay a cancel owed: the board's own repair runs, not only the notice scan", async () => {
     // Why: the pass that would cancel it never runs again. Left owed, the

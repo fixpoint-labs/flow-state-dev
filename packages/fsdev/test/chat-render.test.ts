@@ -30,6 +30,22 @@ describe("createPlainTextRenderer", () => {
     expect(text()).toBe("Hello, Ada.\n");
   });
 
+  // FIX-3375: a model step that starts again takes its text back with a
+  // second content.added. A terminal can't take printed text back, so the
+  // half line ends, a note says why, and the new answer starts on its own line.
+  it("ends the half line and notes the retry when a streamed part is re-placed", () => {
+    const { stream, text } = sink();
+    const r = createPlainTextRenderer(stream);
+    const reset = { type: "content.added", itemId: "m1", contentIndex: 0, content: { type: "output_text", text: "" } } as any;
+    r.onEvent(added({ id: "m1", type: "message", role: "assistant", content: [] }));
+    r.onEvent(reset);
+    r.onEvent(delta("m1", "half an"));
+    r.onEvent(reset);
+    r.onEvent(delta("m1", "Final answer."));
+    r.onTurnEnd({ success: true, durationMs: 5, aborted: false });
+    expect(text()).toBe("half an\n· retrying: the model's answer restarted\nFinal answer.\n");
+  });
+
   it("does not stream reasoning content", () => {
     const { stream, text } = sink();
     const r = createPlainTextRenderer(stream);

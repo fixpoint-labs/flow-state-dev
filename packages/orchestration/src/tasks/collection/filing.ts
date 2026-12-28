@@ -24,7 +24,7 @@ export type TaskFilingRule =
   | "setting_not_supported"
   /** A follow-up runs in its root's session, so it takes no `session`. */
   | "follow_up_takes_no_session"
-  /** A follow-up runs where its root ran, so it takes no workstream `target`. */
+  /** A follow-up runs where its root ran, so it takes no workgroup `target`. */
   | "follow_up_takes_no_target"
   /** A follow-up's result goes where its root's went, so it takes no `resultTo`. */
   | "follow_up_takes_no_result_to"
@@ -135,7 +135,7 @@ export function assertFilingSettings(init: TaskInit, support: TaskSettingsSuppor
     throw new TaskFilingRefusedError({
       rule: "follow_up_takes_no_target",
       taskId,
-      detail: `a follow-up runs where the task it follows ran, its workstream included, so it takes no target. Leave target unset.`,
+      detail: `a follow-up runs where the task it follows ran, its workgroup included, so it takes no target. Leave target unset.`,
     });
   }
   if (init.followUpOf !== undefined && init.resultTo !== undefined) {

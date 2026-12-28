@@ -2,14 +2,11 @@
 /**
  * A coding task runs on the settings its first claim froze, for its whole life.
  *
- * Why it matters: the server writes a task's harness at filing so that text a
- * model read can't pick its coder. That only holds if the run then starts on
- * that harness, and keeps to it: a retry or a line typed in its session that
- * re-read the worker's file could land on another vendor, lose its session,
- * or resume a session another harness made.
+ * Why it matters: a coder runs the agent its `harness:` names, and an edit can
+ * change it while a task is under way. A retry or a line typed in the task's
+ * session that re-read the file could land on another vendor, lose its
+ * session, or resume a session another harness made.
  *
- * - **D2's guarantee.** A no-pick filing to a worker whose `harness:` names
- *   another harness runs on the filled default.
  * - **The freeze (D1).** The first claim writes the run settings on the run
  *   record; a retry runs them, whatever the task's input says by then.
  * - **A run from before the freeze (D2).** A record that froze nothing and
@@ -50,8 +47,8 @@ const FINISHED = ["done", "failed", "cancelled"];
 type Stored = { id: string; status: string; error?: string; input?: Record<string, unknown>; metadata?: Record<string, unknown>; run?: { sessionId?: string } };
 
 /**
- * An app on two scripted harnesses, `codex` the kit's default, whose one coder's own `harness:` is
- * `cursor`: Lead files to it.
+ * An app on two scripted harnesses, `codex` and `cursor`, whose one coder's `harness:` is `codex`:
+ * Lead files to it.
  */
 async function boot(
   stubs: { codex?: HarnessStubOptions; cursor?: HarnessStubOptions } = {},
@@ -68,7 +65,7 @@ async function boot(
     seedRepo(repo);
     for (const [file, body] of Object.entries({
       "teams/core/workers/lead/WORKER.md": worker("Lead", "delegates:\n  - core.coder\n"),
-      "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: cursor\n"),
+      "teams/core/workers/coder/WORKER.md": worker("Coder", "flow: coder\nharness: codex\n"),
     })) {
       mkdirSync(join(directory, file, ".."), { recursive: true });
       writeFileSync(join(directory, file), body);
@@ -90,7 +87,6 @@ async function boot(
     kits: [
       harnesses({
         workspace: localWorkspaceHost({ root: join(root, "runs"), remotes: { allow: ["file"] }, source: () => ({ kind: "repo", repo: `file://${repo}` }) }),
-        defaultHarness: "codex",
         modes: { implement: { instructions: brief("implement"), doneWhen: finished, requires: ["issue"] }, answer: { instructions: brief("answer"), doneWhen: finished } },
         defaultMode: "answer",
       }),
@@ -134,7 +130,7 @@ async function boot(
     const [[key, record]] = await records(taskId);
     await stores.resourceState.set("user", userKey, key!, change(record!.state as Record<string, unknown>) as never, "any");
   };
-  /** File a no-pick task to core.coder from Lead's conversation, and wait for it to end. */
+  /** File a task to core.coder from Lead's conversation, and wait for it to end. */
   const fileAndSettle = async (goal = "Why does the export skip archived rows?") => {
     const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal, assignee: "core.coder" } });
     const filed = (await settle(sent.body.request.id))?.result?.output as { ok: boolean; taskId: string };
@@ -146,7 +142,7 @@ async function boot(
     }
     return stored;
   };
-  /** File a held no-pick task to core.coder, so nothing runs until the check releases it; answers its id. */
+  /** File a held task to core.coder, so nothing runs until the check releases it; answers its id. */
   const fileHeld = async (goal: string) => {
     const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal, assignee: "core.coder", held: true } });
     const filed = (await settle(sent.body.request.id))?.result?.output as { ok: boolean; taskId: string };
@@ -182,7 +178,7 @@ async function boot(
 }
 
 describe("a coding task's run settings", () => {
-  it("run a no-pick filing on the filled default harness, not its worker's own, and freeze them on the run record", async () => {
+  it("run a task on its coder's harness, and freeze them on the run record", async () => {
     const app = await boot();
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("done");
@@ -194,11 +190,10 @@ describe("a coding task's run settings", () => {
 
   // FIX-2878. Without a frozen model a task runs whatever its harness was built with, so a model
   // named once (by a user, or by the run that filed it) never reaches the run.
-  it("freeze the default harness's default model on a no-pick filing, and feed it to the run", async () => {
+  it("freeze the harness's default model for a task that names none, and feed it to the run", async () => {
     const app = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("done");
-    expect(done.input).toMatchObject({ harness: "codex", model: "gpt-6-luna" });
     expect(app.codex.runs.map((run) => run.model)).toEqual(["gpt-6-luna"]);
     const [[, record]] = await app.records(done.id);
     expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenModel: "gpt-6-luna" });
@@ -236,16 +231,15 @@ describe("a coding task's run settings", () => {
     expect(app.codex.runs.map((run) => run.model).sort()).toEqual(["gpt-6-luna", "gpt-7"]);
   });
 
-  it("keep a task claimed again on the model its first claim froze, though the harness's default changed and the task's model went", async () => {
+  it("keep a task claimed again on the model its first claim froze, though the harness's default changed", async () => {
     const before = await boot({}, { codex: { defaultModel: "gpt-6-luna" } });
     const done = await before.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("done");
-    // The task is to run again, and its stored model is gone: only the freeze holds it.
+    // The task is to run again, and it names no model: only the freeze holds it.
     const entries = await before.stores.resourceState.getByPrefix("session", before.conversation, "tasks/");
     const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).id === done.id)!;
     const { output: _output, completedAt: _completedAt, leaseUntil: _leaseUntil, ...rest } = entry.state as Record<string, unknown>;
-    const { model: _model, ...input } = (rest.input ?? {}) as Record<string, unknown>;
-    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, input, status: "queued" } as never, "any");
+    await before.stores.resourceState.set("session", before.conversation, key, { ...rest, status: "queued" } as never, "any");
     // The app is redeployed with another default model.
     await before.state.dispose();
     const app = await boot({}, { codex: { defaultModel: "gpt-7" } }, before.again);
@@ -336,20 +330,21 @@ describe("a coding task's run settings", () => {
     const first = () => app.codex.runs.length === 1;
     app = await boot({
       codex: {
-        // The first attempt fails; meanwhile the task's input is made to name another harness.
+        // The first attempt fails; meanwhile the task's input is made to name another model.
         statusOf: () => (first() ? "errored" : "completed"),
         duringRun: async () => {
           if (!first()) return;
           const entries = await app.stores.resourceState.getByPrefix("session", app.conversation, "tasks/");
           const [key, entry] = Object.entries(entries).find(([, e]) => (e.state as Stored).status === "running")!;
           const state = entry.state as Stored;
-          await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, harness: "cursor" } } as never, "any");
+          await app.stores.resourceState.set("session", app.conversation, key, { ...state, input: { ...state.input, model: "m-2" } } as never, "any");
         },
       },
+    }, {
+      codex: { defaultModel: "m-1", models: async () => ({ status: "models", models: [{ id: "m-1", label: "1", isDefault: true }, { id: "m-2", label: "2", isDefault: false }] }) },
     });
     const done = await app.fileAndSettle();
-    expect(app.codex.runs.length, JSON.stringify(done)).toBe(2);
-    expect(app.cursor.runs).toHaveLength(0);
+    expect(app.codex.runs.map((run) => run.model), JSON.stringify(done)).toEqual(["m-1", "m-1"]);
     // The retry continued the session the first attempt's harness confirmed.
     expect(app.codex.runs[1]!.resume).toBe(app.codex.runs[0]!.session);
   });
@@ -458,9 +453,7 @@ describe("a coding task's run settings", () => {
 });
 
 // FIX-2878. A plan worker exists so a coder can look before anyone lets it change things. That holds
-// only if a plan harness's tasks always run as plan runs, whatever a filer or a stored row says; a
-// task asking for plan never runs on a harness that would write; and a plan run that wrote anyway is
-// caught, by name, while another task's branch or git's own housekeeping never fails it.
+// only if a plan harness's tasks always run as plan runs, and a plan run that wrote anyway is caught, by name, while another task's branch or git's own housekeeping never fails it.
 describe("a plan run", () => {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe", encoding: "utf8" }).trim();
   /** The read-only default harness, whose vendor limit failed, so its run does what `duringRun` says. */
@@ -470,43 +463,9 @@ describe("a plan run", () => {
     const app = await boot({}, { codex: { access: "read-only" } });
     const done = await app.fileAndSettle();
     expect(done.status, JSON.stringify(done)).toBe("done");
-    expect(done.input).toMatchObject({ harness: "codex", plan: true });
     expect(app.codex.runs.map((run) => run.access)).toEqual(["read-only"]);
     const [[, record]] = await app.records(done.id);
     expect(record!.state).toMatchObject({ frozenHarness: "codex", frozenPlan: true });
-  });
-
-  // FIX-2879 D3 step 2. A task filed below a plan run, through any number of tasks that code
-  // nothing, runs as a plan run: the hand-over carries what the run's own session holds.
-  it("leaves its frozen run settings on its own session, for a hand-over below it to carry", async () => {
-    const app = await boot({}, { codex: { access: "read-only" } });
-    const done = await app.fileAndSettle();
-    expect(done.status, JSON.stringify(done)).toBe("done");
-    const sessions = (await app.stores.session.list({ parentage: "all" } as never)) as { state?: Record<string, unknown> }[];
-    const own = sessions.find((session) => session.state?.taskId === done.id);
-    expect(own?.state?.codingRun).toEqual({ harness: "codex", plan: true });
-  });
-
-  it("is what a read-only harness runs though the task's plan says false", async () => {
-    const app = await boot({}, { codex: { access: "read-only" } });
-    const held = await app.fileHeld("Skip archived rows");
-    await app.releaseWith(held, (input) => ({ ...input, plan: false }));
-    await app.fileAndSettle("Which rows does the nightly export read?");
-    expect((await app.ended(held)).status).toBe("done");
-    const [[, record]] = await app.records(held);
-    expect(record!.state).toMatchObject({ frozenPlan: true });
-  });
-
-  it("is refused at the claim, by name, on a harness that isn't a plan harness, and nothing runs", async () => {
-    const app = await boot();
-    const held = await app.fileHeld("Skip archived rows");
-    await app.releaseWith(held, (input) => ({ ...input, plan: true }));
-    await app.fileAndSettle("Which rows does the nightly export read?");
-    const refused = await app.ended(held);
-    expect(refused.status).not.toBe("done");
-    expect(refused.error).toMatch(/plan_unsupported: this task runs as a plan run, and harness "codex" isn't a plan harness/);
-    // Only the other task ran.
-    expect(app.codex.runs).toHaveLength(1);
   });
 
   it("fails when it wrote a file in its worktree, naming the file", async () => {
