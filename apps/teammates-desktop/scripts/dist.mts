@@ -23,7 +23,8 @@
  */
 // FIX-3156 slice 3; Windows and Linux installers are FIX-3228.
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -106,6 +107,9 @@ if (!values["reuse-bundle"]) {
 const version = (JSON.parse(readFileSync(join(bundle, "teammates", "package.json"), "utf8")) as { version: string }).version;
 step(`Packaging Teammates ${version} for ${platform}-${arch} (${target})`);
 rmSync(join(root, "release"), { recursive: true, force: true });
+// Signing on macOS opens every file of the app at once, more of them than a process may have open.
+// This makes an open that finds no room wait for one. It comes before the import, which keeps `fs.open`.
+(createRequire(import.meta.url)("graceful-fs") as { gracefulify(target: typeof fs): void }).gracefulify(fs);
 const { build, Platform, Arch } = await import("electron-builder");
 await build({ projectDir: root, targets: Platform.current().createTarget([target], Arch[arch as keyof typeof Arch]), config: builderConfig({ version }) });
 
