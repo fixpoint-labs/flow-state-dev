@@ -24,6 +24,8 @@ describe("soundscape plugin", () => {
       expect(fill!.error).toBeUndefined();
       expect(fill!.fields?.opens).toBeUndefined();
     }
+    // Without one, the panel draws the tab as the letter S.
+    expect((await app.fills("panelTabs")).find((one) => one.key === "soundscape")!.fields?.icon).toBe("volume");
   });
 
   it("only listens: a teammate gets no tool and no words from it", async () => {

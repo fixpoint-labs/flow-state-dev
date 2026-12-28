@@ -14,7 +14,7 @@ export default defineKit({
   contributes: () => ({
     // An item of Teammates' own Team section: one row, no heading of its own. It opens nothing, so it can hold its own button.
     [TEAMMATES.slots.sectionItems]: { "workers/soundscape": { entry: ui("launch.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { soundscape: { title: "Soundscape", entry: ui("panel.tsx") } },
+    [TEAMMATES.slots.panelTabs]: { soundscape: { title: "Soundscape", icon: "volume", entry: ui("panel.tsx") } },
   }),
   install: () => ({ flows: [] }),
 });

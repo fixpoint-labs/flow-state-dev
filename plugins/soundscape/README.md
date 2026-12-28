@@ -7,8 +7,8 @@ Hear when your team's work finishes or needs you, without watching the screen. I
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/soundscape --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.1.0.fsd-plugin`, approve it and restart.
-3. Turn your sound on. In the panel beside the conversation, pick the **S** tab, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/soundscape-1.2.0.fsd-plugin`, approve it and restart.
+3. Turn your sound on. In the panel beside the conversation, pick **Soundscape**, the tab with a speaker, then **Hear a sample**, and close your eyes. One teammate finishes after 5 seconds, and one gets stuck after 9.
 4. Press **Answer Writer** and hear the last note land. **Listen to my own team** goes on with the real thing.
 
 ## What you hear
