@@ -57,11 +57,11 @@ const openWait = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension
   line.kind === "suspension" && suspendForUserKindOf(line.item) !== undefined && line.resolution === undefined;
 
 /**
- * Whether a task waits on you: open, with a hold it asked you to answer. The
- * one rule for it: the status line, the panel's *Waiting on You* section and
- * its dots, and the notifications all read it.
+ * Whether a task waits on you: open, with a hold it asked you to answer, as
+ * `taskStanding` calls it *waiting*. What {@link needsOf} counts for the
+ * status line and the notifications.
  */
-export const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
+const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
 
 /** One thing a teammate needs from you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
 export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "question" } | { kind: "task"; task: CodingBoardTask });

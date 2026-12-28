@@ -171,7 +171,7 @@ const leaseHeld = (leaseUntil: number | null | undefined, now: number): boolean 
  * none. With `stale`, while the feed is behind, a lease isn't read as lapsed:
  * holding one is enough, as the time signal doesn't call a run quiet then.
  */
-export const runsNow = (task: RunFields, now: number, stale = false): boolean => {
+const runsNow = (task: RunFields, now: number, stale = false): boolean => {
   if (taskStatus(task) !== "running") return false;
   const lease = latestLease(task.leaseUntil, task.filedWork?.leaseUntil);
   return stale ? lease != null : leaseHeld(lease, now);
