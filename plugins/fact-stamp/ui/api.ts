@@ -7,7 +7,6 @@ import { type Desk, type Draft, type Edit, sentBefore } from "./rules";
 export const CHECKER = "fact-stamp.checker";
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; settings?: { model?: string | null } };
-type App = { model: string };
 type Sent = Omit<Extract<Edit, { do: "add" }>["draft"], "at" | "stamper"> & { do: "add"; team: string };
 
 const read = async <T,>(client: Client, flow: string, name: string): Promise<T> => (await client.view(viewRef(flow, name), {} as never)).value as T;
@@ -88,13 +87,12 @@ export function useSend(add: ReturnType<typeof useDesk>["add"]) {
   const tried = useRef<{ sent: string; id: string; conversation: string }>(undefined);
   return useCallback(
     async (text: string, against: Draft["against"], from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
-      const [team, app] = await Promise.all([read<Listed[]>(client, ROSTER, "roster"), read<App>(client, "lab-context", "context")]);
-      const who = from === undefined ? undefined : team.find((one) => one.id === from.workerId);
+      const who = from === undefined ? undefined : (await read<Listed[]>(client, ROSTER, "roster")).find((one) => one.id === from.workerId);
       const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from) };
       const sent = JSON.stringify([text, against]);
       if (tried.current?.sent !== sent) tried.current = { sent, id: newId("draft"), conversation: newId("fact-stamp") };
       const { id, conversation } = tried.current;
-      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: who?.settings?.model ?? app.model });
+      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: who?.settings?.model ?? "intent/chat" });
       tried.current = undefined;
       // Another window sent this reply first, and has set Checker to work.
       if (kept.id !== id) return kept.id;

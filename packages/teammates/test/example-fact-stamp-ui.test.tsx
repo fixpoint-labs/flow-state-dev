@@ -7,18 +7,16 @@ import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Desk } from "../../../plugins/fact-stamp/ui/rules";
-import { keyless, type Ruling, twoModels, write } from "./example-fact-stamp-host";
+import { type Ruling, twoModels, write } from "./example-fact-stamp-host";
 import { callTool, closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
 
 const SLUG = "fact-stamp";
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => {
-  keyless();
   localStorage.clear();
 });
 afterEach(async () => {
   cleanup();
-  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await closePlugins();
 });
@@ -124,8 +122,8 @@ describe("fact-stamp screens", () => {
     expect(((await screen.findByLabelText("Your draft")) as HTMLTextAreaElement).value).toBe(TEXT);
     fireEvent.click(screen.getByRole("button", { name: "Check this draft" }));
     expect(await screen.findByRole("heading", { name: "1 disputed, 1 without a source, 1 checked" }, { timeout: 12_000 })).toBeTruthy();
-    // No other model has a key here, and the screen says so.
-    expect(screen.getByText(/GPT-6 Luna decides each stamp. It is the only model set up here\./)).toBeTruthy();
+    // The team uses one model here, and the screen says so.
+    expect(screen.getByText(/GPT-6 Luna decides each stamp. It is the only model your team uses\. For a second one/)).toBeTruthy();
     expect(localStorage.getItem("fact-stamp.draft")).toBe("");
 
     fireEvent.click(await screen.findByRole("button", { name: "Use this and check again" }));

@@ -2,18 +2,16 @@
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { vi } from "vitest";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { type ModelCall, say } from "./example-plugin-host";
 
-/** No model key in the environment, whatever the machine has. Undo with `vi.unstubAllEnvs`. */
-export const keyless = () => {
-  for (const key of ["AI_GATEWAY_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(key, "");
-};
+/** The team's model in these tests, and another one that Settings can choose for a type of work. */
+export const LUNA = "openai/gpt-6-luna";
+export const HAIKU = "anthropic/claude-haiku-5-5";
 
 export type Ruling = { verdict: "supports" | "contradicts" | "unclear"; why: string; swaps: { wrong: string; right: string }[] } | Error;
-/** The finder plays `steps`, or what they answer to its step number and prompt; the model that decides plays `rulings`. Notes which model each ran on, and what it was given. */
-export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined | Promise<GeneratorModelResult | undefined>), rulings: Ruling[] = []) {
+/** The finder plays `steps`, or what they answer to its step number and prompt; the model that decides plays `rulings`. Notes which model each ran on, and what it was given. `work` is what Settings chose per type of work, read at each call. */
+export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt: string) => GeneratorModelResult | undefined | Promise<GeneratorModelResult | undefined>), rulings: Ruling[] = [], work: Record<string, string> = {}) {
   const finder: ModelCall[] = [];
   const judge: { model: string; prompt: string }[] = [];
   const words = (options: { messages: unknown }) => JSON.stringify(options.messages);
@@ -33,7 +31,7 @@ export function twoModels(steps: GeneratorModelResult[] | ((step: number, prompt
       };
       return { modelId, generate: step, generateStep: step };
     },
-    { resolveId: (id: string) => id },
+    { resolveId: (id: string) => (id.startsWith("intent/") ? (work[id] ?? LUNA) : id) },
   ) as unknown as ModelResolver;
   return { resolver, finder, judge };
 }

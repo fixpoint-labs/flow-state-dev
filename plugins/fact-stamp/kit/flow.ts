@@ -1,5 +1,6 @@
 /** The flow behind the screens: `show` is what they read, `edit` the one way they change it. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
+import type { ModelResolver } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { toReview } from "../ui/rules";
 import { pickStamper } from "./models";
@@ -28,7 +29,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("restore"), id, claim: id, says }),
 ]);
 
-const added = ({ do: _, team, ...draft }: Extract<z.infer<typeof editInput>, { do: "add" }>) => ({ do: "add" as const, draft: { ...draft, stamper: pickStamper(draft.writer?.model || team), at: Date.now() } });
+const added = ({ do: _, team, ...draft }: Extract<z.infer<typeof editInput>, { do: "add" }>, models: ModelResolver) => ({ do: "add" as const, draft: { ...draft, stamper: pickStamper(draft.writer?.model || team, models), at: Date.now() } });
 
 const edit = handler({
   name: "edit",
@@ -37,7 +38,7 @@ const edit = handler({
   outputSchema: z.object({ desk: deskSchema, refused: z.string().optional() }),
   resources,
   execute: async (input, ctx) => {
-    const done = await change(ctx, input.do === "add" ? added(input) : input);
+    const done = await change(ctx, input.do === "add" ? added(input, ctx.resolveModel) : input);
     return { ...done, desk: forScreens(done.desk) } as never;
   },
 });

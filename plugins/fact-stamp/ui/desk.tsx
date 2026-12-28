@@ -432,6 +432,6 @@ function madeBy({ writer, stamper, read, claims }: Draft): string {
   const on = writer === null || !writer.model.includes("/") || writer.model.startsWith("intent/") ? undefined : modelName(writer.model);
   const wrote = writer === null ? "" : on === undefined ? `Written by ${writer.name}.` : `Written by ${writer.name} on ${on}.`;
   if (read && claims.length === 0) return wrote;
-  const decides = stamper.same ? `${by} decides each stamp. It is the only model set up here${writer === null ? "" : ", so it may be judging its own words"}.` : `${on === undefined ? by : `A different model, ${by},`} decides each stamp.`;
+  const decides = stamper.same ? `${by} decides each stamp. It is the only model your team uses${writer === null ? "" : ", so it may be judging its own words"}. For a second one, choose another model for “Small helper jobs” in Settings before you send a draft.` : `${on === undefined ? by : `A different model, ${by},`} decides each stamp.`;
   return `${wrote} ${decides}`.trim();
 }

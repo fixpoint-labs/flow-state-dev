@@ -2,19 +2,15 @@
  * The `fact-stamp` example plugin in the real Teammates host: how a phrase is found, what makes a
  * stamp, and what its teammate and its screens can and can't do. Its screens: `example-fact-stamp-ui.test.tsx`.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { apply, corrected, diff, type Desk, EMPTY, endOf, find, inShort, linkTo, LONGEST, modelName, MOST, outline, prove, readable, Refused, type Stamp, tally, withSources } from "../../../plugins/fact-stamp/ui/rules";
-import { keyless, twoModels, write } from "./example-fact-stamp-host";
+import { HAIKU, LUNA, twoModels, write } from "./example-fact-stamp-host";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "fact-stamp";
 const CHECKER = "fact-stamp.checker";
-beforeEach(keyless);
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await closePlugins();
-});
+afterEach(closePlugins);
 
 const TEXT = "The queue holds 500 jobs. It retries **three times**, and everyone loves it.";
 const STAMP: Stamp = { kind: "disputed", by: "x/y", why: "It retries five times.", source: { title: "notes.md", at: "notes.md" }, passage: "It retries five times", looked: [], wording: "five times, then stops" };
@@ -217,29 +213,27 @@ describe("a draft's claims", () => {
 });
 
 describe("the model that decides", () => {
-  it("is another maker's than the writer's when there is a key for one, and says when there is no other", async () => {
-    const app = await openPlugin(SLUG);
+  it("is another of the team's models than the writer's, and the draft says when there is none", async () => {
+    const work: Record<string, string> = {};
+    const app = await openPlugin(SLUG, { model: twoModels([], [], work).resolver });
     const stamper = async (written: string, more: Record<string, unknown> = {}) => {
       const id = `m${(calls += 1)}`;
       return (await add(app, { id, writer: { name: "Writer", model: written }, ...more })).output.desk.drafts.find((one) => one.id === id)!.stamper;
     };
-    expect(await stamper("openai/gpt-6-luna")).toEqual({ model: "openai/gpt-6-luna", same: true });
-    vi.stubEnv("OPENAI_API_KEY", "k");
-    expect(await stamper("openai/gpt-6-luna")).toEqual({ model: "openai/gpt-6-sol", same: false });
-    // A model under its dated name is the same model.
-    expect((await stamper("openai/gpt-6-sol-2026-10-01")).model).toBe("openai/gpt-6-luna");
-    vi.stubEnv("AI_GATEWAY_API_KEY", "k");
-    expect((await stamper("openai/gpt-6-luna")).model).toBe("anthropic/claude-haiku-5-5");
-    // Nor under another route's spelling, and a reply that doesn't say is judged by what the team runs on.
-    vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("ANTHROPIC_API_KEY", "k");
-    for (const spelled of ["anthropic:claude-haiku-5-5", "vercel:anthropic/claude-haiku-5.5"]) expect((await stamper(spelled)).model).toBe("anthropic/claude-sonnet-5-6");
-    expect((await stamper("", { team: "anthropic/claude-haiku-5-5" })).model).toBe("anthropic/claude-sonnet-5-6");
-    vi.stubEnv("AI_GATEWAY_API_KEY", "k");
-    expect((await stamper("anthropic/claude-sonnet-5-6")).model).toBe("openai/gpt-6-luna");
-    // A request can't name the model that runs on this server's keys.
-    expect((await stamper("openai/gpt-6-luna", { offered: ["anthropic/claude-opus-5-6"] })).model).toBe("anthropic/claude-haiku-5-5");
+    // A new team answers and helps on one model. The team's decides, never the one the screen named.
+    expect(await stamper(LUNA)).toEqual({ model: LUNA, same: true });
+    expect(await stamper("vercel:openai/gpt-6.luna-2026-10-01")).toEqual({ model: LUNA, same: true });
+    // A teammate on a model of its own is checked by the team's.
+    expect(await stamper(HAIKU)).toEqual({ model: LUNA, same: false });
+    work["intent/reason"] = "openai/gpt-6-sol";
+    expect(await stamper(LUNA)).toEqual({ model: "openai/gpt-6-sol", same: false });
+    work["intent/utility"] = HAIKU;
+    expect(await stamper(LUNA)).toEqual({ model: HAIKU, same: false });
+    // A model is the same one under another route's spelling.
+    for (const spelled of ["anthropic:claude-haiku-5-5", "vercel:anthropic/claude-haiku-5.5"]) expect((await stamper(spelled)).model).toBe("openai/gpt-6-sol");
+    // A reply that names no model, or only the type of work, is taken to be on what its teammate or the team runs on.
+    work["intent/chat"] = HAIKU;
+    for (const [written, team] of [["", HAIKU], ["", "intent/chat"], ["intent/chat", LUNA]] as const) expect((await stamper(written, { team })).model).toBe("openai/gpt-6-sol");
   });
 
   it("has a name to show, and a source a link that opens at the passage", () => {
@@ -273,7 +267,6 @@ describe("fact-stamp plugin", () => {
   });
 
   it("lands checked, disputed and no source, each on a passage from the file it opened, decided by another model", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "k");
     const { resolver, finder, judge } = twoModels(
       [
         callTool("readFactDraft", { draft: "d" }),
@@ -289,6 +282,7 @@ describe("fact-stamp plugin", () => {
         { verdict: "supports", why: "The notes give the same number.", swaps: [] },
         { verdict: "contradicts", why: "The notes say five.", swaps: [{ wrong: "three", right: "five" }] },
       ],
+      { "intent/utility": HAIKU },
     );
     let app = await openPlugin(SLUG, { model: resolver });
     write("notes.md", "# Notes\n\nThe queue holds **500 jobs**. It retries _five times_ before it stops.\n");
@@ -297,11 +291,11 @@ describe("fact-stamp plugin", () => {
 
     const [draft] = (await shown(app)).drafts;
     expect(draft!.claims.map((one) => one.stamp?.kind)).toEqual(["checked", "disputed", "none"]);
-    expect(draft!.claims[0]!.stamp).toMatchObject({ by: "anthropic/claude-haiku-5-5", passage: "The queue holds 500 jobs", source: { at: "notes.md" } });
+    expect(draft!.claims[0]!.stamp).toMatchObject({ by: HAIKU, passage: "The queue holds 500 jobs", source: { at: "notes.md" } });
     expect(draft!.claims[1]!.stamp!.wording).toBe("retries **five times**");
     expect(draft!.claims[2]!.stamp).toMatchObject({ source: null, looked: [] });
     expect(inShort(draft!)).toBe("1 disputed, 1 without a source, 1 checked");
-    expect(judge.map((call) => call.model)).toEqual(["anthropic/claude-haiku-5-5", "anthropic/claude-haiku-5-5"]);
+    expect(judge.map((call) => call.model)).toEqual([HAIKU, HAIKU]);
     // It decides on the passage in its surroundings, not on the finder's word.
     expect(judge[1]!.prompt).toContain("before it stops");
     expect(finder[0]!.tools).toEqual(expect.arrayContaining(["stampFactClaim", "stampNoSource", "search", "fetch", "readProjectSource"]));
@@ -313,7 +307,6 @@ describe("fact-stamp plugin", () => {
   });
 
   it("shows the second model a claim where it stands, when the draft says the same words twice", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "k");
     const twice = `The mail queue retries three times. ${"It does other things as well. ".repeat(20)}The print queue retries three times.`;
     const { resolver, judge } = twoModels([callTool("outlineFactClaims", { draft: "d", claims: ["retries three times", "retries three times"] }), READ, put("c2", "The print queue retries three times."), say("Done.")], [{ verdict: "supports", why: "The notes say so.", swaps: [] }]);
     const app = await openPlugin(SLUG, { model: resolver });
@@ -384,7 +377,6 @@ describe("fact-stamp plugin", () => {
   });
 
   it("says when a page is too long to quote from, and counts it as looked at", async () => {
-    vi.stubEnv("ANTHROPIC_API_KEY", "k");
     const { resolver, finder } = twoModels([OUTLINE, READ, put("c1", "The queue holds 500 jobs"), callTool("stampNoSource", { draft: "d", claim: "c1", why: "Too long to quote." }), say("Stopped.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     write("notes.md", `The queue holds 500 jobs\n${`${'"q" '.repeat(50)}\n`.repeat(1_200)}`);

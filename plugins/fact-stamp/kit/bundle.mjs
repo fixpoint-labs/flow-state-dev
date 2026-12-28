@@ -262,13 +262,13 @@ var siteOf = (source) => {
 };
 
 // ../../plugins/fact-stamp/kit/models.ts
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
-var KNOWN = ["anthropic/claude-haiku-5-5", "openai/gpt-6-luna", "google/gemini-3.8-flash", "openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
+var WORK = ["intent/utility", "intent/reason", "intent/chat"];
 var nameOf = (model) => model.split(/[/:]/).at(-1).replaceAll(".", "-").replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "");
-function pickStamper(writer2) {
-  const usable = KNOWN.filter((model2) => nameOf(model2) !== nameOf(writer2) && describeModelRoute(model2).available);
-  const model = usable.find((one) => extractProviderName(one) !== extractProviderName(writer2)) ?? usable[0];
-  return model === void 0 ? { model: writer2, same: true } : { model, same: false };
+function pickStamper(writer2, { resolveId }) {
+  const team = resolveId("intent/chat");
+  const wrote = nameOf(writer2.startsWith("intent/") ? team : writer2);
+  const other = WORK.map((work) => resolveId(work)).find((model) => nameOf(model) !== wrote);
+  return other === void 0 ? { model: team, same: true } : { model: other, same: false };
 }
 
 // ../../plugins/fact-stamp/kit/store.ts
@@ -345,7 +345,7 @@ var editInput = z2.discriminatedUnion("do", [
   z2.object({ do: z2.literal("keep"), id: id2, claim: id2, says, note: z2.string().max(1e3).nullable() }),
   z2.object({ do: z2.literal("restore"), id: id2, claim: id2, says })
 ]);
-var added = ({ do: _, team, ...draft2 }) => ({ do: "add", draft: { ...draft2, stamper: pickStamper(draft2.writer?.model || team), at: Date.now() } });
+var added = ({ do: _, team, ...draft2 }, models) => ({ do: "add", draft: { ...draft2, stamper: pickStamper(draft2.writer?.model || team, models), at: Date.now() } });
 var edit = handler({
   name: "edit",
   inputSchema: editInput,
@@ -353,7 +353,7 @@ var edit = handler({
   outputSchema: z2.object({ desk: deskSchema, refused: z2.string().optional() }),
   resources,
   execute: async (input, ctx) => {
-    const done = await change(ctx, input.do === "add" ? added(input) : input);
+    const done = await change(ctx, input.do === "add" ? added(input, ctx.resolveModel) : input);
     return { ...done, desk: forScreens(done.desk) };
   }
 });

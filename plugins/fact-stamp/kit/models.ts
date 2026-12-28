@@ -1,15 +1,16 @@
-/** Which model decides the stamps: one the draft wasn't written on, from another maker when there is one. */
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
+/** Which model decides the stamps: one of the team's own, and not the one the draft was written on when there is another. */
+import type { ModelResolver } from "@flow-state-dev/core/types";
 
-/** The models that may decide: a small one per maker, then a second for a server with one maker's key. */
-const KNOWN = ["anthropic/claude-haiku-5-5", "openai/gpt-6-luna", "google/gemini-3.8-flash", "openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"];
+/** The types of work asked for in turn, small and quick first. Settings chooses the model behind each, and one left empty is the team's. */
+const WORK = ["intent/utility", "intent/reason", "intent/chat"];
 
 /** A model's own name, whatever route it is reached by, how its version is written, and the date some makers put behind it. */
 const nameOf = (model: string): string => model.split(/[/:]/).at(-1)!.replaceAll(".", "-").replace(/-(?:\d{4}-\d{2}-\d{2}|\d{8})$/, "");
 
-/** Each is used only when this server has a key for it. With none of them, the writer's own model decides, which this app already runs on, and the draft says so. */
-export function pickStamper(writer: string): { model: string; same: boolean } {
-  const usable = KNOWN.filter((model) => nameOf(model) !== nameOf(writer) && describeModelRoute(model).available);
-  const model = usable.find((one) => extractProviderName(one) !== extractProviderName(writer)) ?? usable[0];
-  return model === undefined ? { model: writer, same: true } : { model, same: false };
+/** `writer` comes from the screen, so it is only compared. When every type of work runs on it, the team's model decides, and the draft says so. */
+export function pickStamper(writer: string, { resolveId }: Pick<ModelResolver, "resolveId">): { model: string; same: boolean } {
+  const team = resolveId("intent/chat");
+  const wrote = nameOf(writer.startsWith("intent/") ? team : writer);
+  const other = WORK.map((work) => resolveId(work)).find((model) => nameOf(model) !== wrote);
+  return other === undefined ? { model: team, same: true } : { model: other, same: false };
 }

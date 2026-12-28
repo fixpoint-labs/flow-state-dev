@@ -9,7 +9,7 @@ Use it for a summary against the meeting transcript, an email against the call n
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/fact-stamp --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/fact-stamp-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/fact-stamp-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Fact Stamp** from its tab on the left rail. The sample shows a finished check. Press **Use this and check again**.
 4. Paste a summary you wrote, with one number changed. Choose **A source of yours**, paste the notes or open a text file, and press **Check this draft**.
 
@@ -26,7 +26,8 @@ Under a teammate's reply, **Check the facts** checks that reply against the web 
 ## How far to trust it
 
 - **Checker** looks for a sentence. The plugin refuses any that isn't, word for word, in your source, or on a page or in a file Checker opened for this draft.
-- A second model then reads that sentence where it stands and decides between checked and disputed. The draft names it. When you send a reply, it is another model than the one the reply was written on, unless your app can reach only one or doesn't know which wrote it.
+- A second model then reads that sentence where it stands and decides between checked and disputed. The draft names it. When you send a reply, it is another model than the one the reply was written on, unless your team uses only one or the app doesn't know which wrote it.
+- Both models are your team's, chosen in **Settings**. A new team often has just one, and the draft then says so. To add a second, choose another model for **Small helper jobs**, or else for **Hard questions**, and restart. It counts for drafts you send after that.
 - **No source** is Checker's own word. Without a source of yours, it has to have looked for that claim first.
 - A claim is as right as its source. Checker picks which claims to check, and the ones it left out aren't underlined.
 - Web search needs a search key in Teammates. Without one, Checker opens pages it knows and looks articles up on Wikipedia.
