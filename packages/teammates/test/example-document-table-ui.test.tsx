@@ -2,7 +2,7 @@
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { deflateRawSync } from "node:zlib";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -12,7 +12,13 @@ import { closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host
 const SLUG = "document-table";
 const SLOW = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
+// The page says whether the team's model can be reached, which follows the machine's own keys: the same on every machine.
+beforeEach(() => {
+  for (const name of Object.keys(process.env)) if (/^(FSDEV_|TEAMMATES_)|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+});
 afterEach(async () => {
+  vi.unstubAllEnvs();
   cleanup();
   await closePlugins();
 });
@@ -122,13 +128,21 @@ describe("document-table screens", () => {
     expect(document.querySelector("[data-beside]")).toBeNull();
   });
 
+  it("says to add a key when the team's model can't be reached", async () => {
+    vi.stubEnv("OPENAI_API_KEY", undefined);
+    const { view } = await open();
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "New table" }));
+    expect(await screen.findByText(/can't be reached yet: add its key in Settings first/)).toBeTruthy();
+  });
+
   it("takes in text and Word files, suggests a question, fills the table, and keeps a corrected answer", async () => {
     const { view } = await open();
     const { unmount } = view();
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
     // Where the words go is said before a file is added.
-    expect(await screen.findByText(/your team's model, openai\/gpt-6-luna/)).toBeTruthy();
+    expect(await screen.findByText(/are sent to your team's model, openai\/gpt-6-luna/)).toBeTruthy();
     const word = docx(`<w:tbl><w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p>${run("The fee is GBP 650 a year.")}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
     const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["%PDF-1.4 broken"], "locked.pdf"), new File(["The fee is GBP 1 a year."], "One.txt")];
     fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
