@@ -34,11 +34,15 @@ Written by `docs-writer` (sonnet), 695 words. Scenario: The Teammates starter (l
 - After revise round 2, page sha256 939b955a764b: exit 0.
 - After revise round 3, page sha256 d5258ae76cb5: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 70a6e5d480f2: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 a7fbf33da695, and the 11 Reference row(s) pass 6 moved.
 
 - The Teammates starter is "a small team of AI workers: Chief of Staff, researcher and writer", and "Pick a worker from the list" implies the list holds those three. Untrue: The workforce tree has six workers: chief-of-staff, researcher and writer, plus three coding workers (claude-code, codex, cursor) that run coding tasks through a harness. The worker list renders one row per teammate, so all six appear. The page elsewhere treats the coding workers as present (it tells you to skip coding-agent sign-ins), so the intro undercounts the team. (/home/user/flow-state-dev/labs/teammates/workforce/teams/teammates/workers/ (chief-of-staff, claude-code, codex, cursor, researcher, writer); /home/user/flow-state-dev/labs/teammates/src/components/WorkersList.tsx:17 ("one row per teammate"); page line 14)
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 70a6e5d480f2): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 6 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

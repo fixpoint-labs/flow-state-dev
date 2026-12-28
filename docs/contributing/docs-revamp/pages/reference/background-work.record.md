@@ -50,6 +50,8 @@ Written by `docs-writer` (sonnet), 7443 words. Scenario: A support desk: its sup
 
 - After the loop (owner's example review): the owner found examples contrived (made-up return values, declared pieces nothing used). docs-writer revised them: `draftReply` drafts with a `draftReplyFor` stand-in and `summarizeTicket` posts a summary from a `summarize` stand-in, instead of echoing the message; `auditAccount` returns findings from a `findAccountIssues` stand-in instead of an empty list. Each changed TypeScript example type-checks under `tsc --strict` against the workspace packages, and fails when a changed accessor is broken on purpose. 4836 words. Page sha256 7df2fb00891b.
 
+- After the release docs pass for 2026-12-23, page sha256 335a92eb7b4d: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 02f5709fe655, and the 26 Reference row(s) pass 6 moved.
@@ -64,6 +66,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 02f
 - Re-run after the review edit: each changed line was checked against the code it cites by the writer and the hand-run final fact check. No untrue claim remains open.
 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 335a92eb7b4d): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 7 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

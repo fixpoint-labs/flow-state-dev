@@ -68,6 +68,9 @@ describe("a roster row's shown settings", () => {
     await shown.rosterAction("alice", "hire", { id: "blank", flow: FIXTURE });
     const read = (await shown.rawRoster("alice")).entries;
     expect(read.find((entry) => entry.id === "planner")?.settings).toEqual({});
+    // Which settings it could set is said either way: what an edit form reads.
+    expect(read.find((entry) => entry.id === "blank")?.shownSettings).toEqual(["tone"]);
+    expect(read.find((entry) => entry.id === "planner")?.shownSettings).toEqual([]);
     expect(read.find((entry) => entry.id === "blank")?.settings).toEqual({});
   });
 
@@ -82,6 +85,14 @@ describe("a roster row's shown settings", () => {
     expect(raw).not.toContain("apiToken");
     expect(raw).not.toContain(SECRET);
   });
+});
+
+// FIX-3295 D3. A screen that changes who a worker hands work to patches these, so a flow that shows nothing must still show them.
+it("shows who a worker can hand work to on any flow, though its flow names no setting to show", async () => {
+  const h = host();
+  expect((await h.rosterAction("alice", "hire", { id: "lead", flow: "fixture-worker", settings: { delegates: ["scribe"], delegatesExcept: ["mine"] } })).error).toBeUndefined();
+  const { entries } = await h.rawRoster("alice");
+  expect(entries.find((entry) => entry.id === "lead")?.settings).toEqual({ delegates: ["scribe"], delegatesExcept: ["mine"] });
 });
 
 describe("a flow's showSettings, checked at hire", () => {

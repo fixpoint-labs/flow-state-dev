@@ -50,7 +50,7 @@ A line like `/name args` (lowercase letters, digits and hyphens in the name) tha
 
 Within one `fsdev chat` process, each flow kind gets its own session, so history and state don't bleed across a `/use` switch. Switch away and back and the first session resumes.
 
-With no `fsdev.config.ts`, history is saved to `.fsdev/data/fsdev.db`, the database the DevTool reads. With a config, chat uses your app's own stores, and a conversation survives restarting `fsdev chat` only if those stores persist. With no `stores` option, state lives in memory.
+With no `fsdev.config.ts`, history is saved to `.flow-state/data/fsdev/fsdev.db`, the database the DevTool reads. With a config, chat uses your app's own stores, and a conversation survives restarting `fsdev chat` only if those stores persist. With no `stores` option, state lives in memory.
 
 When a turn stops for a user's answer, the session prints the question it is waiting on and that question's id. See [Human in the loop](./human-in-the-loop.md).
 
@@ -64,7 +64,7 @@ Copy the id from the opening line, `/status`, or the DevTool's session list, the
 pnpm fsdev chat hello-chat chat --session sess_1760000000000_ab12cd
 ```
 
-`--session <id>` resumes that session for the flow you start with, so it needs a flow bound at start. With several flows and no `chat.default`, a bare `fsdev chat --session <id>` is an error: name the flow, or start the chat and run `/use <flow>`, then `/session <id>`. An id from a different flow ends the command with an error naming its flow. An id that doesn't exist isn't an error: you get a new, empty session labelled "resumed". Resume as the same user and organization that created the session, or the turn is refused. With no config, run it from the same directory, since history lives in that directory's `.fsdev/data/`.
+`--session <id>` resumes that session for the flow you start with, so it needs a flow bound at start. With several flows and no `chat.default`, a bare `fsdev chat --session <id>` is an error: name the flow, or start the chat and run `/use <flow>`, then `/session <id>`. An id from a different flow ends the command with an error naming its flow. An id that doesn't exist isn't an error: you get a new, empty session labelled "resumed". Resume as the same user and organization that created the session, or the turn is refused. With no config, run it from the same directory, since history lives in that directory's `.flow-state/data/fsdev/`.
 
 Inside a running chat, `/use <flow>` then `/session <id>` does the same. There, an id from another flow prints which flow it belongs to and keeps the current session. `/session new` starts over; the old session stays stored.
 

@@ -34,6 +34,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { FLOW_STATE_DIR, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
@@ -335,8 +336,13 @@ export async function copyAllowFile(): Promise<AllowFileCopy> {
 }
 
 // FIX-3227 ER-3.
-/** The names {@link putBackEnables} turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
-export type EnablesTurnedOff = ReadonlyMap<string, readonly string[]>;
+/** What {@link putBackEnables} did. */
+export interface AllowFilePutBack {
+  /** The names it turned off in each scope: enabled just before it, or when the failing start began, and not in its copy. */
+  readonly off: ReadonlyMap<string, readonly string[]>;
+  /** Whether the allow file says anything else now: an enable, a grant or a folder's entry that came back, or went. */
+  readonly changed: boolean;
+}
 
 /**
  * Put the allow file back after a failed restart. It comes back as it stood when the new server
@@ -355,8 +361,9 @@ export async function putBackEnables(
   started: AllowFileCopy | undefined,
   keep: (scopePath: string, name: string, enable: PluginEnable) => Promise<boolean>,
   first: () => Promise<void>,
-): Promise<EnablesTurnedOff> {
+): Promise<AllowFilePutBack> {
   const off = new Map<string, string[]>();
+  let changed = false;
   await updateRecord(
     async (record) => {
       // The record as the child found it, read only to name the enables it turns off.
@@ -373,15 +380,19 @@ export async function putBackEnables(
         off.set(scopePath, [...since].filter((name) => !Object.hasOwn(copied, name)));
         const plugins: Record<string, PluginEnable> = {};
         for (const [name, enable] of Object.entries(copied)) if (await keep(scopePath, name, enable)) plugins[name] = enable;
-        record[key] = { ...(record[key] ?? {}), plugins };
+        if (!isDeepStrictEqual(record[key]?.plugins ?? {}, plugins)) record[key] = { ...(record[key] ?? {}), plugins };
       }
+      changed ||= !isDeepStrictEqual(found, structuredClone(record));
     },
     first,
     // A record that no longer reads: the same merge, on the copy from when the new server started. With no
     // such copy it was broken before then, and writing one would erase every folder's trust: it is left as it is.
     started === undefined
       ? undefined
-      : () => ({}),
+      : () => {
+          changed = true;
+          return {};
+        },
   );
-  return off;
+  return { off, changed };
 }

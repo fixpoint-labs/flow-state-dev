@@ -53,7 +53,7 @@ const NEWEST_REPLY: PagePatch[] = [
     why: "the conversation hands its buttons its newest reply",
   },
   { file: "src/components/ReplyButtons.tsx", from: "ReplyButtonsProvider({ workerId,", to: "ReplyButtonsProvider({ newest, workerId,", why: "the provider takes it" },
-  { file: "src/components/ReplyButtons.tsx", from: "useMemo(() => ({ workerId, sessionId, openSheet, fills }), [", to: "useMemo(() => ({ newest, workerId, sessionId, openSheet, fills }), [newest, ", why: "and shares it with every reply" },
+  { file: "src/components/ReplyButtons.tsx", from: "useMemo(() => ({ workerId, sessionId, ...links, fills }), [", to: "useMemo(() => ({ newest, workerId, sessionId, ...links, fills }), [newest, ", why: "and shares it with every reply" },
   { file: "src/components/ReplyButtons.tsx", from: "replyId={replyId} text={text}", to: "replyId={shared.newest.id} text={shared.newest.item.content[0].text}", why: "each button is told the newest reply, not its own" },
 ];
 

@@ -23,7 +23,6 @@
  *   stamp a filed row carries.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import type { TaskCollectionRef } from "@flow-state-dev/orchestration/tasks";
 import { inlinedJsonSchema } from "@flow-state-dev/core/internal";
 import { z, type ZodTypeAny } from "zod";
 import { taskInputOf } from "../worker-task-entry";
@@ -32,11 +31,6 @@ import { taskInputOf } from "../worker-task-entry";
 export interface TaskInputWorker {
   readonly id: string;
   readonly config: Readonly<Record<string, unknown>>;
-  /**
-   * `true` when the configuration is a worker file's front matter, which the
-   * app's developer wrote; unset for a stored row, which a hire made at runtime.
-   */
-  readonly fromFile?: boolean;
 }
 
 /** What `refuse` and `check` are handed beside the input. */
@@ -63,14 +57,6 @@ export interface TaskInputFillContext extends TaskInputCheckContext {
   readonly at: "filing" | "claim";
   /** What the filer sent, its server-owned fields dropped (at a claim, the stored row's). */
   readonly input: TaskInputRecord;
-  /** The task the filing follows up, and the board it is filed on; absent for a task that follows up none, and at a claim. */
-  readonly followUp?: TaskInputFollowUp;
-}
-
-/** The follow-up a filing is: the task it names (`followUpOf`), and the board both are on. */
-export interface TaskInputFollowUp {
-  readonly of: string;
-  readonly board: Pick<TaskCollectionRef, "get" | "list">;
 }
 
 /** A task's input as stored or sent: a plain object. */
