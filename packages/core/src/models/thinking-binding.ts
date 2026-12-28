@@ -29,8 +29,9 @@ const PRESERVED_THINKING_MODEL = /claude-(?:fable-5-[12]|opus-5-5|sonnet-5-5)(?!
  * request to an Anthropic preserved-thinking model, direct or through the
  * Vercel AI Gateway. An unset thinking mode is sent as `adaptive`, which is
  * these models' default: the API refuses a binding with no `type` on Sonnet
- * 5.5. Leaves the request alone when the caller set its own binding, or a
- * thinking type that takes none (`enabled`, `disabled`, `between_tools`).
+ * 5.5. Normalizes enabled and disabled modes as the SDK would, so its
+ * normalization does not discard the binding. Explicit bindings and modes
+ * that resolve to `between_tools` are left alone.
  * Never mutates the caller's provider options.
  */
 export function applyThinkingBlockBinding(request: Record<string, unknown>, languageModel: unknown): void {
@@ -40,13 +41,16 @@ export function applyThinkingBlockBinding(request: Record<string, unknown>, lang
   const anthropic = asRecord(providerOptions.anthropic) ?? {};
   const thinking = asRecord(anthropic.thinking) ?? {};
   if (thinking.blockBinding !== undefined) return;
-  if (thinking.type !== undefined && thinking.type !== "adaptive") return;
+  const modelId = (languageModel as { modelId: string }).modelId.replaceAll(".", "-");
+  if (thinking.type === "between_tools" || (thinking.type === "disabled" && modelId.includes("claude-sonnet-5-5"))) return;
+  if (thinking.type !== undefined && !["adaptive", "enabled", "disabled"].includes(String(thinking.type))) return;
+  const { budgetTokens: _budgetTokens, ...adaptiveThinking } = thinking;
 
   request.providerOptions = {
     ...providerOptions,
     anthropic: {
       ...anthropic,
-      thinking: { ...thinking, type: "adaptive", blockBinding: { prefixMismatchBehavior: "drop_block" } },
+      thinking: { ...adaptiveThinking, type: "adaptive", blockBinding: { prefixMismatchBehavior: "drop_block" } },
     },
   };
 }

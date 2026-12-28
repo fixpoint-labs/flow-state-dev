@@ -56,9 +56,16 @@ describe("createAiSdkModelResolver — Anthropic thinking block binding", () => 
   it("leaves the request alone when the app chose its own binding or a mode that takes none", async () => {
     const own = { type: "adaptive", blockBinding: { prefixMismatchBehavior: "error" } };
     expect((await sentProviderOptions("anthropic.messages", "claude-opus-5-5", { anthropic: { thinking: own } })).anthropic.thinking).toEqual(own);
-    for (const thinking of [{ type: "between_tools" }, { type: "enabled", budgetTokens: 10000 }]) {
+    for (const thinking of [{ type: "between_tools" }, { type: "disabled" }]) {
       expect((await sentProviderOptions("anthropic.messages", "claude-sonnet-5-5", { anthropic: { thinking } })).anthropic.thinking).toEqual(thinking);
     }
+  });
+
+  it("preserves the binding when the SDK would normalize enabled or disabled thinking", async () => {
+    for (const id of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1"]) {
+      expect((await sentProviderOptions("anthropic.messages", id, { anthropic: { thinking: { type: "enabled", budgetTokens: 10000 } } })).anthropic.thinking).toEqual(dropBlock);
+    }
+    expect((await sentProviderOptions("anthropic.messages", "claude-opus-5-5", { anthropic: { thinking: { type: "disabled" } } })).anthropic.thinking).toEqual(dropBlock);
   });
 
   it("sends nothing to models without preserved thinking or outside Anthropic", async () => {
