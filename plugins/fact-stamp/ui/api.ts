@@ -1,139 +1,228 @@
-/** The drafts as the screens hold them, the way to send one, and whether Checker is at work on it. */
-import { useCallback, useRef, useState } from "react";
+/** What the panel reads and does: the sheet of a document, what its conversations opened and said, and its versions. */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef, type Client } from "@flow-state-dev/client";
+import { due, EMPTY, MOST, type Edition, type Fact, putRight, type Sheet, somethingNew, working } from "./facts";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
-import { type Desk, type Draft, type Edit, sentBefore } from "./rules";
+import { diff, type Material, readable, siteOf } from "./text";
 
-export const CHECKER = "fact-stamp.checker";
-const ROSTER = "workforce-roster";
-type Listed = { id: string; flow: string; name: string | null; settings?: { model?: string | null } };
-type Sent = Omit<Extract<Edit, { do: "add" }>["draft"], "at" | "stamper"> & { do: "add"; team: string };
-
-const read = async <T,>(client: Client, flow: string, name: string): Promise<T> => (await client.view(viewRef(flow, name), {} as never)).value as T;
-
-/** Your drafts, kept current. `edit` answers with what was refused, in words. */
-export function useDesk() {
-  const { value, failed, refresh } = useLive<Desk>("fact-stamp", "show");
-  const run = useRun("fact-stamp");
-  const [answered, setAnswered] = useState<Desk>();
-  const put = useCallback(
-    async (input: Exclude<Edit, { do: "add" }> | Sent) => {
-      const done = await run<{ desk: Desk; refused?: string }>("edit", input);
-      setAnswered(done.desk);
-      refresh();
-      return done;
-    },
-    [run, refresh],
-  );
-  const edit = useCallback(async (input: Exclude<Edit, { do: "add" }>): Promise<string | undefined> => (await put(input)).refused, [put]);
-  /** Answers with the draft as kept, which may be one sent before. */
-  const add = useCallback(
-    async (input: Sent): Promise<Draft> => {
-      const { desk, refused } = await put(input);
-      if (refused !== undefined) throw new Error(refused);
-      return sentBefore(desk, input)!;
-    },
-    [put],
-  );
-  // The newer of the last read and the last answer: a read that started before an edit can land after it.
-  const desk = answered !== undefined && (value === undefined || answered.version > value.version) ? answered : value;
-  return { desk, failed, refresh, edit, add };
+/** A document as the Artifacts plugin keeps it: the part of it read here. */
+export interface Document {
+  readonly id: string;
+  readonly title: string;
+  readonly versions: readonly { readonly n: number; readonly key: string; readonly at: number; readonly by: string; readonly session: string }[];
 }
+type Item = { type: string; status?: string; output?: unknown; role?: string; agentName?: string; content?: readonly { type: string; text?: string; data?: string; mediaType?: string; filename?: string }[] };
 
-/** Put `message` to Checker in the draft's own conversation. */
-async function tellChecker(client: Client, conversation: string, started: boolean, message: string): Promise<void> {
-  const found = (await read<Listed[]>(client, ROSTER, "roster")).find((one) => one.id === CHECKER);
-  if (found === undefined) throw new Error("Checker isn't on your team any more.");
-  const flow = client.flow(found.flow);
-  if (!started)
-    await flow.createSession({ sessionId: conversation, state: { workerId: CHECKER } }).catch((error: { status?: number }) => {
-      if (error.status !== 409) throw error; // 409: the conversation is already there.
-    });
-  await flow.send("respond", { message }, { sessionId: conversation });
-}
-
-/** Have Checker check what has no stamp yet. */
-export function useCheck() {
-  const client = usePageClient();
-  return useCallback((draft: Pick<Draft, "id" | "conversation" | "read">) => tellChecker(client, draft.conversation, draft.read, `Check draft ${draft.id}. Read it first, then go on until every claim has a stamp.`), [client]);
-}
-
-type Item = { id: string; requestId: string; model?: { requested?: string; actual?: string } };
-/** The model a reply was written on, as recorded with it or with another step of the same answer. Empty when that isn't known: its teammate may run on another one by now. */
-async function modelOf(client: Client, reply: { sessionId: string; replyId: string }): Promise<string> {
-  const page = async (offset: number, limit: number) => (await client.sessions.state(reply.sessionId, { includeItems: true, offset, limit })) as unknown as { items?: Item[]; pagination?: { total: number } };
+/** A search page lists sources and isn't one. */
+const isSearch = (at: string): boolean => /[?&](?:search|q|query)=/i.test(at);
+/** What Artifacts writes over a request to Maker. */
+const REQUEST = /^Change artifact \S+, starting from [^\n]*:\n\n/;
+/** An attached file's text. It comes as Base64, with or without the front of a data address. */
+function textOf(data: string): string {
   try {
-    // Oldest first, and the reply is most likely among the newest.
-    const total = (await page(0, 1)).pagination?.total ?? 0;
-    for (let end = total, later: Item[] = []; end > 0; end -= 100) {
-      const start = Math.max(0, end - 100);
-      const items = [...((await page(start, end - start)).items ?? []), ...later];
-      const found = items.find((item) => item.id === reply.replyId);
-      // The name with its maker, which is what tells two models apart.
-      if (found !== undefined) return [found, ...items.filter((item) => item.requestId === found.requestId)].flatMap(({ model }) => [model?.actual, model?.requested]).find((name) => name?.includes("/")) ?? "";
-      later = items.slice(0, 100);
-    }
-  } catch (error) {
-    console.warn(`fact-stamp: ${errorText(error)}`);
+    return new TextDecoder().decode(Uint8Array.from(atob(data.replace(/^data:[^,]*,/, "")), (char) => char.charCodeAt(0)));
+  } catch {
+    return "";
   }
-  return "";
+}
+/** What one item of a conversation holds that a fact can rest on. A teammate's own words are no source. */
+export function materialsIn(item: Item): Material[] {
+  if (item.type === "message") {
+    if (item.role !== "user" || item.agentName !== undefined) return [];
+    return (item.content ?? []).flatMap((part): Material[] => {
+      if (part.type === "output_text") return [{ how: "you", title: "You, in the conversation", at: "", text: (part.text ?? "").replace(REQUEST, "") }];
+      if (part.type === "file" && /^text\/|json|csv|xml|yaml/.test(part.mediaType ?? "")) return [{ how: "added", title: part.filename ?? "A file you attached", at: "", text: textOf(part.data ?? "") }];
+      return [];
+    });
+  }
+  if (item.type !== "tool_output" || item.status !== "completed" || typeof item.output !== "object" || item.output === null) return [];
+  const { kind, status, path, content, url, title, markdown, metadata } = item.output as Record<string, unknown> & { metadata?: { statusCode?: number } };
+  if (kind === "read" && status === "ok" && typeof path === "string" && typeof content === "string") return [{ how: "file", title: path, at: path, text: content }];
+  // An error page has words too, and says nothing about anything.
+  if (typeof url === "string" && typeof markdown === "string" && (metadata?.statusCode ?? 200) < 400 && !isSearch(url)) return [{ how: "web", title: typeof title === "string" && title !== "" ? title : url, at: url, text: markdown }];
+  return [];
 }
 
-/** Send a draft: keep it, then set Checker to work. Answers with its id. @throws In words, when it can't be sent. */
-export function useSend(add: ReturnType<typeof useDesk>["add"]) {
+const PAGE = 100;
+/** The newest things of a conversation that count, newest first. */
+async function readSession(client: Client, sessionId: string): Promise<Material[]> {
+  const read = async (offset: number, limit: number) => (await client.sessions.state(sessionId, { includeItems: true, itemTypes: ["message", "tool_output"], offset, limit })) as unknown as { items?: Item[]; pagination?: { total: number } };
+  // Oldest first, so the end has to be known.
+  const total = (await read(0, 1)).pagination?.total ?? 0;
+  const found: Material[] = [];
+  for (let end = total; end > Math.max(0, total - 6 * PAGE); end -= PAGE) {
+    const from = Math.max(0, end - PAGE);
+    found.push(...((await read(from, end - from)).items ?? []).reverse().flatMap(materialsIn));
+  }
+  return found;
+}
+/** Each text once, the newest first, within what one check takes. */
+function within(all: readonly Material[]): Material[] {
+  const seen = new Set<string>();
+  let room: number = MOST.sources;
+  return all.flatMap((one) => {
+    const text = one.text.slice(0, MOST.source);
+    const key = `${one.how} ${one.at} ${text}`;
+    if (text.trim().length < 12 || seen.has(key) || text.length > room) return [];
+    seen.add(key);
+    room -= text.length;
+    return [{ ...one, text }];
+  }).slice(0, 400);
+}
+
+/** The text of a version never changes, so each is read once. */
+const texts = new Map<string, Promise<string | null>>();
+function textOfVersion(client: Client, key: string): Promise<string | null> {
+  let reading = texts.get(key);
+  if (reading === undefined) {
+    reading = client.view(viewRef("artifacts", "content"), { key } as never).then((read) => (read.value as { text: string | null }).text);
+    reading.catch(() => texts.delete(key));
+    texts.set(key, reading);
+  }
+  return reading;
+}
+/** Every version of `document` with its text, newest first, once `wanted`. */
+export function useEditions(document: Document, wanted: boolean): readonly Edition[] | undefined {
   const client = usePageClient();
-  const check = useCheck();
-  /** The last one tried. Trying the same again uses the same ids, in case it was kept and only the answer got lost. */
-  const tried = useRef<{ sent: string; id: string; conversation: string }>(undefined);
-  return useCallback(
-    async (text: string, against: Draft["against"], from?: { workerId: string; sessionId: string; replyId: string }): Promise<string> => {
-      const who = from === undefined ? undefined : (await read<Listed[]>(client, ROSTER, "roster")).find((one) => one.id === from.workerId);
-      const writer = from === undefined || who === undefined ? null : { name: who.name ?? who.id, model: await modelOf(client, from) };
-      const sent = JSON.stringify([text, against]);
-      if (tried.current?.sent !== sent) tried.current = { sent, id: newId("draft"), conversation: newId("fact-stamp") };
-      const { id, conversation } = tried.current;
-      const kept = await add({ do: "add", id, text, against, writer, reply: from?.replyId ?? null, conversation, team: who?.settings?.model ?? "intent/chat" });
-      tried.current = undefined;
-      // Another window sent this reply first, and has set Checker to work.
-      if (kept.id !== id) return kept.id;
-      // Kept by now. If Checker can't be reached, the draft's own screen says so and offers to try again.
-      await check({ id, conversation, read: false }).catch((error) => console.warn(`fact-stamp: ${errorText(error)}`));
-      return id;
-    },
-    [client, check, add],
-  );
+  const [editions, setEditions] = useState<readonly Edition[]>();
+  const newest = document.versions.at(-1)!.key;
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    Promise.all([...document.versions].reverse().map(async ({ key, ...version }) => ({ ...version, content: (await textOfVersion(client, key)) ?? "" }))).then(
+      (read) => current && setEditions(read),
+      (error) => console.warn(`fact-stamp: ${errorText(error)}`),
+    );
+    return () => {
+      current = false;
+    };
+    // The versions are a new list at every read; the newest says whether they changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, newest, wanted]);
+  return editions;
 }
-
-/** The conversations Checker is at work in now, whichever window asked. */
-export function useBusy(): ReadonlySet<string> {
-  const { value } = useLive<{ id: string; running: boolean }[]>(ROSTER, "workerSessions", { worker: CHECKER });
-  return new Set(value?.filter((one) => one.running).map((one) => one.id));
-}
-
-/** How Checker's last turn in this conversation ended when it didn't get to its own end, and the way to stop the one that runs. */
-export function useTurn(conversation: string): { stumble: string | undefined; stopped: boolean; stop: () => Promise<void> } {
+/** The text of the newest version of `document`. */
+export function useNewest(document: Document | null | undefined): string | undefined {
   const client = usePageClient();
-  const { value } = useLive<{ id: string; startedAt: number; status: string; error: { message: string } | null }[]>(ROSTER, "sessionTurns", { sessionId: conversation });
-  const last = value?.reduce<(typeof value)[number] | undefined>((latest, one) => (latest === undefined || one.startedAt >= latest.startedAt ? one : latest), undefined);
-  const stop = async () => {
-    const found = (await read<Listed[]>(client, ROSTER, "roster")).find((one) => one.id === CHECKER);
-    if (found === undefined) return;
-    const flow = client.flow(found.flow);
-    await Promise.all((value ?? []).filter((one) => one.status === "in_progress").map((one) => flow.request(one.id).abort()));
+  const key = document?.versions.at(-1)!.key;
+  const [read, setRead] = useState<{ key: string; text: string }>();
+  useEffect(() => {
+    if (key === undefined) return;
+    let current = true;
+    textOfVersion(client, key).then((text) => current && text !== null && setRead({ key, text }), (error) => console.warn(`fact-stamp: ${errorText(error)}`));
+    return () => {
+      current = false;
+    };
+  }, [client, key]);
+  return read?.key === key ? read?.text : undefined;
+}
+
+type Listed = { id: string; name: string | null; settings?: { model?: string | null } };
+const useTeam = () => useLive<Listed[]>("workforce-roster", "roster").value;
+/** A teammate's name; "you" for the user. */
+export function useNames(): (id: string) => string {
+  const team = useTeam();
+  return useCallback((id) => (id === "" ? "you" : (team?.find((one) => one.id === id)?.name ?? "a teammate")), [team]);
+}
+
+/**
+ * The facts of the newest version of `document`, kept current: while this is on screen, a version
+ * not looked at yet is checked by itself, one part at a time.
+ */
+export function useFacts(document: Document, content: string) {
+  const client = usePageClient();
+  const run = useRun("fact-stamp");
+  const save = useRun("artifacts");
+  const team = useTeam();
+  const live = useLive<Sheet>("fact-stamp", "sheet", { document: document.id });
+  const newest = document.versions.at(-1)!;
+  const [answered, setAnswered] = useState<{ sheet: Sheet; over: Sheet | undefined }>();
+  // An answer counts until the next read.
+  const sheet = answered !== undefined && answered.over === live.value ? answered.sheet : live.value;
+
+  const sessions = [...new Set(document.versions.map((one) => one.session).filter((one) => one !== ""))].reverse().slice(0, 6).join(" ");
+  const [materials, setMaterials] = useState<readonly Material[]>();
+  /** Goes up when the user wants the conversations read again. */
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    let current = true;
+    // One that was deleted since holds nothing any more.
+    Promise.all(sessions.split(" ").filter(Boolean).map((one) => readSession(client, one).catch(() => []))).then((read) => current && setMaterials(within(read.flat())));
+    return () => {
+      current = false;
+    };
+  }, [client, sessions, newest.n, round]);
+
+  const again = sheet !== undefined && materials !== undefined && somethingNew(sheet, materials);
+  const left = useMemo(() => (sheet === undefined || materials === undefined ? undefined : due(sheet, content, again).length), [sheet, materials, content, again]);
+  const nothing = materials !== undefined && sheet !== undefined && materials.length === 0 && sheet.added.length === 0;
+  const [failed, setFailed] = useState<string>();
+  const [sending, setSending] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const busy = sending || (sheet !== undefined && working(sheet, Date.now()));
+  /** A long document costs several rounds of model calls, so the user says so first. */
+  const asks = left !== undefined && left > MOST.check && !agreed && sheet!.n === 0;
+
+  const check = useCallback(async () => {
+    setFailed(undefined);
+    setSending(true);
+    const by = newest.by === "" ? undefined : team?.find((one) => one.id === newest.by)?.settings?.model;
+    try {
+      await run("check", { document: document.id, n: newest.n, content, materials, writer: by ?? "intent/chat", again });
+    } catch (error) {
+      setFailed(errorText(error));
+    } finally {
+      live.refresh();
+      // The read that brings the outcome is on its way. Until it lands the same part looks undone.
+      setTimeout(() => setSending(false), 600);
+    }
+  }, [run, live.refresh, team, document.id, newest.n, newest.by, content, materials, again]);
+  const next = useRef(check);
+  next.current = check;
+  const goes = team !== undefined && left !== undefined && left > 0 && !nothing && !busy && !asks && failed === undefined && sheet?.trouble === null;
+  useEffect(() => {
+    if (goes) void next.current();
+  }, [goes]);
+
+  const change = async (action: string, input: Record<string, unknown>) => {
+    const { sheet: after, refused } = await run<{ sheet?: Sheet; refused?: string }>(action, { document: document.id, ...input });
+    if (refused !== undefined) throw new Error(refused);
+    setAnswered({ sheet: after!, over: live.value });
+    live.refresh();
   };
-  return { stumble: last?.status === "failed" ? (last.error?.message ?? "It stopped.") : undefined, stopped: last?.status === "aborted", stop };
-}
-
-/** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first: string): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
-  // Written at once, not in an effect: the screen that clears it may be gone before one runs.
-  const keep = useCallback(
-    (next: string) => {
-      localStorage.setItem(key, next);
-      setValue(next);
+  return {
+    sheet: sheet ?? EMPTY,
+    materials: materials ?? [],
+    loading: sheet === undefined || left === undefined,
+    offline: live.failed !== undefined,
+    refresh: live.refresh,
+    nothing,
+    busy: busy && !nothing,
+    left: left ?? 0,
+    asks,
+    trouble: failed ?? sheet?.trouble ?? undefined,
+    /** Go on with a long document, or after something went wrong. */
+    check: () => {
+      setAgreed(true);
+      setRound((n) => n + 1);
+      return check();
     },
-    [key],
-  );
-  return [value, keep];
+    keep: (fact: Fact, note: string | null) => change("keep", { fact: fact.id, note }),
+    addSource: (name: string, text: string) => change("addSource", { id: newId("source"), name, text }),
+    removeSource: (id: string) => change("removeSource", { id }),
+    /** Save a version that says what the sources say. */
+    correct: async (facts: readonly Fact[]) => {
+      const done = await save<{ ok: boolean; said?: string }>("save", { artifact: document.id, newest: newest.n, title: "", kind: "document", content: putRight(content, facts), note: noteFor(facts), by: "", session: "", reply: "" });
+      if (!done.ok) throw new Error(done.said ?? "It wasn't saved.");
+    },
+  };
+}
+export type Facts = ReturnType<typeof useFacts>;
+
+function noteFor(facts: readonly Fact[]): string {
+  const [only] = facts;
+  if (facts.length > 1 || only === undefined) return `Corrected ${facts.length} facts from their sources`;
+  const parts = diff(readable(only.says).words, readable(only.wording!).words);
+  const words = (kind: string) => parts.filter((one) => one.kind === kind).map((one) => one.words).join(" ");
+  return `Corrected “${words("out")}” to “${words("in")}”, from ${only.passage!.source.how === "you" ? "what you said" : siteOf(only.passage!.source)}`;
 }

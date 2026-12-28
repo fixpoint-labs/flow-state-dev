@@ -1,0 +1,55 @@
+/** The facts of the document a conversation is about, in the panel beside it (`teammates.panelTabs`). */
+import { useMemo, useState } from "react";
+import { type Document, useNewest } from "./api";
+import { Panel } from "./panel";
+import { useLive } from "./shared/page";
+import { Button, Loading, Problem } from "./shared/parts";
+
+interface TabProps {
+  readonly sessionId: string;
+  readonly openPage: (key: string, item?: string) => void;
+}
+type Listed = { readonly id: string; readonly title: string; readonly kind: string; readonly sample: boolean; readonly sessions: readonly string[] };
+
+export default function ConversationTab({ sessionId, openPage }: TabProps) {
+  const { value, failed, refresh } = useLive<{ artifacts: readonly Listed[] }>("artifacts", "list");
+  // A task filed here runs in a conversation of its own, and what it made belongs here too.
+  const { value: tasks } = useLive<readonly { run?: { sessionId?: string } | null }[]>("workforce-roster", "conversationBoard", { sessionId });
+  const documents = useMemo(() => {
+    const from = new Set([sessionId, ...(tasks ?? []).flatMap((task) => task.run?.sessionId ?? [])]);
+    return value?.artifacts.filter((one) => one.kind === "document" && !one.sample && one.sessions.some((session) => from.has(session)));
+  }, [value, tasks, sessionId]);
+  const [picked, setPicked] = useState<string>();
+  // The newest change first: the one being worked on.
+  const chosen = documents?.find((one) => one.id === picked) ?? documents?.[0];
+  if (documents === undefined) return <div className="fs-root fs-tab">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
+  if (chosen === undefined)
+    return (
+      <div className="fs-root fs-tab">
+        <p className="fs-quiet">No document came out of this conversation yet. Once one is saved to Artifacts, its facts are listed here with the source of each.</p>
+      </div>
+    );
+  return (
+    <div className="fs-root fs-tab">
+      <div className="fs-acts">
+        {documents.length === 1 ? null : (
+          <select className="fs-field" aria-label="Document" value={chosen.id} onChange={(event) => setPicked(event.target.value)}>
+            {documents.map((one) => (
+              <option key={one.id} value={one.id}>
+                {one.title}
+              </option>
+            ))}
+          </select>
+        )}
+        <Button onClick={() => openPage("artifacts", chosen.id)}>Open the document</Button>
+      </div>
+      <Tracked key={chosen.id} id={chosen.id} title={chosen.title} />
+    </div>
+  );
+}
+
+function Tracked({ id, title }: { id: string; title: string }) {
+  const { value } = useLive<{ artifact: Document | null }>("artifacts", "one", { id });
+  const content = useNewest(value?.artifact);
+  return value?.artifact == null || content === undefined ? <Loading /> : <Panel document={value.artifact} content={content} title={<h3>Facts in {title}</h3>} />;
+}

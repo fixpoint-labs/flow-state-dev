@@ -1,39 +1,33 @@
 # Fact Stamp
 
-Check a draft before it goes out. Every claim in it is matched, word for word, to a sentence in your notes, your project or on the web. You see what is wrong, what nothing confirms, and what to say instead.
+You and a teammate write a proposal, a brief or a report. It goes through five versions, the numbers move, and by the end nobody can say which of them came from the contract and which from thin air. Fact Stamp stands beside the document while you work on it, traces every fact to where it came from, and checks that the source really says so.
 
-![A follow-up email with two claims checked, one disputed with the sentence that says otherwise, and one without a source](screenshot.png)
+![A pilot proposal with its facts beside it: one says 60 days where the call notes say 30](screenshot.png)
 
-Use it for a summary against the meeting transcript, an email against the call notes, release notes against the project, or a post against the web.
+It works on documents kept by the **Artifacts** plugin, so install that one first (1.4.0 or newer).
+
+## What it does
+
+- **Knows where each fact came from.** It looks in the files the teammate read and the pages it opened in the conversations that made the document, in what you said there, and in sources you add. Every fact is listed under its source, with the exact sentence.
+- **Checks that the source says it.** A fact is *backed* when its source states it, *disputed* when the source says otherwise, and *without a source* when nothing speaks about it. The facts are marked in the document too. Press one to see why.
+- **Follows the document.** When you or a teammate saves a new version, only the changed sentences are checked. For each fact you see which version it came in with, who wrote it, and what stood there before.
+- **Puts it right.** *Correct it* swaps in what the source says and saves that as a new version. It never saves over a version somebody else made meanwhile. For the rest, *Ask Maker* writes the request for you to send, or you keep a fact as it is and note why.
+- **Hands it on.** *Copy with sources* gives the document with numbered sources, and a list of what isn't confirmed.
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/fact-stamp --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/fact-stamp-1.2.0.fsd-plugin`, approve it and restart.
-3. Open **Fact Stamp** from its tab on the left rail. The sample shows a finished check. Press **Use this and check again**.
-4. Paste a summary you wrote, with one number changed. Choose **A source of yours**, paste the notes or open a text file, and press **Check this draft**.
+1. Ask Maker for a one-page summary of a file in your project, and open it in Artifacts.
+2. Watch **Facts** at the right. Press a fact in the document to see the sentence behind it.
+3. Press **Edit**, change a number, and save. The fact turns red, with a way back.
 
-Under a teammate's reply, **Check the facts** checks that reply against the web and the project.
+The same list is in the **Facts** tab beside the conversation a document came from.
 
-## Working through a draft
+## Good to know
 
-- **Checked:** the source says the same. **Disputed:** it says something that can't be true if the claim is. **No source:** nothing found settles it. You see the closest sentence when there was one.
-- For a disputed claim, use the suggested correction, which changes only the wrong words and shows which, write your own, or keep it as it is. New words are checked again, and only those. With several suggestions waiting, one press uses them all. **Show changes** marks what changed in the draft.
-- A checked claim can be reworded too. **Stop** ends a check and keeps what it found.
-- **Keep as is** is for what you know and the source doesn't. You can note what it rests on. It is never shown as checked.
-- **Copy with sources** copies the draft with a number after each checked claim, the sentence behind it, and a list of every claim that isn't confirmed.
-
-## How far to trust it
-
-- **Checker** looks for a sentence. The plugin refuses any that isn't, word for word, in your source, or on a page or in a file Checker opened for this draft.
-- A second model then reads that sentence where it stands and decides between checked and disputed. The draft names it. When you send a reply, it is another model than the one the reply was written on, unless your team uses only one or the app doesn't know which wrote it.
-- Both models are your team's, chosen in **Settings**. A new team often has just one, and the draft then says so. To add a second, choose another model for **Small helper jobs**, or else for **Hard questions**, and restart. It counts for drafts you send after that.
-- **No source** is Checker's own word. Without a source of yours, it has to have looked for that claim first.
-- A claim is as right as its source. Checker picks which claims to check, and the ones it left out aren't underlined.
-- Web search needs a search key in Teammates. Without one, Checker opens pages it knows and looks articles up on Wikipedia.
-
-A draft can have 12,000 characters and 20 checked claims, a source 40,000 characters. The last 8 drafts are listed. Drafts and sources go to the models your Teammates uses, and a web check also puts words from the claims into searches and addresses, so give a private draft a source of its own. **Remove** takes a draft off the list. Checker's conversation about it, with the text, stays in the app.
-
-## Remove it
-
-**Settings**, **Plugins**, **Remove**. Your drafts stay in the app's own store and nothing shows them.
+- It checks a new version by itself while its list is on screen, and never when it isn't. That uses your models: one question for every 20 changed sentences, and one for each passage found. A document with more than 60 sentences asks first.
+- Two models take part. The team's model finds facts and passages. Then code looks whether each passage stands in the source word for word, and drops it when it doesn't. The model set for “Small helper jobs” in Settings decides what a passage means. If that is also the model that wrote the document, the list says so.
+- Models make mistakes. *Backed* means a source says it, not that the source is right, and a fact can be missed. Read the sentence before you rely on it.
+- It doesn't search the web by itself. A fact without a source isn't wrong; nothing the document was made from speaks about it.
+- What a teammate says is no source, and neither is the answer of a connected tool or a command yet. Add that text as a source.
+- PDF and Word files need their text pasted. It follows the first 400 sentences of a document, and looks in the newest 300,000 characters of what was read and said.
+- In an older browser the facts aren't marked in the document. The list has them all.

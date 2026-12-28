@@ -1,17 +1,17 @@
 {
   "name": "fact-stamp",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Checks a draft against your notes, the project or the web, claim by claim, and shows the sentence behind each answer.",
+  "description": "Follows every fact in a document while you and a teammate write it: where each came from, and whether its source really says so.",
   "files": [
     "kit",
     "ui",
-    "workforce",
     "README.md",
     "icon.svg"
   ],
   "peerDependencies": {
-    "@flow-state-dev/core": ">=0.0.0"
+    "@flow-state-dev/core": ">=0.0.0",
+    "artifacts": "file:../artifacts"
   },
   "flowState": {
     "icon": "icon.svg"
