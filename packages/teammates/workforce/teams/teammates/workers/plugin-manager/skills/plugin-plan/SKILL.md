@@ -44,6 +44,9 @@ Before you file the build, say the plan to the user in a few lines:
 - **What it adds**, in their words: who or what appears, and where (the team, a panel tab, a sheet).
 - **The files**, one line each, by path: `package.json`, `README.md`, each `WORKER.md` and skill,
   `kit/index.ts` and the kit files it imports, each `ui/` component.
+- **The team**, when it adds a teammate: its own, `workforce/teams/<team>/` with a `TEAM.md`, unless
+  the user asked it to extend another plugin's team or join one they have. Then its teammates go
+  under that team, with no `TEAM.md`.
 - **The names that tie them together**: tool names a `WORKER.md` lists, the flow's `kind`, its views
   and actions, the resource, slot keys (as `listPluginSlots` names them) and sheet keys. Pick each
   once and use it everywhere.
