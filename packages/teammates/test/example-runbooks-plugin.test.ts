@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
+import { callTool, closePlugins, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 import { commitProject, hands, RELEASE, REVIEW, scriptedTeam, SLUG, step, type Script } from "./example-runbooks-model";
 
 afterEach(closePlugins);
