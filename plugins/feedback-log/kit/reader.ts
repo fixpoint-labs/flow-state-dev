@@ -4,22 +4,20 @@
  * same theme twice. Neither has a tool, and what they answer is checked against the text.
  */
 import { generator, handler, sequencer } from "@flow-state-dev/core";
-import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z } from "zod";
 import { batchesOf, begun, ended, type Entry, LONGEST, matchable, matched, partsOf, taken } from "../ui/rules";
 import { change, entriesOf, newId, readLog, resources } from "./store";
 
-/** Small models that read well. A plugin's server side can't see the model picked in Settings, and a page mustn't name one: that would run any model on this server's keys. */
-const KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-export const readingModel = (): string => KNOWN.find((model) => describeModelRoute(model).available) ?? KNOWN[0]!;
+/** The model the team runs on, as Settings has it. Reading, sorting and replies are this plugin's own work, so none of them goes to the small helper model. */
+export const TEAM_MODEL = "intent/chat";
 
 /** Text from outside, unable to close the tag it stands in or to open another. */
 export const inert = (text: string): string => text.replace(/</g, "‹").replace(/>/g, "›");
 const attr = (text: string): string => inert(text).replace(/["\n]/g, " ");
 
 const none = z.object({});
-const partJob = z.object({ source: z.string(), part: z.number(), model: z.string() });
-const reading = z.object({ model: z.string(), text: z.string() });
+const partJob = z.object({ source: z.string(), part: z.number() });
+const reading = z.object({ text: z.string() });
 // "" for none, not null: the framework leaves null out of the shape a model is given, and a model told to answer it anyway drops the item.
 const foundSchema = z.object({
   requests: z.array(
@@ -39,7 +37,7 @@ const loadPart = handler({
   inputSchema: partJob,
   outputSchema: reading,
   resources,
-  execute: async ({ source, part, model }, ctx) => {
+  execute: async ({ source, part }, ctx) => {
     const entries = await entriesOf(ctx, source);
     // Of pasted text the day is only a hint: the text may name others.
     const day = readLog(ctx).sources.find((one) => one.id === source)?.kind === "csv" ? "date" : "added";
@@ -50,7 +48,7 @@ const loadPart = handler({
         return `<entry n="${entry}"${known === "" ? "" : ` ${known}`}>\n${inert(its.text.slice(start, end))}\n</entry>`;
       })
       .join("\n\n");
-    return { model, text };
+    return { text };
   },
 });
 const pull = generator({
@@ -58,7 +56,7 @@ const pull = generator({
   inputSchema: reading,
   outputSchema: foundSchema,
   itemVisibility: { client: false, history: false },
-  model: (input: { model: string }) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You read customer feedback for a product team and pull out every request in it: something a customer wants added, changed or fixed, or a problem that keeps them from doing what they want.",
     "- One entry can hold several requests, from several customers. Give each its own item. Within one call, email or ticket, give one wish once, with its clearest words. Asked again in another one, it is another item, also when the customer is the same.",
@@ -93,10 +91,10 @@ const readPart = sequencer({ name: "feedback-log-read-part", inputSchema: partJo
   .step(keepPart)
   .rescue([{ block: leaveUndone }]);
 
-const batchJob = z.object({ source: z.string(), requests: z.array(z.string()), model: z.string() });
+const batchJob = z.object({ source: z.string(), requests: z.array(z.string()) });
 /** A theme's id as a model sees it: enough to tell it from the others. */
 export const short = (id: string): string => id.slice(-8);
-const matching = z.object({ model: z.string(), themes: z.string(), requests: z.string() });
+const matching = z.object({ themes: z.string(), requests: z.string() });
 const groupsSchema = z.object({
   groups: z.array(
     z.object({
@@ -112,11 +110,10 @@ const loadBatch = handler({
   inputSchema: batchJob,
   outputSchema: matching,
   resources,
-  execute: ({ requests, model }, ctx) => {
+  execute: ({ requests }, ctx) => {
     const log = readLog(ctx);
     const byId = new Map(log.requests.map((one) => [one.id, one]));
     return {
-      model,
       themes: matchable(log).map(({ theme, also }) => `[${short(theme.id)}] ${inert(theme.title)}${theme.about === "" ? "" : `. ${inert(theme.about)}`}${also.length === 0 ? "" : ` (also called: ${inert(also.join("; "))})`}`).join("\n") || "None yet.",
       requests: requests.map((id, i) => `${i + 1}. ${inert(byId.get(id)?.gist ?? "")} <words>${inert(byId.get(id)?.quote ?? "")}</words>`).join("\n"),
     };
@@ -127,7 +124,7 @@ const group = generator({
   inputSchema: matching,
   outputSchema: groupsSchema,
   itemVisibility: { client: false, history: false },
-  model: (input: { model: string }) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You sort customer requests into a product team's themes. A theme is one thing the team could build or fix, so that one piece of work would answer every request in it.",
     "- Put a request in a theme they have when the same piece of work would answer it, even when the words differ. Don't stretch a theme to fit: being about the same area is not enough.",
@@ -171,8 +168,7 @@ const begin = handler({
       const log = begun(now, source, Date.now());
       return { log, result: log.sources.find((one) => one.id === source)!.left };
     });
-    const model = readingModel();
-    return left.map((part) => ({ source, part, model }));
+    return left.map((part) => ({ source, part }));
   },
 });
 const batches = handler({
@@ -183,8 +179,7 @@ const batches = handler({
   resources,
   execute: (_input, ctx) => {
     const { source } = ctx.parent!.input;
-    const model = readingModel();
-    return batchesOf(readLog(ctx), source).map((requests) => ({ source, requests, model }));
+    return batchesOf(readLog(ctx), source).map((requests) => ({ source, requests }));
   },
 });
 const end = handler({

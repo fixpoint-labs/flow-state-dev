@@ -3,13 +3,13 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { checkable, checked, letters } from "../ui/release-rules";
 import { LONGEST, untold, written } from "../ui/rules";
-import { inert, readingModel, short } from "./reader";
+import { inert, short, TEAM_MODEL } from "./reader";
 import { change, day, id, readLog, resources } from "./store";
 
 const none = z.object({});
 
 export const checkInput = z.object({ id, title: z.string().max(400), on: day, notes: z.string().trim().min(1).max(LONGEST.notes) });
-const held = checkInput.extend({ against: z.array(z.string()), themes: z.string(), model: z.string() });
+const held = checkInput.extend({ against: z.array(z.string()), themes: z.string() });
 const saysSchema = z.object({
   findings: z.array(
     z.object({
@@ -26,7 +26,7 @@ const hold = handler({
   resources,
   execute: (input, ctx) => {
     const themes = checkable(readLog(ctx), input, Date.now());
-    return { ...input, against: themes.map((one) => one.id), themes: themes.map((one) => `[${short(one.id)}] ${inert(one.title)}${one.about === "" ? "" : `. ${inert(one.about)}`}`).join("\n"), model: readingModel() };
+    return { ...input, against: themes.map((one) => one.id), themes: themes.map((one) => `[${short(one.id)}] ${inert(one.title)}${one.about === "" ? "" : `. ${inert(one.about)}`}`).join("\n") };
   },
 });
 const compare = generator({
@@ -34,7 +34,7 @@ const compare = generator({
   inputSchema: held,
   outputSchema: saysSchema,
   itemVisibility: { client: false, history: false },
-  model: (input: { model: string }) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You check release notes against what customers asked for. For each theme the notes touch, say whether the release answers it.",
     "- answered: the notes say customers can do it now. The heart of it is enough.",
@@ -67,7 +67,7 @@ export const checkRelease = sequencer({ name: "feedback-log-check", inputSchema:
 const AT_ONCE = 12;
 /** One customer's reply again, or the next ones that have none. */
 export const draftInput = z.object({ customer: id.optional() });
-const jobs = z.object({ customers: z.array(z.object({ id, themes: z.array(z.string()), reply: z.string().describe("Empty when there is none.") })), letters: z.string(), model: z.string() });
+const jobs = z.object({ customers: z.array(z.object({ id, themes: z.array(z.string()), reply: z.string().describe("Empty when there is none.") })), letters: z.string() });
 const repliesSchema = z.object({ replies: z.array(z.object({ letter: z.number().describe("The number of the letter it is for."), text: z.string() })) });
 const pickLetters = handler({
   name: "feedback-log-pick-letters",
@@ -79,7 +79,6 @@ const pickLetters = handler({
     if (list.length === 0) throw new Error("Nobody is waiting for a reply.");
     const tag = (name: string, text: string) => `<${name}>${inert(text)}</${name}>`;
     return {
-      model: readingModel(),
       customers: list.map((one) => ({ id: one.id, themes: one.about.map(({ theme }) => theme.id), reply: one.reply ?? "" })),
       letters: list
         .map((one, i) => {
@@ -97,7 +96,7 @@ const write = generator({
   inputSchema: jobs,
   outputSchema: repliesSchema,
   itemVisibility: { client: false, history: false },
-  model: (input: { model: string }) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You draft short replies to customers whose requests have shipped: one for each letter, about everything listed in it. Someone on the team reads, changes and sends them.",
     "- Greet the person by first name when there is one name, otherwise \"Hi,\". Recall in one sentence what they needed, in your own words, with the month they said it when it is given, without the year. Say in one or two sentences what they can do now, using only what `shipped` says. End with a short thank you. No signature.",

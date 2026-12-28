@@ -1,18 +1,14 @@
 /** The `feedback-log` example plugin in the real Teammates host: what is packed, and how feedback becomes counts. Its rules: `example-feedback-log-rules.test.ts`. Its screens: `example-feedback-log-ui.test.tsx`. */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Letter, ReleasePage } from "../../../plugins/feedback-log/ui/release-rules";
 import type { Edit, Entry, Shown, SourcePage } from "../../../plugins/feedback-log/ui/rules";
-import { CSV, entry, keyless, readerModel, SHEET, SSO, type Wish } from "./example-feedback-log-host";
+import { CSV, entry, readerModel, SHEET, SSO, type Wish } from "./example-feedback-log-host";
 import { callTool, closePlugins, type ModelCall, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "feedback-log";
-beforeEach(keyless);
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  await closePlugins();
-});
+afterEach(closePlugins);
 
 const run = async <T,>(app: OpenedPlugin, action: string, input: object, user?: string): Promise<T> => {
   const result = await (await app.client(user).flow(SLUG).send(action, input as never, { sessionId: "test" })).result();
@@ -56,7 +52,7 @@ describe("feedback-log plugin", () => {
     expect(log.review.groups.map((one) => [one.theme.title, one.theme.state, one.now, one.then])).toEqual([["Export to CSV", "open", 1, 2]]);
     await acceptAll(app);
     expect(counts(await shown(app))).toEqual({ "Export to CSV": 2, "Single sign-on": 1 });
-    expect(calls.every((one) => one.tools === 0 && one.model === "openai/gpt-6-luna")).toBe(true);
+    expect(calls.every((one) => one.tools === 0 && one.model === "intent/chat")).toBe(true);
   });
 
   it("reads the same file again without counting or paying for anything twice", async () => {
@@ -211,9 +207,9 @@ describe("feedback-log plugin", () => {
     }
   });
 
-  it("adds a sidebar row, a sheet and a reply button that build", async () => {
+  it("adds a page and a reply button that build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/feedback-log"], ["sheets", "feedback-log/main"], ["replyButtons", "feedback-log"]] as const) {
+    for (const [slot, key] of [["pages", "feedback-log"], ["replyButtons", "feedback-log"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();

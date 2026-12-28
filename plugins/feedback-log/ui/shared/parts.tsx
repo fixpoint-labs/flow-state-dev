@@ -8,19 +8,6 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`fl-btn ${rest.className ?? ""}`} />;
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="fl-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="fl-launch-words">
-        <span className="fl-launch-name">{name}</span>
-        <span className="fl-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** The first screen: what this is in one line, and one thing to do. */
 export function Welcome({ title, children, actions }: { title: string; children: ReactNode; actions: ReactNode }) {
   return (

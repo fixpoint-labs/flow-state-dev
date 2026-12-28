@@ -1,5 +1,5 @@
 /* Feedback Log's own styles. Every class starts with "fl-"; colours are Teammates' variables. */
-/* Laid out by its own width: a page is far wider than a sheet in the same window. */
+/* Laid out by its own width: a page is narrower than its window. */
 .fl-root {
   container: feedback-log / inline-size;
 }

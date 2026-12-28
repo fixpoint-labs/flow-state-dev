@@ -982,7 +982,6 @@ function sample(now) {
 
 // ../../plugins/feedback-log/kit/reader.ts
 import { generator, handler, sequencer } from "@flow-state-dev/core";
-import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z as z2 } from "zod";
 
 // ../../plugins/feedback-log/kit/store.ts
@@ -1077,13 +1076,12 @@ var edit = (ctx, what) => inWords(
 );
 
 // ../../plugins/feedback-log/kit/reader.ts
-var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-var readingModel = () => KNOWN.find((model) => describeModelRoute(model).available) ?? KNOWN[0];
+var TEAM_MODEL = "intent/chat";
 var inert = (text) => text.replace(/</g, "\u2039").replace(/>/g, "\u203A");
 var attr = (text) => inert(text).replace(/["\n]/g, " ");
 var none = z2.object({});
-var partJob = z2.object({ source: z2.string(), part: z2.number(), model: z2.string() });
-var reading = z2.object({ model: z2.string(), text: z2.string() });
+var partJob = z2.object({ source: z2.string(), part: z2.number() });
+var reading = z2.object({ text: z2.string() });
 var foundSchema = z2.object({
   requests: z2.array(
     z2.object({
@@ -1101,7 +1099,7 @@ var loadPart = handler({
   inputSchema: partJob,
   outputSchema: reading,
   resources,
-  execute: async ({ source, part, model }, ctx) => {
+  execute: async ({ source, part }, ctx) => {
     const entries = await entriesOf(ctx, source);
     const day2 = readLog(ctx).sources.find((one) => one.id === source)?.kind === "csv" ? "date" : "added";
     const text = (partsOf(entries)[part] ?? []).map(({ entry, start, end: end2 }) => {
@@ -1111,7 +1109,7 @@ var loadPart = handler({
 ${inert(its.text.slice(start, end2))}
 </entry>`;
     }).join("\n\n");
-    return { model, text };
+    return { text };
   }
 });
 var pull = generator({
@@ -1119,7 +1117,7 @@ var pull = generator({
   inputSchema: reading,
   outputSchema: foundSchema,
   itemVisibility: { client: false, history: false },
-  model: (input) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You read customer feedback for a product team and pull out every request in it: something a customer wants added, changed or fixed, or a problem that keeps them from doing what they want.",
     "- One entry can hold several requests, from several customers. Give each its own item. Within one call, email or ticket, give one wish once, with its clearest words. Asked again in another one, it is another item, also when the customer is the same.",
@@ -1148,9 +1146,9 @@ var keepPart = handler({
 });
 var leaveUndone = handler({ name: "feedback-log-leave-undone", inputSchema: z2.unknown(), outputSchema: none, execute: () => ({}) });
 var readPart = sequencer({ name: "feedback-log-read-part", inputSchema: partJob }).step(loadPart).step(pull).step(keepPart).rescue([{ block: leaveUndone }]);
-var batchJob = z2.object({ source: z2.string(), requests: z2.array(z2.string()), model: z2.string() });
+var batchJob = z2.object({ source: z2.string(), requests: z2.array(z2.string()) });
 var short = (id2) => id2.slice(-8);
-var matching = z2.object({ model: z2.string(), themes: z2.string(), requests: z2.string() });
+var matching = z2.object({ themes: z2.string(), requests: z2.string() });
 var groupsSchema = z2.object({
   groups: z2.array(
     z2.object({
@@ -1166,11 +1164,10 @@ var loadBatch = handler({
   inputSchema: batchJob,
   outputSchema: matching,
   resources,
-  execute: ({ requests, model }, ctx) => {
+  execute: ({ requests }, ctx) => {
     const log = readLog(ctx);
     const byId = new Map(log.requests.map((one) => [one.id, one]));
     return {
-      model,
       themes: matchable(log).map(({ theme, also }) => `[${short(theme.id)}] ${inert(theme.title)}${theme.about === "" ? "" : `. ${inert(theme.about)}`}${also.length === 0 ? "" : ` (also called: ${inert(also.join("; "))})`}`).join("\n") || "None yet.",
       requests: requests.map((id2, i) => `${i + 1}. ${inert(byId.get(id2)?.gist ?? "")} <words>${inert(byId.get(id2)?.quote ?? "")}</words>`).join("\n")
     };
@@ -1181,7 +1178,7 @@ var group = generator({
   inputSchema: matching,
   outputSchema: groupsSchema,
   itemVisibility: { client: false, history: false },
-  model: (input) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You sort customer requests into a product team's themes. A theme is one thing the team could build or fix, so that one piece of work would answer every request in it.",
     "- Put a request in a theme they have when the same piece of work would answer it, even when the words differ. Don't stretch a theme to fit: being about the same area is not enough.",
@@ -1226,8 +1223,7 @@ var begin = handler({
       const log = begun(now, source, Date.now());
       return { log, result: log.sources.find((one) => one.id === source).left };
     });
-    const model = readingModel();
-    return left.map((part) => ({ source, part, model }));
+    return left.map((part) => ({ source, part }));
   }
 });
 var batches = handler({
@@ -1238,8 +1234,7 @@ var batches = handler({
   resources,
   execute: (_input, ctx) => {
     const { source } = ctx.parent.input;
-    const model = readingModel();
-    return batchesOf(readLog(ctx), source).map((requests) => ({ source, requests, model }));
+    return batchesOf(readLog(ctx), source).map((requests) => ({ source, requests }));
   }
 });
 var end = handler({
@@ -1260,7 +1255,7 @@ import { generator as generator2, handler as handler2, sequencer as sequencer2 }
 import { z as z3 } from "zod";
 var none2 = z3.object({});
 var checkInput = z3.object({ id, title: z3.string().max(400), on: day, notes: z3.string().trim().min(1).max(LONGEST.notes) });
-var held = checkInput.extend({ against: z3.array(z3.string()), themes: z3.string(), model: z3.string() });
+var held = checkInput.extend({ against: z3.array(z3.string()), themes: z3.string() });
 var saysSchema = z3.object({
   findings: z3.array(
     z3.object({
@@ -1277,7 +1272,7 @@ var hold = handler2({
   resources,
   execute: (input, ctx) => {
     const themes = checkable(readLog(ctx), input, Date.now());
-    return { ...input, against: themes.map((one) => one.id), themes: themes.map((one) => `[${short(one.id)}] ${inert(one.title)}${one.about === "" ? "" : `. ${inert(one.about)}`}`).join("\n"), model: readingModel() };
+    return { ...input, against: themes.map((one) => one.id), themes: themes.map((one) => `[${short(one.id)}] ${inert(one.title)}${one.about === "" ? "" : `. ${inert(one.about)}`}`).join("\n") };
   }
 });
 var compare = generator2({
@@ -1285,7 +1280,7 @@ var compare = generator2({
   inputSchema: held,
   outputSchema: saysSchema,
   itemVisibility: { client: false, history: false },
-  model: (input) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You check release notes against what customers asked for. For each theme the notes touch, say whether the release answers it.",
     "- answered: the notes say customers can do it now. The heart of it is enough.",
@@ -1317,7 +1312,7 @@ var given = (name, schema) => handler2({ name, inputSchema: schema, outputSchema
 var checkRelease = sequencer2({ name: "feedback-log-check", inputSchema: checkInput }).step(hold).parallel({ given: given("feedback-log-check-given", held), said: compare }).step(keepCheck);
 var AT_ONCE = 12;
 var draftInput = z3.object({ customer: id.optional() });
-var jobs = z3.object({ customers: z3.array(z3.object({ id, themes: z3.array(z3.string()), reply: z3.string().describe("Empty when there is none.") })), letters: z3.string(), model: z3.string() });
+var jobs = z3.object({ customers: z3.array(z3.object({ id, themes: z3.array(z3.string()), reply: z3.string().describe("Empty when there is none.") })), letters: z3.string() });
 var repliesSchema = z3.object({ replies: z3.array(z3.object({ letter: z3.number().describe("The number of the letter it is for."), text: z3.string() })) });
 var pickLetters = handler2({
   name: "feedback-log-pick-letters",
@@ -1329,7 +1324,6 @@ var pickLetters = handler2({
     if (list.length === 0) throw new Error("Nobody is waiting for a reply.");
     const tag = (name, text) => `<${name}>${inert(text)}</${name}>`;
     return {
-      model: readingModel(),
       customers: list.map((one) => ({ id: one.id, themes: one.about.map(({ theme }) => theme.id), reply: one.reply ?? "" })),
       letters: list.map((one, i) => {
         const [only, another] = one.people.filter((who) => who.name !== "");
@@ -1344,7 +1338,7 @@ var write = generator2({
   inputSchema: jobs,
   outputSchema: repliesSchema,
   itemVisibility: { client: false, history: false },
-  model: (input) => input.model,
+  model: TEAM_MODEL,
   prompt: [
     "You draft short replies to customers whose requests have shipped: one for each letter, about everything listed in it. Someone on the team reads, changes and sends them.",
     '- Greet the person by first name when there is one name, otherwise "Hi,". Recall in one sentence what they needed, in your own words, with the month they said it when it is given, without the year. Say in one or two sentences what they can do now, using only what `shipped` says. End with a short thank you. No signature.',
@@ -1481,60 +1475,16 @@ var createFlow = () => defineFlow({
   }
 })({ id: "feedback-log" });
 
-// ../../plugins/feedback-log/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given2] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given2 : Array.isArray(had) && Array.isArray(given2) ? [...had, ...given2] : { ...had, ...given2 };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/feedback-log/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "feedback-log",
   requires: [TEAMMATES],
-  contributes: (input) => fills(
-    { [TEAMMATES.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", entry: ui("reply-button.tsx") } } },
-    mainScreen(input, {
-      slug: "feedback-log",
-      title: "Feedback Log",
-      icon: "quote",
-      waiting: "feedback-log/waiting",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "feedback-log": { title: "Feedback Log", icon: "quote", waiting: "feedback-log/waiting", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "feedback-log": { title: "Add to Feedback Log", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

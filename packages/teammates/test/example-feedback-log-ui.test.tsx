@@ -5,31 +5,33 @@ import { type ComponentType, type ReactNode, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { CSV, keyless, readerModel, SHEET, SSO, type Wish } from "./example-feedback-log-host";
+import { CSV, readerModel, SHEET, SSO, type Wish } from "./example-feedback-log-host";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 
 const SLUG = "feedback-log";
 beforeAll(() => provideHostLibraries({}));
-beforeEach(() => {
-  keyless();
-  localStorage.clear();
-});
+beforeEach(() => localStorage.clear());
 afterEach(async () => {
   cleanup();
-  vi.unstubAllEnvs();
   await closePlugins();
 });
 
-type Reply = { workerId: string; replyId: string; text: string; openSheet: (key: string, item?: string) => void; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
+type OpenPage = (key: string, item?: string) => void;
+type Reply = { workerId: string; replyId: string; text: string; openPage: OpenPage; ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }> };
 const open = async (wishes: readonly Wish[] = [CSV, SHEET, SSO], before?: Parameters<typeof readerModel>[1]) => {
-  const [app, Sheet, Launch, AddReply] = await Promise.all([openPlugin(SLUG, { model: readerModel(wishes, before).resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx"), loadScreen<Reply>(SLUG, "reply-button.tsx")]);
+  const [app, Page, AddReply] = await Promise.all([openPlugin(SLUG, { model: readerModel(wishes, before).resolver }), loadScreen<{ item?: string; openPage: OpenPage }>(SLUG, "main-page.tsx"), loadScreen<Reply>(SLUG, "reply-button.tsx")]);
   const page = (children: ReactNode) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
         {children}
       </FlowProvider>,
     );
-  return { Sheet, Launch, AddReply, page };
+  /** The page as Teammates draws it: what is open in it is kept outside, in the address. */
+  const Opened = () => {
+    const [item, setItem] = useState<string>();
+    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+  };
+  return { Page, Opened, AddReply, page };
 };
 const later = { timeout: 8_000 };
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }, later));
@@ -43,21 +45,14 @@ const customersOf = (theme: string) => within(screen.getByRole("button", { name:
 
 describe("feedback-log screens", () => {
   it("goes from pasted notes to a counted theme, and counts the same customer once", async () => {
-    const { Sheet, Launch, page } = await open();
-    page(
-      <>
-        <Launch />
-        <Sheet />
-      </>,
-    );
+    const { Opened, page } = await open();
+    page(<Opened />);
     await paste("Call with Dana. We need a CSV export every month.", "Acme");
     await press("Accept 1 for Export to CSV");
     expect(await screen.findByText("Accepted 1 request for Export to CSV.", { selector: ".fl-notice span" }, later)).toBeTruthy();
     await press("See themes");
     await screen.findByRole("table");
     expect(customersOf("Export to CSV")).toBe("1");
-    // The row in the sidebar reads for itself, so it follows within one poll.
-    await waitFor(() => expect(screen.getByText("1 theme")).toBeTruthy(), later);
 
     await paste("Mail from Raj: how do we get our invoices into a spreadsheet?", "Acme Inc");
     expect(await screen.findByText("Stays at 1 customer: they asked before", {}, later)).toBeTruthy();
@@ -83,8 +78,8 @@ describe("feedback-log screens", () => {
   }, 40_000);
 
   it("reads a CSV file with its columns named, and skips it the second time", async () => {
-    const { Sheet, page } = await open();
-    page(<Sheet />);
+    const { Opened, page } = await open();
+    page(<Opened />);
     const file = () => new File(["Company,Contact,Email,Comment,Date\nAcme,Dana,dana@acme.test,We need a CSV export,2026-12-01\nBeta,Raj,raj@beta.test,Please let us sign in with Okta,2026-12-02\n"], "tickets.csv");
     const load = async () => {
       await press("Add feedback");
@@ -101,10 +96,10 @@ describe("feedback-log screens", () => {
 
   it("says what couldn't be read, and reads it on request", async () => {
     let down = true;
-    const { Sheet, page } = await open([CSV], () => {
+    const { Opened, page } = await open([CSV], () => {
       if (down) throw new Error("no answer");
     });
-    page(<Sheet />);
+    page(<Opened />);
     await paste("We need a CSV export.", "Acme");
     expect(await screen.findByText(/It couldn't be read\./, {}, later)).toBeTruthy();
     down = false;
@@ -113,8 +108,8 @@ describe("feedback-log screens", () => {
   }, 30_000);
 
   it("shows a labelled sample, lets a shipped theme's people be ticked off, and removes it in one press", async () => {
-    const { Sheet, page } = await open();
-    page(<Sheet />);
+    const { Opened, page } = await open();
+    page(<Opened />);
     await press("Show me a sample");
     expect(await screen.findByText("Sample.", {}, later)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Shipped/ }));
@@ -128,8 +123,8 @@ describe("feedback-log screens", () => {
   }, 30_000);
 
   it("goes from release notes to a reply for each customer", async () => {
-    const { Sheet, page } = await open();
-    page(<Sheet />);
+    const { Opened, page } = await open();
+    page(<Opened />);
     await paste("Call with Dana. We need a CSV export every month.", "Acme");
     await press("Accept 1 for Export to CSV");
     await press("Releases");
@@ -154,14 +149,14 @@ describe("feedback-log screens", () => {
   }, 40_000);
 
   it("keeps two windows on the same log", async () => {
-    const { Sheet, page } = await open();
-    const [one, two] = [page(<Sheet />), page(<Sheet />)];
+    const { Opened, page } = await open();
+    const [one, two] = [page(<Opened />), page(<Opened />)];
     fireEvent.click(await within(one.container).findByRole("button", { name: "Show me a sample" }, later));
     expect(await within(two.container).findByText("Sample.", {}, later)).toBeTruthy();
   }, 20_000);
 
   it("keeps what is open in the page's address, and finds its way back", async () => {
-    const [{ Sheet, page }, Page] = [await open(), await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")];
+    const { Page, Opened, page } = await open();
     const opened: (string | undefined)[] = [];
     let goTo: (item: string | undefined) => void;
     const Host = () => {
@@ -169,7 +164,7 @@ describe("feedback-log screens", () => {
       goTo = setItem;
       return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), opened.push(next), setItem(next))} />;
     };
-    const first = page(<Sheet />);
+    const first = page(<Opened />);
     await press("Show me a sample");
     await screen.findByText("Sample.", {}, later);
     first.unmount();
@@ -191,11 +186,11 @@ describe("feedback-log screens", () => {
 
   it("adds a teammate's reply once, and then leads to it", async () => {
     const { AddReply, page } = await open();
-    const openSheet = vi.fn();
-    const props = { workerId: "teammates.writer", replyId: "r1", openSheet, ReplyButton: (its: { onClick: () => void; children: ReactNode }) => <button onClick={its.onClick}>{its.children}</button> };
+    const openPage = vi.fn();
+    const props = { workerId: "teammates.writer", replyId: "r1", openPage, ReplyButton: (its: { onClick: () => void; children: ReactNode }) => <button onClick={its.onClick}>{its.children}</button> };
     page(<AddReply {...props} text={`Here is what Acme said on the call this morning: "We need a CSV export before we can renew the contract."`} />);
     await press("Add to Feedback Log");
-    await waitFor(() => expect(openSheet).toHaveBeenCalledWith("feedback-log/main", "source~reply-r1"), later);
+    await waitFor(() => expect(openPage).toHaveBeenCalledWith("feedback-log", "source~reply-r1"), later);
     expect(await screen.findByRole("button", { name: "1 to review" }, later)).toBeTruthy();
   }, 30_000);
 });

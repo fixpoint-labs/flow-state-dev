@@ -1,13 +1,7 @@
 /** What the tests of the `feedback-log` example plugin share: a scripted reader, and the feedback it reads. */
-import { vi } from "vitest";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import type { Entry } from "../../../plugins/feedback-log/ui/rules";
 import { say } from "./example-plugin-host";
-
-/** No model key in the environment, whatever the machine has. Undo with `vi.unstubAllEnvs`. */
-export const keyless = () => {
-  for (const key of ["AI_GATEWAY_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(key, "");
-};
 
 /** One ticket or note as it is added. */
 export const entry = (text: string, customer = "", more: Partial<Entry> = {}): Entry => ({ text, customer, person: "", email: "", date: null, ...more });

@@ -7,12 +7,12 @@ Keeps what customers ask for, in their own words, and counts how many of them wa
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/feedback-log --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/feedback-log-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/feedback-log-1.1.0.fsd-plugin`, approve it and restart.
 3. Open **Feedback Log** on the left and press **Show me a sample**. Five requests wait in **Review**: press **Accept all 5** and see the counts move.
 4. Open **Releases** and press **Version 3.9**. It answers two themes, each with the line that says so, and only mentions a third under "Coming in spring". Press **Mark 2 as shipped**, then **Write to 6 customers**.
 5. Press **Remove sample**, then **Add feedback**, and paste notes of your own.
 
-Reading needs a model key for OpenAI, Anthropic or Google, or for a gateway that serves them. The rest works without one.
+Reading, checking a release and drafting replies need a model, and use the one your team runs on. The rest works without one.
 
 ## What to rely on
 
@@ -31,7 +31,7 @@ Under a teammate's reply, **Add to Feedback Log** takes in the feedback it repor
 - 1,000 rows or 400,000 characters at a time, 5,000 requests, 300 themes and the last 50 releases in all. Release notes can hold 20,000 characters.
 - The log is yours alone. Other people on the same Teammates have their own.
 - A date like 03/04/2026 can be read two ways. When nothing else in the file settles it, the row is kept without a date and left out of the 30-day count.
-- It picks a small model by the keys you have, not the one chosen in Settings.
+- It uses the **Model** chosen in Settings. A small model can miss requests or split a theme in two.
 - It drafts replies but sends nothing, and it doesn't file tasks. You can link a theme to one.
 
 ## Remove it

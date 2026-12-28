@@ -1,4 +1,4 @@
-/** The log's whole screen, drawn by its page and by its sheet: five lists, a page for each thing in them, and adding feedback. */
+/** The log's whole screen, five lists, a page for each thing in them, and adding feedback. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import { errorText } from "./shared/page";
