@@ -128,6 +128,7 @@
 .dt-window .dt-window-bar {
   flex-wrap: wrap;
   gap: var(--s2) var(--s3);
+  padding: var(--s2) var(--s4) var(--s2) var(--s2);
 }
 .dt-window-bar .dt-state {
   margin-left: auto;
@@ -806,15 +807,6 @@ td[data-chosen] .dt-cell {
   max-width: 860px;
   margin-right: auto;
   margin-left: auto;
-}
-.dt-window.dt-window-page {
-  position: static;
-  z-index: auto;
-  height: 100%;
-  gap: 0;
-}
-.dt-window-page .dt-window-bar {
-  padding: var(--s2) var(--s4) var(--s2) var(--s2);
 }
 
 .dt-window:has([data-space="narrow"]) .dt-name {

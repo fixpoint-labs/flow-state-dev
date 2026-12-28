@@ -4,10 +4,10 @@ import { readHarnessAttachments } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { askedOf, type Cell, count, type Document, LONGEST, MOST, oneLine, type Question, Refused, scansIn, stateOf, typed, unanswered } from "../ui/rules";
-import { readerName, whyFailed } from "./models";
 import { answersSchema, read, readingOf, readInput, suggest, suggestInput, suggestionsSchema } from "./reader";
 import { loadSample } from "./sample";
 import { addDocument, addTable, allDocuments, allTables, changeCells, changeDocument, changeTable, documentSchema, documentsOf, newId, removeDocument, removeTable, replaceDocument, resources, tableOf, tableSchema, textOf, versionOf } from "./store";
+import { whyFailed } from "./why-failed";
 
 const id = z.string().min(1).max(80);
 const refused = z.string().optional();
@@ -260,18 +260,17 @@ const suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glan
 const view = <O extends z.ZodTypeAny, I extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, work: (input: z.output<I>, ctx: BlockContext) => Promise<z.output<O>>) =>
   defineView({ scope: "user", description, block: handler({ name, inputSchema, outputSchema, resources, execute: work as never }) });
 
-const reader = z.string().nullable();
 const views = {
-  tables: view("tables", "The user's document tables, with their documents' answers.", z.object({}), z.object({ tables: z.array(tableSchema.extend({ documents: z.array(documentSchema) })), reader }), async (_input, ctx) => {
+  tables: view("tables", "The user's document tables, with their documents' answers.", z.object({}), z.object({ tables: z.array(tableSchema.extend({ documents: z.array(documentSchema) })) }), async (_input, ctx) => {
     const [tables, documents] = await Promise.all([allTables(ctx), allDocuments(ctx)]);
-    return { tables: tables.map((table) => ({ ...table, documents: documents.filter((one) => one.table === table.id) })), reader: readerName() } as never;
+    return { tables: tables.map((table) => ({ ...table, documents: documents.filter((one) => one.table === table.id) })) } as never;
   }),
-  table: view("table", "One document table.", z.object({ table: id }), z.object({ table: tableSchema.nullable(), documents: z.array(documentSchema), reader }), async (input, ctx) => {
+  table: view("table", "One document table.", z.object({ table: id }), z.object({ table: tableSchema.nullable(), documents: z.array(documentSchema) }), async (input, ctx) => {
     const table = await tableOf(ctx, input.table).catch((error) => {
       if (error instanceof Refused) return null;
       throw error;
     });
-    return { table, documents: table === null ? [] : await documentsOf(ctx, input.table), reader: readerName() } as never;
+    return { table, documents: table === null ? [] : await documentsOf(ctx, input.table) } as never;
   }),
   waiting: view("waiting", "How many answers need the user to look.", z.object({}), z.number(), async (_input, ctx) => {
     const [tables, documents] = await Promise.all([allTables(ctx), allDocuments(ctx)]);

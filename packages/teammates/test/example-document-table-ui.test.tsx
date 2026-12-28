@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
+import { type ComponentType, useState } from "react";
 import { closePlugins, loadScreen, openPlugin, say } from "./example-plugin-host";
 
 const SLUG = "document-table";
@@ -53,13 +54,19 @@ function docx(body: string): File {
 }
 const run = (text: string) => `<w:r><w:t>${text}</w:t></w:r>`;
 
+type Links = { item?: string; openPage: (key: string, item?: string) => void };
+const loadPage = () => loadScreen<Links>(SLUG, "main-page.tsx");
+/** The page as Teammates draws it: the open table is held outside, in the address. */
+function Opened({ Page }: { Page: ComponentType<Links> }) {
+  const [item, setItem] = useState<string>();
+  return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+}
 async function open() {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
   const view = () =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Launch />
-        <Sheet />
+        <Opened Page={Page} />
       </FlowProvider>,
     );
   return { app, view };
@@ -85,7 +92,7 @@ describe("document-table screens", () => {
     fireEvent.click(right);
     // The next one comes by itself.
     await waitFor(() => expect(within(screen.getByRole("complementary")).queryByText(/while Schedule 2/)).toBeNull());
-    expect(within(screen.getByRole("dialog")).getByText(/of 30 checked/, { selector: ".dt-checked" }).textContent).toBe("1 of 30 checked");
+    expect(screen.getByText(/of 30 checked/, { selector: ".dt-checked" }).textContent).toBe("1 of 30 checked");
     // Only the marked ones first, with a stop before the rest, which the export goes on calling unchecked.
     for (let left = 4; left > 0; left -= 1) {
       expect(screen.getByText(`${left} marked left`)).toBeTruthy();
@@ -120,6 +127,8 @@ describe("document-table screens", () => {
     const { unmount } = view();
     fireEvent.click(await screen.findByRole("button", { name: "New table" }));
     await screen.findByText("Drop your documents here");
+    // Where the words go is said before a file is added.
+    expect(await screen.findByText(/your team's model, openai\/gpt-6-luna/)).toBeTruthy();
     const word = docx(`<w:tbl><w:tr><w:trPr><w:del/></w:trPr><w:tc><w:p>${run("The fee is GBP 650 a year.")}</w:p></w:tc></w:tr><w:tr><w:tc><w:p>${run("Fee")}</w:p></w:tc><w:sdt><w:sdtContent><w:tc><w:p>${run("The fee is GBP ")}<w:del><w:r><w:delText>1</w:delText></w:r></w:del><w:ins>${run("700")}</w:ins>${run(" a year.")}</w:p></w:tc></w:sdtContent></w:sdt></w:tr></w:tbl>`);
     const files = [new File(["The fee is GBP 500 a year."], "one.txt"), word, new File(["x"], "photo.png"), new File(["%PDF-1.4 broken"], "locked.pdf"), new File(["The fee is GBP 1 a year."], "One.txt")];
     fireEvent.change(document.querySelector(".dt-window input[type=file]")!, { target: { files } });
@@ -165,7 +174,7 @@ describe("document-table screens", () => {
     press("Save answer");
     expect(await screen.findByRole("button", { name: /^550 GBP ?, checked$/ }, SLOW)).toBeTruthy();
 
-    // Escape closes what is open beside the table, then the table.
+    // Escape closes what is open beside the table.
     fireEvent.keyDown(screen.getByRole("complementary"), { key: "Escape" });
     expect(screen.queryByRole("complementary")).toBeNull();
     // The keyboard is back on the answer that was open.
@@ -175,8 +184,8 @@ describe("document-table screens", () => {
     expect(await screen.findByText(/2 documents, 1 question. 1 of 2 checked/, {}, SLOW)).toBeTruthy();
   }, 30_000);
 
-  it("keeps the open table in the page's address, where Teammates has pages", async () => {
-    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+  it("keeps the open table in the page's address", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
     const opened: (string | undefined)[] = [];
     const page = (item?: string) => (
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
@@ -188,8 +197,6 @@ describe("document-table screens", () => {
     await waitFor(() => expect(opened).toHaveLength(1), SLOW);
     rerender(page(opened[0]));
     expect(await screen.findByRole("grid", {}, SLOW)).toBeTruthy();
-    // It is the page itself, not a dialog over one.
-    expect(screen.queryByRole("dialog")).toBeNull();
     press("All tables");
     expect(opened.at(-1)).toBeUndefined();
     rerender(page("gone"));

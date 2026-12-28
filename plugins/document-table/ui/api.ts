@@ -7,8 +7,14 @@ import { errorText, newId, useLive, usePageClient } from "./shared/page";
 
 const FLOW = "document-table";
 export type ListedTable = Table & { readonly documents: readonly Document[] };
-export const useTables = () => useLive<{ tables: readonly ListedTable[]; reader: string | null }>(FLOW, "tables");
+export const useTables = () => useLive<{ tables: readonly ListedTable[] }>(FLOW, "tables");
 export const useText = (document: string) => useLive<{ text: string | null; version: string }>(FLOW, "text", { document });
+
+/** The team's model, which reads the documents. `available`: a key reaches it. `undefined` until it is known. */
+export function useReader(): { readonly model: string; readonly available: boolean } | undefined {
+  const { value } = useLive<{ model: string; models: readonly { id: string; available: boolean }[] }>("lab-context", "context");
+  return value === undefined ? undefined : { model: value.model, available: value.models.some((one) => one.id === value.model && one.available) };
+}
 
 /** Each table's files belong to a conversation of its own, never shown, and go when it does. */
 const filesIn = (table: string) => `document-table-files-${table}`;
@@ -97,7 +103,7 @@ const refusalOf = (error: unknown): string => {
 
 /** One table, live, with the user's checks drawn before they are stored. */
 export function useTable(id: string) {
-  const { value, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[]; reader: string | null }>(FLOW, "table", { table: id });
+  const { value, failed, refresh } = useLive<{ table: Table | null; documents: readonly Document[] }>(FLOW, "table", { table: id });
   const client = usePageClient();
   const send = useSend();
   const [problem, setProblem] = useState<string>();
@@ -244,7 +250,7 @@ export function useTable(id: string) {
     }),
     [doing, id, readAll, refresh, send],
   );
-  return { lost, clearLost: useCallback(() => setLost([]), []), table: value?.table, documents, reader: value?.reader ?? null, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, keep, uncheck, change };
+  return { lost, clearLost: useCallback(() => setLost([]), []), table: value?.table, documents, failed, refresh, problem, setProblem, adding, hush, addFiles, readAll, check, keep, uncheck, change };
 }
 export type Held = ReturnType<typeof useTable>;
 

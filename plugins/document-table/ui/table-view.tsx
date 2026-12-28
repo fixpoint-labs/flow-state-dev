@@ -1,12 +1,12 @@
-/** One table, filling the page or, from the sheet, the whole window: documents down the side, questions along the top, and what is open beside them. */
+/** One table, filling the page: documents down the side, questions along the top, and what is open beside them. */
 import { type DragEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { saveAs, useDeleteTable, useTable } from "./api";
+import { saveAs, useDeleteTable, useReader, useTable } from "./api";
 import { ACCEPT } from "./files";
 import { Grid, Stack, Tick } from "./grid";
 import { count, type Document, evidenceCsv, MOST, NEW, type Question, queue, type Spot, sorted, stateOf, tableCsv } from "./rules";
 import { QuestionPanel } from "./question-panel";
 import { ReadingPanel } from "./reading-panel";
-import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem } from "./shared/parts";
 import { errorText } from "./shared/page";
 
 /** What is open beside the table. */
@@ -46,9 +46,9 @@ function useNow(running: boolean): number {
 }
 
 /** The page's own frame: a bar, and the table under it. */
-function Page({ title, bar, children }: { title: string; bar: ReactNode; /** For the window over the app. A page has no way to close. */ onClose?: () => void; children: ReactNode }) {
+function Page({ title, bar, children }: { title: string; bar: ReactNode; children: ReactNode }) {
   return (
-    <section className="dt-root dt-window dt-window-page" aria-label={title}>
+    <section className="dt-root dt-window" aria-label={title}>
       <div className="dt-window-bar">{bar}</div>
       <div className="dt-window-body">{children}</div>
     </section>
@@ -58,8 +58,7 @@ function Page({ title, bar, children }: { title: string; bar: ReactNode; /** For
 const isMarked = (document: Document, question: Question, now: number): boolean => ["look", "failed"].includes(stateOf(document, question, now).kind);
 const keyOf = (spot: Spot): string => `${spot.document} ${spot.question}`;
 
-export function TableView({ id, onClose, page = false }: { id: string; /** Back to the list of tables. */ onClose: () => void; /** It stands in the main area, not over the window. */ page?: boolean }) {
-  const Frame = page ? Page : FullWindow;
+export function TableView({ id, onClose }: { id: string; /** Back to the list of tables. */ onClose: () => void }) {
   const held = useTable(id);
   const { table, documents, adding } = held;
   const deleteTable = useDeleteTable();
@@ -149,9 +148,8 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
   };
 
   return (
-    <Frame
+    <Page
       title={table?.name ?? "Table"}
-      onClose={onClose}
       bar={
         <>
           <Button look="quiet" className="dt-back" onClick={onClose}>
@@ -300,7 +298,7 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
             <Button look="primary" onClick={pick} disabled={adding.left > 0}>
               Choose files
             </Button>
-            <p className="dt-hint">{held.reader === null ? "No model can read them yet: add a model key in Settings first." : `Their words are sent to ${held.reader} to be read.`}</p>
+            <Reader />
           </div>
         ) : (
           <div className="dt-split" data-beside={beside !== null || asking || undefined}>
@@ -344,8 +342,14 @@ export function TableView({ id, onClose, page = false }: { id: string; /** Back 
         )}
         <Announce>{reading > 0 ? "Reading documents" : counts.cells === 0 ? "" : `${counts.checked} of ${counts.cells} checked, ${marked} to look at`}</Announce>
       </div>
-    </Frame>
+    </Page>
   );
+}
+
+/** Where the words will go, said before a file is added. */
+function Reader() {
+  const reader = useReader();
+  return <p className="dt-hint">{reader?.available === false ? `Your team's model, ${reader.model}, can't be reached yet: add its key in Settings first.` : `Their words are sent to your team's model${reader === undefined ? "" : `, ${reader.model},`} to be read.`}</p>;
 }
 
 /** Says the table is made up, and takes it away in one press. It asks first when the user put files of their own in it. */

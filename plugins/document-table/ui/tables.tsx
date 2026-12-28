@@ -1,4 +1,4 @@
-/** The user's tables, and the way into one. Drawn on the page and in the sheet. */
+/** The user's tables, and the way into one. */
 import { type ReactNode, useState } from "react";
 import { type ListedTable, useDeleteTable, useSend, useTables } from "./api";
 import { count, type Counts, NEW } from "./rules";

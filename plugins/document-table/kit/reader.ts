@@ -2,8 +2,10 @@
 import { generator } from "@flow-state-dev/core";
 import { z } from "zod";
 import { askedOf, type Kind, LONGEST, locate, oneLine, type Question, type Reading, twoWays } from "../ui/rules";
-import { readingModel } from "./models";
 import { questionSchema, resources, textOf } from "./store";
+
+/** Every call runs on the team's own model, chosen in Settings: the one the page names before a file is added. */
+const MODEL = "intent/chat";
 
 /** One document and what to ask of it. Its text is loaded where it is needed, never passed along: what a block is given is recorded. */
 export const readInput = z.object({ document: z.string(), name: z.string(), version: z.string(), /** The reading it belongs to. */ run: z.string(), questions: z.array(questionSchema) });
@@ -33,7 +35,7 @@ const inert = (text: string): string => text.replace(/<(\/?)(document|questions)
 
 export const read = generator({
   name: "document-table-read",
-  model: () => readingModel(),
+  model: MODEL,
   inputSchema: readInput,
   outputSchema: answersSchema,
   resources,
@@ -83,7 +85,7 @@ export const suggestInput = z.object({ documents: z.array(z.object({ id: z.strin
 export const suggestionsSchema = z.object({ questions: z.array(z.object({ text: z.string(), kind: z.enum(["text", "date", "amount", "yesno"]) })) });
 export const suggest = generator({
   name: "document-table-suggest",
-  model: () => readingModel(),
+  model: MODEL,
   inputSchema: suggestInput,
   outputSchema: suggestionsSchema,
   resources,

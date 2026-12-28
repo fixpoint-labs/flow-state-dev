@@ -88,13 +88,11 @@ describe("document-table plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("adds a sidebar row and a sheet that build", async () => {
+  it("adds a page that builds, with its count on the tab", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/document-table"], ["sheets", "document-table/main"]] as const) {
-      const fill = (await app.fills(slot)).find((one) => one.key === key);
-      expect(fill).toBeDefined();
-      expect(fill!.error).toBeUndefined();
-    }
+    const page = (await app.fills("pages")).find((one) => one.key === SLUG);
+    expect(page).toMatchObject({ title: "Document Table", fields: { icon: "table", waiting: "document-table/waiting" } });
+    expect(page!.error).toBeUndefined();
   });
 
   it("reads a PDF into an answer with its words and page, for this user only, and keeps it over a restart", async () => {
@@ -235,6 +233,8 @@ describe("document-table plugin", () => {
     [Object.assign(new Error("thinking.budget_tokens is not allowed"), { statusCode: 400 }), /didn't answer/],
     [Object.assign(new Error("Unauthorized"), { statusCode: 401 }), /missing or was refused/],
     [new Error("prompt is too long: 250000 tokens"), /too long for the model/],
+    [new Error('No provider available for "openai". Tried: direct key (OPENAI_API_KEY is not set). Install the provider package, set its API key.'), /missing or was refused/],
+    [new Error('No model is configured for "intent/chat"'), /too old .* Update it/],
     [new Error("socket hang up"), /didn't answer/],
   ])("says why the model failed, in words of its own", async (error, why) => {
     const { resolver } = readingModel(() => {
@@ -247,6 +247,19 @@ describe("document-table plugin", () => {
     const { state } = await alice.first(id);
     expect(state).toMatchObject({ kind: "failed", why: expect.stringMatching(why) });
     expect(JSON.stringify(state)).not.toContain("sk-secret");
+  });
+
+  it("reads and suggests on the team's model, and names none of its own", async () => {
+    const { resolver } = readingModel(feeIn);
+    const asked: string[] = [];
+    const listening = Object.assign((id: string, ...rest: unknown[]) => (asked.push(id), (resolver as (...all: unknown[]) => GeneratorModel)(id, ...rest)), { resolveId: (id: string) => id }) as unknown as ModelResolver;
+    const alice = user((await openPlugin(SLUG, { model: listening })).client());
+    const id = await alice.start();
+    await alice.add(id, "a.txt", "The fee is GBP 500 a year.");
+    await alice.send("suggestQuestions", { table: id });
+    await alice.send("readAll", { table: id });
+    expect((await alice.first(id)).state.kind).toBe("unchecked");
+    expect(new Set(asked)).toEqual(new Set(["intent/chat"]));
   });
 
   it("says why no questions could be suggested", async () => {

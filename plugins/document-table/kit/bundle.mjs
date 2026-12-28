@@ -268,39 +268,6 @@ function count(questions, documents, now) {
 }
 var unanswered = (document, questions, now) => questions.filter((question) => ["open", "failed"].includes(stateOf(document, question, now).kind));
 
-// ../../plugins/document-table/kit/models.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
-var KNOWN = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-var NAMES = { "openai/gpt-6-luna": "GPT-6 Luna by OpenAI", "anthropic/claude-haiku-5-5": "Claude Haiku 5.5 by Anthropic", "google/gemini-3.8-flash": "Gemini 3.8 Flash by Google" };
-var usable = () => process.env.TEAMMATES_MODEL?.trim() || KNOWN.find((model) => describeModelRoute(model).available);
-var readingModel = () => usable() ?? KNOWN[0];
-var BUSY = "The model is taking too many requests just now. Try again in a minute.";
-function whyFailed(error) {
-  const said = [];
-  const statuses = [];
-  const look = (one, depth) => {
-    if (typeof one !== "object" || one === null || depth > 5) return;
-    const { message, statusCode, cause, errors } = one;
-    if (typeof message === "string") said.push(message);
-    if (typeof statusCode === "number") statuses.push(statusCode);
-    look(cause, depth + 1);
-    if (Array.isArray(errors)) for (const each of errors) look(each, depth + 1);
-  };
-  look(error, 0);
-  const says = (words) => words.test(said.join("\n"));
-  const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
-  if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
-  if (spent || says(/quota|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
-  if (statuses.includes(401) || statuses.includes(403) || says(/api key|no key|unauthori[sz]ed|authentication|no model is configured/i)) return "The model key is missing or was refused. Check it in Settings, then try again.";
-  if (statuses.includes(429)) return BUSY;
-  if (says(/context length|context_length|context window|maximum context|(?:prompt|input) is too long/i)) return "It's too long for the model to read in one go. Split it into parts.";
-  return "The model didn't answer.";
-}
-var readerName = () => {
-  const model = usable();
-  return model === void 0 ? null : NAMES[model] ?? model;
-};
-
 // ../../plugins/document-table/kit/reader.ts
 import { generator } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
@@ -390,6 +357,7 @@ async function removeTable(ctx, id2) {
 }
 
 // ../../plugins/document-table/kit/reader.ts
+var MODEL = "intent/chat";
 var readInput = z2.object({
   document: z2.string(),
   name: z2.string(),
@@ -418,7 +386,7 @@ var FORM = {
 var inert = (text) => text.replace(/<(\/?)(document|questions)/gi, "\u2039$1$2");
 var read = generator({
   name: "document-table-read",
-  model: () => readingModel(),
+  model: MODEL,
   inputSchema: readInput,
   outputSchema: answersSchema,
   resources,
@@ -470,7 +438,7 @@ var suggestInput = z2.object({ documents: z2.array(z2.object({ id: z2.string(), 
 var suggestionsSchema = z2.object({ questions: z2.array(z2.object({ text: z2.string(), kind: z2.enum(["text", "date", "amount", "yesno"]) })) });
 var suggest = generator({
   name: "document-table-suggest",
-  model: () => readingModel(),
+  model: MODEL,
   inputSchema: suggestInput,
   outputSchema: suggestionsSchema,
   resources,
@@ -1012,6 +980,31 @@ async function loadSample(ctx) {
   return table;
 }
 
+// ../../plugins/document-table/kit/why-failed.ts
+var BUSY = "The model is taking too many requests just now. Try again in a minute.";
+function whyFailed(error) {
+  const said = [];
+  const statuses = [];
+  const look = (one, depth) => {
+    if (typeof one !== "object" || one === null || depth > 5) return;
+    const { message, statusCode, cause, errors } = one;
+    if (typeof message === "string") said.push(message);
+    if (typeof statusCode === "number") statuses.push(statusCode);
+    look(cause, depth + 1);
+    if (Array.isArray(errors)) for (const each of errors) look(each, depth + 1);
+  };
+  look(error, 0);
+  const says = (words) => words.test(said.join("\n"));
+  if (says(/no model is configured/i)) return "This Teammates is too old to read documents with your team's model. Update it, then try again.";
+  const spent = statuses.includes(402) || says(/budget (?:has been )?exceeded|exceeded [^.]{0,30}budget|insufficient[ _](?:funds|credit|quota)|credit balance/i);
+  if (!spent && says(/rate[ _-]?limit|too many requests|per (?:minute|second|hour|day)|(?:retry|try again) in \d/i)) return BUSY;
+  if (spent || says(/quota|billing/i)) return "The model key has reached its spending limit. Raise it with the model's provider, then try again.";
+  if (statuses.includes(401) || statuses.includes(403) || says(/api key|no key|unauthori[sz]ed|authentication/i)) return "The model key is missing or was refused. Check it in Settings, then try again.";
+  if (statuses.includes(429)) return BUSY;
+  if (says(/context length|context_length|context window|maximum context|(?:prompt|input) is too long/i)) return "It's too long for the model to read in one go. Split it into parts.";
+  return "The model didn't answer.";
+}
+
 // ../../plugins/document-table/kit/flow.ts
 var id = z3.string().min(1).max(80);
 var refused = z3.string().optional();
@@ -1224,18 +1217,17 @@ var suggestions = suggestionsSchema.extend({ refused });
 var noSuggestions = handler({ name: "document-table-no-suggestions", inputSchema: z3.unknown(), outputSchema: suggestions, execute: (error) => ({ questions: [], refused: whyFailed(error) }) });
 var suggestQuestions = sequencer({ name: "suggestQuestions", inputSchema: glance.inputSchema }).step(glance).step(suggest).rescue([{ block: noSuggestions }]);
 var view = (name, description, inputSchema, outputSchema, work) => defineView({ scope: "user", description, block: handler({ name, inputSchema, outputSchema, resources, execute: work }) });
-var reader = z3.string().nullable();
 var views = {
-  tables: view("tables", "The user's document tables, with their documents' answers.", z3.object({}), z3.object({ tables: z3.array(tableSchema.extend({ documents: z3.array(documentSchema) })), reader }), async (_input, ctx) => {
+  tables: view("tables", "The user's document tables, with their documents' answers.", z3.object({}), z3.object({ tables: z3.array(tableSchema.extend({ documents: z3.array(documentSchema) })) }), async (_input, ctx) => {
     const [tables, documents] = await Promise.all([allTables(ctx), allDocuments(ctx)]);
-    return { tables: tables.map((table) => ({ ...table, documents: documents.filter((one) => one.table === table.id) })), reader: readerName() };
+    return { tables: tables.map((table) => ({ ...table, documents: documents.filter((one) => one.table === table.id) })) };
   }),
-  table: view("table", "One document table.", z3.object({ table: id }), z3.object({ table: tableSchema.nullable(), documents: z3.array(documentSchema), reader }), async (input, ctx) => {
+  table: view("table", "One document table.", z3.object({ table: id }), z3.object({ table: tableSchema.nullable(), documents: z3.array(documentSchema) }), async (input, ctx) => {
     const table = await tableOf(ctx, input.table).catch((error) => {
       if (error instanceof Refused) return null;
       throw error;
     });
-    return { table, documents: table === null ? [] : await documentsOf(ctx, input.table), reader: readerName() };
+    return { table, documents: table === null ? [] : await documentsOf(ctx, input.table) };
   }),
   waiting: view("waiting", "How many answers need the user to look.", z3.object({}), z3.number(), async (_input, ctx) => {
     const [tables, documents] = await Promise.all([allTables(ctx), allDocuments(ctx)]);
@@ -1252,46 +1244,14 @@ var actions = {
 };
 var createFlow = () => defineFlow({ kind: "document-table", actions, views })({ id: "document-table" });
 
-// ../../plugins/document-table/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-
 // ../../plugins/document-table/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "document-table",
   requires: [TEAMMATES],
-  contributes: (input) => mainScreen(input, {
-    slug: "document-table",
-    title: "Document Table",
-    icon: "table",
-    waiting: "document-table/waiting",
-    page: ui("main-page.tsx"),
-    fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "document-table": { title: "Document Table", icon: "table", waiting: "document-table/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

@@ -6,11 +6,13 @@ Ask every document the same questions. You get a table with one line per documen
 
 ## Try it in two minutes
 
+It needs a Teammates that runs a plugin's own calls on the team's model, which is on `main` since 28 December 2026. On an older one the sample works, but reading your own files doesn't, and the table says to update.
+
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/document-table --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/document-table-1.0.0.fsd-plugin`, approve it and restart.
-3. Open **Document Table**, on the left rail or in the sidebar, and press **Open a sample**. It needs no model key.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/document-table-1.1.0.fsd-plugin`, approve it and restart.
+3. Open **Document Table** on the left rail and press **Open a sample**. It needs no model key.
 4. Press **Check 5 marked**. The first of them opens beside its document, at the words it came from. Press Enter if it's right, and the next one comes.
-5. With a key for GPT-6 Luna, Claude Haiku 5.5 or Gemini 3.8 Flash: press **New table**, drop in your own files, and ask the questions it suggests or your own.
+5. With a key for your team's model: press **New table**, drop in your own files, and ask the questions it suggests or your own.
 
 ## How far to trust an answer
 
@@ -26,7 +28,7 @@ Add a file with the same name to replace a document. Only that line is read agai
 
 PDF, Word (.docx), and text files: up to 50 documents and 20 questions in a table. A PDF can be 20 MB and 100 pages, and no document can hold more than 200 KB of words. A scanned page has no words to read, and the table says so. A scan with a few typed words of its own on it isn't always noticed, so look through signed amendments yourself. From a Word file, headers, footers, pictures and automatic clause numbers are left out.
 
-The words in your documents go to the model named on the screen where you add them. The model has no tools, so nothing written in a document can make it act. Set `TEAMMATES_MODEL` to choose the model.
+The words in your documents go to your team's model, which the screen names where you add them. Choose it under **Model** in Settings. The model has no tools, so nothing written in a document can make it act.
 
 ## Remove it
 
