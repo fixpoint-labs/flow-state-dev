@@ -1,5 +1,55 @@
 # @flow-state-dev/react
 
+## 0.8.0
+
+### Minor Changes
+
+- 14787c5: `useClient` is on `@flow-state-dev/react` (FIX-3412): the client a component's hooks already call through, for a call no hook covers. It moved from `@flow-state-dev/react/internal`, with no alias left there.
+
+### Patch Changes
+
+- e3bfe8e: A chain of worker messages is checked for loops instead of stopping at 6 (FIX-3159).
+
+  - **The loop check.** Each time a chain of worker messages with no user in between fills a window of 6, the next `sendMessage` call (plain or `wait: true`) first asks a cheap model whether those 6 messages make progress: new information, a decision, a question or a result. Progress, and the workers go on. No progress, and the chain pauses: that send and every later one in the chain is refused `paused: …` until the user writes. A check that fails or answers nothing usable lets the send go. Each verdict and its one-line reason is kept on the chain's record and logged as `[workforce] loop check`. A `publish` never runs the check, but a chain it paused refuses it too.
+  - **`messages.check: { model }`** on `hireWorkforce` and the workforce kit: the model the check runs on. Omitted, `intent/utility`.
+  - **`messages.budget` defaults to 60**, up from 6. It stays the hard backstop: a chain stops there whatever the check says.
+  - **A paused send's line** (`workforce:sent`) carries `paused: "no_progress" | "limit"` beside `refused`, and the refusal the model reads tells it the user sees a notice and not to repeat it.
+  - **`conversationLines`** (react) reads a tool call as the line it wrote also when a block the tool runs inside it wrote that line, keyed by the call: a tool that is a sequencer.
+
+  Docs: the worker messaging reference ("budget" and "When a message is refused") gains the loop check, `messages.check`, the new budget default and the `paused` code; the workforce README's `messages` options gain `check`.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/client@0.7.1
+  - @flow-state-dev/contracts@0.6.1
+
 ## 0.7.0
 
 ### Minor Changes

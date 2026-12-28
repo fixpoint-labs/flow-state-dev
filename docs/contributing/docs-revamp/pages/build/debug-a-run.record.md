@@ -40,6 +40,8 @@ Written by `docs-writer` (sonnet), 1541 words. Scenario: The support desk's repl
 
 - After the release docs pass for 2026-12-07, page sha256 379d2e23902d: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 eacf7f86f817: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 99db4160edc2, and the 10 Reference row(s) pass 6 moved.
@@ -50,6 +52,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 99d
 - Reference row 7: "`fsdev dev` turns [the debug endpoints] on for a local address and off when you bind it to another `--host`." Untrue: This holds only with an fsdev config. With no config (flow discovery), `fsdev dev` refuses a non-loopback `--host` outright with "Refusing to bind ...: a non-loopback host needs an fsdev config", so there is no running server with the endpoints off. With a config on a non-loopback host it forces `FSDEV_DEBUG_ENDPOINTS=0`. (/home/user/flow-state-dev/packages/fsdev/src/commands/dev.ts:288-294 (config path) and :382-390 (discovery path refuses)) The row is recorded corrected.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 379d2e23902d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 18 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 eacf7f86f817): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

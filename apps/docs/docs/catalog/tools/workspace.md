@@ -129,7 +129,7 @@ export async function saveNote(projection: Projection, content: string) {
 
 `createHostPlace(root)` projects into a real directory. `createMemoryPlace()` keeps files in memory for tests, and adds `snapshot()`, `remove(path)` and `breakListing()`, which makes `list` throw so you can test a place that can't be read.
 
-A place only holds files; it doesn't run commands. You can write your own with `read`, `write` and `list`. A `list` that can't read the place must throw rather than return an empty array. An empty array says the place is readable and empty, and the flush then deletes every entry the projection owns. The [Tools reference](../../reference/tools.md) has the interface and what each shipped place refuses.
+A place only holds files; it doesn't run commands. A host place can also delete one with `remove(path)`: it refuses a path outside its folder or through a link, and resolves `false` when nothing was there. You can write your own with `read`, `write` and `list`. A `list` that can't read the place must throw rather than return an empty array. An empty array says the place is readable and empty, and the flush then deletes every entry the projection owns. The [Tools reference](../../reference/tools.md) has the interface and what each shipped place refuses.
 
 ## Checkouts for coding runs
 
@@ -140,7 +140,7 @@ import { claudeCodeStateRemover } from "@flow-state-dev/claude-code";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 
 export const workspace = localRepoWorkspaceHost({
-  root: ".fsdev/runs",
+  root: ".flow-state/data/app/runs",
   repo: "/srv/support",
   access: "contained",
   processes: { dev: { command: ["pnpm", "dev"], port: true } },

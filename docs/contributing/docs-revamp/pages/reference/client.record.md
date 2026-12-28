@@ -59,6 +59,8 @@ Written by `docs-writer` (sonnet), 3755 words. Scenario: A support desk: a `supp
 
 - After the release docs pass for 2026-12-07, page sha256 2f630a6899dc: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 0549d47f588e: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1e7468d0089a, and the 15 Reference row(s) pass 6 moved.
@@ -81,6 +83,8 @@ Final fact check of the page as it closed, sha256 6b8415b73cc1: 2 untrue, fixed 
 - Re-run after the 2026-11-24 release docs pass: the writer checked each new claim and name against the package entries and source it describes. This was the writer's check, not a separate code-reader pass.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 2f630a6899dc): every line the pass added or changed was checked against packages/ by a read-only code reader, about 60 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 0549d47f588e): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 4 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

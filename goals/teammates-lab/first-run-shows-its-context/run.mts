@@ -1,7 +1,7 @@
 /**
  * Goal check, FIX-2403: the Teammates lab's first run shows what it works on.
- * The page's context strip names the folder, model and default harness the
- * lab was started with; its harness chips say Codex can't run and what to
+ * The page's context strip names the folder and model the lab was
+ * started with; its harness chips say Codex can't run and what to
  * run, and read ✓ after a real login and a Re-check; and an empty
  * conversation's starter line fills the composer without sending anything.
  * See goal.md for the contract.
@@ -26,9 +26,9 @@ import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { sleep, startTeammates } from "../lab.mts";
 
-const fixture = loadFixture<{ lead: string; harness: { value: string; label: string }; remedy: string }>(import.meta.url);
+const fixture = loadFixture<{ lead: string; remedy: string }>(import.meta.url);
 const USER = "u_goal";
-const LAB = repoPath("labs", "teammates");
+const LAB = repoPath("packages", "teammates");
 const LEAD_ID = "teammates.chief-of-staff";
 
 type Patch = { file: string; from: string; to: string; why: string };
@@ -96,14 +96,14 @@ await goal("teammates-lab › its first run shows its context", { model: "n/a", 
   .setup(async ({ scratch, control, say, defer }) => {
     const codexHome = join(scratch, "codex-home");
     mkdirSync(codexHome, { recursive: true });
-    // A folder, model and harness no lab file names, so the strip can only show them by reading them.
+    // A folder and model no lab file names, so the strip can only show them by reading them.
     const workdir = join(scratch, `site-${randomInt(1000, 9999)}`);
     const model = `openai/goal-model-${randomInt(1000, 9999)}`;
     const pages = buildPages(scratch, control, say);
     const lab = await startTeammates(
       scratch,
       USER,
-      { CURSOR_API_KEY: "goal-dummy-cursor-key", CODEX_API_KEY: "", CODEX_HOME: codexHome, TEAMMATES_MODEL: model, TEAMMATES_HARNESS: fixture.harness.value },
+      { CURSOR_API_KEY: "goal-dummy-cursor-key", CODEX_API_KEY: "", CODEX_HOME: codexHome, TEAMMATES_MODEL: model },
       workdir,
       pages,
     );
@@ -120,14 +120,13 @@ await goal("teammates-lab › its first run shows its context", { model: "n/a", 
     const strip = page.getByRole("region", { name: "Working context" });
     return { codexHome, workdir, model, fsd, page, pageErrors, strip };
   })
-  .it("the context strip shows the folder, model and harness the run set", async ({ strip, workdir, model, over, check, evidence }) => {
+  .it("the context strip shows the folder and model the run set", async ({ strip, workdir, model, over, check, evidence }) => {
     const text = async (id: string) => (await strip.getByTestId(id).textContent({ timeout: 15_000 }).catch(() => null)) ?? "";
-    const shown = { folder: await text("context-folder"), model: await text("context-model"), harness: await text("context-harness") };
+    const shown = { folder: await text("context-folder"), model: await text("context-model") };
     over("strip · what it shows", [JSON.stringify(shown)]);
     const missing = [
       ...(shown.folder.includes(workdir) ? [] : [`folder ${workdir}`]),
       ...(shown.model.includes(model) ? [] : [`model ${model}`]),
-      ...(shown.harness.includes(fixture.harness.label) || shown.harness.includes(fixture.harness.value) ? [] : [`harness ${fixture.harness.label}`]),
     ];
     if (check("strip", missing.length === 0, `the context strip doesn't show ${missing.join(", ")}; it shows ${JSON.stringify(shown)}`)) evidence(`strip: ${JSON.stringify(shown)}`);
   })

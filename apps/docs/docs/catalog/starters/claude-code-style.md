@@ -27,13 +27,13 @@ A *Coder* chip beside Send picks who makes a code change: Auto (Claude Code), Pl
 pnpm --filter @flow-state-dev/claude-code-style dev
 ```
 
-Open the address it prints as `App:`. The model runs through the AI Gateway, so the host needs `AI_GATEWAY_API_KEY`, and each coder needs its own sign-in. State is stored in SQLite files under the data folder, and the app serves one user with no sign-in. Every `CLAUDE_CODE_STYLE_*` setting is optional and is read in the app's `fsdev.config.mts`; the [Environment reference](../../reference/environment.md) lists the keys the model and each coder read.
+Open the address it prints as `App:`. The model runs through the AI Gateway, so the host needs `AI_GATEWAY_API_KEY`, and each coder needs its own sign-in. State is stored in SQLite files under the data folder, `.flow-state/data/claude-code-style/` at the repository root unless `CLAUDE_CODE_STYLE_DATA` names another, and the app serves one user with no sign-in. Every `CLAUDE_CODE_STYLE_*` setting is optional and is read in the app's `fsdev.config.mts`; the [Environment reference](../../reference/environment.md) lists the keys the model and each coder read.
 
 ## Where a coding run makes its changes
 
 In a git worktree of the project's repository, on a branch of its own. The branch is in your repository, so you can find it, and your checked-out branch and files do not change. A repository not listed in `CLAUDE_CODE_STYLE_REPOSITORIES` is cloned under the data folder instead.
 
-The repository has to be a `file://` address whose committed `.gitignore` ignores `.fsdev/`, and the project picker checks both before it creates the project. What counts as a finished run, and when a coding task waits for your review, are in the [Harness runs reference](../../reference/harness-runs.md).
+The repository has to be a `file://` address, and the project picker checks that a run could use it before it creates the project. A repository that tracks a run's files under `.flow-state/data/harness-manager/`, or whose `.gitignore` un-ignores that folder, is refused. You add no `.gitignore` line. What counts as a finished run, and when a coding task waits for your review, are in the [Harness runs reference](../../reference/harness-runs.md).
 
 ## What it installs
 
@@ -42,7 +42,7 @@ The repository has to be a `file://` address whose committed `.gitignore` ignore
 A kit is a feature an app installs in one line of config, and a slot is an opening one kit leaves for others. The app's config is two kits and a `fill`. The config below is trimmed for copying into your own app. It writes the model and the repository path out directly, while the app itself reads them from the settings above.
 
 ```ts title="fsdev.config.ts"
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
@@ -54,18 +54,20 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { localWorkspaceHost, sessionRepositorySource } from "@flow-state-dev/workspace";
 import { z } from "zod";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const repositories = ["/home/you/code/shop"];
 const workspace = localWorkspaceHost({
-  root: ".fsdev/runs",
+  root: ".flow-state/data/app/runs",
   remotes: { allow: ["file"] },
   localRepositories: repositories,
   source: sessionRepositorySource({ field: "repository", repositories }),
 });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({
-      directory: join(dirname(fileURLToPath(import.meta.url)), "workforce"),
       agent: { model: "openai/gpt-6-luna" },
     }),
     harnesses({ workspace, logReadiness: true }),
@@ -79,7 +81,7 @@ export default createFlowState({
       cursorHarness(),
     ],
   },
-  stores: { default: { primary: sqliteStores({ filename: ".fsdev/lab.db" }) } },
+  stores: { default: { primary: sqliteStores({ filename: ".flow-state/data/app/lab.db" }) } },
   durable: true,
   resolvePrincipal: () => ({ userId: "u_lab", orgId: "shop" }),
 });

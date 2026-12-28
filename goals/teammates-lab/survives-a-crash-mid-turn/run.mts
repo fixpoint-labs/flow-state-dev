@@ -26,7 +26,7 @@ import { startTeammates, type Fsd } from "../lab.mts";
 
 const USER = "u_goal";
 const FILER = "teammates.chief-of-staff";
-const CODER = "teammates.coder";
+const CODER = "teammates.cursor";
 /** Each of the scripted run's five steps: long enough that the run is mid-way at the kill. */
 const STEP_MS = 30_000;
 /** The engine's stale threshold plus a sweep, and then some: when the cut turn must be listed. */

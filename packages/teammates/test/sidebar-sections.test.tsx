@@ -82,6 +82,8 @@ describe("the default sidebar's sections", () => {
     ]);
     renderApp();
     const item = await within(sidebar()).findByRole("button", { name: "Spend by teammate" });
+    // The page has landed on its first teammate, so the address is settled.
+    await screen.findByLabelText("Message Lead");
     const before = { length: window.history.length, href: window.location.href };
     fireEvent.click(item);
     const sheet = await screen.findByRole("dialog", { name: "Spend" });

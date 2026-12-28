@@ -13,8 +13,6 @@
  */
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import type { ModeDone, ModeSpec } from "../manager";
-import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
-import { trustedCodingInput } from "./coding-task-input";
 import { quotedList as listed } from "./quoted-list";
 import { assertSafeSegment } from "../workspace";
 
@@ -139,24 +137,13 @@ export function modeOfTask(input: unknown, resolved: ResolvedModes): string {
 }
 
 /**
- * The mode a task's run is keyed by, for a reader that
- * finds the run from the stored task (a line typed in its session): the
- * stored input read as the claim reads it, `stamped` saying whether the
- * filing check wrote it. `undefined` for a row no run is keyed by: one the
+ * The mode a task's run is keyed by, for a reader that finds the run from the
+ * stored task (a line typed in its session). `stamped` says whether the filing
+ * check wrote its input. `undefined` for a task no run is keyed by: one its
  * claim refuses, or one in a mode the app no longer has.
- *
- * @throws Any error the read throws that isn't its refusal.
  */
 export function runModeOfTask(input: unknown, resolved: ResolvedModes, stamped: boolean): string | undefined {
-  const raw = input !== null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : {};
-  let read: Record<string, unknown>;
-  try {
-    read = trustedCodingInput(raw, stamped);
-  } catch (error) {
-    // Only the read's own refusal means no run is keyed by the task; anything else is a fault, and surfaces.
-    if (error instanceof TaskWriteRefusedError) return undefined;
-    throw error;
-  }
-  const name = modeOfTask(read, resolved);
+  if (!stamped) return undefined;
+  const name = modeOfTask(input, resolved);
   return Object.hasOwn(resolved.modes, name) ? name : undefined;
 }

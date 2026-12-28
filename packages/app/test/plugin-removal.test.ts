@@ -24,7 +24,7 @@ const plugins = () => join(box.home, ".flow-state/plugins");
 /** A plugin folder `name` needing `peers`, under the working root's `src/`. */
 function source(name: string, version: string, peers: Record<string, string> = {}): string {
   const dir = join(box.root, "src", `${name}-${version}`);
-  box.plant(dir, { "package.json": JSON.stringify({ name, version, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers }, flowState: {} }), [`notes/${name}.md`]: `${name}\n` });
+  box.plant(dir, { "package.json": JSON.stringify({ name, version, peerDependencies: { "@flow-state-dev/core": ">=0.0.0", ...peers }, flowState: {} }), [`notes/${name}.md`]: `${name}\n` });
   return dir;
 }
 

@@ -185,13 +185,20 @@ an evaluation model instead. The evaluator picks by each skill's `description` a
 lines, so write them for the model.
 
 ```ts title="src/flows/support/blocks/skill-activator.ts"
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSkillActivator, readSkillsDirectory, skillEvaluator } from "@flow-state-dev/orchestration";
+import { listFiles } from "@flow-state-dev/engine/folder";
+import { createSkillActivator, skillEvaluator, skillsFromFiles } from "@flow-state-dev/orchestration";
 
 const skillsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../skills");
 
-const { skills: initialSkills } = await readSkillsDirectory(skillsDir);
+const { files } = await listFiles(skillsDir);
+const { skills: initialSkills } = skillsFromFiles(
+  await Promise.all(
+    files.map(async (file) => ({ path: file, content: await readFile(path.join(skillsDir, file), "utf8") })),
+  ),
+);
 
 export const skillActivator = createSkillActivator({
   initialSkills,
