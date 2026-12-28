@@ -12,7 +12,7 @@
 import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
 
 /** The variable that holds Claude Code's own API key. */
-export const CLAUDE_CODE_KEY = "CLAUDE_CODE_API_KEY";
+const CLAUDE_CODE_KEY = "CLAUDE_CODE_API_KEY";
 
 /** The name the `claude` program reads its key by. */
 const PROGRAM_KEY = "ANTHROPIC_API_KEY";

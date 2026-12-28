@@ -8,7 +8,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export const HOSTS = {
+const HOSTS = {
   "api.anthropic.com": "anthropic",
   "api.openai.com": "openai",
   "openrouter.ai": "openrouter",
