@@ -51,16 +51,17 @@ export async function fetchPluginTree(from: PluginSource, work: string, tree: st
 /**
  * The tree at `tree` as `add` shows it: one listing, and one pass over it, each file's size
  * checked before it is read, then read once for the hash, so a file past the cap is never read
- * and the hash is of exactly the files installed; `package.json` read and its host range held; a
- * `kit/` carrying its bundle. `label` names the tree in each refusal.
+ * and the hash is of exactly the files installed; `package.json` read and its host range held
+ * (unless `range` is false, for a tree being replaced rather than installed); a `kit/` carrying
+ * its bundle. `label` names the tree in each refusal.
  *
  * @throws Error naming the rule the tree breaks.
  */
-export async function inspectPluginTree(tree: string, label: string): Promise<{ files: readonly string[]; hash: string; manifest: PluginManifest }> {
+export async function inspectPluginTree(tree: string, label: string, { range = true }: { range?: boolean } = {}): Promise<{ files: readonly string[]; hash: string; manifest: PluginManifest }> {
   const files = await pluginFiles(tree);
   if (files.length > MAX_PLUGIN_FILES) throw tooManyFiles(label, files.length);
   const { hash } = await hashFiles(tree, files, { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge(label) });
-  const manifest = readPluginManifest(tree);
+  const manifest = readPluginManifest(tree, { range });
   if (files.some((file) => file.startsWith(`${PLUGIN_KIT_DIR}/`)) && !files.includes(PLUGIN_BUNDLE)) {
     throw new Error(`${label} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
   }

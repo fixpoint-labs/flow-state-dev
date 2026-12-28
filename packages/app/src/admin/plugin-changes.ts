@@ -323,7 +323,8 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
-    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`) : undefined;
+    // The installed plugin is the diff's base, not what is installed: its host range isn't held, so a draft can fix one this FSD refuses.
+    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`, { range: false }) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {

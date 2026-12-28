@@ -1232,6 +1232,32 @@ describe("a plugin draft, staged from the page", () => {
     ]);
   });
 
+  // The draft is the fix for an installed plugin this FSD refuses: its preview and Apply hold the draft's range, never the old one's.
+  it("previews and applies a draft over an installed plugin whose host range no longer holds, and still holds the draft's own", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const installed = join(folderScope(), "plugins", "notes");
+    box.plant(installed, { "package.json": JSON.stringify({ name: "notes", version: "1.0.1", peerDependencies: { "@flow-state-dev/core": ">=9.0.0" }, flowState: {} }), "notes.md": "old\n" });
+    const base = await treeHash(installed);
+    draft("notes", { "notes.md": "new\n" });
+    expect((await op.change("stagePlugin", { draft: "notes" })).status).toBe("completed");
+    const preview = (await op.change("previewPlugin", {})).output!;
+    expect(preview).toMatchObject({ ok: true, name: "notes" });
+    const shown = preview.draft as { base: string; changes: Array<{ path: string; status: string }> };
+    expect(shown.base).toBe(base);
+    expect(shown.changes.map((change) => [change.path, change.status])).toEqual([
+      ["notes.md", "modified"],
+      ["package.json", "modified"],
+    ]);
+    const applied = await op.change("applyPlugin", { hash: preview.hash });
+    expect(applied.output).toEqual({ ok: true, name: "notes", hash: preview.hash, scope: "folder" });
+    expect(await treeHash(installed)).toBe(preview.hash);
+
+    box.plant(draft("notes", {}), { "package.json": JSON.stringify({ name: "notes", version: "1.0.2", peerDependencies: { "@flow-state-dev/core": ">=9.0.0" }, flowState: {} }) });
+    const refused = await op.change("stagePlugin", { draft: "notes" });
+    expect(refused.error?.message).toContain('not compatible: plugin "notes" runs on flow-state-dev >=9.0.0');
+  });
+
   it("lists every changed file in the preview: a binary file, an empty file, and a name git quotes", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
