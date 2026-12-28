@@ -127,7 +127,7 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
       {modelName(id)} <span className="text-xs text-text-3">{sameModel(id, teamModel) ? "the team's model" : MODEL_LIST.find((listed) => listed.id === id)?.evaluatorOnly ? "checks work, and can't reply" : routeText(id, routes)}</span>
     </span>
   );
-  const askFirst = (id: string, route: string) => {
+  const setFirst = (id: string, route: string) => {
     const kept = Object.entries(first).filter(([model, chosen]) => !sameModel(model, id) && inheritedFirst[model] !== chosen);
     onChange({ first: Object.fromEntries(route === "" ? kept : [...kept, [id, route]]) });
   };
@@ -144,7 +144,7 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
             : undefined;
     return (
       <>
-        <select aria-label={`Try first for ${modelName(id)}`} value={chosen ?? ""} disabled={disabled || (namesModel(off, id) && !sameModel(id, teamModel))} onChange={(e) => askFirst(id, e.target.value)} className={cn(field, "text-xs disabled:opacity-60")}>
+        <select aria-label={`Try first for ${modelName(id)}`} value={chosen ?? ""} disabled={disabled || (namesModel(off, id) && !sameModel(id, teamModel))} onChange={(e) => setFirst(id, e.target.value)} className={cn(field, "text-xs disabled:opacity-60")}>
           {firstRouteOf(id, inheritedFirst) === undefined ? <option value="">In the usual order</option> : null}
           {ROUTES.filter((route) => route === chosen || keyOfRoute(route, id) !== undefined).map((route) => (
             <option key={route} value={route}>
