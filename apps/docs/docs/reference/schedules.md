@@ -63,7 +63,7 @@ Declared in `schedules.static`, keyed by id. The id is lowercase letters, digits
 | `description` | Free text, shown in the listing. |
 | `enabled` | Default `true`. A disabled schedule is not ticked, appears in the listing with `enabled: false`, and its dispatch answers `404 schedule_not_found`. |
 
-A static schedule also takes the action fields `durable`, `tokenBudget`, `concurrency`, `inputSchema`, `onCompleted`, `onErrored`, `userMessage`, `taskOf` and `autoResume`. A static id wins over `resolve` for the same id.
+A static schedule also takes the action fields `durable`, `tokenBudget`, `concurrency`, `inputSchema`, `hooks`, `userMessage`, `taskOf` and `autoResume`. A static id wins over `resolve` for the same id.
 
 ### A stored schedule
 

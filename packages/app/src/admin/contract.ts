@@ -128,6 +128,8 @@ const listedPlugin = z.object({
   /** Its settings' key in `settings.json`: `plugins.<name>`. */
   key: z.string(),
   state: z.enum(["ready", "untrusted", "refused", "unreadable"]),
+  /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none, or isn't `ready`. */
+  icon: z.string().optional(),
   /** Why it isn't `ready`. */
   problem: z.string().nullable(),
   config: z.record(z.string(), z.unknown()).nullable(),
@@ -152,7 +154,10 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the file was copied, after the old child exited and before the new one existed: the text put back is the file as it was then. */
+  /**
+   * When the text put back was copied: as the failed restart began, or, when settings were all
+   * that had changed, at the last start that worked.
+   */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
   failedCopy: z.string().nullable(),
@@ -311,6 +316,8 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     name: z.string(),
     version: z.string(),
+    /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
+    icon: z.string().optional(),
     files: z.array(z.string()),
     hash: z.string(),
     source: z.string(),
@@ -354,7 +361,7 @@ export const previewAnswer = z.discriminatedUnion("ok", [
 export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
 
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
-export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), files: z.array(z.string()), hash: z.string() });
 
 /** One library a plugin's lockfile installs, as a preview shows it. */
 export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;

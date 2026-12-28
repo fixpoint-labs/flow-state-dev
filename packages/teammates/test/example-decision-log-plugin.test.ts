@@ -126,6 +126,7 @@ describe("examples/plugins/decision-log: pack freshness & config schema", () => 
     const entries = execFileSync("tar", ["tzf", packed.file], { encoding: "utf8" }).trim().split("\n").sort();
     expect(entries).toEqual([
       "README.md",
+      "icon.svg",
       "kit/bundle.mjs",
       "kit/flow.ts",
       "kit/index.ts",

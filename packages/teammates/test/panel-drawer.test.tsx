@@ -54,7 +54,7 @@ function renderApp() {
       [BOARD]: [
         codingTask({
           id: "t1",
-          assignee: "teammates.coder",
+          assignee: "teammates.cursor",
           harness: "cursor",
           title: "Fix merge conflicts",
           status: "in_progress",

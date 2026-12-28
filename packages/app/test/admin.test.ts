@@ -774,6 +774,30 @@ describe("plugins from the page", () => {
     expect((await op.plugins()).plugins.map((p) => [p.name, p.state])).toEqual([["release-notes", "ready"]]);
   });
 
+  // FIX-3368: read off the tree shown before Apply, and off an installed one only once the gate passed it.
+  it("answers a plugin's icon with its preview and its listing, and none once it is turned off or its file can't be shown", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const icon = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    const manifest = JSON.stringify({ name: "drawn", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { icon: "icon.svg" } });
+    await op.upload((await packed("drawn", { "icon.svg": svg, "package.json": manifest })).bytes);
+    const { output } = await op.change("previewPlugin", {});
+    expect(output).toMatchObject({ ok: true, icon });
+    await op.change("applyPlugin", { hash: output!.hash });
+    expect((await op.plugins()).plugins).toMatchObject([{ name: "drawn", state: "ready", icon }]);
+    await op.change("turnPluginOff", { scope: "folder", name: "drawn" });
+    expect((await op.plugins()).plugins[0]).not.toHaveProperty("icon");
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "drawn" })).output).toMatchObject({ enabled: false, icon });
+
+    // An archive nobody's pack checked: shown without the icon, never refused for it.
+    await op.upload((await packed("drawn", { "icon.svg": svg, "package.json": manifest })).bytes);
+    writeFileSync(join(stageSlot(), "tree", "icon.svg"), "not an image");
+    const bad = (await op.change("previewPlugin", {})).output;
+    expect(bad).toMatchObject({ ok: true, name: "drawn" });
+    expect(bad).not.toHaveProperty("icon");
+  });
+
   it("refuses Apply once the staged tree changed after its preview, or for a hash the preview didn't show, installing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
@@ -1135,6 +1159,15 @@ describe("a plugin draft, staged from the page", () => {
     const staged = await op.change("stagePlugin", { draft: "clock" });
     expect(staged.error?.message).toContain(`must name itself "clock"`);
     expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  it("refuses a draft whose icon can't be shown, naming it, so Plugin Builder fixes it before its card is shown", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    draft("clock", { "package.json": JSON.stringify({ name: "clock", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { icon: "icon.svg" } }) });
+    const staged = await op.change("stagePlugin", { draft: "clock" });
+    expect(staged.status).toBe("failed");
+    expect(JSON.stringify(staged)).toMatch(/icon\.svg.*no such file/);
   });
 
   it("stages a draft without evaluating it, builds its kit in the slot, and Apply enables the hash the preview showed", async () => {

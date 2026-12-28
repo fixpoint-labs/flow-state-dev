@@ -55,11 +55,15 @@ Skipped: C-22 is piloted in the sitemap, and the page was already at `workers.md
 
 - After the loop (security review): the board paragraph no longer says a task's input, output and metadata never reach the browser. The collection read leaves them out, but the `task-change` item on the session's stream carries them (`orchestration/src/tasks/collection/change-event.ts:140-166`).
 
+- After the release docs pass for 2026-12-23, page sha256 30a1952f4770: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 c55e20956f1a, and the 4 Reference row(s) pass 6 moved.
 
 - The flow itself lives at `src/flows/request-triage/flow.ts`. Untrue: A worker flow named by `flow:` lives in its own file under `workforce/flows/workers/` (here `workforce/flows/workers/request-triage.ts`). The module's default export is a `workerFlow((installation) => defineFlow({ kind: "request-triage", ... }))` builder, and `fsdev gen` registers it. The kit reads worker flows from `flows/workers/`, not from `src/flows/<name>/flow.ts`. A `flow:` naming a flow that was not passed to the installation is refused ('names flow ..., which is not in the worker flows passed to hireWorkforce'). (/home/user/flow-state-dev/packages/workforce/src/workers/worker-flow.ts:7-13; /home/user/flow-state-dev/packages/workforce/src/kit/workforce-kit.ts:60; /home/user/flow-state-dev/packages/workforce/src/loader/read-workforce-folder.ts:16-18,50; /home/user/flow-state-dev/packages/workforce/src/hire.ts:258)
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 30a1952f4770): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 25 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

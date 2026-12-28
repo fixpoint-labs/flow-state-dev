@@ -72,14 +72,15 @@ import {
 } from "./worker-references";
 import { heldPackageProblems, resolveHeldPackages } from "./worker-packages";
 import { CONTRACT_KEYS, undeclaredSettings, workerFlowProblems } from "./worker-flow-contract";
-import { isWorkerFlowBuilder, needsProjectRemoved, type SettingsOnSave, type WorkerFlowBuilder } from "./workers/worker-flow";
+import { isWorkerFlowBuilder, needsProjectRemoved, retiredSetting, type RetiredSetting, type WorkerFlowBuilder } from "./workers/worker-flow";
 import { builtInRolesOf, type WorkerRole } from "./worker-roles";
 
 /**
  * The keys the factory itself reads. Everything else is the worker's settings.
  *
  * `name` is the worker's display name, for people only: views read it off the
- * worker's entries, and no worker flow is handed it.
+ * worker's entries, and no worker flow is handed it. `userSession` is the
+ * same: apps read it off the roster, and no flow acts on it.
  *
  * `resources`, `references` and `packages` join them rather than travelling to
  * the worker flow as settings: each is an instruction to THIS step about what to mint
@@ -91,6 +92,7 @@ const RESERVED_KEYS = [
   "flow",
   "description",
   "name",
+  "userSession",
   WORKER_RESOURCES_KEY,
   WORKER_REFERENCES_KEY,
   PACKAGES_KEY
@@ -122,11 +124,8 @@ const builtInAgentWorkerFlow = defineAgentWorkerFlow() as unknown as AnyFlowType
  * the server. Omitted, none shows.
  *
  * `retiredSettings` names settings the flow no longer takes: a stored worker
- * that set one reads without it, and a hire or an edit naming one is refused.
- *
- * `settingsOnSave` is what a save of a user's own worker on the flow (its
- * hire, and each edit) writes for its settings (`SettingsOnSave`); omitted,
- * it writes them as given.
+ * that set one reads without it, and a hire or an edit naming one is refused
+ * ({@link RetiredSetting} for one whose stored value may still matter).
  *
  * Whether the flow's tasks need a project, and what else they take, is the
  * flow's own: its `onTaskReceived` entry's `inputSchema` (`taskInputSchema(schema, { project })`).
@@ -138,8 +137,7 @@ export type WorkerFlowEntry =
       standardOnly?: boolean;
       roles?: readonly WorkerRole[];
       showSettings?: readonly string[];
-      retiredSettings?: readonly string[];
-      settingsOnSave?: SettingsOnSave;
+      retiredSettings?: readonly (string | RetiredSetting)[];
     }
   | WorkerFlowBuilder;
 
@@ -149,8 +147,7 @@ export type ResolvedWorkerFlow = {
   standardOnly: boolean;
   roles: readonly WorkerRole[];
   showSettings: readonly string[];
-  retiredSettings: readonly string[];
-  settingsOnSave: SettingsOnSave | undefined;
+  retiredSettings: readonly RetiredSetting[];
 };
 
 /**
@@ -179,14 +176,13 @@ export function resolveWorkerFlows(
     }
     resolved[name] =
       typeof entry === "function"
-        ? { flow: entry, standardOnly: false, roles: builtInRolesOf(entry) ?? [], showSettings: [], retiredSettings: [], settingsOnSave: undefined }
+        ? { flow: entry, standardOnly: false, roles: builtInRolesOf(entry) ?? [], showSettings: [], retiredSettings: [] }
         : {
             flow: entry.flow,
             standardOnly: entry.standardOnly === true,
             roles: entry.roles ?? builtInRolesOf(entry.flow) ?? [],
             showSettings: [...(entry.showSettings ?? [])],
-            retiredSettings: [...(entry.retiredSettings ?? [])],
-            settingsOnSave: entry.settingsOnSave
+            retiredSettings: (entry.retiredSettings ?? []).map(retiredSetting)
           };
   }
   return resolved;

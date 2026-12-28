@@ -574,8 +574,7 @@ export function createFlowApiRouter(options: CreateFlowApiRouterOptions): FlowAp
           retention: durabilityRetention ?? {},
           prune: durabilityRetention !== undefined,
           logger: runtimeConfig.logger,
-          // Lets the sweep resume an overdue wait with `wait_timed_out`
-          // through this router's host (FIX-1816).
+          // Lets the sweep resume an overdue wait through this router's host (FIX-1816).
           continueRequest: continueWithoutReader((opts) => handlers.host.continueRequest(opts)),
           // A due wake's entry runs through this router's host, as a dispatched
           // internal request in its session, as its owner (FIX-2078 D1). Off

@@ -217,7 +217,6 @@ await goal("teammates-lab › a run report shows once", { model: "n/a", issue: "
             nameOf: (id: string) => id,
             lookOf: (id: string) => lookOf({ id, name: id }),
             isCoding: (id: string) => id === fixture.coder,
-            harnesses: [],
             onClose: () => {},
             onOpen: (next: unknown) => void opened.push(next),
           }),

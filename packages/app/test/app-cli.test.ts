@@ -876,7 +876,7 @@ describe("add, pack and share", () => {
   function pluginDir(): string {
     const dir = join(box.home, "release-notes");
     box.plant(dir, {
-      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }),
       "notes/hello.md": "hello from the plugin\n",
     });
     return dir;
@@ -914,14 +914,14 @@ describe("add, pack and share", () => {
     expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
     const tally = join(box.home, "tally");
     box.plant(tally, {
-      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }),
       "notes/tally.md": "tally\n",
     });
     expect(await cli().run(["add", (await packPlugin(tally, join(box.home, "out"))).file, box.root], io("y"))).toBe(0);
     await disablePlugin({ workingRoot: box.root, trust: { trusted: true } }, "folder", "tally");
     const dir = pluginDir();
     box.plant(dir, {
-      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0", base: "file:../base" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0", tally: "^2.1.0", base: "file:../base" }, flowState: {} }),
     });
     const out = io("y");
     expect(await cli().run(["add", (await packPlugin(dir, join(box.home, "out"))).file, box.root], out)).toBe(0);
@@ -936,7 +936,7 @@ describe("add, pack and share", () => {
   it("add lists a plugin's libraries, marks the ones with an install script, and asks for the switch before the yes", async () => {
     expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
     const dir = pluginDir();
-    const manifest = { name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, dependencies: { stamp: "^1.0.0", plain: "^2.0.0" }, flowState: {} };
+    const manifest = { name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, dependencies: { stamp: "^1.0.0", plain: "^2.0.0" }, flowState: {} };
     const at = (name: string, version: string) => `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`;
     box.plant(dir, {
       "package.json": JSON.stringify(manifest),
@@ -965,7 +965,7 @@ describe("add, pack and share", () => {
   it("link shows a source folder's files and hash, and on a yes enables it there in developer mode", async () => {
     expect(await cli().run(["init", box.root, "--trust"], io())).toBe(0);
     const dir = pluginDir();
-    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }), "node_modules/vitest/package.json": "{}" });
+    box.plant(dir, { "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }), "node_modules/vitest/package.json": "{}" });
     const out = io("y");
     expect(await cli().run(["link", dir, box.root], out)).toBe(0);
     const enable = (await readEnables(join(box.root, ".flow-state")))["release-notes"]!;
@@ -1059,12 +1059,12 @@ describe("add, pack and share", () => {
   // FIX-3337 D1: the author is told their plugin.json moved, since pack rewrote their folder.
   it("pack moves a folder's plugin.json into package.json, and says so before naming the file", async () => {
     const dir = join(box.home, "release-notes");
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const out = { ...io(), cwd: box.home };
     expect(await cli().run(["pack", "release-notes", "--out", "dist"], out)).toBe(0);
     expect(out.lines).toEqual([expect.stringMatching(/^Moved plugin\.json into package\.json/), `Packed release-notes 1.2.0: ${join(box.home, "dist/release-notes-1.2.0.fsd-plugin")}`]);
     expect(existsSync(join(dir, "plugin.json"))).toBe(false);
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const shared = { ...io(), cwd: box.home };
     expect(await cli().run(["share", "release-notes", "--out", "dist"], shared)).toBe(0);
     expect(shared.lines[0]).toMatch(/^Moved plugin\.json into package\.json/);

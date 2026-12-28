@@ -35,6 +35,8 @@ Written by `docs-writer` (sonnet), 696 words. Scenario: none
 
 - After the release docs pass for 2026-12-07, page sha256 71f9ac0c2f56: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 714136a3a71f: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 2459e839b76d, and the 2 Reference row(s) pass 6 moved.
@@ -42,6 +44,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 245
 - Reference row 1: Kits install in the order their `requires` name, whatever order you list them in (page, 'Kits' section); Reference row 1: kits install in the order their `requires` name, not the order listed in `kits`. Untrue: Install order is `requires` first, but kits that `requires` does not order against each other keep the order you listed them in. Slot contributions to a list slot follow the same rule. A kit whose required kit is not listed at all is refused with an error ('requires kit ..., which is not installed'). So listed order is not irrelevant, and a required kit must be in `kits`. (/home/user/flow-state-dev/packages/engine/src/flowstate/kits.ts:28,55,66 (also /home/user/flow-state-dev/packages/core/src/kit/define-kit.ts:42 'ties in the app's listed order')) The row is recorded corrected.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 71f9ac0c2f56): every line the pass added or changed was checked against packages/ by a read-only code reader, about 3 claims. None untrue. Two kits ship, `workforce` and `harnesses` (packages/workforce/src/kit/workforce-kit.ts:186; packages/harness-manager/src/kit/harnesses-kit.ts:165). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 714136a3a71f): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

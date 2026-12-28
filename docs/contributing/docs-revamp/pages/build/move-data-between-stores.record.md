@@ -48,6 +48,8 @@ Written by `docs-writer` (sonnet), 687 words. Scenario: The support flow in the 
 
 - After PR review (Greptile): the script also copies each user and org scope under `<record id>:<flowId>` for the flows in `isolatedFlowIds`, where flow-isolated resources are stored, and step 4 says resource state has no whole-database count, so isolated scopes are checked by key. 736 words. Page sha256 e65850ad9f74.
 
+- After the release docs pass for 2026-12-23, page sha256 3b388961f0e6: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 99fecc399ccd, and the 12 Reference row(s) pass 6 moved.
@@ -57,6 +59,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 99f
 - Re-run after the review edit: checked against `packages/store-sqlite/src/schema.ts:14,406`, `packages/store-postgres/src/schema.ts:9,421`, `packages/engine/src/stores/types.ts:1267-1268,1529-1533,1590-1597`, `packages/store-postgres/src/resource-state-store.ts:206-227`, `packages/store-sqlite/src/resource-state-store.ts:95` and `packages/store-postgres/src/pg-store.ts:511-519`. No untrue claim remains open.
 
 - Re-run after the review edit: checked against `packages/engine/src/stores/scope-keys.ts:165-181,421-431`. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 3b388961f0e6): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 1 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

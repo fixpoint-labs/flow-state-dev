@@ -45,6 +45,8 @@ Written by `docs-writer` (sonnet), 822 words. Scenario: The acme-shop repository
 
 - After the mixins rename (capabilities became mixins), page sha256 21b681352d4e: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
 
+- After the release docs pass for 2026-12-23, page sha256 49015e6ebd45: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 1389b962eab7, and the 11 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 138
 - Re-run on the release docs pass for 2026-12-07 (page sha256 c62afac2fa7d): every line the pass added or changed was checked against packages/ by a read-only code reader, about 24 claims. 1 untrue, corrected on the page before commit: `probeCodexAccount` was said to report `credential` as readiness does; it reports `source`, and `credential` only for a saved login (packages/codex/src/account-probe.ts:37-171). Fixed. No untrue claim remains open.
 
 - Re-run on the mixins rename (page sha256 21b681352d4e): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 49015e6ebd45): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 8 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 
