@@ -26,12 +26,11 @@ import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
+import { UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
-/** The model helper calls run on unless the host names another. */
-export const UTILITY_MODEL = "openai/gpt-6-luna";
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab";
 
@@ -61,8 +60,11 @@ export interface TeammatesOptions {
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
   github?: OperatorGitHubTokenRead;
-  /** The model helper calls run on (a consult, a title). Default `openai/gpt-6-luna`. */
-  utilityModel?: string;
+  /**
+   * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`.
+   */
+  workModels?: Readonly<Record<string, string>>;
   /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
   judgeModel?: string;
   githubApiUrl?: string;
@@ -184,7 +186,8 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
+    // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
+    models: { default: options.model, intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model]])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
