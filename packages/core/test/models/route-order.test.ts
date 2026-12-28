@@ -10,6 +10,9 @@ import { boolean, evaluator } from "../../src/blocks/evaluator";
 import { generator } from "../../src/blocks/generator";
 import { createMockContext, runForTest } from "../helpers";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 const SONNET = "anthropic/claude-sonnet-5-6";
 const messages = [{ role: "user", content: "hi" }];
 const usage = {
@@ -244,12 +247,12 @@ describe("createModelResolver: routeOrder and backupModels", () => {
   });
 
   describe("routeFirst", () => {
-    const first = { routeFirst: { "anthropic/claude-sonnet-5.6": "openrouter" } };
+    const first = { routeFirst: { [dotted("anthropic/claude-sonnet-5-6")]: "openrouter" } };
 
     it("starts one model at its own account, in either spelling, and leaves the others where the order says", async () => {
       const { calls, options } = accounts();
       const resolver = createModelResolver({ ...options, ...first });
-      for (const model of [SONNET, "anthropic/claude-sonnet-5.6", "anthropic/claude-opus-5-5"]) await resolver(model).generate({ messages });
+      for (const model of [SONNET, dotted("anthropic/claude-sonnet-5-6"), "anthropic/claude-opus-5-5"]) await resolver(model).generate({ messages });
       expect(calls).toEqual(["openrouter anthropic/claude-sonnet-5.6", "openrouter anthropic/claude-sonnet-5.6", "anthropic claude-opus-5-5"]);
     });
 
@@ -334,7 +337,7 @@ describe("createModelResolver: routeOrder and backupModels", () => {
 
     it("takes either spelling of a version", async () => {
       const { calls, options } = accounts();
-      await createModelResolver({ ...options, allow: ["anthropic/claude-sonnet-5.6"] })(SONNET).generate({ messages });
+      await createModelResolver({ ...options, allow: [dotted("anthropic/claude-sonnet-5-6")] })(SONNET).generate({ messages });
       expect(calls).toEqual(["anthropic claude-sonnet-5-6"]);
     });
 

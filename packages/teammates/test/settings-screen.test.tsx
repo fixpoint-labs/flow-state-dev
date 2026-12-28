@@ -29,6 +29,9 @@ import { SettingsScreen } from "../src/components/SettingsScreen";
 import { teammatesApp } from "../server/app";
 import { teammates } from "../kit.mts";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
   cleanup();
@@ -198,7 +201,7 @@ describe("the Settings screen", () => {
   it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });
     const userSettings = join(HOME, ".flow-state", "settings.json");
-    writeFileSync(userSettings, JSON.stringify({ teammates: { routeFirst: { "anthropic/claude-opus-5.6": "openrouter" } } }));
+    writeFileSync(userSettings, JSON.stringify({ teammates: { routeFirst: { [dotted("anthropic/claude-opus-5-6")]: "openrouter" } } }));
     cleanups.push(() => rmSync(userSettings, { force: true }));
     const { root } = await drawn(<SettingsScreen />);
     await modelEntry("Claude Opus 5.6");
@@ -225,7 +228,7 @@ describe("the Settings screen", () => {
   it("shows a model the user's own settings turned off as off, and turns it on for this folder", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });
     const userSettings = join(HOME, ".flow-state", "settings.json");
-    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: ["anthropic/claude-opus-5.6"] } }));
+    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: [dotted("anthropic/claude-opus-5-6")] } }));
     cleanups.push(() => rmSync(userSettings, { force: true }));
     const { root } = await drawn(<SettingsScreen />);
     const box = (await screen.findByRole("switch", { name: "Claude Opus 5.6" }, LOAD)) as HTMLInputElement;

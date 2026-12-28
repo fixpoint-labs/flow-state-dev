@@ -19,13 +19,16 @@ import type { HostOptions } from "../a-spent-account-hands-the-call-on/app/host.
 import { turn } from "../a-spent-account-hands-the-call-on/app/turn.mts";
 import { standIns, type Reply } from "../providers.mts";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 const USER = "u_goal";
 const LEAD = "teammates.chief-of-staff";
 const RESOLVER = "packages/core/src/models/createModelResolver.ts";
 const OWN_FIRST = ["direct", "openrouter", "vercel"];
 const SONNET = "anthropic/claude-sonnet-5-6";
 /** Turned off, asked for in the other spelling; and one nobody listed. */
-const OFF = "anthropic/claude-opus-5.6";
+const OFF = dotted("anthropic/claude-opus-5-6");
 const UNLISTED = "openai/gpt-0-unheard-of";
 const ALLOW = MODEL_LIST.map(({ id }) => id).filter((id) => modelKey(id) !== modelKey(OFF));
 const nonce = randomUUID().slice(0, 8);
@@ -108,7 +111,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     evidence("a teammate, a helper, a plugin, the backup slot and an openrouter: name, each with both models: refused by name, no call to it");
   })
   .leg("first", "a model asks its own first provider, then the normal order", async ({ providers, scratch, teammates, settings, check, equal, includes, evidence }) => {
-    const host = { model: SONNET, routeOrder: OWN_FIRST, allow: ALLOW, helperModel: false, routeFirst: { "anthropic/claude-sonnet-5.6": "openrouter" } } satisfies HostOptions;
+    const host = { model: SONNET, routeOrder: OWN_FIRST, allow: ALLOW, helperModel: false, routeFirst: { [dotted("anthropic/claude-sonnet-5-6")]: "openrouter" } } satisfies HostOptions;
     providers.script((account) => answered(account));
     includes("asked-first", (await turn(host)).text, `openrouter-${nonce}`, "the stored answer");
     equal("asked-first:calls", providers.calls(), ["openrouter anthropic/claude-sonnet-5.6"], "the calls the providers got");

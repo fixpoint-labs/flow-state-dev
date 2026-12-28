@@ -4,6 +4,9 @@ import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 import { allowedModels, helperModel, ROUTES, routeOfKey } from "../server/work-models.ts";
 import { movedLine } from "../src/lib/model-moves";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 const SONNET = "anthropic/claude-sonnet-5-6";
 
 // Settings files a key with no place in the order under Other services, away from the calls it pays for.
@@ -52,8 +55,8 @@ describe("allowedModels", () => {
   it("is the shipped list with what was added and without what was turned off, in either spelling", () => {
     const shipped = allowedModels({});
     expect(shipped).toContain(SONNET);
-    expect(allowedModels({ modelsAdded: ["xai/grok-6", "anthropic/claude-sonnet-5.6"] })).toEqual([...shipped, "xai/grok-6"]);
-    expect(allowedModels({ modelsAdded: ["xai/grok-6"], modelsOff: ["anthropic/claude-sonnet-5.6", "xai/grok-6"] })).toEqual(shipped.filter((model) => model !== SONNET));
+    expect(allowedModels({ modelsAdded: ["xai/grok-6", dotted("anthropic/claude-sonnet-5-6")] })).toEqual([...shipped, "xai/grok-6"]);
+    expect(allowedModels({ modelsAdded: ["xai/grok-6"], modelsOff: [dotted("anthropic/claude-sonnet-5-6"), "xai/grok-6"] })).toEqual(shipped.filter((model) => model !== SONNET));
   });
 
   // Each new install runs on these before anyone opens Settings.
@@ -74,6 +77,6 @@ describe("helperModel", () => {
     expect(helperModel(order, {}, all)).toBeUndefined();
     expect(helperModel(["direct"], { AI_GATEWAY_API_KEY: "g" }, all)).toBeUndefined();
     // One turned off is passed over for the next account's, never called.
-    expect(helperModel(order, { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" }, allowedModels({ modelsOff: ["anthropic/claude-haiku-5.5"] }))).toBe("openai/gpt-6-luna");
+    expect(helperModel(order, { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" }, allowedModels({ modelsOff: [dotted("anthropic/claude-haiku-5-5")] }))).toBe("openai/gpt-6-luna");
   });
 });

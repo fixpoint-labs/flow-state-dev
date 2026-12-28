@@ -5,6 +5,9 @@ import {
   parseModelString,
 } from "../../src/models/providerDetection";
 
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
+
 describe("parseModelString", () => {
   it("parses provider/model format", () => {
     expect(parseModelString("anthropic/claude-haiku")).toEqual({
@@ -246,7 +249,7 @@ describe("describeModelRoute", () => {
   // Settings and hire read this: it must name the account the call will really start on.
   it("follows a model's own first account, and says a model the app doesn't allow goes nowhere", () => {
     const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" };
-    const app = { routeOrder: ["direct", "openrouter"], routeFirst: { "anthropic/claude-opus-5.5": "openrouter" } };
+    const app = { routeOrder: ["direct", "openrouter"], routeFirst: { [dotted("anthropic/claude-opus-5-5")]: "openrouter" } };
     expect(describeModelRoute("anthropic/claude-opus-5-5", env, app)).toEqual({ available: true, via: "OpenRouter" });
     expect(describeModelRoute("anthropic/claude-sonnet-5-6", env, app)).toEqual({ available: true, via: "anthropic key" });
     expect(describeModelRoute("anthropic/claude-opus-5-5", env, { ...app, routeOrder: ["direct"] })).toEqual({ available: true, via: "anthropic key" });
