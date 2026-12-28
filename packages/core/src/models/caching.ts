@@ -39,7 +39,7 @@ const MIN_CACHEABLE_CHARS = 1024 * 4;
  * - `gateway` → request-level `providerOptions.gateway.caching: 'auto'`
  * - anything else → no-op (implicit caching)
  */
-type ProviderFamily = "anthropic" | "openrouter" | "gateway" | "other";
+export type ProviderFamily = "anthropic" | "openrouter" | "gateway" | "other";
 
 /**
  * Applies cache markers to an AI SDK request in place based on the
@@ -94,7 +94,7 @@ function resolveEffectiveCaching(
  * `gateway.*` even when they route to Anthropic underneath, which is the
  * signal we use to delegate breakpoint placement to the gateway.
  */
-function detectProviderFamily(languageModel: unknown): ProviderFamily {
+export function detectProviderFamily(languageModel: unknown): ProviderFamily {
   const provider = (languageModel as { provider?: unknown } | undefined)?.provider;
   if (typeof provider !== "string") return "other";
 

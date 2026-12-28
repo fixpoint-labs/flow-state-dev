@@ -15,6 +15,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { APICallError } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { generator, handler } from "../src";
 import { wrapAiSdkModel } from "../src/models";
@@ -140,6 +141,77 @@ describe("generator prepareStep — AI SDK 7 carry-forward", () => {
     const roles = (step3Prompt as Array<{ role: string }>).map((m) => m.role);
     expect(roles.filter((r) => r === "user")).toHaveLength(1);
     expect(roles.filter((r) => r === "tool")).toHaveLength(2);
+  });
+
+  it("a context change between steps doesn't fail the turn on a preserved-thinking Anthropic model", async () => {
+    // Stand-in for Anthropic's preserved thinking: a thinking block is signed
+    // against the system prompt it was written under, and a later step that
+    // sends it under a different system prompt is a 400 unless the request
+    // asks the API to drop the stale block. The dynamic context below changes
+    // between steps the way a skill loaded mid-turn changes it.
+    let contextCall = 0;
+    const dynamicContext = () => (contextCall++ === 0 ? "no skills loaded" : "skill: plugin-plan");
+
+    const sentSignatures: unknown[] = [];
+    const mockModel = new MockLanguageModelV3({
+      provider: "anthropic.messages",
+      modelId: "claude-opus-5-5",
+      doStream: async ({ prompt, providerOptions }) => {
+        const system = systemContents(prompt as unknown[]).join("\n");
+        const dropStale =
+          (providerOptions as any)?.anthropic?.thinking?.blockBinding?.prefixMismatchBehavior === "drop_block";
+        for (const message of prompt as Array<{ role: string; content: unknown }>) {
+          if (message.role !== "assistant" || !Array.isArray(message.content)) continue;
+          for (const part of message.content as Array<{ type: string; providerOptions?: any }>) {
+            if (part.type !== "reasoning") continue;
+            const signature = part.providerOptions?.anthropic?.signature;
+            sentSignatures.push(signature);
+            if (signature !== `bound:${system}` && !dropStale) {
+              throw new APICallError({
+                message: "Invalid `signature` in `thinking` block. The block is bound to a different conversation.",
+                url: "https://api.anthropic.com/v1/messages",
+                requestBodyValues: {},
+                statusCode: 400,
+                isRetryable: false
+              });
+            }
+          }
+        }
+        if (mockModel.doStreamCalls.length > 1) return textStep("done");
+        return {
+          stream: new ReadableStream({
+            start(controller) {
+              controller.enqueue({ type: "reasoning-start", id: "r1" } as any);
+              controller.enqueue({ type: "reasoning-delta", id: "r1", delta: "" } as any);
+              controller.enqueue({
+                type: "reasoning-end",
+                id: "r1",
+                providerMetadata: { anthropic: { signature: `bound:${system}` } }
+              } as any);
+              controller.enqueue({ type: "tool-call", toolCallId: "call_1", toolName: "lookup", input: '{"q":"x"}' } as any);
+              controller.enqueue({ type: "finish", finishReason: { unified: "tool-calls", raw: undefined }, usage } as any);
+              controller.close();
+            }
+          })
+        };
+      }
+    });
+
+    const block = generator({
+      name: "preserved-thinking-gen",
+      model: wrapAiSdkModel(mockModel),
+      prompt: "agent-prompt",
+      context: [dynamicContext],
+      user: "go",
+      tools: [lookupTool],
+      maxIterations: 3
+    });
+
+    await expect(runForTest(block, {}, createMockContext())).resolves.toBe("done");
+    // The step-0 thinking block really was carried into step 1 under a
+    // changed system prompt: the case the binding guards.
+    expect(sentSignatures).toEqual(["bound:agent-prompt\nno skills loaded"]);
+    expect(systemContents(mockModel.doStreamCalls[1]!.prompt as unknown[])).toContain("skill: plugin-plan");
   });
 
   it("leaves single-iteration generation untouched (context resolved once, initial messages sent as-is)", async () => {
