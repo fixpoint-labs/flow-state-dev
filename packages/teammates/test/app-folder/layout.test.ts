@@ -60,9 +60,9 @@ describe("the teammates kit's settings", () => {
   });
 
   it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {
-    const { models } = resolveSettings({ model: "openai/gpt-6-luna", modelsOff: ["openai/gpt-6-luna", "anthropic/claude-opus-5.6"], modelsAdded: ["acme/one"] }, {});
+    const { models } = resolveSettings({ model: "openai/gpt-6-luna", modelsOff: ["openai/gpt-6-luna", "openai/gpt-6-2-sol"], modelsAdded: ["acme/one"] }, {});
     expect(models).toEqual(expect.arrayContaining(["openai/gpt-6-luna", "acme/one", "anthropic/claude-sonnet-5-6"]));
-    expect(models).not.toContain("anthropic/claude-opus-5-6");
+    expect(models).not.toContain("openai/gpt-6.2-sol");
   });
 
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {

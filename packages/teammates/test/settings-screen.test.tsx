@@ -164,8 +164,8 @@ describe("the Settings screen", () => {
 
   // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
   it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
-    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "anthropic/claude-sonnet-5.6", codeModel: "acme/two" } });
-    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("Claude Sonnet 5.6");
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "openai/gpt-6-2-sol", codeModel: "acme/two" } });
+    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("GPT-6.2 Sol");
     const code = await select("Writing code");
     expect(code.value).toBe("acme/two");
     expect(code.selectedOptions[0]!.textContent).toBe("acme/two · not an enabled model");
