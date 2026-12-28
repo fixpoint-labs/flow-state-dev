@@ -129,8 +129,7 @@ describe("the draft card", () => {
     const stand = server({ stagePlugin: () => { throw new Refused(400, "kit/index.ts:3 calls eval, which Teammates can't read."); } });
     drawn(stand, linesOf([pluginDraft("d1", "q1", { draft: "time-teller", scope: "folder" })]));
     fireEvent.click(within(await card()).getByRole("button", { name: "Show the change" }));
-    // The stand-in refuses at the transport, which names only its status; the server's own words are admin.test.ts's.
-    await waitFor(() => expect(document.querySelector("[data-plugin-draft-problem]")?.textContent ?? "").toContain("400"), LOAD);
+    await waitFor(() => expect(document.querySelector("[data-plugin-draft-problem]")?.textContent ?? "").toContain("kit/index.ts:3 calls eval, which Teammates can't read."), LOAD);
     expect(adminCalls(stand.posts).map((call) => call.action)).toEqual(["stagePlugin"]);
     expect(document.querySelector("[data-plugin-approval]")).toBeNull();
   });

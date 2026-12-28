@@ -320,11 +320,14 @@ export interface OpenLabOptions {
    */
   harnesses: readonly Harness[];
   /**
-   * The harness a `coder` worker naming none runs on (the kit's
-   * `defaultHarness`). Absent: the only one {@link harnesses} lists; refused
-   * when it lists more.
+   * The harness the tree's own `coder` workers run on, by id: written as
+   * `harness:` on each one whose file names none, with its label ("Runs on
+   * Cursor.") in the worker's description, which is how the Shift Coordinator
+   * reads what "have Cursor do it" maps to. Absent, nothing is written: a
+   * coder runs on the only one {@link harnesses} lists, and the kit refuses to
+   * start when it lists more.
    */
-  defaultHarness?: string;
+  coderHarness?: string;
   /**
    * Where each coding run works.
    *
@@ -348,13 +351,6 @@ export interface OpenLabOptions {
   coderWorkerId: string;
   /** Wall-clock cap for one harness run. Absent: none from the Lab, so harness-manager's idle window and default cap govern. */
   runTimeoutMs?: number;
-  /**
-   * The coding agent the default harness runs, by the name a user calls it
-   * ("Claude Code", "Cursor"). Said in the description of each worker the tree
-   * declares on the `coder` flow, which is how the Shift Coordinator reads what
-   * "have Cursor do it" maps to. Absent, no description names one.
-   */
-  coderHarness?: string;
   /**
    * The models the lab's flows resolve. For a check that scripts the model: it
    * reaches every path a request takes, the HTTP door's resume included.
@@ -802,8 +798,10 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
           };
     const declared = { ...worker.declared };
     if (Object.hasOwn(overrides, worker.id)) declared.document = overrides[worker.id];
-    if (options.coderHarness !== undefined && declared.flow === CODER_FLOW) {
-      declared.description = `${String(declared.description ?? "").trim()} Runs on ${options.coderHarness}, as every worker on the coder flow here does.`.trim();
+    if (options.coderHarness !== undefined && declared.flow === CODER_FLOW && declared.harness === undefined) {
+      declared.harness = options.coderHarness;
+      const label = options.harnesses.find((harness) => harness.id === options.coderHarness)?.label;
+      if (label !== undefined) declared.description = `${String(declared.description ?? "").trim()} Runs on ${label}.`.trim();
     }
     if (options.withoutProjectTools === true && Array.isArray(declared.tools)) {
       declared.tools = (declared.tools as string[]).filter((name) => !PROJECT_TOOL_NAMES.includes(name));
@@ -916,11 +914,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
       });
   // The one harness list: the coder runs on it, the readiness view lists it, a hire picks from it.
   const labHarnesses = options.harnesses.map((harness) => ({ ...harness, agent: labSlot(harness.agent as never) }));
-  const harnessNames = labHarnesses.map((harness) => harness.id);
-  const defaultHarness = options.defaultHarness ?? (harnessNames.length === 1 ? harnessNames[0] : undefined);
-  if (defaultHarness === undefined) {
-    throw new Error(`openLab: \`harnesses\` lists ${harnessNames.length === 0 ? "none" : harnessNames.join(", ")}; name the \`defaultHarness\` a coder naming none runs on`);
-  }
   const implement = defineImplementPhase({
     workerOf: coderWorkerOf,
     requireAcceptance: options.requireAcceptance === true,
@@ -935,7 +928,6 @@ export async function openLab(options: OpenLabOptions): Promise<Lab> {
   // pass, and the brief names them.
   const coderConfig = {
     workspace: coderHost,
-    defaultHarness,
     ...(options.runTimeoutMs === undefined ? {} : { runTimeoutMs: options.runTimeoutMs }),
     branchPrefix: CODER_BRANCH_PREFIX,
     review: options.reviewChanges === true,

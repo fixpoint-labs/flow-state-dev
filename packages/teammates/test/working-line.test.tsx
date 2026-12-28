@@ -45,7 +45,7 @@ function open(task: CodingBoardTask = RUNNING, extra: Omit<StubData, "board"> = 
   const server = stubServer(data);
   render(
     <TestProvider client={server.client}>
-      <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: task.id }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} harnesses={[]} onClose={() => {}} />
+      <PopupView popup={{ kind: "task", sessionId: "conversation", taskId: task.id }} nameOf={(id) => id} lookOf={() => ({}) as never} isCoding={() => true} onClose={() => {}} />
     </TestProvider>,
   );
   const setTask = (next: Partial<CodingBoardTask>) => (data.board!.conversation![0] = { ...data.board!.conversation![0]!, ...next });
@@ -53,6 +53,9 @@ function open(task: CodingBoardTask = RUNNING, extra: Omit<StubData, "board"> = 
 }
 
 const line = (popup: HTMLElement) => within(popup).queryByTestId("streaming-indicator");
+
+/** Lets the timer's clock start. Its text is on the page a moment before, and time moved in between is never counted. */
+const clockStarted = () => act(async () => {});
 
 describe("a running task's feed ends in a live working line", () => {
   it("shows the harness plan checklist while the task runs and after it ends", async () => {
@@ -111,6 +114,7 @@ describe("a running task's feed ends in a live working line", () => {
     vi.setSystemTime(STARTED + 4 * 60_000 + 12_000);
     const { popup } = open();
     await waitFor(() => expect(within(popup).getByTestId("run-timer").textContent).toBe("(4m 12s)"));
+    await clockStarted();
     act(() => vi.advanceTimersByTime(3_000));
     expect(within(popup).getByTestId("run-timer").textContent).toBe("(4m 15s)");
   });
@@ -129,6 +133,7 @@ describe("a running task's feed ends in a live working line", () => {
     expect(within(popup).getByTestId("run-timer").textContent).not.toContain("h");
     expect(popup.querySelector("[data-run-total]")?.textContent).toBe("2d 3h");
     expect(popup.querySelector("[data-run-total]")?.getAttribute("title")).toBe("Time on this attempt, waits included");
+    await clockStarted();
     act(() => vi.advanceTimersByTime(2_000));
     await waitFor(() => expect(within(popup).getByTestId("run-timer").textContent).toBe("(1m 32s)"));
   });

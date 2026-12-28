@@ -33,7 +33,7 @@ const NOW = Date.now();
 const MIN = 60_000;
 
 const coding = (id: string, over: Partial<CodingBoardTask>, completedAt?: number): CodingBoardTask =>
-  codingTask({ id, assignee: "teammates.coder", harness: "cursor", title: `Task ${id}`, status: "running", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
+  codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title: `Task ${id}`, status: "running", startedAt: NOW - 10 * MIN, ...(completedAt === undefined ? {} : { completedAt }), ...over });
 
 const TASKS: CodingBoardTask[] = [
   coding("t-open", { run: { sessionId: "run-a", requestId: "q-a", attempt: 1 }, pullRequests: [7] }),
@@ -420,15 +420,19 @@ function DecisionsTab({ workerId, sessionId, openSheet, SheetItem }: TeammatesPa
 const notesTab = () => <p>Notes</p>;
 
 describe("a plugin's panel tab", () => {
-  it("joins the rail after the built-in tabs, by order, its icon its title's initial, uncounted, and shows its body for the open teammate", async () => {
+  it("joins the rail after the built-in tabs, by order, its icon the one it names or its title's initial, uncounted, and shows its body for the open teammate", async () => {
     setUiFills([
       { slot: "panelTabs", key: "notes", title: "Notes", component: notesTab },
-      { slot: "panelTabs", key: "decisions", title: "Decisions", fields: { order: 5 }, component: DecisionsTab },
+      { slot: "panelTabs", key: "decisions", title: "Decisions", fields: { order: 5, icon: "scale" }, component: DecisionsTab },
     ]);
     renderPanel(undefined, undefined, undefined, true);
     // After the built-in tabs (here counted as the scripted server has them), by order, then install order.
     await waitFor(() => expect(panelTabs().getAllByRole("tab").map(shown).slice(-3)).toEqual([expect.stringMatching(/^Routines \d/), "Decisions", "Notes"]), POPUP_READ);
-    expect(top("Decisions").querySelector("[data-tab-icon]")?.textContent).toBe("D");
+    // The icon it names stands in for the letter; a tab that names none keeps its letter, so it isn't blank.
+    expect(top("Decisions").querySelector('svg[data-tab-icon="scale"]')).not.toBeNull();
+    expect(top("Decisions").textContent).toBe("");
+    expect(top("Notes").querySelector("svg")).toBeNull();
+    expect(top("Notes").textContent).toBe("N");
     fireEvent.click(top("Decisions"));
     // Its header is its name alone: a plugin tab has no count.
     expect(screen.getByRole("tabpanel").querySelector("[data-panel-header]")?.textContent).toBe("Decisions");

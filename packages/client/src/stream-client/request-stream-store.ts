@@ -191,6 +191,18 @@ function updateItemWithContent(
   return target;
 }
 
+/** The text of a message's or reasoning item's part at `contentIndex`, or "" when there is none. */
+function partText(target: OutputItem, contentIndex: number): string {
+  const parts =
+    target.type === "message"
+      ? (target as MessageItem).content
+      : target.type === "reasoning"
+        ? (target as ReasoningItem).summary
+        : undefined;
+  const text = (parts?.[contentIndex] as { text?: unknown } | undefined)?.text;
+  return typeof text === "string" ? text : "";
+}
+
 function sameChronologicalOrder(left: OutputItem, right: OutputItem): boolean {
   return left.ts === right.ts && left.itemIndex === right.itemIndex;
 }
@@ -292,6 +304,9 @@ export function createRequestStreamStore<T extends RuntimeItem = OutputItem>(
   let sortedIds: string[] = [];
   let ownershipIndex = new Map<string, Set<string>>();
   const deltaQueue = new Map<string, ContentDeltaAccumulator>();
+  // Parts a `content.added` has already opened (`itemId:contentIndex`): a
+  // second one replaces the part (a model step that started again).
+  const addedParts = new Set<string>();
 
   // Protocol-state layer (folded from the former hook wrappers).
   let status: RequestStatus = "in_progress";
@@ -365,6 +380,7 @@ export function createRequestStreamStore<T extends RuntimeItem = OutputItem>(
       sortedIds = [];
       ownershipIndex = new Map<string, Set<string>>();
       deltaQueue.clear();
+      addedParts.clear();
 
       for (const item of items) {
         const key = keyOf(item);
@@ -380,6 +396,7 @@ export function createRequestStreamStore<T extends RuntimeItem = OutputItem>(
       sortedIds = [];
       ownershipIndex = new Map();
       deltaQueue.clear();
+      addedParts.clear();
       status = "in_progress";
       lastSequenceNumber = 0;
       statusEvents = [];
@@ -497,6 +514,15 @@ export function createRequestStreamStore<T extends RuntimeItem = OutputItem>(
     applyContentAdded(itemId: string, contentIndex: number, content: Content): boolean {
       const existing = itemsById.get(itemId);
       if (existing === undefined) return false;
+
+      // A part that was already open (a `content.added` before, or text from
+      // a snapshot) is being replaced: a model step started again and took
+      // its text back (FIX-3375). Deltas still buffered for it are that
+      // withdrawn text, so drop them, as `content.done` does. A part's first
+      // `content.added` keeps deltas that arrived ahead of it.
+      const key = `${itemId}:${contentIndex}`;
+      if (addedParts.has(key) || partText(existing, contentIndex) !== "") deltaQueue.delete(key);
+      addedParts.add(key);
 
       const updated = updateItemWithContent(existing, contentIndex, content);
       if (updated === existing) return false;

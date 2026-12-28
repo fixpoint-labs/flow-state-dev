@@ -145,7 +145,7 @@ const names = (reply: string, word: string) => reply.toLowerCase().includes(word
 const cursor = fixture.harnesses.find((h) => h.word === "cursor")!;
 
 let declared = goal("devforce-lab › it works out the coder and project itself", { model: COORDINATOR_MODEL })
-  // The lab opened without `coderHarness`: no coder's description names its agent.
+  // The harness has no label: no coder's description names its agent.
   .control("no-harness-label", { mustFail: ["cursor:files-for-the-coder-in-fsd"], legs: ["cursor"] })
   .setup(async ({ fail, control }) => {
     const blocked = [COORDINATOR_MODEL].filter((model) => !keysServing(model).some((key) => (process.env[key] ?? "") !== ""));
@@ -157,12 +157,12 @@ let declared = goal("devforce-lab › it works out the coder and project itself"
     const fsd = createBareRemote("works-it-out-fsd", { seed: FSD_SEED });
     const members = [LAB_USERS.member.userId];
 
-    /** A lab whose coder runs on `harness`, with Jake's two projects; Shift Manager on `shiftManagerRepo`. Disposed once the legs end. */
-    const open = async (defer: LegContext["defer"], harness: string, shiftManagerRepo = fsd.url) => {
+    /** A lab whose coder runs on a harness called `label`, with Jake's two projects; Shift Manager on `shiftManagerRepo`. Disposed once the legs end. */
+    const open = async (defer: LegContext["defer"], label: string, shiftManagerRepo = fsd.url) => {
       const lab = await openLab({
         modelResolver: liveResolver(),
         stores: inMemoryStores(),
-        harnesses: [readyHarness(harnessStub({ finalMessage: () => "I looked at the code." }).slot)],
+        harnesses: [readyHarness(harnessStub({ finalMessage: () => "I looked at the code." }).slot, "stub", control === "no-harness-label" ? undefined : label)],
         runTimeoutMs: 30_000,
         workspace: { root: mkdtempSync(join(tmpdir(), "works-it-out-")), remotes: { allow: ["file"] } },
         coderWorkerId: CODER,
@@ -174,7 +174,7 @@ let declared = goal("devforce-lab › it works out the coder and project itself"
           mcpServers: undefined,
           repository: project.id === "shift-manager" ? shiftManagerRepo : fsd.url,
         })),
-        ...(control === "no-harness-label" ? {} : { coderHarness: harness }),
+        coderHarness: "stub",
       });
       defer(async () => {
         await quiet(lab);

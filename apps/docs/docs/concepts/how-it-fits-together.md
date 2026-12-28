@@ -20,18 +20,20 @@ This page uses one app, a help desk. A user types "Where is my order?" and a mod
 
 One file says what the app is made of:
 
-{/* Reconcile at cutover: the workforce kit factory is specified and not yet exported. */}
-
 ```ts title="fsdev.config.ts"
 import { createFlowState } from "@flow-state-dev/engine";
 import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { workforce } from "@flow-state-dev/workforce";
+import { workforce } from "@flow-state-dev/workforce/kit";
 import helpDeskFlow from "./src/flows/help-desk/flow";
 
+// The folder that holds `workforce/`.
+const appRoot = process.cwd();
+
 export default createFlowState({
-  kits: [workforce({ directory: "./workforce" })],
+  kits: [workforce()],
   flows: [helpDeskFlow],
   stores: sqliteStores({ filename: "./app.db" }),
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 

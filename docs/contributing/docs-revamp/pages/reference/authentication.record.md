@@ -52,6 +52,8 @@ Written by `docs-writer` (sonnet), 4079 words. Scenario: A support desk: the `su
 
 - After the release docs pass for 2026-12-07, page sha256 b64008f55ce1: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 e77549b1bb5a: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 9076e4512c12, and the 27 Reference row(s) pass 6 moved.
@@ -62,6 +64,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 907
 - Bind guard row: `fsdev serve`, `fsdev dev`, and `serve()` from `@flow-state-dev/node` all "Refuse to bind, exit code `3`". Untrue: Exit code 3 is the `fsdev serve` mapping, where a guard failure is wrapped in a CliError with EXIT_CONFIG_ERROR. `serve()` from `@flow-state-dev/node` rejects with an Error naming the unauthenticated flow kinds and sets no exit code. (packages/fsdev/src/commands/serve.ts:112-122; packages/node/src/bind-guard.ts:62-80)
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 b64008f55ce1): every line the pass added or changed was checked against packages/ by a read-only code reader, about 16 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 e77549b1bb5a): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 35 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

@@ -77,6 +77,8 @@ What a kit refuses is on [Kits and slots](./kits.md). The kit contract is there 
 | `stores` | `StoreAdapter \| StoresConfig` | in memory | Omitted (in memory, as the `default` profile), one adapter (`{ default: { primary: adapter } }`), or named profiles that each map slots to adapters, with at least one profile. An adapter is told from a profile map by its `resolve` function and `capabilities` array. See [Store profiles](#store-profiles). |
 | `defaultProfile` | `string` | first declared profile | The profile used when `FSD_ENV` is unset. It must name a declared profile, or construction throws. |
 | `settings` | `FlowStateSettings` | `{}` | Read in blocks as `ctx.settings`. See [Settings](#settings). |
+| `dataRoot` | `string` | `.flow-state/data/app/` under the working directory | The app's data folder. A durable profile with no `blobs` slot keeps attachments in `<dataRoot>/blobs/<profile>`, and blocks read the folder as `ctx.dataRoot`. With none named, a working directory that holds `.fsdev/` is refused at start. |
+| `folders` | `FolderSources` | none: no slot is filled from files | The folders kits' slots are filled from: `scopes`, lowest first, and `trusted`, `enables` and `plugin`, which say what may be read. A folder scope is read only when `trusted` says so, so with `trusted` omitted no folder scope is. The user scope needs no answer. What was skipped is printed to stderr and returned as `installReport` on the runtime `getRuntime()` resolves to. |
 
 ### Errors and hooks
 
@@ -174,7 +176,7 @@ Some out-of-range values do not throw. A negative `dispatchDrainTimeoutMs` reads
 | Member | What it does |
 | --- | --- |
 | `getRouter()` | `Promise<FlowApiRouter>`, an object with `GET`, `POST`, `PATCH` and `DELETE`. The first call opens the stores. Every call returns the same router. |
-| `getRuntime()` | `Promise<FlowStateRuntime>`: `{ registry, stores, runtimeConfig, resolvePrincipal, chat? }`, the same instances the router uses. For workers and scripts. Memoized, and it starts job processing the way `getRouter()` does. |
+| `getRuntime()` | `Promise<FlowStateRuntime>`: `{ registry, stores, runtimeConfig, resolvePrincipal, installReport, chat? }`, the same instances the router uses. For workers and scripts. Memoized, and it starts job processing the way `getRouter()` does. |
 | `ready()` | Eager warm-up. Idempotent. Resolves once the router is built. |
 | `dispose()` | Releases everything, in the order below. Idempotent. |
 | `register(flow, options?)` | Admits one instance after construction and runs the construction checks. A refused registration changes nothing. It takes one instance, never a list. The flow is served from the next request, in this process only; a sibling process picks it up when it next starts. Throws `FlowIdentityConflictError` or `CrossFlowSchemaConflictError`, and throws when `options.pin` disagrees with a pin on the instance. |
@@ -294,7 +296,7 @@ export const approveRefund = handler({
 | Part | Owner | Where it is stored | How many |
 | --- | --- | --- | --- |
 | Everything in the active profile's `primary` | The app, through the handle that opened the stores. One active profile per `FlowState`. | The profile's adapter: memory, JSON files under the `rootDir` you give `filesystemStores`, a SQLite file or Postgres. | One set of stores per `FlowState`. Other declared profiles are never opened; `dispose()` releases their adapters too. |
-| `.fsdev/data/fsdev.db`, when `fsdev run`, `dev` or `chat` finds no config (`fsdev.config.ts`, `.mts`, `.js` or `.mjs`, searched in that order) | The working directory, shared by the three commands. | One SQLite file. With `--store filesystem`, `run` and `dev` keep JSON files under `.fsdev/data` instead. `--store` is refused when a config is loaded. | One. |
+| `.flow-state/data/fsdev/fsdev.db`, when `fsdev run`, `dev` or `chat` finds no config (`fsdev.config.ts`, `.mts`, `.js` or `.mjs`, searched in that order) | The working directory, shared by the three commands. | One SQLite file. With `--store filesystem`, `run` and `dev` keep JSON files in that folder instead. `--store` is refused when a config is loaded. With no config, `fsdev dev --app` keeps its own data folder, named after the app: `.flow-state/data/<app name>/`. | One. |
 
 Who can see each record is on [Stores](./stores.md) and [Authentication and tenancy](./authentication.md).
 

@@ -235,7 +235,7 @@ describe("updateTask's answers", () => {
       const hold = asked.questions![0]!;
       expect(await b.call("updateTask", { id: "t5", answers: hold, message: "signup_date" })).toMatchObject({
         ok: false,
-        error: expect.stringMatching(/^question_is_the_users: .*, since the task runs in a workstream/),
+        error: expect.stringMatching(/^question_is_the_users: .*, since the task runs in a workgroup/),
       });
       expect(b.get("t5")!.steers).toBeUndefined();
       expect(openHolds(b.get("t5")!).map((h) => h.id)).toEqual([hold]);

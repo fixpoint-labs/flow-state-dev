@@ -12,7 +12,8 @@ import type { FlowState } from "@flow-state-dev/engine";
  *
  * An empty or blank-only block is normalized to `undefined`, so a host that
  * passes the result to `serve()` leaves the static page byte-identical to
- * production. `serve()` injects what this returns on a loopback host only.
+ * production. On a network host `serve()` writes no bearer, and names the user
+ * only behind a sign-in.
  *
  * @param flowState The app's `FlowState`. Reads its sync `meta` getter only, so
  *   no store is initialized.

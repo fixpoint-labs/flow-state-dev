@@ -92,21 +92,50 @@ describe("the Settings screen", () => {
     expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
   });
 
-  // "None" here only clears the folder's own value: an agent in your own settings still applies, so the
-  // empty choice names it rather than promising that each conversation picks.
-  it("names the agent your own settings choose as what an unset folder harness falls back to", async () => {
-    const user = join(HOME, ".flow-state", "settings.json");
-    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
-    writeFileSync(user, `${JSON.stringify({ teammates: { harness: "codex" } })}\n`);
-    cleanups.push(() => rmSync(user, { force: true }));
+  it("has no setting for the coding agent: each teammate's coders say it", async () => {
     await drawn(<SettingsScreen />);
-    const select = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
-    await waitFor(() => expect(select.options[0]?.textContent).toBe("From your own settings (codex)"), LOAD);
-    cleanup();
-    rmSync(user, { force: true });
-    await drawn(<SettingsScreen />);
-    const unset = (await screen.findByLabelText("Coding agent", undefined, LOAD)) as HTMLSelectElement;
-    await waitFor(() => expect(unset.options[0]?.textContent).toBe("None: each conversation picks one in Code with"), LOAD);
+    await screen.findByLabelText("Setup command", undefined, LOAD);
+    expect(screen.queryByLabelText("Coding agent")).toBeNull();
+  });
+
+  // A type left empty says which model answers it, so a person sees what leaving it empty does.
+  it("saves a model for one type of work, and shows what an empty one runs on", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const plan = (await screen.findByLabelText("Planning", undefined, LOAD)) as HTMLInputElement;
+    expect(plan.placeholder).toBe((screen.getByLabelText("Model") as HTMLInputElement).placeholder);
+    fireEvent.change(plan, { target: { value: "anthropic/claude-opus-5-5" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-5" }), LOAD);
+  });
+
+  // The server refuses to start on either, so saving one took the next restart down with it.
+  it("refuses a model for a type of work that isn't written as maker/model", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const plan = await screen.findByLabelText("Planning", undefined, LOAD);
+    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
+    for (const refused of ["intent/chat", "claude-opus-5-5"]) {
+      fireEvent.change(plan, { target: { value: refused } });
+      save();
+      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("maker/model"), LOAD);
+    }
+    expect(savedSettings(root).planModel).toBeUndefined();
+    fireEvent.change(plan, { target: { value: "vercel:anthropic/claude-opus-5.5" } });
+    save();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "vercel:anthropic/claude-opus-5.5" }), LOAD);
+  });
+
+  it("saves whose account is asked first and the backup model, and refuses a name that is neither", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const order = (await screen.findByLabelText("Who to ask first", undefined, LOAD)) as HTMLTextAreaElement;
+    expect(order.placeholder).toBe("direct\nopenrouter\nvercel");
+    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "When an account runs out" })).getByRole("button", { name: "Save" }));
+    fireEvent.change(order, { target: { value: "direct\nopen-router" } });
+    save();
+    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toContain("openrouter");
+    fireEvent.change(order, { target: { value: "direct\nopenrouter" } });
+    fireEvent.change(screen.getByLabelText("Backup models"), { target: { value: "openai/gpt-6.1-sol" } });
+    save();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
   });
 
   it("says a saved check applies only once init confirms it", async () => {

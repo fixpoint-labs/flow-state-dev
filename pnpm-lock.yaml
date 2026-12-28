@@ -2225,6 +2225,9 @@ importers:
       '@ai-sdk/anthropic':
         specifier: ^4.0.126
         version: 4.0.126(zod@3.25.76)
+      '@ai-sdk/google':
+        specifier: ^4.0.146
+        version: 4.0.148(zod@3.25.76)
       '@ai-sdk/openai':
         specifier: ^4.0.142
         version: 4.0.142(zod@3.25.76)
@@ -2772,6 +2775,12 @@ packages:
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
 
+  '@ai-sdk/google@4.0.148':
+    resolution: {integrity: sha512-rLtYY2acOT7MkSGSV0MVQvNtwd/aPhb6NFs7lCP3Qx3ojq4nYTdt2VJ1TLk5EwWpuVUhoXnRwpkOVDa4SOHDTg==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
   '@ai-sdk/mcp@2.0.120':
     resolution: {integrity: sha512-UsJS5VdJsawwf2hThsE26uoS81lMbsn1lADmHX8BeCa1gG+8wH8YBKhA4CBfyUJvroWo9G9UXwXdH0MBr1ay7g==}
     engines: {node: '>=22'}
@@ -2798,6 +2807,12 @@ packages:
 
   '@ai-sdk/provider-utils@5.0.97':
     resolution: {integrity: sha512-SUBX9+v7SZf1M10u0SwppsEMxe9AMlD4pMlWwDrIjO8IMSuZ5z2ka+oEIXPBL4kVkJdjmIofWBcqOaloptkqIQ==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      zod: ^3.25.76 || ^4.1.8
+
+  '@ai-sdk/provider-utils@5.0.98':
+    resolution: {integrity: sha512-p2vDkPKt9n/8OuP7LNnZWuNHKADkmEvkCZC0mZStFFduf4wdiAzKjBEogJfzYRzHQeLnmJVM5sV8Gn7ln/O1dw==}
     engines: {node: '>=22'}
     peerDependencies:
       zod: ^3.25.76 || ^4.1.8
@@ -13591,6 +13606,12 @@ snapshots:
       '@vercel/oidc': 6.0.4
       zod: 3.25.76
 
+  '@ai-sdk/google@4.0.148(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.43
+      '@ai-sdk/provider-utils': 5.0.98(zod@3.25.76)
+      zod: 3.25.76
+
   '@ai-sdk/mcp@2.0.120(zod@3.25.76)':
     dependencies:
       '@ai-sdk/provider': 4.0.43
@@ -13621,6 +13642,14 @@ snapshots:
       zod: 3.25.76
 
   '@ai-sdk/provider-utils@5.0.97(zod@3.25.76)':
+    dependencies:
+      '@ai-sdk/provider': 4.0.43
+      '@standard-schema/spec': 1.1.0
+      '@workflow/serde': 4.1.0
+      eventsource-parser: 3.1.1
+      zod: 3.25.76
+
+  '@ai-sdk/provider-utils@5.0.98(zod@3.25.76)':
     dependencies:
       '@ai-sdk/provider': 4.0.43
       '@standard-schema/spec': 1.1.0
