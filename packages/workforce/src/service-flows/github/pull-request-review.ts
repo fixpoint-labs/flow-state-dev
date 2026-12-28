@@ -272,14 +272,14 @@ const actStateSchema = z.object({
 });
 
 /** What asking one reviewer came to: its review, or why it failed. */
-const askedSchema = z.object({ review: pullRequestReviewSchema.nullable(), failed: z.string().nullable() });
+const judgedSchema = z.object({ review: pullRequestReviewSchema.nullable(), failed: z.string().nullable() });
 
 /** Ask one reviewer. Its failure is an answer, so the others finish and the user is told every one that failed. */
-const ask = (judge: PullRequestReviewer, n: number) =>
-  sequencer({ name: `pull-request-review-ask-${n}`, inputSchema: pullRequestDiffSchema, outputSchema: askedSchema })
+const judgeWith = (judge: PullRequestReviewer, n: number) =>
+  sequencer({ name: `pull-request-review-judge-${n}`, inputSchema: pullRequestDiffSchema, outputSchema: judgedSchema })
     .step(judge)
     .map((review) => ({ review, failed: null }))
-    .rescue([{ block: handler({ name: `pull-request-review-ask-${n}-failed`, inputSchema: z.unknown(), outputSchema: askedSchema, execute: (error) => ({ review: null, failed: errorText(error) }) }) }]);
+    .rescue([{ block: handler({ name: `pull-request-review-judge-${n}-failed`, inputSchema: z.unknown(), outputSchema: judgedSchema, execute: (error) => ({ review: null, failed: errorText(error) }) }) }]);
 
 /**
  * The act that reviews a pull request's current head with every one of `reviewers` and posts one review.
@@ -351,10 +351,10 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
   });
 
   /** Every reviewer on the same diff, none seeing what another found. @throws naming each that failed. */
-  const askAll = sequencer({ name: "pull-request-review-ask", inputSchema: pullRequestDiffSchema, outputSchema: z.array(saidSchema) })
-    .parallel(Object.fromEntries(reviewers.map(({ judge }, i) => [i, ask(judge, i + 1)])))
+  const judgeAll = sequencer({ name: "pull-request-review-judge", inputSchema: pullRequestDiffSchema, outputSchema: z.array(saidSchema) })
+    .parallel(Object.fromEntries(reviewers.map(({ judge }, i) => [i, judgeWith(judge, i + 1)])))
     .map((answers) => {
-      const asked = names.map((reviewer, i) => ({ reviewer, ...(answers[i] as z.infer<typeof askedSchema>) }));
+      const asked = names.map((reviewer, i) => ({ reviewer, ...(answers[i] as z.infer<typeof judgedSchema>) }));
       const failures = asked.filter((each) => each.review === null);
       const share = Math.floor(MAX_REASON_CHARS / Math.max(1, failures.length)) - 2;
       if (failures.length > 0) throw new Error(failures.map(({ reviewer, failed }) => `${reviewer}: ${failed}`.slice(0, share)).join("; "));
@@ -370,7 +370,7 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
       await ctx.sequencer!.patchState({ unread: diff.omitted, unlisted });
       return diff;
     })
-    .stepIf((diff) => diff.files.length > 0, askAll)
+    .stepIf((diff) => diff.files.length > 0, judgeAll)
     // Nothing could be read, so nobody was asked: the review says what wasn't read.
     .map((said) => (Array.isArray(said) ? said : []))
     .step(post)
