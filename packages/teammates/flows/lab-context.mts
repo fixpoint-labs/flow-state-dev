@@ -46,7 +46,7 @@ const appContextSchema = z.object({
   githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
   model: z.string(),
-  /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
+  /** The models a teammate may reply with (`enabledModels`, and always `model`), each with where its calls would go or why they can't. */
   models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
   /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
   setup: z.string().nullable(),
