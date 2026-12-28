@@ -11,8 +11,8 @@ afterEach(async () => {
   await closePlugins();
 });
 
-const NOTES = "Pilot: 40 seats, starting April 6. Notice period is 30 days, Dana and Sam both agreed.";
-const FIRST = "# Pilot\n\nThe pilot starts on **April 6** with 40 seats. Either side can end it with 60 days' notice.\n\nWe think it will go well.\n";
+const NOTES = "Pilot: 40 desks, starting April 6. Notice period is 30 days, Dana and Sam both agreed.";
+const FIRST = "# Pilot\n\nThe pilot starts on **April 6** with 40 desks. Either side can end it with 60 days' notice.\n\nWe think it will go well.\n";
 const file = { how: "file", title: "notes.md", at: "notes.md", text: NOTES };
 const SCRIPT: Script = {
   find: (question): Findings => {
@@ -20,7 +20,7 @@ const SCRIPT: Script = {
     const at = (words: string) => Number([...question.matchAll(/<sentence number="(\d+)"[^>]*>([^<]*)/g)].find((one) => one[2]!.includes(words))?.[1] ?? 0);
     const all = [
       { sentence: at("April 6"), fact: "The pilot starts on April 6", passages: [{ source: from, words: "starting April 6." }] },
-      { sentence: at("40 seats"), fact: "40 seats", passages: [{ source: from, words: "Pilot: 40 seats, starting April 6." }] },
+      { sentence: at("40 desks"), fact: "40 desks", passages: [{ source: from, words: "Pilot: 40 desks, starting April 6." }] },
       { sentence: at("days' notice"), fact: "60 days' notice", passages: [{ source: from, words: "Notice period is 30 days" }] },
       { sentence: at("days' notice"), fact: "30 days' notice", passages: [{ source: from, words: "Notice period is 30 days" }] },
       { sentence: at("Acme"), fact: "Acme has 12 offices", passages: [{ source: from, words: "Acme has twelve offices in all." }] },
@@ -43,11 +43,11 @@ const said = (sheet: Sheet) => sheet.facts.map((fact) => [fact.says, fact.kind])
 
 describe("fact-stamp rules", () => {
   it("takes a document apart by what can state a fact, and leaves headings and code out", () => {
-    const found = facts.sentences("# Costs\n\nDr. Lee pays $1.50 a day. It was\nset in May.\n\n- 40 seats\n- [x] Sam agreed\n\n| Plan | Price |\n|---|---|\n| Team | $18 |\n\n```\nn = 3\n```\n");
+    const found = facts.sentences("# Costs\n\nDr. Lee pays $1.50 a day. It was\nset in May.\n\n- 40 desks\n- [x] Sam agreed\n\n| Plan | Price |\n|---|---|\n| Team | $18 |\n\n```\nn = 3\n```\n");
     expect(found.map((one) => [one.words, one.under])).toEqual([
       ["Dr. Lee pays $1.50 a day.", "Costs"],
       ["It was set in May.", "Costs"],
-      ["40 seats", "Costs"],
+      ["40 desks", "Costs"],
       ["Sam agreed", "Costs"],
       ["Team $18", "Costs, in a table of Plan Price"],
     ]);
@@ -55,8 +55,8 @@ describe("fact-stamp rules", () => {
 
   it("finds the version a fact came in with, and what stood there before", () => {
     const edition = (n: number, content: string, by = "artifacts.maker") => ({ n, by, at: n, session: "", content });
-    const editions = [edition(3, "Good news. The pilot starts on April 6 with 40 seats."), edition(2, "The pilot starts on April 6 with 40 seats.", ""), edition(1, "The pilot starts on April 6 with 25 seats.")];
-    expect(facts.cameIn(editions, "40 seats")).toMatchObject({ edition: { n: 2, by: "" }, before: "The pilot starts on April 6 with 25 seats." });
+    const editions = [edition(3, "Good news. The pilot starts on April 6 with 40 desks."), edition(2, "The pilot starts on April 6 with 40 desks.", ""), edition(1, "The pilot starts on April 6 with 25 desks.")];
+    expect(facts.cameIn(editions, "40 desks")).toMatchObject({ edition: { n: 2, by: "" }, before: "The pilot starts on April 6 with 25 desks." });
     expect(facts.cameIn(editions, "April 6")).toMatchObject({ edition: { n: 1 }, before: undefined });
   });
 
@@ -79,7 +79,7 @@ describe("fact-stamp plugin", () => {
   it("traces each fact to the words behind it, and says when the source disagrees", async () => {
     const { check } = await opened();
     const sheet = await check(1, FIRST);
-    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 seats", "backed"], ["60 days' notice", "disputed"]]);
+    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 desks", "backed"], ["60 days' notice", "disputed"]]);
     expect(sheet.facts[2]).toMatchObject({ wording: "30 days' notice", passage: { words: "Notice period is 30 days", source: { how: "file", at: "notes.md" } } });
     expect(sheet).toMatchObject({ n: 1, checking: null, trouble: null });
     expect(sheet.plain).toHaveLength(1);
@@ -92,7 +92,7 @@ describe("fact-stamp plugin", () => {
     const next = facts.putRight(FIRST, before.facts.filter((fact) => fact.wording !== null));
     expect(next).toBe(FIRST.replace("60 days", "30 days"));
     const sheet = await check(2, next.replace("We think it will go well.\n", ""));
-    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 seats", "backed"], ["30 days' notice", "backed"]]);
+    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 desks", "backed"], ["30 days' notice", "backed"]]);
     expect(asked.map((one) => one.block)).toEqual(["fact-stamp-finder", "fact-stamp-judge"]);
     expect(asked[0]!.prompt.slice(asked[0]!.prompt.lastIndexOf("<sentences>"))).not.toContain(">The pilot starts");
     expect(sheet.plain).toEqual([]);
@@ -124,7 +124,7 @@ describe("fact-stamp plugin", () => {
     let down = true;
     const { check } = await opened({ ...SCRIPT, rule: (claim, passage) => (down && claim.includes("60") ? new Error("busy") : SCRIPT.rule!(claim, passage)) });
     const sheet = await check(1, FIRST);
-    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 seats", "backed"]]);
+    expect(said(sheet)).toEqual([["The pilot starts on **April 6**", "backed"], ["40 desks", "backed"]]);
     expect(sheet).toMatchObject({ trouble: expect.stringContaining("didn't answer"), checking: null });
     down = false;
     expect(await check(1, FIRST)).toMatchObject({ trouble: null, facts: { length: 3 } });
@@ -157,7 +157,7 @@ describe("fact-stamp plugin", () => {
     const later = await check(2, `${FIRST}\nMore to come soon.`);
     expect(later.facts.find((fact) => fact.id === notice!.id)?.kept).toEqual({ note: "Renegotiated in May" });
     const text = facts.withSources(FIRST, later.facts);
-    expect(text).toContain("**April 6** [1] with 40 seats [2].");
+    expect(text).toContain("**April 6** [1] with 40 desks [2].");
     expect(text).toContain("## Not confirmed\n\n- “60 days' notice” Disputed.");
     expect(text).toContain("Kept by the writer: Renegotiated in May");
     expect((await check(3, FIRST.replace("60 days", "45 days"))).facts.some((fact) => fact.kept !== null)).toBe(false);

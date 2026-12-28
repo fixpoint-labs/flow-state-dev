@@ -21,16 +21,16 @@ afterEach(async () => {
 
 type Artifact = { id: string; title: string; versions: { n: number; key: string }[] };
 type BesideProps = { artifact: Artifact; version: number; content: string; drawn: RefObject<HTMLElement | null>; ask: (text: string) => void };
-const NOTES = "Pilot: 40 seats, starting April 6. Notice period is 30 days, Dana and Sam both agreed.";
-const DRAFT = "The pilot starts with 40 seats. Either side can end it with 60 days' notice. Teams save a day a week.";
+const NOTES = "Pilot: 40 desks, starting April 6. Notice period is 30 days, Dana and Sam both agreed.";
+const DRAFT = "The pilot starts with 40 desks. Either side can end it with 60 days' notice. Teams save a day a week.";
 const SCRIPT: Script = {
   steps: [callTool("readProjectSource", { path: "notes.md" }), say(DRAFT)],
   find: (question): Findings => {
     const source = Number(/<source number="(\d+)"[^>]*title="notes.md"/.exec(question)?.[1] ?? 1);
     return [...question.matchAll(/<sentence number="(\d+)"[^>]*>([^<]*)/g)].flatMap(([, number, words]) => {
-      const fact = /40 seats|\d+ days' notice|Teams save a day a week/.exec(words!)?.[0];
+      const fact = /40 desks|\d+ days' notice|Teams save a day a week/.exec(words!)?.[0];
       if (fact === undefined) return [];
-      return [{ sentence: Number(number), fact, passages: fact.startsWith("Teams") ? [] : [{ source, words: fact.includes("notice") ? "Notice period is 30 days" : "Pilot: 40 seats" }] }];
+      return [{ sentence: Number(number), fact, passages: fact.startsWith("Teams") ? [] : [{ source, words: fact.includes("notice") ? "Notice period is 30 days" : "Pilot: 40 desks" }] }];
     });
   },
   rule: (claim) => (claim.includes("60") ? { verdict: "contradicts", why: "They agreed on 30 days.", swaps: [{ wrong: "60", right: "30" }] } : { verdict: "supports", why: "The notes say the same.", swaps: [] }),
@@ -133,7 +133,7 @@ describe("fact-stamp panel", () => {
   it("asks before it takes on a long document, and doesn't try again by itself after a failure", async () => {
     let down = true;
     const [{ client, asked, id, over }, Beside] = await Promise.all([opened({ ...SCRIPT, find: (question) => (down ? new Error("busy") : SCRIPT.find!(question)) }), loadScreen<BesideProps>("fact-stamp", "beside.tsx")]);
-    const long = Array.from({ length: 70 }, (_, i) => `Team ${i + 1} has 40 seats.`).join(" ");
+    const long = Array.from({ length: 70 }, (_, i) => `Team ${i + 1} has 40 desks.`).join(" ");
     await run(client, "artifacts", "save", { artifact: id, title: "", kind: "document", content: long, note: "" });
     render(over(<Viewer client={client} id={id} Beside={Beside as never} ask={() => undefined} />));
     expect(await screen.findByText(/This document has 70 sentences/, {}, WAIT)).toBeTruthy();
