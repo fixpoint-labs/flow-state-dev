@@ -49,7 +49,7 @@ export function Documents({ home, refresh, go }: { home: Home; refresh: () => vo
   return (
     <>
       <div className="qn-head">
-        <p className="qn-quiet qn-intro">Policies, past proposals, product notes: what a colleague would look in. When you look for answers, {home.model} reads them, and every draft shows the sentence it rests on.</p>
+        <p className="qn-quiet qn-intro">Policies, past proposals, product notes: what a colleague would look in. When you look for answers, your team’s model reads them, and every draft shows the sentence it rests on.</p>
         <div className="qn-actions">
           <Button onClick={() => setPasting(!pasting)} aria-expanded={pasting}>
             Paste text

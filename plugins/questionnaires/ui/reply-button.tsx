@@ -1,23 +1,22 @@
 /** The button under a teammate's reply (`teammates.replyButtons`), there only while a questionnaire has questions without an answer. */
 import type { ComponentType, ReactNode } from "react";
-import { holdReply, useWaiting } from "./api";
+import { holdReply, useGaps } from "./api";
 import { LONGEST } from "./rules";
-import { type MainScreenLinks, mainScreenOpener } from "./shared/main-screen";
 
-interface Props extends MainScreenLinks {
+interface Props {
   readonly text: string;
+  readonly openPage: (key: string, item?: string) => void;
   readonly ReplyButton: ComponentType<{ onClick: () => void; disabled?: boolean; children: ReactNode }>;
 }
 
-export default function UseAsAnswer({ text, ReplyButton, ...links }: Props) {
-  const open = mainScreenOpener(links, "questionnaires");
-  const { value } = useWaiting();
-  if (open === undefined || value === undefined || !value.open.some((one) => one.gaps > 0) || text.trim() === "" || text.length > LONGEST.answer) return null;
+export default function UseAsAnswer({ text, openPage, ReplyButton }: Props) {
+  const { value: gaps = 0 } = useGaps();
+  if (gaps === 0 || text.trim() === "" || text.length > LONGEST.answer) return null;
   return (
     <ReplyButton
       onClick={() => {
         holdReply(text);
-        open("reply");
+        openPage("questionnaires", "reply");
       }}
     >
       Use as an answer

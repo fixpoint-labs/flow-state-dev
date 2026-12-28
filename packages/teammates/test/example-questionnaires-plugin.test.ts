@@ -1,5 +1,6 @@
 /** The `questionnaires` plugin in the real Teammates host: what is packed, and the rules its server keeps. Its screens: `example-questionnaires-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Home, One } from "../../../plugins/questionnaires/ui/shapes";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -30,8 +31,14 @@ describe("questionnaires plugin", () => {
     expect(calls[0]!.tools.filter((tool) => /questionnaire|answer.*library/i.test(tool))).toEqual([]);
   });
 
+  it("adds its page and its reply button, and nothing to the side", async () => {
+    const client = (await openPlugin(SLUG)).client();
+    const fills = async (slot: string) => ((await client.view(viewRef("app-ui", "fills"), { slot: `teammates.${slot}` } as never)).value as { key: string; error?: string }[]).filter((one) => one.key.startsWith(SLUG)).map(({ key, error }) => [key, error]);
+    expect(await Promise.all(["pages", "replyButtons", "sectionItems", "sheets"].map(fills))).toEqual([[[SLUG, undefined]], [[SLUG, undefined]], [], []]);
+  });
+
   it("fills known questions, asks about near ones, drafts with a quote it checked, says what is missing, and later names who was sent the old words", async () => {
-    const { resolver, prompts } = lookingModel(({ question, entry, passage }) => {
+    const { resolver, prompts, models } = lookingModel(({ question, entry, passage }) => {
       if (question === "Do all staff need a second factor to sign in?") return { same: entry(MFA) };
       if (question === BACKUPS) return { answer: "We test restoring from a backup twice a year.", quotes: [{ passage: passage("Backups."), words: "We test restoring from a backup twice a year." }] };
       // A quote that isn't in the document, under a claim nobody made.
@@ -60,6 +67,8 @@ describe("questionnaires plugin", () => {
     expect((await items())[2]!.quotes[0]).toMatchObject({ name: "Policy.md", words: "We test restoring from a backup twice a year." });
     expect((await items())[4]!.missing).toBe("The date of the last test.");
     expect((await read<One>(client, "one", { id: "f1" })).questionnaire!.run).toBeNull();
+    // On the model the team runs on, and none of the plugin's own choosing.
+    expect(models()).toContain("intent/chat");
     // What the library knew cost no model call.
     expect(prompts).toHaveLength(1);
     expect(prompts[0]!.match(/<question ref/g)).toHaveLength(4);

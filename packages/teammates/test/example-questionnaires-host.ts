@@ -21,9 +21,10 @@ type Told = { nearest?: string | null; same?: string | null; choice?: string | n
 
 const refOf = (prompt: string, tag: string, words: string) => [...prompt.matchAll(new RegExp(`<${tag} ref="(\\w+)">([\\s\\S]*?)</${tag}>`, "g"))].find((one) => one[2]!.includes(words))?.[1] ?? null;
 
-/** A model whose looks answer each question with `tell`, and the prompts it got. `tell` may throw, as a model call fails. */
-export function lookingModel(tell: (asked: Asked) => Told | Promise<Told>): { resolver: ModelResolver; prompts: string[] } {
+/** A model whose looks answer each question with `tell`, the prompts it got, and the model each call asked for. `tell` may throw, as a model call fails. */
+export function lookingModel(tell: (asked: Asked) => Told | Promise<Told>): { resolver: ModelResolver; prompts: string[]; models: () => string[] } {
   const prompts: string[] = [];
+  const models = new Set<string>();
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     if (!prompt.includes("<questions>")) return say('{"items":[]}');
@@ -37,7 +38,7 @@ const { nearest, same, choice, answer, quotes, missing } = told;
     return say(JSON.stringify({ answers })) as GeneratorModelResult;
   };
   const model: GeneratorModel = { modelId: "scripted/questionnaires", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), prompts };
+  return { resolver: Object.assign((id: string) => (models.add(id), model), { resolveId: (id: string) => id }), prompts, models: () => [...models] };
 }
 
 /** Run one of the plugin's actions to its end. */

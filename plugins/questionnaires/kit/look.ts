@@ -7,7 +7,6 @@ import { generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { closest, dayOf, fillKnown, type Found, isRunning, type Known, land, pieces, quoteFrom, Refused } from "../ui/rules";
-import { pickModel } from "./models";
 import { changeQuestionnaire, freshLibrary, freshQuestionnaire, held, id, resources } from "./store";
 
 const TOGETHER = 8;
@@ -97,7 +96,7 @@ const looker = generator({
   inputSchema: brief,
   outputSchema: found,
   itemVisibility: { client: false, history: false },
-  model: () => pickModel().id,
+  model: "intent/chat", // The model the team runs on: a customer reads what it drafts.
   prompt: `You help a company answer a customer's questionnaire. A colleague checks and approves everything you return. A wrong claim to a customer does real harm, and a gap does little.
 
 For each question, in this order:

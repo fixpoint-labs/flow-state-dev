@@ -15,11 +15,6 @@
 .qn-page .qn-side {
   top: var(--s4);
 }
-.qn-window-body > .qn-body {
-  width: min(100%, 1280px);
-  margin: 0 auto;
-  padding: var(--s2) var(--s2) var(--s6);
-}
 .qn-root h2 {
   font-size: 22px;
   font-weight: 600;
@@ -684,9 +679,6 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s2);
     justify-items: start;
-  }
-  .qn-full {
-    display: none;
   }
   .qn-answer {
     padding: var(--s3);

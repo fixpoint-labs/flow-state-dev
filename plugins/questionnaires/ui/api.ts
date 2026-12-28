@@ -2,7 +2,7 @@
 import { useCallback, useMemo } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { newId, useLive, usePageClient, useRun } from "./shared/page";
-import type { Home, One, Waiting } from "./shapes";
+import type { Home, One } from "./shapes";
 
 const FLOW = "questionnaires";
 
@@ -12,7 +12,7 @@ export const useOne = (id: string) => {
   const input = useMemo(() => ({ id }), [id]);
   return useLive<One>(FLOW, "one", input);
 };
-export const useWaiting = () => useLive<Waiting>(FLOW, "waiting");
+export const useGaps = () => useLive<number>(FLOW, "gaps");
 
 /** Something the server turned down, in its own words. */
 export class TurnedDown extends Error {}

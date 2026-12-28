@@ -10,12 +10,11 @@ import { LibraryPlace } from "./library";
 import { Load } from "./load";
 import { PlaceReply } from "./place-reply";
 import { addressOf, type Go, type Place } from "./places";
-import { Button, Loading, Problem, SampleNote } from "./shared/parts";
+import { Loading, Problem, SampleNote } from "./shared/parts";
 import "./questionnaires.css";
 import { needsReview } from "./rules";
 
-/** `onFull` offers the whole window, where there is less than that. */
-export function Questionnaires({ place, go, onFull }: { place: Place; go: Go; onFull?: () => void }) {
+export function Questionnaires({ place, go }: { place: Place; go: Go }) {
   const home = useHome();
   const body = useRef<HTMLDivElement>(null);
   // A new place starts at its top, and the keyboard goes with it. The first one leaves both alone.
@@ -30,12 +29,12 @@ export function Questionnaires({ place, go, onFull }: { place: Place; go: Go; on
   return (
     <div ref={body} tabIndex={-1} className="qn-body">
       {home.failed === undefined ? null : <Problem onRetry={home.refresh}>{home.value === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
-      {home.value === undefined ? home.failed === undefined ? <Loading /> : null : <Inside home={home.value} refresh={home.refresh} place={place} go={go} onFull={onFull} />}
+      {home.value === undefined ? home.failed === undefined ? <Loading /> : null : <Inside home={home.value} refresh={home.refresh} place={place} go={go} />}
     </div>
   );
 }
 
-function Inside({ home, refresh, place, go, onFull }: { home: Home; refresh: () => void; place: Place; go: Go; onFull?: () => void }) {
+function Inside({ home, refresh, place, go }: { home: Home; refresh: () => void; place: Place; go: Go }) {
   const act = useAct();
   const { doing, run, said } = useDoing();
   const tab = place.at === "library" || place.at === "documents" ? place.at : place.at === "answer" || (place.at === "load" && place.into === "library") ? "library" : "forms";
@@ -63,11 +62,6 @@ function Inside({ home, refresh, place, go, onFull }: { home: Home; refresh: () 
               </button>
             ))}
           </nav>
-          {onFull === undefined ? null : (
-            <Button look="quiet" className="qn-full" onClick={onFull}>
-              Full window
-            </Button>
-          )}
         </div>
       )}
       {home.library.sample ? (

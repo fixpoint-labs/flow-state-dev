@@ -22,8 +22,6 @@ export interface Moved {
 }
 export interface Home {
   readonly today: string;
-  /** The model that reads the documents, by name. */
-  readonly model: string;
   readonly library: Library;
   readonly questionnaires: readonly Line[];
   readonly moved: readonly Moved[];
@@ -37,10 +35,4 @@ export interface One {
   readonly questionnaire: Questionnaire | null;
   readonly running: boolean;
   readonly known: readonly Known[];
-}
-export interface Waiting {
-  readonly open: readonly { readonly id: string; readonly name: string; readonly customer: string; readonly left: number; readonly gaps: number; readonly running: boolean }[];
-  readonly moved: number;
-  readonly review: number;
-  readonly empty: boolean;
 }

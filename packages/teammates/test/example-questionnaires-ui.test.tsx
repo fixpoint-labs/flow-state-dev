@@ -1,13 +1,14 @@
 /** The `questionnaires` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { One } from "../../../plugins/questionnaires/ui/shapes";
 import { readWorkbook } from "../../../plugins/questionnaires/ui/files";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
-import { answer, lookingModel, POLICY, read, run, SLUG, workbook, zip } from "./example-questionnaires-host";
+import { answer, form, lookingModel, POLICY, read, run, SLUG, workbook, zip } from "./example-questionnaires-host";
 
 beforeAll(() => provideHostLibraries({}));
 beforeEach(() => sessionStorage.clear());
@@ -15,15 +16,22 @@ afterEach(async () => {
   cleanup();
   await closePlugins();
 });
+/** The page as Teammates draws it: which record is open is held outside it. */
+async function loadPage() {
+  const Page = (await loadScreen(SLUG, "main-page.tsx")) as ComponentType<{ item?: string; openPage: (page: string, item?: string) => void }>;
+  return function Opened({ item: first }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+  };
+}
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
 describe("questionnaires screens", () => {
   it("starts with one thing to do, shows a labelled sample, and removes it in one press", async () => {
-    const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Launch />
-        <Sheet />
+        <Page />
       </FlowProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }));
@@ -35,14 +43,13 @@ describe("questionnaires screens", () => {
     expect(screen.getByText(/Not in the quoted words/).textContent).toContain("all");
     press("Remove sample");
     expect(await screen.findByRole("button", { name: "Load a questionnaire" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByText("Nothing loaded yet")).toBeTruthy(), { timeout: 6_000 });
   });
 
   it("goes from pasted cells to approved answers, and gives back only those", async () => {
     const { resolver } = lookingModel(({ question, passage }) =>
       question.startsWith("How often") ? { answer: "We test restoring from a backup twice a year.", quotes: [{ passage: passage("Backups."), words: "We test restoring from a backup twice a year." }] } : { missing: "The insurer and the limit." },
     );
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
     const client = app.client();
     await run(client, "putDocument", { id: "policy", name: "Policy.md", text: POLICY });
     await run(client, "saveAnswer", answer("rest", "Is customer data encrypted at rest?", "With AES-256.", { choice: "Yes" }));
@@ -50,7 +57,7 @@ describe("questionnaires screens", () => {
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: copied } });
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Sheet />
+        <Page />
       </FlowProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Load a questionnaire" }));
@@ -103,7 +110,7 @@ describe("questionnaires screens", () => {
   }, 30_000);
 
   it("takes a customer's Excel file and gives the same file back with the answers in it", async () => {
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "main-sheet.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
     await run(app.client(), "saveAnswer", answer("rest", "Is customer data encrypted at rest?", "With AES-256.", { choice: "Yes" }));
     let made: Blob | undefined;
     const [create, revoke] = [URL.createObjectURL, URL.revokeObjectURL];
@@ -111,7 +118,7 @@ describe("questionnaires screens", () => {
     try {
       const page = render(
         <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-          <Sheet />
+          <Page />
         </FlowProvider>,
       );
       fireEvent.click(await screen.findByRole("button", { name: "Load a questionnaire" }));
@@ -136,7 +143,7 @@ describe("questionnaires screens", () => {
 
   it("offers the nearest answer where nothing was found, and keeps words typed and left", async () => {
     const { resolver } = lookingModel(({ question, entry }) => (question.startsWith("Do you hold") ? { nearest: entry("Are you SOC 2 certified?"), missing: "Whether there is a report." } : {}));
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen(SLUG, "main-sheet.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
     const client = app.client();
     await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Type II, every year."));
     const questions = ["Do you hold a SOC 2 report?", "Who is your auditor?"];
@@ -145,7 +152,7 @@ describe("questionnaires screens", () => {
     await run(client, "look", { questionnaire: "f1" });
     const page = render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Sheet {...({ item: "form.f1" } as object)} />
+        <Page item="form.f1" />
       </FlowProvider>,
     );
     fireEvent.click(await screen.findByRole("button", { name: /^Do you hold/ }));
@@ -182,4 +189,27 @@ describe("questionnaires screens", () => {
     page.unmount();
     await waitFor(async () => expect((await items())[1]).toMatchObject({ status: "draft", by: "user", answer: "Half a thought, and the rest" }), { timeout: 8_000 });
   }, 30_000);
+
+  it("offers a teammate's reply as an answer only while a question has none, and opens the page to place it", async () => {
+    const Plain = ({ onClick, children }: { onClick: () => void; children: ReactNode }) => <button onClick={onClick}>{children}</button>;
+    const [app, UseAsAnswer] = await Promise.all([openPlugin(SLUG), loadScreen<{ text: string; openPage: (page: string, item?: string) => void; ReplyButton: typeof Plain }>(SLUG, "reply-button.tsx")]);
+    const openPage = vi.fn();
+    const draw = () =>
+      render(
+        <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+          <UseAsAnswer text="Twice a year." openPage={openPage} ReplyButton={Plain} />
+        </FlowProvider>,
+      );
+    const client = app.client();
+    await run(client, "saveAnswer", answer("soc", "Are you SOC 2 certified?", "Yes."));
+    await run(client, "load", form("done", ["Are you SOC 2 certified?"]));
+    draw();
+    await new Promise((done) => setTimeout(done, 500));
+    expect(screen.queryByRole("button")).toBeNull();
+    cleanup();
+    await run(client, "load", form("open", ["How often do you test your backups?"]));
+    draw();
+    fireEvent.click(await screen.findByRole("button", { name: "Use as an answer" }, { timeout: 5_000 }));
+    expect(openPage).toHaveBeenCalledWith(SLUG, "reply");
+  });
 });

@@ -270,15 +270,6 @@ ${paragraph}`;
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z as z2 } from "zod";
 
-// ../../plugins/questionnaires/kit/models.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
-var KNOWN = [
-  { id: "openai/gpt-6-luna", name: "GPT-6 Luna by OpenAI" },
-  { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5 by Anthropic" },
-  { id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash by Google" }
-];
-var pickModel = () => KNOWN.find((model) => describeModelRoute(model.id).available) ?? KNOWN[0];
-
 // ../../plugins/questionnaires/kit/store.ts
 import { defineResource, defineResourceCollection } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
@@ -447,7 +438,8 @@ var looker = generator({
   inputSchema: brief,
   outputSchema: found,
   itemVisibility: { client: false, history: false },
-  model: () => pickModel().id,
+  model: "intent/chat",
+  // The model the team runs on: a customer reads what it drafts.
   prompt: `You help a company answer a customer's questionnaire. A colleague checks and approves everything you return. A wrong claim to a customer does real harm, and a gap does little.
 
 For each question, in this order:
@@ -951,7 +943,7 @@ var views = {
     "home",
     "The questionnaires, the library, the documents, and what changed after it was sent.",
     z3.object({}),
-    z3.object({ today: z3.string(), model: z3.string(), library: librarySchema, questionnaires: z3.array(line), moved: z3.array(moved), uses: z3.record(z3.array(z3.object({ id: z3.string(), name: z3.string(), customer: z3.string(), sent: z3.boolean() }))) }),
+    z3.object({ today: z3.string(), library: librarySchema, questionnaires: z3.array(line), moved: z3.array(moved), uses: z3.record(z3.array(z3.object({ id: z3.string(), name: z3.string(), customer: z3.string(), sent: z3.boolean() }))) }),
     async (_input, ctx) => {
       const library = held(ctx).library.state;
       const all = await allQuestionnaires(ctx);
@@ -960,7 +952,6 @@ var views = {
       for (const one of all) for (const which of new Set(one.items.flatMap((item2) => item2.from === null || item2.status !== "ready" && item2.sent === null ? [] : [item2.from.id]))) (uses[which] ??= []).push({ id: one.id, name: one.name, customer: one.customer, sent: one.sentAt !== null });
       return {
         today: now,
-        model: pickModel().name,
         library,
         questionnaires: all.map(({ items, ...one }) => ({ id: one.id, name: one.name, customer: one.customer, due: one.due, at: one.at, sentAt: one.sentAt, running: isRunning(one, Date.now()), ...tally(items, library, now) })),
         moved: all.flatMap(
@@ -979,20 +970,9 @@ var views = {
     const used = new Set(it?.items.map((item2) => item2.from?.id));
     return { today: today(), owner: library.owner, months: library.months, questionnaire: it, running: it !== null && isRunning(it, Date.now()), known: library.answers.filter((one) => used.has(one.id)) };
   }),
-  waiting: read("waiting", "What waits on the user, in numbers.", z3.object({}), z3.object({ open: z3.array(z3.object({ id: z3.string(), name: z3.string(), customer: z3.string(), left: z3.number(), gaps: z3.number(), running: z3.boolean() })), moved: z3.number(), review: z3.number(), empty: z3.boolean() }), async (_input, ctx) => {
+  gaps: read("gaps", "How many questions have no answer yet, on forms not sent.", z3.object({}), z3.number(), async (_input, ctx) => {
     const library = held(ctx).library.state;
-    const all = await allQuestionnaires(ctx);
-    const now = today();
-    return {
-      open: all.flatMap((one) => {
-        if (one.sentAt !== null) return [];
-        const count = tally(one.items, library, now);
-        return [{ id: one.id, name: one.name, customer: one.customer, left: count.total - count.ready, gaps: count.gaps + count.todo, running: isRunning(one, Date.now()) }];
-      }),
-      moved: all.reduce((sum, one) => sum + (one.sentAt === null ? 0 : one.items.filter((item2) => changedSince(item2, library) !== null).length), 0),
-      review: library.answers.filter((one) => needsReview(one, now) !== null).length,
-      empty: all.length === 0
-    };
+    return (await allQuestionnaires(ctx)).filter((one) => one.sentAt === null).reduce((sum, one) => sum + (({ gaps, todo }) => gaps + todo)(tally(one.items, library, today())), 0);
   }),
   /** For the tab: what only the user can settle. A question with no answer yet isn't counted, since it may be waiting on someone else. */
   count: read("count", "How many answers wait for the user's yes.", z3.object({}), z3.number(), async (_input, ctx) => {
@@ -1007,60 +987,16 @@ var createFlow = () => defineFlow({
   views
 })({ id: "questionnaires" });
 
-// ../../plugins/questionnaires/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/questionnaires/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "questionnaires",
   requires: [TEAMMATES],
-  contributes: (input) => fills(
-    { [TEAMMATES.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } } },
-    mainScreen(input, {
-      slug: "questionnaires",
-      title: "Questionnaires",
-      icon: "clipboard-check",
-      waiting: "questionnaires/count",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { questionnaires: { title: "Questionnaires", icon: "clipboard-check", waiting: "questionnaires/count", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

@@ -6,7 +6,6 @@ import { z } from "zod";
 import * as rules from "../ui/rules";
 import { type Item, type Library, LONGEST, MOST, Refused } from "../ui/rules";
 import { look, lookInput } from "./look";
-import { pickModel } from "./models";
 import { sample } from "./sample";
 import { allQuestionnaires, beside, changeLibrary, changeQuestionnaire, choice, columns, freshLibrary, freshQuestionnaire, held, id, questionnaireSchema, librarySchema, resources, source, tellLibrary } from "./store";
 
@@ -351,7 +350,7 @@ const views = {
     "home",
     "The questionnaires, the library, the documents, and what changed after it was sent.",
     z.object({}),
-    z.object({ today: z.string(), model: z.string(), library: librarySchema, questionnaires: z.array(line), moved: z.array(moved), uses: z.record(z.array(z.object({ id: z.string(), name: z.string(), customer: z.string(), sent: z.boolean() }))) }),
+    z.object({ today: z.string(), library: librarySchema, questionnaires: z.array(line), moved: z.array(moved), uses: z.record(z.array(z.object({ id: z.string(), name: z.string(), customer: z.string(), sent: z.boolean() }))) }),
     async (_input, ctx) => {
       const library = held(ctx).library.state;
       const all = await allQuestionnaires(ctx);
@@ -360,7 +359,6 @@ const views = {
       for (const one of all) for (const which of new Set(one.items.flatMap((item) => (item.from === null || (item.status !== "ready" && item.sent === null) ? [] : [item.from.id])))) (uses[which] ??= []).push({ id: one.id, name: one.name, customer: one.customer, sent: one.sentAt !== null });
       return {
         today: now,
-        model: pickModel().name,
         library: library as never,
         questionnaires: all.map(({ items, ...one }) => ({ id: one.id, name: one.name, customer: one.customer, due: one.due, at: one.at, sentAt: one.sentAt, running: rules.isRunning(one, Date.now()), ...rules.tally(items, library, now) })),
         moved: all.flatMap((one) =>
@@ -379,20 +377,9 @@ const views = {
     const used = new Set(it?.items.map((item) => item.from?.id));
     return { today: today(), owner: library.owner, months: library.months, questionnaire: it as never, running: it !== null && rules.isRunning(it, Date.now()), known: library.answers.filter((one) => used.has(one.id)) as never };
   }),
-  waiting: read("waiting", "What waits on the user, in numbers.", z.object({}), z.object({ open: z.array(z.object({ id: z.string(), name: z.string(), customer: z.string(), left: z.number(), gaps: z.number(), running: z.boolean() })), moved: z.number(), review: z.number(), empty: z.boolean() }), async (_input, ctx) => {
+  gaps: read("gaps", "How many questions have no answer yet, on forms not sent.", z.object({}), z.number(), async (_input, ctx) => {
     const library = held(ctx).library.state;
-    const all = await allQuestionnaires(ctx);
-    const now = today();
-    return {
-      open: all.flatMap((one) => {
-        if (one.sentAt !== null) return [];
-        const count = rules.tally(one.items, library, now);
-        return [{ id: one.id, name: one.name, customer: one.customer, left: count.total - count.ready, gaps: count.gaps + count.todo, running: rules.isRunning(one, Date.now()) }];
-      }),
-      moved: all.reduce((sum, one) => sum + (one.sentAt === null ? 0 : one.items.filter((item) => rules.changedSince(item, library) !== null).length), 0),
-      review: library.answers.filter((one) => rules.needsReview(one, now) !== null).length,
-      empty: all.length === 0,
-    };
+    return (await allQuestionnaires(ctx)).filter((one) => one.sentAt === null).reduce((sum, one) => sum + (({ gaps, todo }) => gaps + todo)(rules.tally(one.items, library, today())), 0);
   }),
   /** For the tab: what only the user can settle. A question with no answer yet isn't counted, since it may be waiting on someone else. */
   count: read("count", "How many answers wait for the user's yes.", z.object({}), z.number(), async (_input, ctx) => {

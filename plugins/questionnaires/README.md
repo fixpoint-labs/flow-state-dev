@@ -31,7 +31,7 @@ A teammate's reply can be an answer too: while a question is open, **Use as an a
 
 ## Good to know
 
-- Looking for answers sends the questions, your library and your documents to the model named on the screen: the first of GPT-6 Luna, Claude Haiku 5.5 and Gemini 3.8 Flash you have a key for.
+- Looking for answers sends the questions, your library and your documents to the model your team runs on, the one chosen in **Settings**.
 - Documents can be Word, PDF, Markdown or text. Scanned PDFs have no text to read. A questionnaire that is a Word or PDF file has to be pasted, one question a line.
 - An Excel file over 4 MB can be read but not written into. When a filled-in file has formulas, Excel works them out again as it opens.
 - It doesn't fill in web portals or send anything.

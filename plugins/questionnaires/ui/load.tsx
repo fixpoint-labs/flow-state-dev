@@ -7,7 +7,7 @@ import { readWorkbook, toBase64 } from "./files";
 import type { Go } from "./places";
 import { type Columns, isDay, later, LONGEST, MOST } from "./rules";
 import { Button } from "./shared/parts";
-import { newId, useStartAtTop } from "./shared/page";
+import { newId } from "./shared/page";
 import { findColumns, headerAt, looseOf, parseCsv, parsePasted, questionsOf, type Read, type Rows, isTooLarge, TALLEST, WIDEST } from "./table";
 
 interface Sheet extends Read {
@@ -43,6 +43,11 @@ let begun: Begun | undefined;
 /** The name of a questionnaire that is chosen and not loaded yet. */
 export const begunName = (): string | undefined => (begun === undefined ? undefined : begun.name || "Your questionnaire");
 
+/** What was found takes the place of what was pasted, and is read from its start. */
+const toStart = (head: HTMLElement | null) => {
+  head?.scrollIntoView?.({ block: "nearest" });
+};
+
 export function Load({ into, home, refresh, go }: { into: "form" | "library"; home: Home; refresh: () => void; go: Go }) {
   const act = useAct();
   const { doing, run, setProblem, said } = useDoing();
@@ -61,8 +66,6 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
   useEffect(() => {
     if (into === "form") begun = sheets === undefined ? undefined : { sheets, book, name, customer, due };
   }, [into, sheets, book, name, customer, due]);
-  // What was found takes the place of what was pasted, and is read from its start.
-  const top = useStartAtTop();
 
   const take = (read: readonly Read[], from: string) => {
     if (read.some((one) => isTooLarge(one.rows))) return setProblem(`This has more than ${WIDEST} columns or ${TALLEST.toLocaleString()} rows. Copy the part with the questions, and paste it here.`);
@@ -181,7 +184,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
   const sample = asked.flatMap((one) => one.questions).slice(0, 4);
   return (
     <>
-      <div className="qn-head" ref={top}>
+      <div className="qn-head" ref={toStart}>
         <h2>{title}</h2>
       </div>
       {said}
@@ -219,7 +222,7 @@ export function Load({ into, home, refresh, go }: { into: "form" | "library"; ho
       )}
       {tooLong ? <p className="qn-warn">One of these cells is too long for a question or an answer. Check the columns.</p> : count > MOST.items ? <p className="qn-warn">One load can hold {MOST.items}. Take fewer sheets at a time.</p> : null}
       {into === "form" && book !== undefined && book.bytes.length > LARGEST_FILE ? <p className="qn-quiet">This file is over 4 MB, so the answers can’t be written into it. You can copy them back.</p> : null}
-      {into === "form" && home.library.documents.length > 0 && !home.library.sample ? <p className="qn-quiet">What your library can’t answer goes to {home.model}, with your documents, for a draft.</p> : null}
+      {into === "form" && home.library.documents.length > 0 && !home.library.sample ? <p className="qn-quiet">What your library can’t answer goes to your team’s model, with your documents, for a draft.</p> : null}
       {into === "form" && (home.library.sample || home.library.documents.length + home.library.answers.length === 0) ? (
         <p className="qn-quiet">
           You have no documents of your own yet, so nothing will be drafted.{" "}
