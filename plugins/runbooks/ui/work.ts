@@ -1,11 +1,11 @@
-/** Handing a step to its teammate: a real task, filed in a conversation with Runbook Clerk that is this step's alone. */
+/** What a page asks of Runbook Clerk's flow, which runs the runs: take one on, call its task off, answer its teammate. */
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { goalOf, labelOf, materialFor, type Run } from "./rules";
+import { doerOf, type Run, sessionFor } from "./rules";
 import { errorText, flowOf, openConversation, ROSTER } from "./shared/calls";
 
 export const CLERK = "runbooks.clerk";
 
-export type BoardTask = { id: string; labels?: string[]; status: string; run?: { requestId: string } | null };
+export type BoardTask = { id: string; status: string; run?: { requestId: string } | null };
 type Hold = { id: string; source: { kind: "task" } | { kind: "suspension"; flowId: string | null; requestId: string; suspensionId: string }; ask: { kind: string; prompt: string; title?: string }; answerable: boolean };
 export type Inbox = { items: { task: { taskId: string } | null; holds: Hold[] }[]; tasks: BoardTask[] };
 
@@ -22,39 +22,30 @@ async function onBoard(client: Client, sessionId: string, action: string, input:
   return output;
 }
 
-/** File the task for step `at`, which this window has reserved. Answers its id. `lesson`: the user's note on it from an earlier run. */
-export async function fileStep(client: Client, run: Run, at: number, lesson = ""): Promise<string> {
-  const step = run.steps[at]!;
-  const { attempts } = run.entries[at]!;
-  const { sessionId, after } = attempts.at(-1)!;
-  const label = labelOf(run, at, attempts.length);
-  // A window that closed in the middle may have filed it, with only the answer lost.
-  const already = (await tasksNow(client)).find((task) => task.labels?.includes(label));
-  if (already !== undefined) return already.id;
-  const context = materialFor(run, at);
-  const task = { title: step.title, goal: goalOf(run, at, lesson), ...(context === "" ? {} : { context }), labels: [label], metadata: { runbooks: { run: run.id, at, turn: attempts.length } } };
-  if (after !== null) return String((await onBoard(client, sessionId, "createTask_tasks", { ...task, followUpOf: after })).taskId);
-  await openConversation(client, CLERK, sessionId);
-  // The conversation has no teammate to give work to but this step's.
-  await onBoard(client, sessionId, "addDelegate", { worker: step.owner }).catch((error: unknown) => {
-    if (!/already/i.test(errorText(error))) throw error;
-  });
-  // To the conversation: its result then wakes nobody, and is only kept.
-  return String((await onBoard(client, sessionId, "createTask_tasks", { ...task, assignee: step.owner, resultTo: "conversation" })).taskId);
+/** Runs whose conversation this page's client has opened. */
+const opened = new WeakMap<Client, Set<string>>();
+/** Take `run` as far as it goes without waiting. The server does the work and goes on by itself when a task ends, so no page waits for this. Answers the request, for who wants to. */
+export async function moveOn(client: Client, run: string) {
+  const sessionId = sessionFor(run);
+  const known = opened.get(client) ?? new Set<string>();
+  if (!known.has(run)) await openConversation(client, CLERK, sessionId);
+  opened.set(client, known.add(run));
+  return client.flow(await flowOf(client, CLERK)).send("advance", {}, { sessionId });
 }
 
-/** Call off the task of step `at` of `run`, or `only` that one of its tasks, when it is going. Its run is stopped first, since cancelling the task alone would let it work on. */
-export async function callOff(client: Client, run: Run, at: number, only?: string): Promise<void> {
+/** The same from a page, which goes on meanwhile. Lost on the way, the list beside the page asks again. */
+export const nudge = (client: Client, run: string): void => void moveOn(client, run).catch((error: unknown) => console.warn("Runbooks couldn't take the run on yet.", error));
+
+/** Call off the task of step `at` of `run` when it is going. Its run is stopped first, since cancelling the task alone would let it work on. */
+export async function callOff(client: Client, run: Run, at: number): Promise<void> {
   const entry = run.entries[at];
-  if (entry === undefined) return;
-  const last = entry.attempts.at(-1);
-  if (last === undefined || last.sessionId === "") return;
-  const label = labelOf(run, at, entry.attempts.length);
-  const task = (await tasksNow(client)).find((one) => (only === undefined ? one.labels?.includes(label) : one.id === only));
+  const last = entry?.attempts.at(-1);
+  if (entry === undefined || last?.taskId == null || last.result !== null) return;
+  const task = (await tasksNow(client)).find((one) => one.id === last.taskId);
   if (task === undefined || ["done", "failed", "cancelled"].includes(task.status)) return;
-  if (task.run != null) {
-    const flow = await flowOf(client, run.steps[at]!.owner!);
-    await client.flow(flow).request(task.run.requestId).abort().catch((error: unknown) => {
+  const doer = doerOf(run.steps[at]!, entry).id;
+  if (task.run != null && doer !== null) {
+    await client.flow(await flowOf(client, doer)).request(task.run.requestId).abort().catch((error: unknown) => {
       if (!/terminal state/.test(errorText(error))) throw error; // It ended by itself.
     });
   }
@@ -67,8 +58,8 @@ export async function callOff(client: Client, run: Run, at: number, only?: strin
 export interface Wait {
   readonly id: string;
   readonly prompt: string;
-  /** `elsewhere`: only Teammates' own Inbox can answer it. */
-  readonly takes: "words" | "yes-no" | "elsewhere";
+  /** `review`: changes to the project. That and `elsewhere` only Teammates' own Inbox can answer. */
+  readonly takes: "words" | "yes-no" | "review" | "elsewhere";
   readonly run: { readonly flow: string; readonly requestId: string; readonly suspensionId: string } | null;
 }
 export function waitsOf(inbox: Inbox | undefined, taskId: string | null | undefined): readonly Wait[] {
@@ -79,7 +70,7 @@ export function waitsOf(inbox: Inbox | undefined, taskId: string | null | undefi
     .map((hold) => {
       const run = hold.source.kind === "suspension" && hold.source.flowId !== null ? { flow: hold.source.flowId, requestId: hold.source.requestId, suspensionId: hold.source.suspensionId } : null;
       const own = hold.source.kind === "task";
-      const takes = !hold.answerable || (!own && run === null) ? "elsewhere" : hold.ask.kind === "approval" ? "yes-no" : own && hold.ask.kind === "question" ? "words" : "elsewhere";
+      const takes = hold.ask.kind === "review" ? "review" : !hold.answerable || (!own && run === null) ? "elsewhere" : hold.ask.kind === "approval" ? "yes-no" : own && hold.ask.kind === "question" ? "words" : "elsewhere";
       return { id: hold.id, prompt: hold.ask.prompt, takes, run };
     });
 }

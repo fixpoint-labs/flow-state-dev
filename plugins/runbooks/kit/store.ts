@@ -7,7 +7,7 @@ import { applyRun, begin, checked, type Heard, MOST, outlived, Refused, type Run
 
 export const idSchema = z.string().regex(/^[\w-]{1,60}$/);
 export const stepSchema = z.object({ id: idSchema, title: z.string(), how: z.string(), owner: z.string().nullable().default(null), ownerName: z.string(), proof: z.string(), approval: z.boolean(), days: z.number().nullable().default(null) });
-export const runbookSchema = z.object({ id: idSchema, name: z.string(), about: z.string(), steps: z.array(stepSchema), updatedAt: z.number(), version: z.number() });
+export const runbookSchema = z.object({ id: idSchema, name: z.string(), about: z.string(), needs: z.array(z.string()).default([]), steps: z.array(stepSchema), updatedAt: z.number(), version: z.number() });
 const shelfSchema = z.object({ runbooks: z.array(runbookSchema) });
 const resultSchema = z.object({ how: z.enum(["completed", "errored", "cancelled"]), text: z.string(), at: z.number() });
 export const checkSchema = z.object({ met: z.boolean(), quote: z.string(), missing: z.string(), failed: z.boolean() });
@@ -15,6 +15,8 @@ const doneSchema = z.object({ at: z.number(), by: z.enum(["you", "check"]), evid
 const attemptSchema = z.object({
   at: z.number(),
   note: z.string(),
+  auto: z.boolean().default(false),
+  doer: z.object({ id: z.string(), name: z.string(), why: z.string() }).nullable().default(null),
   sessionId: z.string(),
   claim: z.object({ by: z.string(), at: z.number() }).nullable().default(null),
   taskId: z.string().nullable().default(null),
@@ -51,12 +53,8 @@ export const runSchema = z.object({
 
 const at = z.number().int().min(0);
 const turn = z.number().int().min(1);
-const id = z.string().min(1).max(200);
-/** What a screen may do to a run. What a task came to, and the check, are the server's alone. */
+/** What a screen may do to a run. Who has a step, what a task came to, and the check, are the server's alone. */
 export const editSchema = z.discriminatedUnion("do", [
-  z.object({ do: z.literal("claim"), at, turn, by: id, sessionId: id }),
-  z.object({ do: z.literal("filed"), at, turn, taskId: id }),
-  z.object({ do: z.literal("trouble"), at, turn, by: id, why: z.string() }),
   z.object({ do: z.literal("approve"), at, turn }),
   z.object({ do: z.literal("back"), at, turn, note: z.string() }),
   z.object({ do: z.literal("again"), at, turn }),

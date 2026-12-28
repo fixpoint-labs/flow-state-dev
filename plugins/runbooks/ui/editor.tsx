@@ -1,9 +1,9 @@
 /** Writing a runbook. Nothing is stored until Save; until then it is kept in this browser. */
 import { useEffect, useRef, useState } from "react";
 import { type Answered, type Draft, type Hand } from "./api";
-import { blanks, checked, learned, MOST, type Run, type Runbook, type Step } from "./rules";
+import { ANYONE, blanks, checked, learned, LONGEST, MOST, type Run, type Runbook, type Step } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
-import { daysWords } from "./words";
+import { daysWords, whoOf } from "./words";
 import { errorText } from "./shared/calls";
 import { newId, useRun } from "./shared/page";
 
@@ -12,29 +12,43 @@ export interface Writing {
   readonly id: string;
   readonly name: string;
   readonly about: string;
+  readonly needs: readonly string[];
   readonly steps: readonly Step[];
   readonly seen: number;
   readonly from?: Readonly<Record<string, string>>;
+  /** A model has gone over it, and the user hasn't kept that yet. */
+  readonly reworked?: boolean;
 }
 const keyOf = (which: string) => `runbooks.writing.${which}`;
 /** Which kept writing `writing` is: one for a new runbook, and one for each that is being changed. */
 const which = (writing: Writing) => (writing.seen === 0 ? "new" : writing.id);
-const emptyStep = (): Step => ({ id: newId("step"), title: "", how: "", owner: null, ownerName: "", proof: "", approval: false, days: null });
+const emptyStep = (): Step => ({ id: newId("step"), title: "", how: "", owner: ANYONE, ownerName: "", proof: "", approval: false, days: null });
 
-export const blankWriting = (): Writing => ({ id: newId("book"), name: "", about: "", steps: [emptyStep()], seen: 0 });
-export const writingOf = ({ id, name, about, steps, version }: Runbook): Writing => ({ id, name, about, steps, seen: version });
-export function writingFrom(draft: Draft, hands: readonly Hand[]): Writing {
-  const steps = draft.steps.map((step) => {
-    const hand = hands.find((one) => one.id === step.owner);
-    return { step: { id: newId("step"), title: step.title, how: step.how, proof: step.proof, owner: hand?.id ?? null, ownerName: hand?.name ?? "", approval: hand !== undefined, days: null }, from: step.from };
-  });
-  return { id: newId("book"), name: draft.name, about: draft.about, steps: steps.map((one) => one.step), seen: 0, from: Object.fromEntries(steps.map((one) => [one.step.id, one.from])) };
+export const blankWriting = (): Writing => ({ id: newId("book"), name: "", about: "", needs: [], steps: [emptyStep()], seen: 0 });
+export const writingOf = ({ id, name, about, needs, steps, version }: Runbook): Writing => ({ id, name, about, needs, steps, seen: version });
+const stepFrom = (step: Draft["steps"][number]): Step => ({ ...emptyStep(), title: step.title, how: step.how, proof: step.proof, owner: step.owner });
+export function writingFrom(draft: Draft): Writing {
+  const steps = draft.steps.map((step) => ({ step: stepFrom(step), from: step.from }));
+  return { id: newId("book"), name: draft.name, about: draft.about, needs: draft.needs, steps: steps.map((one) => one.step), seen: 0, from: Object.fromEntries(steps.map((one) => [one.step.id, one.from])) };
 }
+/** `runbook` as `draft` would have it. A step that keeps its words keeps its past. */
+export const reworked = ({ id, name, about, version, steps }: Runbook, draft: Draft): Writing => ({
+  id,
+  name,
+  about: about || draft.about,
+  needs: draft.needs,
+  steps: draft.steps.map((step) => {
+    const before = steps.find((one) => one.title === step.title);
+    return { ...stepFrom(step), ...(before === undefined ? {} : { id: before.id, days: before.days }) };
+  }),
+  seen: version,
+  reworked: true,
+});
 /** What was being written when this browser last left the editor: `new`, or a runbook's id. */
 export function keptWriting(of: string): Writing | undefined {
   try {
     const kept = JSON.parse(localStorage.getItem(keyOf(of)) ?? "null") as Writing | null;
-    return kept !== null && Array.isArray(kept.steps) ? kept : undefined;
+    return kept !== null && Array.isArray(kept.steps) ? { ...kept, needs: kept.needs ?? [] } : undefined; // An older version kept none.
   } catch {
     return undefined;
   }
@@ -98,23 +112,23 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   };
   const save = async () => {
     setProblem(undefined);
-    const { id, name, about } = writing;
+    const { id, name, about, needs } = writing;
     try {
-      checked({ id, name, about, steps });
+      checked({ id, name, about, needs, steps });
     } catch (error) {
       setProblem(errorText(error));
-      const bad = steps.find((step) => step.title.trim() === "" || (step.owner !== null && step.proof.trim() === ""));
+      const bad = steps.find((step) => step.title.trim() === "");
       if (name.trim() === "") focus.current = '[data-field="name"]';
       else if (bad !== undefined) {
         setOpen(bad.id);
         setWrong(bad.id);
-        focus.current = `[data-step="${bad.id}"] [data-field="${bad.title.trim() === "" ? "title" : "proof"}"]`;
+        focus.current = `[data-step="${bad.id}"] [data-field="title"]`;
       }
       return;
     }
     setBusy(true);
     try {
-      const { runbook, refused } = await run<Answered<{ runbook?: Runbook }>>("save", { runbook: { id, name, about, steps }, seen: writing.seen });
+      const { runbook, refused } = await run<Answered<{ runbook?: Runbook }>>("save", { runbook: { id, name, about, needs, steps }, seen: writing.seen });
       if (refused !== undefined || runbook === undefined) setProblem(refused ?? "That wasn’t saved. Try again.");
       else {
         dropWriting(which(writing));
@@ -127,7 +141,8 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
     }
   };
 
-  const names = blanks(steps);
+  const { needs } = writing;
+  const names = blanks(steps).filter((name) => !needs.some((need) => need.toLowerCase() === name.toLowerCase()));
   const drafted = writing.from !== undefined;
   const unsourced = drafted ? steps.filter((step) => writing.from![step.id] === "").length : 0;
   return (
@@ -139,6 +154,7 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
         void save();
       }}
     >
+      {writing.reworked ? <p className="rb-note"><span>Reworked so that your team runs it. Look it over: nothing is saved yet.</span></p> : null}
       {drafted ? (
         <p className="rb-note">
           <span>
@@ -154,10 +170,11 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
         <span>When is it for?</span>
         <input className="rb-field" value={writing.about} placeholder="Optional, one line" onChange={(event) => change({ about: event.target.value })} />
       </label>
+      <Needs first={writing.needs} onChange={(needs) => change({ needs })} />
 
       <div className="rb-heading">
         <h3>Steps</h3>
-        <small>They run in this order, one at a time.</small>
+        <small>They run by themselves, in this order. It stops only where you have to do or approve something.</small>
       </div>
       <ol className="rb-edit">
         {steps.map((step, at) => (
@@ -186,17 +203,11 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
           Add a step
         </Button>
       </div>
-      <p className="rb-aside">
-        {names.length === 0 ? (
-          <>
-            Something changes every time? Write it in curly braces, like <code>{"{client}"}</code>. You fill it in when you start a run.
-          </>
-        ) : (
-          <>
-            Filled in at the start of each run: {names.map((name, i) => [i > 0 ? ", " : "", <code key={name}>{`{${name}}`}</code>])}.
-          </>
-        )}
-      </p>
+      {names.length === 0 ? null : (
+        <p className="rb-aside">
+          A run asks for these too, because the steps use them: {names.map((name, i) => [i > 0 ? ", " : "", <code key={name}>{`{${name}}`}</code>])}.
+        </p>
+      )}
       <div className="rb-actions rb-bar">
         {problem === undefined ? null : <Problem>{problem}</Problem>}
         <Button type="submit" look="primary" disabled={busy}>
@@ -230,9 +241,30 @@ export function Editor({ first, hands, runs, onSaved, onCancel }: { first: Writi
   );
 }
 
+/** What the user is asked for at the start of each run. */
+function Needs({ first, onChange }: { first: readonly string[]; onChange: (needs: readonly string[]) => void }) {
+  const [text, setText] = useState(() => first.join(", "));
+  return (
+    <label className="rb-label">
+      <span>What does it need from you to start?</span>
+      <small>Each run asks for these, and every step is told. Put a comma between two.</small>
+      <input
+        className="rb-field"
+        value={text}
+        maxLength={MOST.needs * LONGEST.need}
+        placeholder="Pull request number"
+        onChange={(event) => {
+          setText(event.target.value);
+          onChange(event.target.value.split(",").map((need) => need.trim()).filter(Boolean));
+        }}
+      />
+    </label>
+  );
+}
+
 function EditStep(props: { step: Step; at: number; last: boolean; only: boolean; open: boolean; wrong: boolean; full: boolean; onAddBelow: () => void; hands: readonly Hand[]; from: string | undefined; lessons: readonly { from: string; text: string }[]; onOpen: () => void; onChange: (next: Partial<Step>) => void; onMove: (by: number) => void; onRemove: () => void }) {
   const { step, at, open, hands, from, lessons, onChange } = props;
-  const gone = step.owner !== null && !hands.some((one) => one.id === step.owner);
+  const gone = step.owner !== null && step.owner !== ANYONE && hands.length > 0 && !hands.some((one) => one.id === step.owner);
   const number = at + 1;
   return (
     <li data-step={step.id} data-open={open || undefined}>
@@ -242,7 +274,7 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
           <span>
             <strong>{step.title.trim() === "" ? "New step" : step.title}</strong>
             <small>
-              {step.owner === null ? "You" : step.ownerName}
+              {whoOf(step)}
               {step.approval ? ", then your approval" : ""}
               {step.days == null ? "" : `, ${daysWords(step.days)}`}
               {from === "" ? <em> Not in your notes</em> : null}
@@ -275,10 +307,11 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
               className="rb-field"
               value={step.owner ?? ""}
               onChange={(event) => {
-                const hand = hands.find((one) => one.id === event.target.value);
-                onChange(hand === undefined ? { owner: null, ownerName: "", approval: false } : { owner: hand.id, ownerName: hand.name, approval: step.owner === null ? true : step.approval });
+                const to = event.target.value;
+                onChange({ owner: to === "" ? null : to, ownerName: hands.find((one) => one.id === to)?.name ?? "", approval: to !== "" && step.approval });
               }}
             >
+              <option value={ANYONE}>Whoever on my team fits</option>
               <option value="">You</option>
               {gone ? <option value={step.owner!}>{step.ownerName} (no longer on your team)</option> : null}
               {hands.map((one) => (
@@ -287,15 +320,16 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
                 </option>
               ))}
             </select>
+            {step.owner === ANYONE ? <small>Chosen when the step starts, by what came before. You see who, and why.</small> : step.owner === null ? <small>The run stops here until you have done it.</small> : null}
           </label>
           <label className="rb-label">
-            <span>What proves it’s done?</span>
-            <small>{step.owner === null ? "Optional. If you write one, the step can’t be ticked off without it." : `${step.ownerName}’s result is checked against this.`}</small>
-            <input className="rb-field" data-field="proof" aria-invalid={props.wrong && step.owner !== null && step.proof.trim() === ""} value={step.proof} placeholder={step.owner === null ? "A link to the sent message" : "Every change, each with its link"} onChange={(event) => onChange({ proof: event.target.value })} />
+            <span>What shows that it’s done?</span>
+            <small>{step.owner === null ? "Optional. A reminder for yourself." : "Optional. The result is checked against this, or against the step itself, and goes back when something is missing."}</small>
+            <input className="rb-field" data-field="proof" value={step.proof} placeholder="Every change, each with its link" onChange={(event) => onChange({ proof: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Details</span>
-            <textarea className="rb-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid." onChange={(event) => onChange({ how: event.target.value })} />
+            <textarea className="rb-field" rows={3} value={step.how} placeholder="Optional. Where to look, what to avoid, who may not do it." onChange={(event) => onChange({ how: event.target.value })} />
           </label>
           <label className="rb-label">
             <span>Due how many days after the start?</span>
@@ -306,8 +340,8 @@ function EditStep(props: { step: Step; at: number; last: boolean; only: boolean;
             <label className="rb-check">
               <input type="checkbox" checked={step.approval} onChange={(event) => onChange({ approval: event.target.checked })} />
               <span>
-                Wait for my approval
-                <small>{step.approval ? "Later teammates get the result once you approve it." : "It goes on by itself when the proof is found. Later teammates don’t get this result, because you haven’t read it."}</small>
+                Stop for my approval
+                <small>{step.approval ? "The run stops after this step until you approve the result." : "The run goes on by itself when the result holds up."}</small>
               </span>
             </label>
           )}

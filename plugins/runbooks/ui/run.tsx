@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Held } from "./api";
 import { useInbox, useNow } from "./api";
-import { canReopen, currentOf, dayOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
+import { ANYONE, canReopen, currentOf, dayOf, doerOf, earlier, type Entry, learned, overruled, phaseOf, type Phase, pressing, type Run, type Step, tookAll, tookOf, UNCHECKED, unchecked } from "./rules";
 import { Announce, Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
 import { type RunLinks, usePageClient } from "./shared/page";
@@ -49,6 +49,7 @@ export function RunScreen({ held, last, others, links }: { held: Held; /** The f
         {press === undefined || press.at === at ? null : <p className="rb-due">{pressWords(run, dayOf(now))}.</p>}
       </header>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <Outcome run={run} />
       <ol className="rb-steps" ref={root}>
         {run.steps.map((step, i) => {
           const before = last === undefined ? undefined : last.entries.findIndex((one) => one.step === step.id);
@@ -80,6 +81,25 @@ export function RunScreen({ held, last, others, links }: { held: Held; /** The f
   );
 }
 
+/** What a finished run came to: what its last step handed over. */
+function Outcome({ run }: { run: Run }) {
+  const entry = run.entries.at(-1)!;
+  if (run.ended?.how !== "done") return null;
+  const text = (entry.done!.evidence || (entry.mine === null ? entry.attempts.at(-1)?.result?.text : undefined))?.trim();
+  if (!text) return null;
+  return (
+    <section className="rb-section" aria-label="What came of it">
+      <h3>{run.steps.at(-1)!.title}</h3>
+      <div className="rb-paper rb-outcome">
+        <Prose text={text} />
+      </div>
+      <div className="rb-actions">
+        <Copy text={() => text}>Copy this</Copy>
+      </div>
+    </section>
+  );
+}
+
 const MARK: Partial<Record<Phase, string>> = { done: "✓", left: "–" };
 function StepPart({ before, ...props }: At & { before: number | undefined }) {
   const { step, entry, at, now } = props;
@@ -90,7 +110,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
   const here = !["done", "locked", "left"].includes(phase);
   const words = [
     whoOf(step, entry),
-    overruled(step, entry) === undefined ? "" : "approved without its proof",
+    overruled(step, entry) === undefined ? "" : "approved anyway",
     unchecked(step, entry) ? "approved without a check" : "",
     phase === "done" && took !== undefined ? long(took.all) : "",
     phase === "done" && took !== undefined && took.back > 0 ? `sent back ${took.back === 1 ? "once" : `${took.back} times`}` : "",
@@ -131,6 +151,7 @@ function StepPart({ before, ...props }: At & { before: number | undefined }) {
                 <span>Done when</span> {step.proof}
               </p>
             )}
+            {step.owner !== ANYONE || phase === "yours" ? null : <Chosen entry={entry} />}
             {here || phase === "locked" ? <LastTime {...props} /> : null}
             <Body {...props} held={held} phase={phase} />
             {here || phase === "locked" ? held.fixed ? null : <Due {...props} /> : null}
@@ -192,6 +213,16 @@ function Unsent({ name }: { name: string }) {
   );
 }
 
+/** Who the plugin chose for the step, and why. */
+function Chosen({ entry }: { entry: Entry }) {
+  const doer = entry.attempts.at(-1)?.doer;
+  return doer == null ? null : (
+    <p className="rb-proof">
+      <span>Why {doer.name}</span> {doer.why}
+    </p>
+  );
+}
+
 /** What the user learned from this step before, where it helps: on the step itself. */
 function LastTime({ others, step }: At) {
   return learned(others, step.id).lines.map(({ from, text }, i) => (
@@ -207,7 +238,8 @@ function Body(props: At & { phase: Phase }) {
   const turn = entry.attempts.length;
   const act = held.act;
   const mine = step.owner === null || entry.mine !== null;
-  const name = step.owner !== null && links.openTeammate !== undefined ? <button type="button" className="rb-link" onClick={() => links.openTeammate!(step.owner!)}>{step.ownerName}</button> : step.ownerName;
+  const doer = doerOf(step, entry);
+  const name = doer.id !== null && links.openTeammate !== undefined ? <button type="button" className="rb-link" onClick={() => links.openTeammate!(doer.id!)}>{doer.name}</button> : doer.name;
   switch (phase) {
     case "locked":
       return <p className="rb-aside">Opens when step {at} is done.</p>;
@@ -219,12 +251,12 @@ function Body(props: At & { phase: Phase }) {
           <Results {...props} />
           <Before entry={entry} />
           {entry.done!.evidence === "" ? null : (
-            <div className="rb-paper" aria-label="Your proof">
+            <div className="rb-paper" aria-label="Your note">
               <Prose text={entry.done!.evidence} />
             </div>
           )}
           <p className="rb-verdict" data-by={entry.done!.by}>
-            {entry.done!.by === "check" ? "Went on by itself: the proof was found in the result." : mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you${overruled(step, entry) !== undefined ? " without its proof" : unchecked(step, entry) ? " without a check" : ""}, ${moment(entry.done!.at)}.`}
+            {entry.done!.by === "check" ? "Went on by itself: the result holds up." : mine ? `Done by you, ${moment(entry.done!.at)}.` : `Approved by you${overruled(step, entry) !== undefined ? ", although something was missing" : unchecked(step, entry) ? " without a check" : ""}, ${moment(entry.done!.at)}.`}
             {canReopen(held.run, at) && !held.fixed ? (
               <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "reopen", at })}>
                 Open again
@@ -239,30 +271,28 @@ function Body(props: At & { phase: Phase }) {
           {entry.mine === null ? null : <Results {...props} />}
           <Before entry={entry} />
           <Say
-            label={step.proof === "" ? "Anything to keep in the record?" : "Your proof"}
-            hint={step.proof === "" ? "Optional." : "A link, a number, or the text itself."}
+            label={at === held.run.steps.length - 1 ? "Anything to note?" : "Anything the next step should know?"}
+            hint="Optional. It stays in the record."
             send="Mark as done"
-            optional={step.proof === ""}
+            optional
             first={entry.before.at(-1)?.evidence}
             keep={proofOf(held.run, step)}
-            from={entry.mine !== null && last?.result?.how === "completed" ? { name: `Start from ${step.ownerName}’s result`, text: last.result.text } : undefined}
+            from={entry.mine !== null && last?.result?.how === "completed" ? { name: `Start from ${doer.name}’s result`, text: last.result.text } : undefined}
             busy={held.busy}
             onSend={(evidence) => act({ do: "submit", at, evidence })}
           />
-          {entry.mine === null ? null : (
-            <div className="rb-actions">
-              <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "giveBack", at })}>
-                Give it back to {step.ownerName}
-              </Button>
-            </div>
-          )}
+          <div className="rb-actions">
+            <Button look="quiet" disabled={held.busy} onClick={() => void act({ do: "giveBack", at })}>
+              {entry.mine === null ? "Have a teammate do it" : `Give it back to ${doer.id === null ? "my team" : doer.name}`}
+            </Button>
+          </div>
         </>
       );
     case "starting":
       return (
         <>
           <Results {...props} />
-          <Doing>Giving it to {name}.</Doing>
+          <Doing>{doer.id === null ? "Choosing the teammate who fits." : <>Giving it to {name}.</>}</Doing>
           <TakeOver held={held} at={at} />
         </>
       );
@@ -272,7 +302,7 @@ function Body(props: At & { phase: Phase }) {
       return (
         <>
           <Results {...props} />
-          <Doing>Comparing the result with what proves it.</Doing>
+          <Doing>Checking the result.</Doing>
         </>
       );
     case "stuck":
@@ -282,7 +312,7 @@ function Body(props: At & { phase: Phase }) {
         <>
           <div className="rb-verdict" data-by="problem">
             <span>
-              {phase === "stuck" ? `This couldn’t be given to ${step.ownerName}.` : `${step.ownerName} didn’t finish.`} {why}
+              {phase === "stuck" ? (doer.id === null ? "Nobody has this step yet." : `This couldn’t be given to ${doer.name}.`) : `${doer.name} didn’t finish.`} {why}
             </span>
           </div>
           <div className="rb-actions">
@@ -324,7 +354,7 @@ function Verdict({ held, entry, at, now }: At) {
   const check = entry.attempts.at(-1)!.check;
   if (check === null && phaseOf(held.run, at, now) === "checking") return null;
   const { met, quote, missing, failed } = check ?? UNCHECKED;
-  if (failed) return <p className="rb-verdict" data-by="none">Not checked: no model answered. Read it against the proof yourself.</p>;
+  if (failed) return <p className="rb-verdict" data-by="none">Not checked: the check came to no clear answer. Read it yourself.</p>;
   return met ? (
     <p className="rb-verdict" data-by="check">
       <span>
@@ -334,7 +364,7 @@ function Verdict({ held, entry, at, now }: At) {
   ) : (
     <p className="rb-verdict" data-by="doubt">
       <span>
-        <b>Proof not found</b> {missing}
+        <b>Still missing</b> {missing}
       </span>
     </p>
   );
@@ -342,13 +372,14 @@ function Verdict({ held, entry, at, now }: At) {
 
 function Results(props: At) {
   const { entry, step } = props;
+  const { name } = doerOf(step, entry);
   const last = entry.attempts.at(-1);
   return (
     <>
       {earlier(entry).map((one, i) => (
         <details key={i} className="rb-earlier">
           <summary>
-            Result {i + 1}, {one.note === null ? "set aside" : `sent back: ${one.note}`}
+            Result {i + 1}, {one.note === null ? "set aside" : `sent back${one.auto ? " by the check" : ""}: ${one.note}`}
           </summary>
           <div className="rb-paper">
             <Prose text={one.result} />
@@ -357,7 +388,7 @@ function Results(props: At) {
       ))}
       {last?.result?.how !== "completed" ? null : (
         <>
-          <div className="rb-paper" tabIndex={0} role="region" aria-label={`${step.ownerName}’s result`}>
+          <div className="rb-paper" tabIndex={0} role="region" aria-label={`${name}’s result`}>
             {last.result.text.trim() === "" ? <p className="rb-aside">The result was empty.</p> : <Prose text={last.result.text} found={last.check?.quote} />}
           </div>
           <Verdict {...props} />
@@ -370,6 +401,7 @@ function Results(props: At) {
 function Decide(props: At) {
   const { held, step, entry, at } = props;
   const [back, setBack] = useState<boolean>();
+  const { name } = doerOf(step, entry);
   const turn = entry.attempts.length;
   const check = entry.attempts.at(-1)?.check;
   const doubt = check != null && !check.met && !check.failed;
@@ -378,8 +410,8 @@ function Decide(props: At) {
       <Results {...props} />
       {back ? (
         <Say
-          label={`What should ${step.ownerName} change?`}
-          hint={`${step.ownerName} goes on from this result, with your note.`}
+          label={`What should ${name} change?`}
+          hint={`${name} goes on from this result, with your note.`}
           send="Send it back"
           busy={held.busy}
           keep={backOf(held.run, step)}
@@ -413,6 +445,7 @@ const Doing = ({ children }: { children: React.ReactNode }) => (
 function Working(props: At & { name: React.ReactNode; taskId: string; sessionId: string }) {
   const { held, at, step, name, taskId, sessionId, now } = props;
   const client = usePageClient();
+  const plain = doerOf(step, props.entry).name;
   const inbox = useInbox(true);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -437,17 +470,17 @@ function Working(props: At & { name: React.ReactNode; taskId: string; sessionId:
   return (
     <>
       <Results {...props} />
-      {overAt !== undefined && now - overAt > 10_000 ? (
-        <Problem>{step.ownerName}’s task ended, but the result didn’t arrive here. You can read it in the task, or do the step yourself.</Problem>
+      {overAt !== undefined && now - overAt > 45_000 ? (
+        <Problem>{plain}’s task ended, but the result hasn’t arrived here. Runbooks is asking again.</Problem>
       ) : wait === undefined ? (
-        <Doing>{name} is on it. You can close this, and the result will be here.</Doing>
+        <Doing>{name} is on it. You can close this. The run goes on by itself.</Doing>
       ) : (
         <div className="rb-question">
           <p>
-            <b>{step.ownerName} needs an answer.</b> {wait.prompt}
+            {wait.takes === "review" ? <><b>{plain} changed the project.</b> The changes wait for your review.</> : <><b>{plain} needs an answer.</b> {wait.prompt}</>}
           </p>
-          {wait.takes === "elsewhere" ? (
-            <p className="rb-aside">Answer it in Teammates’ Inbox. The run goes on from there.</p>
+          {wait.takes === "elsewhere" || wait.takes === "review" ? (
+            <p className="rb-aside">Open it in Teammates’ Inbox. The run goes on once you have answered.</p>
           ) : wait.takes === "words" ? (
             <Say key={wait.id} label="Your answer" send="Send" busy={busy} onSend={(text) => answer(wait, text)} />
           ) : (

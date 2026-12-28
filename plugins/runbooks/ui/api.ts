@@ -1,10 +1,10 @@
 /** Runbooks and runs as the screens read and change them, and what keeps a run moving. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyRun, currentOf, learned, needsYou, phaseOf, type Run, type Runbook, type RunEdit } from "./rules";
+import { applyRun, CHECK_MS, CLAIM_MS, currentOf, needsYou, phaseOf, type Run, type Runbook, type RunEdit } from "./rules";
 import { handedIn } from "./sample";
 import { errorText, type Listed } from "./shared/calls";
 import { newId, useLive, usePageClient, useRun, useTeam } from "./shared/page";
-import { callOff, CLERK, fileStep, type Inbox, waitsOf } from "./work";
+import { callOff, CLERK, type Inbox, nudge, waitsOf } from "./work";
 
 const FLOW = "runbooks";
 export interface Shelf {
@@ -19,6 +19,7 @@ export type Answered<T> = T & { readonly refused?: string };
 export interface Draft {
   readonly name: string;
   readonly about: string;
+  readonly needs: readonly string[];
   readonly steps: readonly { readonly title: string; readonly how: string; readonly proof: string; readonly owner: string | null; readonly from: string }[];
 }
 
@@ -28,14 +29,10 @@ export interface Hand {
   readonly name: string;
   readonly does: string;
 }
-/**
- * Who can take a step. Not Chief of Staff, who can set any other teammate going, nor a coder, whose work stops for a
- * review of its own, nor the two that only build plugins: earlier results reach a step's teammate.
- */
-const NOT = new Set([CLERK, "teammates.chief-of-staff"]);
+/** Who the user can name for a step: anyone but Runbook Clerk, who keeps the runs, and the two that only build plugins. */
 export function useHands(): readonly Hand[] | undefined {
   const team = useTeam();
-  return useMemo(() => team?.filter((one: Listed) => !NOT.has(one.id) && one.flow !== "coder" && one.flow !== "plugins").map((one) => ({ id: one.id, name: one.name ?? one.id, does: one.description ?? "" })), [team]);
+  return useMemo(() => team?.filter((one: Listed) => one.id !== CLERK && one.flow !== "plugins").map((one) => ({ id: one.id, name: one.name ?? one.id, does: one.description ?? "" })), [team]);
 }
 
 /** Which runs wait for the user: by their own state, or because the teammate at work has a question. */
@@ -110,6 +107,7 @@ export function useRunOf(id: string): { readonly held: Held | null | undefined; 
         // With a step opened again, it is the one after it that was going.
         await callOff(client, after, edit.do === "reopen" ? undone + 1 : undone).catch((error: unknown) => setProblem(`Done here, but the teammate’s task may still be running. ${errorText(error)}`));
       }
+      if (after !== undefined && currentOf(after) !== -1) nudge(client, id); // The server takes it from here.
       return true;
     } catch (error) {
       setProblem(`That may not have been saved. ${errorText(error)}`);
@@ -150,47 +148,25 @@ export function useSampleRun(first: Run): Held {
   };
 }
 
-/** This window, among the user's others. */
-const WINDOW = newId("window");
-/**
- * Hands each step that is due to its teammate. The list beside the page runs it, so any open window keeps every run
- * moving. A step is reserved in the record first, so of two windows only one files it.
- */
-export function useKeepMoving(shelf: Shelf | undefined, now: number): void {
+/** The run waits for the server, which hasn't come back to it: it was stopped halfway, or the task's news was lost. */
+function isLeft(run: Run, inbox: Inbox | undefined, now: number): boolean {
+  const last = run.entries[currentOf(run)]?.attempts.at(-1);
+  if (run.ended !== null || last === undefined || run.entries[currentOf(run)]!.mine !== null || last.trouble !== null) return false;
+  if (last.taskId === null) return now - (last.claim === null ? last.at + 5_000 : last.claim.at + CLAIM_MS) > 0;
+  if (last.result !== null) return last.result.how === "completed" && last.check === null && now - last.result.at > CHECK_MS;
+  const status = inbox?.tasks.find((task) => task.id === last.taskId)?.status;
+  return inbox !== undefined && now - last.at > 15_000 && (status === undefined || ["done", "failed", "cancelled"].includes(status));
+}
+/** Runs go on by themselves on the server. This only picks up one that was left halfway, by asking for it again. Asking twice changes nothing. */
+export function usePickUp(shelf: Shelf | undefined, now: number): void {
   const client = usePageClient();
-  const send = useRun(FLOW);
-  const going = useRef(new Set<string>());
+  const inbox = useInbox(shelf?.runs.some((run) => run.ended === null && run.entries[currentOf(run)]!.attempts.at(-1)?.taskId != null) ?? false);
+  const asked = useRef(new Map<string, number>());
   useEffect(() => {
     for (const run of shelf?.runs ?? []) {
-      const at = currentOf(run);
-      if (at === -1 || phaseOf(run, at, now) !== "starting" || going.current.has(run.id)) continue;
-      const { attempts } = run.entries[at]!;
-      if (attempts.length === 0) continue;
-      const turn = attempts.length;
-      const edit = (one: RunEdit) => send<Answered<{ run?: Run }>>("edit", { id: run.id, edit: one });
-      going.current.add(run.id);
-      void (async () => {
-        try {
-          const { run: mine } = await edit({ do: "claim", at, turn, by: WINDOW, sessionId: newId("runbook") });
-          const last = mine?.entries[at]?.attempts.at(-1);
-          if (mine === undefined || currentOf(mine) !== at || mine.entries[at]!.attempts.length !== turn || last?.claim?.by !== WINDOW || last.taskId !== null) return;
-          try {
-            const lesson = learned(shelf!.runs.filter((one) => one.runbook === run.runbook && one.id !== run.id), run.steps[at]!.id).note;
-            const taskId = await fileStep(client, mine, at, lesson);
-            const { run: after } = await edit({ do: "filed", at, turn, taskId });
-            // Stopped or taken over while it was being filed, or filed by another window that thought this one gone.
-            const mineStill = after?.entries[at];
-            if (after !== undefined && (currentOf(after) !== at || mineStill!.mine !== null || mineStill!.attempts[turn - 1]?.taskId !== taskId)) await callOff(client, mine, at, taskId);
-          } catch (error) {
-            await edit({ do: "trouble", at, turn, by: WINDOW, why: errorText(error) });
-          }
-        } catch (error) {
-          // The record itself couldn't be reached, so there is nowhere on the page to say it. The next read tries again.
-          console.warn("Runbooks couldn't hand a step over yet.", error);
-        } finally {
-          going.current.delete(run.id);
-        }
-      })();
+      if (!isLeft(run, inbox, now) || now - (asked.current.get(run.id) ?? 0) < 30_000) continue;
+      asked.current.set(run.id, now);
+      nudge(client, run.id);
     }
-  }, [shelf, now, client, send]);
+  }, [shelf, inbox, now, client]);
 }

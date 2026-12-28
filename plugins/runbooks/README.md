@@ -1,36 +1,39 @@
 # Runbooks
 
-Write a process down once, and run it the same way every time: a release, a new client, month end. Each step belongs to you or a teammate and says what proves it's done. A run opens its steps in order and waits for you where you asked it to.
+Write a process down once, and your team runs it: a pull request review, a release, month end. A run asks for what it needs, goes through its steps by itself, and stops only where it needs you.
 
-![A run waiting for an approval](screenshot.png)
+![A finished review of a pull request](screenshot.png)
 
-- **Start from notes.** Paste how it went last time and get a draft. Each step shows the words it came from, and says so when it has none.
-- **Teammates do their steps as real tasks.** Their result comes back to the run, and is compared with the proof you asked for. "Found in the result" always quotes words that are really there.
-- **You decide.** Approve a result, send it back with a note, or do the step yourself. A step of your own that needs proof can't be ticked off without it.
-- **Due dates.** Give a step a number of days after the start. What is late or due today comes first, and counts on the Runbooks tab. A run can have a date of its own.
-- **Next time is better.** Leave a note on a step, and the next run shows it there, along with what you sent back last. It stays until you change it. A teammate who does the step is told your note.
-- **Compare runs.** See the last five side by side: how long each step took, how long it waited for you, and what was sent back. If you approve a result without its proof, or before it was checked, the record says so. Copy any run as a record.
+- **It asks once.** Say what a run needs to start, like a pull request number. You fill that in, and every step is told.
+- **It finds who fits.** Each step goes to the teammate that suits it, by what came before. "Not by the coding agent that wrote it" is followed. You see who was chosen, and why. You can also name a teammate yourself.
+- **It checks each result.** The result is compared with the step, and with what Teammates recorded of a coding run. If something is missing, it goes back with a note, twice at most. "Found in the result" always quotes words that are really there.
+- **It goes on with no window open.** Start it, close the browser, and read what came of it later.
+- **It stops for you where you say so.** Give a step to yourself, or tick "Stop for my approval". It also stops when a teammate fails, or a result still falls short.
+- **Start from notes.** Say what your team should do each time and get a draft, with the words each step came from.
+- **Compare runs.** See the last five side by side: how long each step took, how long the run waited for you, and what was sent back. Copy any run as a record.
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/runbooks --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-1.2.0.fsd-plugin`, approve it and restart.
-3. Open **Runbooks** on the left and press **Show me a sample**. Approve the result, then look at the past runs. **Remove sample** takes it away.
-4. Press **Write the steps**. Give the first step to Researcher, say what proves it's done, and save. **Start a run**.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/runbooks-2.0.0.fsd-plugin`, approve it and restart.
+3. Open **Runbooks** on the left and press **Show me a sample**. **Remove sample** takes it away.
+4. Press **Start from notes** and write: "Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end."
+5. Save it, press **Start a run**, and give it a pull request number.
 
-Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate on a team of its own, tells you where a run stands when you ask.
+Runbooks opens in the main area with a list beside it. Runbook Clerk, a teammate on a team of its own, runs the runs and tells you where one stands when you ask.
 
 ## Good to know
 
-- Drafting steps and checking proof use your team's model, the one in **Settings**.
+- Choosing a teammate, checking a result and drafting steps use your team's model, the one in **Settings**.
+- A coding agent needs its own sign-in on your computer, and a project with at least one commit. To read a pull request it needs access to GitHub.
+- A coding agent that leaves commits waits for your review in Teammates' Inbox, and the run waits with it. One that only reads doesn't.
+- The check reads the result and the record of a coding run. It doesn't run anything itself. For a stronger check, make it a step of its own: "Run the tests".
 - Steps run one after the other. There are no branches or conditions.
-- A teammate's step is started while Teammates is open in a window. The result is kept, and compared with its proof, with or without one.
-- A later teammate gets an earlier result only after you approved it.
+- A teammate gets the earlier results as material, whether or not you have read them. Give a step to yourself, or ask for an approval, where you want to read first.
+- Chief of Staff is never chosen by itself, but you can give it a step. Runbook Clerk and the teammates who build plugins can't be given one.
 - If Teammates goes down while a teammate is on a step, the step starts again by itself. That can take two minutes.
-- Nothing is sent when a step gets late. You see it when you look at Teammates.
-- Write what changes every time in curly braces, like `{client}`. You fill it in at the start of each run.
-- Chief of Staff, the coders (Claude Code, Codex, Cursor) and the teammates who build plugins can't be given a step.
-- You can take back an approval until you have done or decided something in the next step.
+- Give a step a number of days after the start and it is marked when it is late. Nothing is sent.
+- Leave a note on a step, and a teammate who does that step in the next run is told.
 - You can keep 50 runbooks, and have 50 runs under way. The 20 latest finished runs of each runbook are kept.
 
 ## Remove it

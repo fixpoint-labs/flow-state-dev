@@ -1,5 +1,5 @@
 /** How runbooks and runs are said: durations, dates, and Markdown to take away. */
-import { currentOf, dayOf, earlier, type Entry, noonOf, overruled, phaseOf, type Phase, pressing, type Run, type Runbook, type Step, type Took, tookAll, tookOf, unchecked } from "./rules";
+import { ANYONE, asksFor, currentOf, dayOf, doerOf, earlier, type Entry, noonOf, overruled, phaseOf, type Phase, pressing, type Run, type Runbook, type Step, type Took, tookAll, tookOf, unchecked } from "./rules";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -32,7 +32,7 @@ export function pressWords(run: Run, today: string): string | undefined {
 }
 export const daysWords = (days: number): string => (days === 0 ? "due the day it starts" : `due ${count(days, "day")} after the start`);
 /** Who does a step, as the user reads it. */
-export const whoOf = (step: Step, entry?: Entry): string => (step.owner === null || entry?.mine != null ? "You" : step.ownerName);
+export const whoOf = (step: Step, entry?: Entry): string => (step.owner === null || entry?.mine != null ? "You" : doerOf(step, entry).name);
 
 /** What of its due date is worth saying about a step: when it is due, or that it was done late. */
 export const dueOf = (entry: Entry, today: string): string => (entry.due === null ? "" : entry.done === null ? dueWords(entry.due, today) : dayOf(entry.done.at) > entry.due ? "done late" : "");
@@ -42,13 +42,14 @@ export function standing(run: Run, now: number): string {
   if (run.ended !== null) return run.ended.how === "done" ? `Finished ${day(run.ended.at)}, took ${long(run.ended.at - run.startedAt)}` : `Stopped ${day(run.ended.at)}`;
   const at = currentOf(run);
   const step = run.steps[at]!;
+  const { id, name } = doerOf(step, run.entries[at]);
   const said: Partial<Record<Phase, string>> = {
     yours: "yours to do",
     decide: step.approval && run.entries[at]!.attempts.at(-1)?.check?.met !== false ? "waiting for your approval" : "waiting for your decision",
-    failed: `${step.ownerName} didn’t finish`,
+    failed: `${name} didn’t finish`,
     stuck: "couldn’t be started",
-    starting: `going to ${step.ownerName}`,
-    working: `${step.ownerName} is on it`,
+    starting: id === null ? "choosing a teammate" : `going to ${name}`,
+    working: `${name} is on it`,
     checking: "checking the result",
   };
   return `Step ${at + 1} of ${run.steps.length}, ${said[phaseOf(run, at, now)] ?? ""}`;
@@ -60,6 +61,7 @@ export function runbookMarkdown(runbook: Runbook): string {
   return [
     `# ${runbook.name}`,
     runbook.about,
+    asksFor(runbook).length === 0 ? "" : `Needs to start: ${asksFor(runbook).join(", ")}.`,
     ...runbook.steps.map((step, at) =>
       [`${at + 1}. **${step.title}** (${whoOf(step)}${step.approval ? ", waits for approval" : ""}${step.days === null ? "" : `, ${daysWords(step.days)}`})`, step.how === "" ? "" : step.how.split("\n").map((line) => `   ${line}`).join("\n"), step.proof === "" ? "" : `   Done when: ${step.proof}`].filter(Boolean).join("\n"),
     ),
@@ -78,16 +80,18 @@ export function runMarkdown(run: Run, now: number): string {
       const mine = step.owner === null || entry.mine !== null;
       const over = overruled(step, entry);
       const due = entry.due === null || (run.ended !== null && entry.done === null) ? "" : `, ${[entry.done === null ? "" : `due ${day(noonOf(entry.due).getTime())}`, dueOf(entry, dayOf(now))].filter(Boolean).join(", ")}`;
-      const how = entry.done === null ? `Not done${due}` : `${mine ? "Done by you" : entry.done.by === "you" ? `Done by ${step.ownerName}, approved by you` : `Done by ${step.ownerName}, proof found in the result`} on ${moment(entry.done.at)}${took === undefined ? "" : `, took ${long(took.all)}`}${due}`;
+      const { name, ...chosen } = doerOf(step, entry);
+      const how = entry.done === null ? `Not done${due}` : `${mine ? "Done by you" : entry.done.by === "you" ? `Done by ${name}, approved by you` : `Done by ${name}, checked`} on ${moment(entry.done.at)}${took === undefined ? "" : `, took ${long(took.all)}`}${due}`;
       return [
         `## ${at + 1}. ${step.title}`,
         `${how}.`,
+        !mine && step.owner === ANYONE && "why" in chosen ? `Chosen because: ${String(chosen.why)}` : "",
         step.proof === "" ? "" : `Done when: ${step.proof}`,
         last?.check?.met === true && !mine ? `Found in the result: “${last.check.quote}”` : "",
-        over === undefined ? "" : `Approved without its proof: ${over}`,
-        unchecked(step, entry) ? "Approved without being checked against its proof." : "",
-        ...earlier(entry).map((one) => (one.note === null ? `An earlier result, set aside:\n\n${quoted(one.result)}` : `Sent back: ${one.note}`)),
-        mine && last?.result?.how === "completed" ? `${step.ownerName}’s result, set aside:\n\n${quoted(last.result.text)}` : "",
+        over === undefined ? "" : `Approved although this was missing: ${over}`,
+        unchecked(step, entry) ? "Approved without a check." : "",
+        ...earlier(entry).map((one) => (one.note === null ? `An earlier result, set aside:\n\n${quoted(one.result)}` : `Sent back${one.auto ? " by the check" : ""}: ${one.note}`)),
+        mine && last?.result?.how === "completed" ? `${name}’s result, set aside:\n\n${quoted(last.result.text)}` : "",
         ...entry.before.map((one) => `Done ${moment(one.at)}, then opened again.${one.evidence === "" ? "" : `\n\n${quoted(one.evidence)}`}`),
         entry.done !== null && mine && entry.done.evidence !== "" ? quoted(entry.done.evidence) : "",
         entry.done !== null && !mine && last?.result != null ? quoted(last.result.text) : "",

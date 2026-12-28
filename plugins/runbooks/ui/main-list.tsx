@@ -1,8 +1,8 @@
 /**
  * The list beside the page (`teammates.sidebars`): what is late or due today first, then what waits for the user, then the rest.
- * Teammates keeps it mounted while another list is shown, so it also keeps the runs moving.
+ * Teammates keeps it mounted while another list is shown, so it also picks up a run that was left halfway.
  */
-import { type Shelf, useKeepMoving, useNow, useShelf, useYours } from "./api";
+import { type Shelf, usePickUp, useNow, useShelf, useYours } from "./api";
 import { currentOf, dayOf, type Run } from "./rules";
 import { Button, Loading } from "./shared/parts";
 import { count, pressWords, sorted, standing } from "./words";
@@ -13,7 +13,7 @@ type Entry = { readonly item: string; readonly name: string; readonly line: stri
 export default function MainList({ page, openPage }: { page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }) {
   const { value } = useShelf();
   const now = useNow(5_000);
-  useKeepMoving(value, now);
+  usePickUp(value, now);
   const yours = useYours(value, now);
   const group = (name: string, entries: readonly Entry[]) =>
     entries.length === 0 ? null : (

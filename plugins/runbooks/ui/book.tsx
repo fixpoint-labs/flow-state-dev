@@ -1,17 +1,18 @@
 /** One runbook: start it, read its steps, and see how the last runs went side by side. */
 import { useState } from "react";
-import type { Answered } from "./api";
+import type { Answered, Draft } from "./api";
 import { Copy } from "./copy";
 import { Prose } from "./prose";
-import { blanks, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
+import { ANYONE, asksFor, currentOf, dayOf, LONGEST, overruled, type Run, type Runbook, tookAll, tookOf, unchecked } from "./rules";
 import { Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
-import { newId, useRun } from "./shared/page";
+import { newId, usePageClient, useRun } from "./shared/page";
+import { nudge } from "./work";
 import { count, day, daysWords, long, pressWords, runbookMarkdown, standing, waited, whoOf } from "./words";
 
 const COLUMNS = 5;
 
-export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, starting: first = false, sample = false }: { runbook: Runbook; runs: readonly Run[]; now: number; onEdit: () => void; onRun: (id: string) => void; onRemoved: () => void; /** This browser holds changes to it that were never saved. */ unsaved: boolean; /** Open on the form that starts a run. */ starting?: boolean; sample?: boolean }) {
+export function Book({ runbook, runs, now, onEdit, onRework, onRun, onRemoved, unsaved, starting: first = false, sample = false }: { runbook: Runbook; runs: readonly Run[]; now: number; onEdit: () => void; /** A model has gone over it, so that the team does what the team can. */ onRework: (draft: Draft) => void; onRun: (id: string) => void; onRemoved: () => void; /** This browser holds changes to it that were never saved. */ unsaved: boolean; /** Open on the form that starts a run. */ starting?: boolean; sample?: boolean }) {
   const [starting, setStarting] = useState(first);
   const open = runs.filter((run) => run.ended === null);
   const ended = runs.filter((run) => run.ended !== null);
@@ -28,6 +29,7 @@ export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, st
           <Copy text={() => runbookMarkdown(runbook)}>Copy as text</Copy>
         </div>
       )}
+      {sample || starting || unsaved || !runbook.steps.every((step) => step.owner === null) ? null : <Rework runbook={runbook} onRework={onRework} />}
       {open.length === 0 ? null : (
         <section className="rb-section">
           <h3>Under way</h3>
@@ -47,6 +49,7 @@ export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, st
       {ended.length === 0 ? null : <Past runbook={runbook} runs={ended} onRun={onRun} />}
       <section className="rb-section">
         <h3>{count(runbook.steps.length, "step")}</h3>
+        {asksFor(runbook).length === 0 ? null : <p className="rb-aside">Asks you for: {asksFor(runbook).join(", ")}.</p>}
         <ol className="rb-steps rb-plan">
           {runbook.steps.map((step, at) => (
             <li key={step.id}>
@@ -74,10 +77,37 @@ export function Book({ runbook, runs, now, onEdit, onRun, onRemoved, unsaved, st
   );
 }
 
+/** For a runbook that leaves every step to the user. */
+function Rework({ runbook, onRework }: { runbook: Runbook; onRework: (draft: Draft) => void }) {
+  const send = useRun("runbooks");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string>();
+  const rework = async () => {
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      onRework(await send<Draft>("draft", { notes: runbookMarkdown({ ...runbook, steps: runbook.steps.map((step) => ({ ...step, owner: ANYONE })) }).slice(0, LONGEST.notes) }));
+    } catch (error) {
+      setProblem(`It couldn’t be reworked. ${errorText(error)}`);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="rb-note">
+      <span>Every step of this one is yours to do. Your team can run it instead.</span>
+      <Button disabled={busy} onClick={() => void rework()}>
+        {busy ? "Reworking the steps" : "Let my team run it"}
+      </Button>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+    </div>
+  );
+}
+
 /** What a run is called and what fills its blanks. */
 function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: string) => void; onCancel: () => void }) {
   const send = useRun("runbooks");
-  const names = blanks(runbook.steps);
+  const client = usePageClient();
+  const names = asksFor(runbook);
   const [name, setName] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -91,7 +121,10 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
     try {
       const { run, refused } = await send<Answered<{ run?: Run }>>("start", { runbook: runbook.id, id, name: (name.trim() || fallback).slice(0, LONGEST.name), values, zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
       if (run === undefined) setProblem(refused ?? "That didn’t start. Try again.");
-      else onRun(run.id);
+      else {
+        nudge(client, run.id);
+        onRun(run.id);
+      }
     } catch (error) {
       setProblem(`That may not have started. ${errorText(error)}`);
     } finally {
@@ -112,10 +145,12 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
           <input className="rb-field" data-first={i === 0 || undefined} autoFocus={i === 0} value={values[one] ?? ""} maxLength={LONGEST.value} onChange={(event) => setValues({ ...values, [one]: event.target.value })} />
         </label>
       ))}
-      <label className="rb-label">
-        <span>Name of this run</span>
-        <input className="rb-field" data-first={names.length === 0 || undefined} autoFocus={names.length === 0} value={name} maxLength={LONGEST.name} placeholder={fallback} onChange={(event) => setName(event.target.value)} />
-      </label>
+      {names.length > 0 ? null : (
+        <label className="rb-label">
+          <span>Name of this run</span>
+          <input className="rb-field" data-first autoFocus value={name} maxLength={LONGEST.name} placeholder={fallback} onChange={(event) => setName(event.target.value)} />
+        </label>
+      )}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       <div className="rb-actions">
         <Button type="submit" look="primary" disabled={busy || names.some((one) => (values[one] ?? "").trim() === "")}>
@@ -124,7 +159,7 @@ function Start({ runbook, onRun, onCancel }: { runbook: Runbook; onRun: (id: str
         <Button look="quiet" onClick={onCancel}>
           Cancel
         </Button>
-        <span className="rb-aside">Teammates’ steps are started while Teammates is open in a window.</span>
+        <span className="rb-aside">It runs by itself. You can close this.</span>
       </div>
     </form>
   );
@@ -180,7 +215,7 @@ function Past({ runbook, runs, onRun }: { runbook: Runbook; runs: readonly Run[]
                     <td key={run.id}>
                       {took === undefined ? <span className="rb-none">{i === -1 ? "not in it" : "not done"}</span> : long(took.all)}
                       {took !== undefined && took.back > 0 ? <small>sent back{took.back > 1 ? ` ×${took.back}` : ""}</small> : null}
-                      {i !== -1 && overruled(run.steps[i]!, run.entries[i]!) !== undefined ? <small>no proof</small> : null}
+                      {i !== -1 && overruled(run.steps[i]!, run.entries[i]!) !== undefined ? <small>approved anyway</small> : null}
                       {i !== -1 && unchecked(run.steps[i]!, run.entries[i]!) ? <small>not checked</small> : null}
                     </td>
                   );
@@ -198,7 +233,7 @@ function Past({ runbook, runs, onRun }: { runbook: Runbook; runs: readonly Run[]
             <tr>
               <th scope="row">Waited for you</th>
               {shown.map((run) => (
-                <td key={run.id}>{long(tookAll(run, 0).you)}</td>
+                <td key={run.id}>{tookAll(run, 0).you === 0 ? <span className="rb-none">not at all</span> : long(tookAll(run, 0).you)}</td>
               ))}
             </tr>
           </tfoot>

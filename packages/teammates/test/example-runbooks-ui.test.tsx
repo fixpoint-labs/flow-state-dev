@@ -7,7 +7,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin, type OpenedPlugin } from "./example-plugin-host";
-import { hands, RELEASE, scriptedTeam, SLUG } from "./example-runbooks-model";
+import { hands, RELEASE, REVIEW, scriptedTeam, SLUG, step } from "./example-runbooks-model";
 
 const LONG = { timeout: 15_000 };
 beforeAll(() => provideHostLibraries({}));
@@ -43,21 +43,45 @@ const press = async (name: string | RegExp, on: Pick<typeof screen, "findByRole"
 };
 const write = async (label: string | RegExp, text: string) => fireEvent.change(await page().findByLabelText(label, {}, LONG), { target: { value: text } });
 
-describe("runbooks screens", () => {
-  it("runs a runbook: teammates hand in their steps, it waits for each approval over a restart, and the user's step needs its proof", async () => {
-    const { resolver, heard } = scriptedTeam({ step: (task) => (task.includes("List what changed") ? "- CSV export, change 412" : "CSV export is here.") });
-    let app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
-    await openWindow(app);
+/** The release, where the first teammate's result waits for the user's word. */
+const ASKING = { ...RELEASE, steps: [{ ...RELEASE.steps[0]!, approval: true }, ...RELEASE.steps.slice(1)] };
 
-    await press("Product release");
+describe("runbooks screens", () => {
+  it("asks for the pull request, then runs to its findings with nothing pressed, and says who did each step and why", async () => {
+    const said = ["Written by Claude Code", "Finding: cells aren't escaped", "Finding: rows are loaded twice", "Fix the cells first, then the rows."];
+    let turn = 0;
+    const { resolver } = scriptedTeam({ step: () => said[turn++]!, choose: (asked) => (asked.includes('<step number="4">') ? { worker: "teammates.writer", why: "It writes one clear text." } : { worker: "teammates.researcher", why: "It reads code." }) });
+    const app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save(REVIEW);
+    await openWindow(app);
+    await press("Pull request review");
     await press("Start a run");
-    await write("Version", "1.8");
+    expect(((await page().findByRole("button", { name: "Start" }, LONG)) as HTMLButtonElement).disabled).toBe(true);
+    await write("Pull request number", "6933");
     await press("Start");
 
-    // The first teammate's result, with the words that prove it, and nothing further until the user says so.
+    const outcome = await page().findByRole("region", { name: "What came of it" }, LONG);
+    expect(outcome.textContent).toContain("Fix the cells first");
+    expect(page().queryByLabelText(/proof/i)).toBeNull();
+    await press(/Put both reviews into one list/);
+    expect(await page().findByText("Why Writer", {}, LONG)).toBeTruthy();
+    expect(page().getByText(/It writes one clear text\./)).toBeTruthy();
+
+    // The run is beside the others on the runbook's own screen, by the number it was given.
+    await press("‹ Pull request review");
+    const past = await page().findByRole("region", { name: "The last runs, step by step" }, LONG);
+    expect(within(past).getByRole("button", { name: "6933" })).toBeTruthy();
+    expect(within(past).getByText("not at all")).toBeTruthy();
+  }, 60_000);
+
+  it("stops for an approval that was asked for, over a restart, and for the user's own step, which takes no proof", async () => {
+    const { resolver, heard } = scriptedTeam({ step: (task) => (task.includes("List what changed") ? "- CSV export, change 412" : "CSV export is here.") });
+    let app = await openPlugin(SLUG, { model: resolver });
+    await hands(app.client()).save(ASKING);
+    await hands(app.client()).start();
+    await openWindow(app);
+    await press(/Product release 1\.8/);
     await page().findByText("Found in the result", {}, LONG);
-    expect(page().getByText("List what changed in 1.8")).toBeTruthy();
     expect((await hands(app.client()).shelf()).runs[0].entries[1].openedAt).toBeNull();
 
     cleanup();
@@ -66,30 +90,16 @@ describe("runbooks screens", () => {
     await list().findByText("Waiting for you", {}, LONG);
     await press(/Product release 1\.8/);
     await press("Approve");
-
-    // The next teammate gets the approved result, as material.
-    await page().findByText(/CSV export is here\./, { selector: ".rb-prose *" }, LONG);
-    expect(heard.filter((one) => one.kind === "step").at(-1)!.prompt).toContain("change 412");
-    await press("Approve");
-
-    const done = await page().findByRole("button", { name: "Mark as done" }, LONG);
-    expect((done as HTMLButtonElement).disabled).toBe(true);
-    await write(/Your proof/, "https://example.com/support/1");
     await press("Mark as done");
+    expect(heard.filter((one) => one.kind === "step").at(-1)!.prompt).toContain("change 412");
     expect((await page().findAllByText(/^Finished/, {}, LONG)).length).toBeGreaterThan(0);
-
-    // The run is beside the others on the runbook's own screen.
-    await press("‹ Product release");
-    const past = await page().findByRole("region", { name: "The last runs, step by step" }, LONG);
-    expect(within(past).getByText("Waited for you")).toBeTruthy();
-    expect(within(past).getByRole("button", { name: "1.8" })).toBeTruthy();
   }, 60_000);
 
   it("sends a result back with a note, and keeps both results", async () => {
     let turn = 0;
     const { resolver, heard } = scriptedTeam({ step: () => ((turn += 1) === 1 ? "First try" : "Second try") });
     const app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
+    await hands(app.client()).save(ASKING);
     await hands(app.client()).start();
     await openWindow(app);
     await press(/Product release 1\.8/);
@@ -106,12 +116,13 @@ describe("runbooks screens", () => {
     let turn = 0;
     const { resolver } = scriptedTeam({
       step: () => {
-        if ((turn += 1) === 1) throw new Error("The model is overloaded.");
+        // A task has two tries of its own before it counts as failed.
+        if ((turn += 1) <= 2) throw new Error("The model is overloaded.");
         return "Now it worked";
       },
     });
     const app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
+    await hands(app.client()).save(ASKING);
     await hands(app.client()).start();
     await openWindow(app);
     await press(/Product release 1\.8/);
@@ -119,7 +130,7 @@ describe("runbooks screens", () => {
     await press("Try again");
     await waitFor(() => expect(page().getByRole("region", { name: "Researcher’s result" }).textContent).toContain("Now it worked"), LONG);
     await press("Do it myself");
-    await write(/Your proof/, "I made the list");
+    await write(/Anything the next step should know/, "I made the list");
     await press("Mark as done");
     await waitFor(async () => expect((await hands(app.client()).run()).entries[0].done).toMatchObject({ by: "you", evidence: "I made the list" }), LONG);
   }, 60_000);
@@ -159,7 +170,6 @@ describe("runbooks screens", () => {
     await mine.save({ ...RELEASE, steps: [RELEASE.steps[2]!, RELEASE.steps[1]!] });
     await mine.start("run-1", {});
     await openWindow(app, "run.run-1");
-    await write(/Your proof/, "https://example.com/support/1");
     await press("Add a note for next time");
     await write(/For next time/, "Tell them a day earlier");
     await press("Mark as done");
@@ -170,7 +180,7 @@ describe("runbooks screens", () => {
     const { resolver, heard } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
     const mine = hands(app.client());
-    await mine.save();
+    await mine.save(ASKING);
     await mine.start("run-old", { version: "1.7" });
     await mine.edit({ do: "lesson", at: 0, text: "Leave out internal changes" }, "run-old");
     await mine.edit({ do: "stop", why: "" }, "run-old");
@@ -179,29 +189,29 @@ describe("runbooks screens", () => {
     await press(/Product release 1\.8/);
     expect(await page().findByText(/Leave out internal changes/, { selector: ".rb-last" }, LONG)).toBeTruthy();
     await page().findByText("Found in the result", {}, LONG);
-    expect(heard.find((one) => one.kind === "step")!.prompt).toContain("Leave out internal changes");
+    expect(heard.filter((one) => one.kind === "step").at(-1)!.prompt).toContain("Leave out internal changes");
   }, 60_000);
 
-  it("says so when a result is approved without its proof, on the step and in the record", async () => {
+  it("says so when a result is approved although something is missing, on the step and in the record", async () => {
     const { resolver } = scriptedTeam({ step: () => "I looked into it.", judge: () => ({ met: false, quote: "", missing: "There is no list." }) });
     const app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
+    await hands(app.client()).save(ASKING);
     await hands(app.client()).start();
     await openWindow(app);
     await press(/Product release 1\.8/);
-    await page().findByText("Proof not found", {}, LONG);
+    await page().findByText("Still missing", {}, LONG);
     await press("Approve anyway");
-    expect(await page().findByText(/approved without its proof/, {}, LONG)).toBeTruthy();
+    expect(await page().findByText(/approved anyway/, {}, LONG)).toBeTruthy();
     let copied = "";
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (copied = text) } });
     await press("Copy the record");
-    await waitFor(() => expect(copied).toContain("Approved without its proof: There is no list."));
+    await waitFor(() => expect(copied).toContain("Approved although this was missing: There is no list."));
   }, 60_000);
 
   it("gives a step to its teammate once, however many windows are open", async () => {
     const { resolver, heard } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
+    await hands(app.client()).save(ASKING);
     await Promise.all([openWindow(app), openWindow(app), openWindow(app)]);
     await hands(app.client()).start();
     await waitFor(async () => expect((await hands(app.client()).run()).entries[0].attempts[0].check).not.toBeNull(), LONG);
@@ -214,22 +224,23 @@ describe("runbooks screens", () => {
       draft: () => ({
         name: "Month end",
         about: "",
+        needs: ["Month"],
         steps: [
           { title: "Send the invoices", how: "", proof: "", owner: "you", quote: "sent the invoices" },
-          { title: "Call the bank", how: "", proof: "", owner: "teammates.nobody", quote: "the bank asked for it" },
+          { title: "Call the bank", how: "", proof: "", owner: "team", quote: "the bank asked for it" },
         ],
       }),
     });
     const app = await openPlugin(SLUG, { model: resolver });
     await openWindow(app);
     await press("Start from notes");
-    await write(/How did it go last time/, "First I sent the invoices. Then I closed the books.");
+    await write(/What should your team do each time/, "First I sent the invoices. Then I closed the books.");
     await press("Draft the steps");
     expect(await page().findByText(/sent the invoices/, { selector: ".rb-from" }, LONG)).toBeTruthy();
     expect(page().getAllByText("Not in your notes")).toHaveLength(1);
     expect((await hands(app.client()).shelf()).runbooks).toHaveLength(0);
     await press("Save the runbook");
-    await waitFor(async () => expect((await hands(app.client()).shelf()).runbooks[0]).toMatchObject({ name: "Month end", steps: [{ owner: null }, { owner: null }] }), LONG);
+    await waitFor(async () => expect((await hands(app.client()).shelf()).runbooks[0]).toMatchObject({ name: "Month end", needs: ["Month"], steps: [{ owner: null }, { owner: "auto" }] }), LONG);
   }, 60_000);
 
   it("starts with one line and a labelled sample that one press removes, and stores nothing of it", async () => {
@@ -237,17 +248,17 @@ describe("runbooks screens", () => {
     await openWindow(app);
     await press("Show me a sample");
     expect(await page().findByText("Sample.")).toBeTruthy();
-    await press("Approve");
-    await page().findByRole("button", { name: "Mark as done" });
+    await press("Have a teammate do it");
+    expect(await page().findByRole("region", { name: "What came of it" }, LONG)).toBeTruthy();
     expect(await hands(app.client()).shelf()).toEqual({ runbooks: [], runs: [] });
     await press("Remove sample");
     expect(await page().findByRole("button", { name: "Start from notes" })).toBeTruthy();
   }, 60_000);
 
-  it("opens what the list names, and moves the runs on while only the list is there", async () => {
+  it("opens what the list names, with the run already where it waits", async () => {
     const { resolver } = scriptedTeam({ step: () => "The list" });
     const app = await openPlugin(SLUG, { model: resolver });
-    await hands(app.client()).save();
+    await hands(app.client()).save(ASKING);
     await hands(app.client()).start();
     await openWindow(app, null);
     expect(await list().findByText("Waiting for you", {}, LONG)).toBeTruthy();
@@ -274,18 +285,38 @@ describe("runbooks screens", () => {
     expect(opened).toEqual([["runbooks", "notes"]]);
     cleanup();
     await openWindow(app, "notes");
-    expect(((await page().findByLabelText(/How did it go last time/)) as HTMLTextAreaElement).value).toContain("2. Ship");
+    expect(((await page().findByLabelText(/What should your team do each time/)) as HTMLTextAreaElement).value).toContain("2. Ship");
   }, 60_000);
 
-  it("refuses a teammate's step with nothing to check it by, and says which", async () => {
+  it("turns a runbook that leaves every step to the user into one their team runs, and keeps its past", async () => {
+    const mineOnly = { ...RELEASE, steps: [step("review", "Review the pull request", null, { days: 2 }), step("share", "Share the findings", null)] };
+    const { resolver, heard } = scriptedTeam({
+      step: () => "",
+      draft: () => ({ name: "Product release", about: "", needs: ["Pull request number"], steps: [{ title: "Review the pull request", how: "", proof: "", owner: "team", quote: "" }, { title: "Put the findings in one list", how: "", proof: "", owner: "team", quote: "" }] }),
+    });
+    const app = await openPlugin(SLUG, { model: resolver });
+    const mine = hands(app.client());
+    await mine.save(mineOnly);
+    await openWindow(app);
+    await press("Product release");
+    await press("Let my team run it");
+    await page().findByText(/nothing is saved yet/, {}, LONG);
+    expect((await mine.shelf()).runbooks[0].steps[0].owner).toBeNull();
+    await press("Save changes");
+    await waitFor(async () => expect((await mine.shelf()).runbooks[0]).toMatchObject({ needs: ["Pull request number"], steps: [{ id: "review", owner: "auto", days: 2 }, { owner: "auto" }] }), LONG);
+    expect(heard.find((one) => one.kind === "draft")!.prompt).toContain("Share the findings");
+  }, 60_000);
+
+  it("refuses a step that says nothing, and opens it", async () => {
     const app = await openPlugin(SLUG);
-    await hands(app.client()).save({ ...RELEASE });
+    await hands(app.client()).save();
     await openWindow(app);
     await press("Product release");
     await press("Edit");
     await press(/Write the notes/);
-    await write(/What proves it’s done/, "");
+    await write(/What has to be done/, "");
     await press("Save changes");
-    expect(await page().findByText(/Say what proves step 2 is done/)).toBeTruthy();
+    expect(await page().findByRole("alert", {}, LONG)).toBeTruthy();
+    expect((await hands(app.client()).shelf()).runbooks[0].version).toBe(1);
   }, 60_000);
 });

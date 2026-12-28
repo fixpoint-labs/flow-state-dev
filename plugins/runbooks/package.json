@@ -1,8 +1,8 @@
 {
   "name": "runbooks",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Write a repeated process down once, run it in order with your teammates, and keep the record of every run.",
+  "description": "Write a process down once. Your team runs it, checks each result, and stops only where it needs you.",
   "files": ["kit", "ui", "workforce", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"

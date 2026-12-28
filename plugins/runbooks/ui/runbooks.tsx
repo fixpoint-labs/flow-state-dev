@@ -6,7 +6,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { type Draft, type Hand, type Held, type Shelf, useHands, useNow, useRunOf, useSampleRun, useShelf, useYours } from "./api";
 import { Book, Pressing, reached } from "./book";
-import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, writingFrom, writingOf } from "./editor";
+import { blankWriting, dropWriting, Editor, keepWriting, keptWriting, reworked, writingFrom, writingOf } from "./editor";
 import { Notes } from "./notes";
 import { type Run, type Runbook, currentOf, dayOf, tookAll } from "./rules";
 import { RunScreen } from "./run";
@@ -67,14 +67,14 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     setSaved(runbook);
     onOpen(`book.${runbook.id}`);
   };
-  const draftTo = (draft: Draft, team: readonly Hand[]) => {
-    keepWriting(writingFrom(draft, team));
+  const draftTo = (draft: Draft) => {
+    keepWriting(writingFrom(draft));
     onOpen("new");
   };
   const gone = (what: string) => page("Runbooks", undefined, "Runbooks", <p className="rb-aside">This {what} is no longer kept.</p>);
 
   if (on === "sample") return screen(<Sample onClose={() => onOpen()} />);
-  if (on === "notes") return page("Start from notes", undefined, "Runbooks", <Notes hands={hands} replaces={keptWriting("new")?.name} onDraft={(draft) => draftTo(draft, hands)} onBlank={() => onOpen("new")} />);
+  if (on === "notes") return page("Start from notes", undefined, "Runbooks", <Notes replaces={keptWriting("new")?.name} onDraft={draftTo} onBlank={() => onOpen("new")} />);
   if (on === "new") return page("New runbook", undefined, "Runbooks", <Write key="new" of={undefined} hands={hands} runs={[]} onSaved={done} onCancel={() => onOpen()} />);
   if (on === "run") {
     const run = value.runs.find((one) => one.id === id);
@@ -88,7 +88,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
     if (book === undefined) return gone("runbook");
     const runs = value.runs.filter((run) => run.runbook === id);
     if (on === "edit") return page("Edit the runbook", `book.${id}`, book.name, <Write key={id} of={book} hands={hands} runs={runs} onSaved={done} onCancel={() => onOpen(`book.${id}`)} />);
-    return page(book.name, undefined, "Runbooks", <Book key={item} starting={on === "start"} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
+    return page(book.name, undefined, "Runbooks", <Book key={item} starting={on === "start"} runbook={book} runs={runs} now={now} unsaved={keptWriting(id) !== undefined} onEdit={() => onOpen(`edit.${id}`)} onRework={(draft) => (keepWriting(reworked(book, draft)), onOpen(`edit.${id}`))} onRun={(run) => onOpen(`run.${run}`)} onRemoved={() => (setSaved(undefined), onOpen())} />);
   }
 
   const kept = keptWriting("new");
@@ -112,7 +112,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
       <>
         {unsaved}
         <Welcome
-          title="Do it right every time you repeat it"
+          title="Write it once, and your team runs it"
           actions={
             <>
               <Button look="primary" onClick={() => onOpen("notes")}>
@@ -125,7 +125,7 @@ export function Runbooks({ item = "", onOpen, links }: { item?: string; onOpen: 
             </>
           }
         >
-          Write a process down once: a release, a new client, month end. You and your teammates each do your steps, in order. It waits for your approval, and you can compare each run with the last.
+          A code review, a release, month end. You say what this one is about, and your teammates do the steps, in order. Each result is checked, and it stops only where it needs you.
         </Welcome>
       </>,
     );
@@ -254,7 +254,7 @@ function Progress({ run }: { run: Run }) {
   );
 }
 
-/** The sample: a release waiting for an approval, which can be given, and the two before it. */
+/** The sample: a reviewed pull request that waits for the user's decision, and the two before it. */
 function Sample({ onClose }: { onClose: () => void }) {
   const [made] = useState(() => sampleOf(Date.now()));
   const held: Held = useSampleRun(made.runs[0]!);
@@ -272,7 +272,7 @@ function Sample({ onClose }: { onClose: () => void }) {
         </Button>
       </header>
       {place === "book" ? (
-        <Book sample unsaved={false} runbook={made.runbook} runs={runs} now={now} onEdit={() => {}} onRemoved={() => {}} onRun={(id) => setPlace(id === held.run.id ? "run" : id)} />
+        <Book sample unsaved={false} runbook={made.runbook} runs={runs} now={now} onEdit={() => {}} onRework={() => {}} onRemoved={() => {}} onRun={(id) => setPlace(id === held.run.id ? "run" : id)} />
       ) : past !== undefined && past.id !== held.run.id ? (
         <RunScreen key={past.id} held={{ run: past, busy: false, problem: undefined, fixed: true, act: async () => false }} last={undefined} others={[]} links={{}} />
       ) : (

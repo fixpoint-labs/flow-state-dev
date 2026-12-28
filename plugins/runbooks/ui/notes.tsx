@@ -1,6 +1,6 @@
-/** Start from notes: paste how it went, and a model drafts the steps. */
+/** Start from notes: say what has to happen, and a model drafts the steps. */
 import { useState } from "react";
-import { type Draft, type Hand, useKept } from "./api";
+import { type Draft, useKept } from "./api";
 import { LONGEST } from "./rules";
 import { Button, Problem } from "./shared/parts";
 import { errorText } from "./shared/calls";
@@ -9,7 +9,7 @@ import { useRun } from "./shared/page";
 /** Where half-written notes are kept in this browser. */
 export const NOTES = "runbooks.notes";
 
-export function Notes({ hands, replaces, onDraft, onBlank }: { hands: readonly Hand[]; /** The name of a new runbook that isn't saved, which a draft takes the place of. */ replaces: string | undefined; onDraft: (draft: Draft) => void; onBlank: () => void }) {
+export function Notes({ replaces, onDraft, onBlank }: { /** The name of a new runbook that isn't saved, which a draft takes the place of. */ replaces: string | undefined; onDraft: (draft: Draft) => void; onBlank: () => void }) {
   const run = useRun("runbooks");
   const [notes, setNotes] = useKept(NOTES);
   const [busy, setBusy] = useState(false);
@@ -18,8 +18,8 @@ export function Notes({ hands, replaces, onDraft, onBlank }: { hands: readonly H
     setBusy(true);
     setProblem(undefined);
     try {
-      const made = await run<Draft>("draft", { notes, team: hands.slice(0, 40).map((one) => ({ id: one.id, name: one.name.slice(0, 80), does: one.does.slice(0, 300) })) });
-      if (made.steps.length === 0) setProblem("There were no steps in these notes. Say what was done, in order.");
+      const made = await run<Draft>("draft", { notes });
+      if (made.steps.length === 0) setProblem("There were no steps in these notes. Say what has to be done, in order.");
       else {
         setNotes("");
         onDraft(made);
@@ -40,9 +40,9 @@ export function Notes({ hands, replaces, onDraft, onBlank }: { hands: readonly H
       }}
     >
       <label className="rb-label">
-        <span>How did it go last time?</span>
-        <small>A checklist, an email, a chat, or a few lines from memory. Say what was forgotten too.</small>
-        <textarea className="rb-field" rows={12} value={notes} autoFocus data-first disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Pulled the list of changes, wrote the notes. Forgot to warn support, so they got questions they couldn’t answer. Published Tuesday…"} />
+        <span>What should your team do each time?</span>
+        <small>Say it in your own words, or paste a checklist or how it went last time.</small>
+        <textarea className="rb-field" rows={12} value={notes} autoFocus data-first disabled={busy} onChange={(event) => setNotes(event.target.value)} placeholder={"Review a pull request. Two coding agents look at it, neither of them the one that wrote it. One list of findings at the end, the worst first."} />
       </label>
       {over ? <Problem>That is {(notes.length - LONGEST.notes).toLocaleString("en")} characters too long.</Problem> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
