@@ -346,7 +346,7 @@ describe("what the settings view says about the server", () => {
     const applied: unknown[] = [];
     const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
     const op = as(OPERATOR);
-    const save = (value: Record<string, unknown>) => op.send("saveSettings", { scope: "folder", value });
+    const save = (value: Record<string, unknown>) => op.change("saveSettings", { scope: "folder", value });
 
     expect((await save({ labels: ["a"] })).status).toBe("completed");
     expect(applied).toEqual([{ labels: ["a"] }]);
@@ -370,8 +370,28 @@ describe("what the settings view says about the server", () => {
     const { as } = await open({ live: { settings: ["labels"], apply: () => {} } });
     const op = as(OPERATOR);
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
-    await op.send("saveSettings", { scope: "folder", value: { title: "by hand", labels: ["a"] } });
+    await op.change("saveSettings", { scope: "folder", value: { title: "by hand", labels: ["a"] } });
     expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("applies nothing live from a save without the start secret: it waits for a restart, or on the guarded flow is refused", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    const input = { scope: "folder", value: { labels: ["a"] } };
+    expect((await as(OPERATOR, { secret: null }).change("saveSettings", input)).status).toBe("refused");
+    expect((await as(OPERATOR).plugins()).changed).toBe(false);
+
+    expect((await as(OPERATOR, { secret: null }).send("saveSettings", input)).status).toBe("completed");
+    expect((await as(OPERATOR).plugins()).app?.folder).toEqual({ labels: ["a"] });
+    expect((await as(OPERATOR).plugins()).changed).toBe(true);
+    expect(applied).toEqual([]);
+  });
+
+  it("applies nothing live on a host whose resolver takes the caller's word for who they are", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ defaultResolver: true, live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    expect((await as(OPERATOR).change("saveSettings", { scope: "folder", value: { labels: ["a"] } })).status).toBe("refused");
+    expect(applied).toEqual([]);
   });
 
   // Keys are per install: ~/.flow-state/.env is read for no key, so editing it changes nothing a restart applies.

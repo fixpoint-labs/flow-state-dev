@@ -84,12 +84,10 @@ export interface AppAdminOptions {
   /** The app's own kit, whose settings (`settings.json` → its key, default its name) the screen edits too. */
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
   /**
-   * The app's own settings that apply as soon as they are saved. A save that changes only `settings`
-   * asks for no restart: `apply` is handed the merged settings as saved, whole, and takes these from
-   * them. Every other setting, and an edit to the file by hand, still waits for one.
-   *
-   * A save takes no start secret, and a restart does. So name only settings that grant nothing beyond
-   * what the operator's other actions already do, never a command, a path or who may sign in.
+   * The app's own settings that apply as soon as they are saved through the guarded flow, whose start
+   * secret a restart needs too. A save there that changes only `settings` asks for no restart: `apply` is
+   * handed the merged settings as saved, whole, and takes these from them. Every other setting, a save
+   * through the settings flow, and an edit to the file by hand still wait for one.
    */
   readonly live?: { readonly settings: readonly string[]; readonly apply: (saved: Record<string, unknown>) => void };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
@@ -140,6 +138,7 @@ const pluginNamed = z.object({ scope: z.enum(["user", "folder"]), name: z.string
 /** The guarded flow's actions and routes, by the label the resolver reads: each needs the start secret. */
 const GUARDED: ReadonlySet<string> = new Set([
   APP_ADMIN_RESTART,
+  APP_ADMIN_SAVE,
   APP_PLUGIN_STAGE,
   APP_PLUGIN_PREVIEW,
   APP_PLUGIN_APPLY,
@@ -232,41 +231,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
   return defineFlow({
     kind: APP_ADMIN_FLOW,
     actions: {
-      [APP_ADMIN_SAVE]: action(
-        "save-settings",
-        "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
-        z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
-        saveAnswer,
-        async ({ plugin, scope, value }, from) => {
-          let target: { kit: { kitName: string; configSchema: z.ZodTypeAny }; key: string; trustedOnly: boolean };
-          if (plugin === undefined) {
-            const kit = options.kit;
-            if (kit === undefined) throw new Error("This app's admin flow names no settings of its own: name a plugin.");
-            target = { kit, key: kit.key ?? kit.kitName, trustedOnly: Object.keys(trustedOnlyValues(kit.configSchema, value)).length > 0 };
-          } else {
-            const listed = (await listPlugins(from)).find((entry) => entry.name === plugin && entry.scope === scope);
-            if (listed === undefined) throw new Error(`No plugin "${plugin}" is installed in the ${scope} scope.`);
-            if (listed.state !== "ready") throw new Error(listed.problem ?? `"${plugin}" is ${listed.state}.`);
-            if (listed.config === null) throw new Error(`"${plugin}" has no settings.`);
-            target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
-          }
-          const settings = kitSettings(target.kit, { key: target.key });
-          await state.inTurn(from, scope, async () => {
-            const live = plugin === undefined ? options.live : undefined;
-            const was = live === undefined ? undefined : await settings.readScope(from, scope);
-            if (live === undefined || !changesOnly(live.settings, was, value)) {
-              await settings.write(from, scope, value);
-              state.saved = true;
-              return;
-            }
-            await state.writeApplied(from, scope, () => settings.write(from, scope, value));
-            // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
-            if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
-          });
-          // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
-          return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
-        },
-      ),
+      [APP_ADMIN_SAVE]: saveAction(options, state),
       [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
         if (options.dataRoot !== undefined) clearLastFailure(options.dataRoot);
         return { ok: true as const };
@@ -318,6 +283,49 @@ function operatorAction<I extends z.ZodTypeAny, O extends z.ZodTypeAny>(state: A
 }
 
 /**
+ * The action that saves one settings key, on both admin flows. Only the guarded flow hands it `guarded`, the
+ * app's `live` settings: a save that carried no start secret waits for a restart, which needs one.
+ */
+function saveAction(options: AppAdminOptions, state: AdminState, guarded?: AppAdminOptions["live"]) {
+  return operatorAction(
+    state,
+    "save-settings",
+    "Save one settings key in one scope: a plugin's, checked against its package.json flowState.config and saved in the scope it is installed in, or with no plugin the app's own.",
+    z.object({ plugin: z.string().optional(), scope: z.enum(["user", "folder"]), value: z.record(z.string(), z.unknown()) }).strict(),
+    saveAnswer,
+    async ({ plugin, scope, value }, from) => {
+      let target: { kit: { kitName: string; configSchema: z.ZodTypeAny }; key: string; trustedOnly: boolean };
+      if (plugin === undefined) {
+        const kit = options.kit;
+        if (kit === undefined) throw new Error("This app's admin flow names no settings of its own: name a plugin.");
+        target = { kit, key: kit.key ?? kit.kitName, trustedOnly: Object.keys(trustedOnlyValues(kit.configSchema, value)).length > 0 };
+      } else {
+        const listed = (await listPlugins(from)).find((entry) => entry.name === plugin && entry.scope === scope);
+        if (listed === undefined) throw new Error(`No plugin "${plugin}" is installed in the ${scope} scope.`);
+        if (listed.state !== "ready") throw new Error(listed.problem ?? `"${plugin}" is ${listed.state}.`);
+        if (listed.config === null) throw new Error(`"${plugin}" has no settings.`);
+        target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
+      }
+      const settings = kitSettings(target.kit, { key: target.key });
+      await state.inTurn(from, scope, async () => {
+        const live = plugin === undefined ? guarded : undefined;
+        const was = live === undefined ? undefined : await settings.readScope(from, scope);
+        if (live === undefined || !changesOnly(live.settings, was, value)) {
+          await settings.write(from, scope, value);
+          state.saved = true;
+          return;
+        }
+        await state.writeApplied(from, scope, () => settings.write(from, scope, value));
+        // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
+        if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
+      });
+      // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
+      return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
+    },
+  );
+}
+
+/**
  * The guarded flow: restart and the plugin changes. Its resolver is {@link guardResolver}, so a
  * request reaches an action only with the start secret, on a host that signs callers in; each
  * action then checks the operator, as the settings flow's do.
@@ -342,6 +350,7 @@ function buildGuardedFlow(options: AppAdminOptions, state: AdminState) {
         setTimeout(restart, 250);
         return { ok: true as const };
       }),
+      [APP_ADMIN_SAVE]: saveAction(options, state, options.live),
       [APP_PLUGIN_STAGE]: action(
         "stage-plugin",
         "Stage a plugin into the folder's preview slot: from an https or ssh git address, only where the server is this machine's own, or a draft Plugin Builder wrote.",

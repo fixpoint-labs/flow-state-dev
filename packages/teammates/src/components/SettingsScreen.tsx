@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
-import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
+import { APP_ADMIN_KEYS_PATH, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
@@ -25,7 +25,7 @@ import { ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../se
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
-import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
+import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -140,7 +140,7 @@ interface OrderDraft {
 
 /** One group of settings, saved together. `children` draws the group's `routeOrder` over its form, since each key's row is a form of its own. */
 function SettingsGroup({ group, saved: folder, inherited, context, onSaved, children }: { group: Group; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
-  const saveSettings = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
+  const saveSettings = useSaveSettings();
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
   // A save of this group, here or anywhere, lands as the new starting point; a change elsewhere (a key, another group) leaves an edit here alone.

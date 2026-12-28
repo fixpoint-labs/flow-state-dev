@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
-import { signInMeta } from "@flow-state-dev/app/react";
+import { APP_START_SECRET_HEADER, signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { StrictMode } from "react";
@@ -57,18 +57,18 @@ function filesHolding(dir: string, text: string): string[] {
 const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { teammates?: Record<string, unknown> }).teammates ?? {};
 
 /** A trusted repository opened in process as `teammates start` opens it, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<string, string> } = {}) {
+async function drawn(ui: React.ReactElement, { launch = {}, secret }: { launch?: Record<string, string>; secret?: string } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
   writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
   await grantTrust(root, [teammates]);
-  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {}, ...(secret === undefined ? {} : { startSecret: secret }) });
   const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
-  const connection = { basePath: "", fetcher: ((input, init) => loopback(input, init)) as typeof fetch };
+  const connection = { basePath: "", fetcher: ((input, init) => loopback(input, secret === undefined ? init : { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: secret } })) as typeof fetch };
   const client = createClient({ userId: "you", baseUrl: "", fetcher: connection.fetcher });
   const within = (next: React.ReactElement) => (
     <AppProvider client={client} connection={connection} pollIntervalMs={100}>
@@ -91,6 +91,21 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).name).toBe("Acme"), LOAD);
     expect(await screen.findByText(/Settings changed since this server started/, undefined, LOAD)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Restart now" })).toBeTruthy();
+  });
+
+  it("applies a changed list of models at once on a page that holds the start secret, and waits for a restart on one that doesn't", async () => {
+    const changeModels = async (root: string) => {
+      fireEvent.change(await screen.findByLabelText("Models a teammate can be given", undefined, LOAD), { target: { value: "openai/new" } });
+      fireEvent.click(screen.getByLabelText("Models a teammate can be given").closest("form")!.querySelector("button[type=submit]")!);
+      await waitFor(() => expect(savedSettings(root).models).toEqual(["openai/new"]), LOAD);
+      await screen.findByText(/^Saved/, undefined, LOAD);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 500))); // The status line reads the server again.
+    };
+    await changeModels((await drawn(<SettingsScreen />, { secret: "s3cret" })).root);
+    expect(screen.queryByText(/Settings changed since this server started/)).toBeNull();
+    cleanup();
+    await changeModels((await drawn(<SettingsScreen />)).root);
+    expect(screen.getByText(/Settings changed since this server started/)).toBeTruthy();
   });
 
   it("has no setting for the coding agent: each teammate's coders say it", async () => {

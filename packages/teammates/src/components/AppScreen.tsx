@@ -6,7 +6,7 @@
  */
 import { useCallback, type ReactNode, type Ref } from "react";
 import { useAction } from "@flow-state-dev/react";
-import { APP_ADMIN_FLOW, APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART } from "@flow-state-dev/app/react";
+import { APP_ADMIN_FLOW, APP_ADMIN_GUARDED_FLOW, APP_ADMIN_RESTART, APP_ADMIN_SAVE, type SaveAnswer } from "@flow-state-dev/app/react";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { useAppClient } from "../app/provider";
 import { adminSettingsView } from "../../server/admin-ref.ts";
@@ -57,6 +57,16 @@ export function useAdminAction<O = unknown>(action: string, flowKind: string = A
     },
     [execute, action, flowKind],
   );
+}
+
+/**
+ * Saves this app's settings: with the start secret this tab holds, so a changed list of models applies at
+ * once, else as an ordinary save, which waits for a restart. A save the settings refuse fails with their reason.
+ */
+export function useSaveSettings(): (input: unknown) => Promise<SaveAnswer> {
+  const guarded = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE, APP_ADMIN_GUARDED_FLOW);
+  const plain = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
+  return useCallback((input: unknown) => guarded(input).catch(() => plain(input)), [guarded, plain]);
 }
 
 /** How long Restart waits for the new server before saying so. */

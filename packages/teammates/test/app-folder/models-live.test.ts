@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { APP_START_SECRET_HEADER } from "@flow-state-dev/app/react";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -31,12 +32,14 @@ it("gives a teammate a model saved a moment ago, and refuses one taken off the l
   mkdirSync(join(root, ".flow-state"), { recursive: true });
   writeFileSync(file, JSON.stringify({ teammates: { coding: false, model: "openai/team" } }));
   await grantTrust(root, [teammates]);
-  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {}, startSecret: "s3cret" });
   const state = await teammatesApp(opened);
   cleanups.push(() => state.dispose().catch(() => {}));
-  const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
-  const run = async (flow: string, action: string, input: Record<string, unknown>) => (await client.flow(flow).send(action, input, { sessionId: `s-${action}` })).result();
-  const save = (models: string[]) => run("app-admin", "saveSettings", { scope: "folder", value: { ...JSON.parse(readFileSync(file, "utf8")).teammates, models } });
+  const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const fetcher = ((input, init) => inProcess(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: "s3cret" } })) as typeof fetch;
+  const client = createClient({ userId: "you", baseUrl: "", fetcher });
+  const run = async (flow: string, action: string, input: Record<string, unknown>) => (await client.flow(flow).send(action, input, { sessionId: `s-${flow}-${action}` })).result();
+  const save = (models: string[], flow = "app-admin-guarded") => run(flow, "saveSettings", { scope: "folder", value: { ...JSON.parse(readFileSync(file, "utf8")).teammates, models } });
   const give = (model: string) => run("workforce-roster", "edit", { id: "teammates.writer", settingsPatch: { model } });
   const offered = async () => (await client.view(appContextView, {})).value!.models.map(({ id }) => id);
 
@@ -50,4 +53,8 @@ it("gives a teammate a model saved a moment ago, and refuses one taken off the l
   await save([]);
   expect(await offered()).toEqual(["openai/team"]);
   expect((await give("openai/new")).status).toBe("failed");
+
+  // Saved through the settings flow, which asks for no start secret, it waits for a restart, which does.
+  expect((await save(["openai/new"], "app-admin")).status).toBe("completed");
+  expect(await offered()).toEqual(["openai/team"]);
 }, 60_000);
