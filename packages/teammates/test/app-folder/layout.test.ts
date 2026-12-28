@@ -52,6 +52,13 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
   });
 
+  // A list each install wrote would miss every model shipped after it.
+  it("refuses the removed models setting and its variable, naming modelsAdded", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6-luna"] } }) });
+    await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(/models.*modelsAdded/s);
+    expect(() => resolveSettings({}, { TEAMMATES_MODELS: "openai/gpt-6-luna" })).toThrow(/TEAMMATES_MODELS.*modelsAdded/);
+  });
+
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
     const root = folder(CHECKS);
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });

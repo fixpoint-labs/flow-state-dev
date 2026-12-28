@@ -26,10 +26,13 @@ import {
   INTENT_NAME_REGEX,
   canonicalizeIntentName,
   GATEWAY_ENV_VARS,
+  NOT_ALLOWED,
   PROVIDER_ENV_VARS,
+  routesInOrder,
   type ParsedModelString,
 } from "./providerDetection";
 import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
+import { modelKey } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
 import { markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
@@ -81,9 +84,9 @@ export interface CreateModelResolverOptions {
    * model is asked of the next one. A `name:model` string names its route and
    * never moves.
    *
-   * Set neither this nor {@link CreateModelResolverOptions.backupModels} and a
-   * model is served by one account: the direct key, else the first gateway.
-   * Default when `backupModels` is set: `["direct", "openrouter", "vercel"]`.
+   * Set none of this, `routeFirst`, `backupModels` and `allow`, and a model is
+   * served by one account: the direct key, else the first gateway. Default when
+   * one of the others is set: `["direct", "openrouter", "vercel"]`.
    */
   routeOrder?: string[];
   /**
@@ -91,6 +94,21 @@ export interface CreateModelResolverOptions {
    * for, in order. Each is tried with everyone in `routeOrder` too.
    */
   backupModels?: string[];
+  /**
+   * A model's own first account: the model (`"google/gemini-4-carbon"`), then a
+   * route by the names `routeOrder` uses. Its calls start there and go on
+   * through the rest of `routeOrder`, wherever the model is used. A route that
+   * `routeOrder` leaves out, or that has no key, is passed over.
+   */
+  routeFirst?: Record<string, string>;
+  /**
+   * The only models this resolver calls, as `maker/model` ({@link MODEL_LIST}
+   * holds the ones the framework ships). Any other is refused by name before a
+   * call is made, however it is named: a `name:model` string, an evaluator's
+   * model, `defaultModel` or a backup too. An intent or a list passes over one
+   * and fails only when it has no other. Omitted: any model.
+   */
+  allow?: string[];
   /**
    * Required when {@link CreateModelResolverOptions.intents} is non-empty. The
    * model string returned when an intent has no available candidate, an
@@ -513,9 +531,9 @@ const OPENROUTER_EVALUATION_IDS: Record<string, string> = { "typesafe-ai/jev": "
 
 function validateRouteOrder(options: CreateModelResolverOptions): void {
   const order = options.routeOrder;
+  const names = [DIRECT, ...new Set([...Object.keys(GATEWAY_PACKAGES), ...Object.keys(options.gateways ?? {})])];
   if (order !== undefined) {
     if (order.length === 0) throw new Error("createModelResolver: routeOrder must name at least one route.");
-    const names = [DIRECT, ...new Set([...Object.keys(GATEWAY_PACKAGES), ...Object.keys(options.gateways ?? {})])];
     for (const [i, name] of order.entries()) {
       if (!names.includes(name)) {
         throw new Error(`createModelResolver: routeOrder names "${name}", which is not a route. Use one of: ${names.join(", ")}.`);
@@ -527,6 +545,15 @@ function validateRouteOrder(options: CreateModelResolverOptions): void {
     if (parseConfigModelString(model, options).type === "intent") {
       throw new Error(`createModelResolver: backupModels must not name an intent/* string (got "${model}").`);
     }
+  }
+  for (const [model, first] of Object.entries(options.routeFirst ?? {})) {
+    if (!names.includes(first)) {
+      throw new Error(`createModelResolver: routeFirst names "${first}" for "${model}", which is not a route. Use one of: ${names.join(", ")}.`);
+    }
+  }
+  for (const [option, models] of [["routeFirst", Object.keys(options.routeFirst ?? {})], ["allow", options.allow ?? []]] as const) {
+    const odd = models.find((model) => parseModelString(model).type !== "direct");
+    if (odd !== undefined) throw new Error(`createModelResolver: ${option} names a model as "maker/model" (got "${odd}").`);
   }
 }
 
@@ -1192,18 +1219,33 @@ export function createModelResolver(
 
   // -------------------------------------------------------------------------
   // Route order: the accounts one model is asked of, then the backup models.
-  // Built only when the app sets `routeOrder` or `backupModels`.
+  // Built only when the app sets one of `routeOrder`, `routeFirst`,
+  // `backupModels` and `allow`; with none of them any model is called.
   // -------------------------------------------------------------------------
 
   const backupModels = options?.backupModels ?? [];
   const routeOrder: readonly string[] | undefined =
-    options?.routeOrder ?? (backupModels.length > 0 ? DEFAULT_ROUTE_ORDER : undefined);
+    options?.routeOrder ??
+    (backupModels.length > 0 || options?.routeFirst !== undefined || options?.allow !== undefined ? DEFAULT_ROUTE_ORDER : undefined);
+  const allowed = options?.allow === undefined ? undefined : new Set(options.allow.map(modelKey));
   const rests = new Rests();
 
-  /** The routes a provider's models can go through. A provider only this app knows is served by the app's instance alone. */
-  function routesOf(providerName: string): readonly string[] {
+  const isAllowed = (modelString: string): boolean => allowed === undefined || allowed.has(modelKey(modelString));
+
+  /** What a call for models the app doesn't allow is refused with. */
+  function notAllowedError(modelStrings: readonly string[]): Error {
+    const named = [...new Set(modelStrings)].map((name) => `"${name}"`).join(", ");
+    const many = modelStrings.length > 1;
+    return new Error(
+      `Model${many ? "s" : ""} ${named} ${many ? "are" : "is"} ${NOT_ALLOWED}: turned off, or not on its list of models. No call was made.`
+    );
+  }
+
+  /** The routes a model can go through, first one first. A provider only this app knows is served by the app's instance alone. */
+  function routesOf(providerName: string, modelId: string): readonly string[] {
+    const routes = routesInOrder(`${providerName}/${modelId}`, routeOrder!, options?.routeFirst);
     const appOnly = explicitProviders?.has(providerName) === true && !hasRoute(PROVIDER_PACKAGES, providerName);
-    return appOnly ? routeOrder!.filter((via) => via === DIRECT) : routeOrder!;
+    return appOnly ? routes.filter((via) => via === DIRECT) : routes;
   }
 
   /** The accounts `modelString` can be asked of, in order; none when no key reaches it. */
@@ -1223,7 +1265,7 @@ export function createModelResolver(
         },
       ];
     }
-    return routesOf(parsed.provider).flatMap((via): FallbackModelEntry[] => {
+    return routesOf(parsed.provider, parsed.modelId).flatMap((via): FallbackModelEntry[] => {
       const id = spelledFor(via, parsed.provider, parsed.modelId);
       let model: GeneratorModel;
       try {
@@ -1251,29 +1293,35 @@ export function createModelResolver(
     });
   }
 
-  /** `modelStrings` in order, each through its routes, then the backup models, as one list. */
+  /** `modelStrings` in order, each through its routes, then the backup models, as one list. One the app doesn't allow is passed over. */
   function resolveOrdered(modelStrings: string[], requested: string, defaults?: ModelGroupDefaults): GeneratorModel {
-    const asked = modelStrings.flatMap((modelString) => entriesFor(modelString, requested));
+    const on = modelStrings.filter(isAllowed);
+    if (on.length === 0) throw notAllowedError(modelStrings);
+    const asked = on.flatMap((modelString) => entriesFor(modelString, requested));
     const seen = new Set(asked.map((entry) => `${entry.account} ${entry.modelId}`));
     const backups = backupModels
+      .filter(isAllowed)
       .flatMap((modelString) => entriesFor(modelString, requested))
       .filter((entry) => !seen.has(`${entry.account} ${entry.modelId}`));
     const entries = [...asked, ...backups];
-    const first = modelStrings[0]!;
+    const first = on[0]!;
     if (entries.length === 0) throw noProviderError(providerOf(first));
-    const unreachable: ModelFallback | undefined = asked.length === 0 ? { model: first, reason: "no key" } : undefined;
+    const passedOver: ModelFallback[] = modelStrings.slice(0, modelStrings.indexOf(first)).map((model) => ({ model, reason: NOT_ALLOWED }));
+    if (asked.length === 0) passedOver.push({ model: first, reason: "no key" });
     return createFallbackModel({
       groupName: requested,
       models: entries,
       retryPolicy,
       defaults,
       rests,
-      unreachable,
+      passedOver,
+      refusedBackups: backupModels.filter((modelString) => !isAllowed(modelString)),
     });
   }
 
   /** Any model string but an intent, through its routes when the app orders them. A named route is its own one route. */
   function resolveConcrete(modelString: string): GeneratorModel {
+    if (!isAllowed(modelString)) throw notAllowedError([modelString]);
     if (routeOrder === undefined || parseModelString(modelString).type !== "direct") return resolveSingleModel(modelString);
     const cached = cache.get(modelString);
     if (cached !== undefined) return cached;
@@ -1331,8 +1379,12 @@ export function createModelResolver(
 
     const defaults = intentDefaultsToFallbackDefaults(options?.intentDefaults?.[name]);
     if (routeOrder !== undefined) {
-      const reachable = reordered.map((entry) => entry.modelString).filter((s) => entriesFor(s, intentRequested).length > 0);
-      const ordered = reachable.length === 0 ? resolveDefaultModel(name) : resolveOrdered(reachable, intentRequested, defaults);
+      const named = reordered.map((entry) => entry.modelString);
+      const on = named.filter(isAllowed);
+      const none = on.length > 0 && on.every((s) => entriesFor(s, intentRequested).length === 0);
+      const reachable = named.filter((s) => !isAllowed(s) || entriesFor(s, intentRequested).length > 0);
+      // Only a missing key falls back to the default: a model turned off is refused, not swapped for another.
+      const ordered = none ? resolveDefaultModel(name) : resolveOrdered(reachable, intentRequested, defaults);
       intentCache.set(cacheKey, ordered);
       return ordered;
     }
@@ -1500,8 +1552,8 @@ export function createModelResolver(
     modelString: string
   ): Promise<EvaluationModel> {
     const routes = GATEWAY_ONLY_EVALUATION_PROVIDERS.has(providerName)
-      ? routeOrder!.filter((via) => via !== DIRECT)
-      : routesOf(providerName);
+      ? routesInOrder(modelString, routeOrder!, options?.routeFirst).filter((via) => via !== DIRECT)
+      : routesOf(providerName, modelId);
     const places = routes
       .filter((via) =>
         via === DIRECT
@@ -1533,6 +1585,7 @@ export function createModelResolver(
         `"${modelString}" is an intent. An evaluator takes one model string, not an intent.`
       );
     }
+    if (!isAllowed(modelString)) throw notAllowedError([modelString]);
     if (parsed.type === "alias") {
       return resolveNamedEvaluationModel(classifyRoute(parsed, modelString, options), modelString);
     }
@@ -1612,7 +1665,7 @@ export function createModelResolver(
     for (const t of ordered) {
       try {
         if (routeOrder === undefined) resolveSingleModel(t.modelString);
-        else if (entriesFor(t.modelString, t.modelString).length === 0) continue;
+        else if (!isAllowed(t.modelString) || entriesFor(t.modelString, t.modelString).length === 0) continue;
         return t.modelString;
       } catch {
         // try next

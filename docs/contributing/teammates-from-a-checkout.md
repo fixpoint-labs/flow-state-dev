@@ -271,7 +271,6 @@ only from where the server was started (never from a key file), are read over th
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
-| `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
 | `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -286,6 +285,11 @@ only from where the server was started (never from a key file), are read over th
 The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthesize`, `intent/code`, `intent/reason`)
 has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
 `synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
+
+Only allowed models run: the list core ships (`MODEL_LIST`), without `teammates.modelsOff` and with
+`teammates.modelsAdded`. *Models* in Settings turns them on and off, adds one, and chooses which account
+a model tries first (`teammates.routeFirst`). A call for any other model is refused by name, the team's
+own model included. The `models` setting and `TEAMMATES_MODELS` are gone and refused by name.
 
 ### The agents' own GitHub account
 
@@ -366,7 +370,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
-  model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
+  model must be an allowed one (*Models* in Settings) with a key or gateway set, on the page's form too; a taken
   id, an unlisted model or one with no key is refused before anything is written. It never takes an
   API key.
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a

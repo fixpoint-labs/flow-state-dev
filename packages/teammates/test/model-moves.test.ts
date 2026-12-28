@@ -1,7 +1,7 @@
 /** The line under a reply another account answered: a person must see whose budget paid, and why. */
 import { describe, expect, it } from "vitest";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
-import { helperModel, routeOfKey } from "../server/work-models.ts";
+import { allowedModels, helperModel, ROUTES, routeOfKey } from "../server/work-models.ts";
 import { movedLine } from "../src/lib/model-moves";
 
 const SONNET = "anthropic/claude-sonnet-5-6";
@@ -48,14 +48,32 @@ describe("movedLine", () => {
   });
 });
 
+describe("allowedModels", () => {
+  it("is the shipped list with what was added and without what was turned off, in either spelling", () => {
+    const shipped = allowedModels({});
+    expect(shipped).toContain(SONNET);
+    expect(allowedModels({ modelsAdded: ["xai/grok-6", "anthropic/claude-sonnet-5.6"] })).toEqual([...shipped, "xai/grok-6"]);
+    expect(allowedModels({ modelsAdded: ["xai/grok-6"], modelsOff: ["anthropic/claude-sonnet-5.6", "xai/grok-6"] })).toEqual(shipped.filter((model) => model !== SONNET));
+  });
+
+  // Each new install runs on these before anyone opens Settings.
+  it("has every small model Teammates picks by itself", () => {
+    const env = Object.fromEntries(DIRECT_API_KEY_NAMES.map((name) => [name, "key"]));
+    for (const name of DIRECT_API_KEY_NAMES) expect(helperModel(ROUTES, { [name]: env[name] }, allowedModels({})), name).toBeDefined();
+  });
+});
+
 describe("helperModel", () => {
   const order = ["direct", "openrouter", "vercel"];
 
   // With an Anthropic key and a Vercel key, helper calls went to Vercel and spent its budget.
   it("is the small model on the first account in the order that has a key", () => {
-    expect(helperModel(order, { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" })).toBe("anthropic/claude-haiku-5-5");
-    expect(helperModel(["vercel", "direct"], { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" })).toBe("openai/gpt-6-luna");
-    expect(helperModel(order, {})).toBeUndefined();
-    expect(helperModel(["direct"], { AI_GATEWAY_API_KEY: "g" })).toBeUndefined();
+    const all = allowedModels({});
+    expect(helperModel(order, { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" }, all)).toBe("anthropic/claude-haiku-5-5");
+    expect(helperModel(["vercel", "direct"], { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" }, all)).toBe("openai/gpt-6-luna");
+    expect(helperModel(order, {}, all)).toBeUndefined();
+    expect(helperModel(["direct"], { AI_GATEWAY_API_KEY: "g" }, all)).toBeUndefined();
+    // One turned off is passed over for the next account's, never called.
+    expect(helperModel(order, { ANTHROPIC_API_KEY: "a", AI_GATEWAY_API_KEY: "g" }, allowedModels({ modelsOff: ["anthropic/claude-haiku-5.5"] }))).toBe("openai/gpt-6-luna");
   });
 });

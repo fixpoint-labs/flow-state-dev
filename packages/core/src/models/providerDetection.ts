@@ -1,4 +1,5 @@
 import { providerNames, type GatewayConfig } from "./types";
+import { modelKey } from "./model-list";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
@@ -240,19 +241,37 @@ export function extractProviderName(modelString: string): string {
 /** The words a gateway goes by, for a person choosing a model. */
 const GATEWAY_LABELS: Record<string, string> = { vercel: "Vercel AI Gateway", openrouter: "OpenRouter" };
 
+/** The options of `createModelResolver` that decide where a model's call goes. */
+export interface ModelRouteOptions {
+  routeOrder?: readonly string[];
+  routeFirst?: Readonly<Record<string, string>>;
+  allow?: readonly string[];
+}
+
+/** What a call for a model the app doesn't allow is passed over with. */
+export const NOT_ALLOWED = "not allowed in this app";
+
+/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. */
+export function routesInOrder(model: string, routeOrder: readonly string[], routeFirst: Readonly<Record<string, string>> = {}): readonly string[] {
+  const key = modelKey(model);
+  const first = Object.entries(routeFirst).find(([name]) => modelKey(name) === key)?.[1];
+  if (first === undefined || !routeOrder.includes(first)) return routeOrder;
+  return [first, ...routeOrder.filter((name) => name !== first)];
+}
+
 /**
  * Where a model string would go with no resolver configuration, from the keys
  * in `env`: through a provider's own key, a gateway, or nowhere (and why). For
  * a picker that shows the route beside each model. It reads env names only
  * and returns no key. An intent, or a named route that isn't a known gateway,
  * depends on the app's resolver config, so it reports that rather than a guess.
- * `routeOrder` is the app's own (`models.routeOrder`): the first of it with a
- * key is the one a call tries first.
+ * `options` are the app's own (`models.*`): the first account in its order with
+ * a key is the one a call tries first, and a model it doesn't allow goes nowhere.
  */
 export function describeModelRoute(
   modelString: string,
   env: Record<string, string | undefined> = process.env,
-  routeOrder?: readonly string[]
+  { routeOrder, routeFirst, allow }: ModelRouteOptions = {}
 ): { available: true; via: string } | { available: false; reason: string } {
   let parsed: ParsedModelString;
   try {
@@ -261,13 +280,16 @@ export function describeModelRoute(
     return { available: false, reason: errorText(error) };
   }
   if (parsed.type === "intent") return { available: true, via: `intent ${parsed.intentName}` };
+  if (allow !== undefined && !allow.some((name) => modelKey(name) === modelKey(modelString))) {
+    return { available: false, reason: NOT_ALLOWED };
+  }
   if (parsed.type === "alias") {
     const envVar = GATEWAY_ENV_VARS[parsed.alias];
     if (envVar === undefined) return { available: true, via: parsed.alias };
     return env[envVar] ? { available: true, via: GATEWAY_LABELS[parsed.alias]! } : { available: false, reason: `${envVar} is not set` };
   }
   if (routeOrder !== undefined) {
-    const via = routeOrder.find((name) => env[(name === "direct" ? PROVIDER_ENV_VARS[parsed.provider] : GATEWAY_ENV_VARS[name]) ?? ""]);
+    const via = routesInOrder(modelString, routeOrder, routeFirst).find((name) => env[(name === "direct" ? PROVIDER_ENV_VARS[parsed.provider] : GATEWAY_ENV_VARS[name]) ?? ""]);
     if (via === undefined) return { available: false, reason: `no key or gateway for ${parsed.provider}` };
     return { available: true, via: via === "direct" ? `${parsed.provider} key` : GATEWAY_LABELS[via]! };
   }

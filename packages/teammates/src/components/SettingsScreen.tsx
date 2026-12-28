@@ -3,7 +3,7 @@
  * → `teammates`) and the folder's keys (`.flow-state/.env`, the kit's `keyFile`), changed in place. Each group saves
  * on its own *Save*, writing only what changed: a field emptied goes back to its default. Each key sits
  * under the one job it does: *Direct API* (model calls, its rows the order accounts are tried in),
- * *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
+ * *Models* (the models that may be called, `ModelList`), *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
  * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
  * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
@@ -21,11 +21,12 @@ import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
+import { allowedModels, includesModel, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
+import { ModelList, ROUTE_LABELS, type ModelsDraft } from "./ModelList";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -40,7 +41,10 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
-  models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
+  // Drawn as the Models section's rows (`ModelList`), held as JSON: an empty list says something an unset one doesn't.
+  modelsOff: { label: "Off", hint: "", read: (v: Saved) => jsonText(v.modelsOff), write: fromJson },
+  modelsAdded: { label: "Added", hint: "", read: (v: Saved) => jsonText(v.modelsAdded), write: fromJson },
+  routeFirst: { label: "Try first", hint: "", read: (v: Saved) => jsonText(v.routeFirst), write: fromJson },
   // Drawn as the Direct API section's rows (`RouteOrder`).
   routeOrder: { label: "Order", hint: "", read: (v: Saved) => listText(v.routeOrder), write: lines },
   backupModels: { label: "Backup models", hint: "One per line, as maker/model. They answer when no account above can serve the model asked for.", read: (v: Saved) => listText(v.backupModels), write: lines },
@@ -55,6 +59,19 @@ const FIELDS = {
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
+/** The fields a section draws itself, over its form. */
+const DRAWN: ReadonlySet<FieldName> = new Set(["routeOrder", "modelsOff", "modelsAdded", "routeFirst"]);
+/** The fields that name a model. */
+const NAMES_MODELS: ReadonlySet<FieldName> = new Set<FieldName>(["model", "backupModels", ...(Object.keys(WORK_MODELS) as WorkModelSetting[])]);
+
+function jsonText(value: unknown): string {
+  return value === undefined ? "" : JSON.stringify(value);
+}
+
+/** `undefined` in a group that doesn't hold the field. */
+function fromJson(input: string | undefined): unknown {
+  return input === "" || input === undefined ? "" : JSON.parse(input);
+}
 
 function lines(text: string): string[] | "" {
   const list = text.split("\n").map((l) => l.trim()).filter((l) => l !== "");
@@ -66,7 +83,12 @@ interface Group {
   readonly description: ReactNode;
   readonly fields: readonly FieldName[];
 }
-const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] };
+const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model"] };
+const MODELS: Group = {
+  title: "Models",
+  description: "The models teammates, helper calls and plugins may use. One that is off can't run, even as a backup. Each is asked of the accounts above, in their order, unless you choose who to try first.",
+  fields: ["modelsOff", "modelsAdded", "routeFirst"],
+};
 const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"] } as const;
 const GROUPS: readonly Group[] = [
   {
@@ -113,9 +135,14 @@ export function SettingsScreen() {
           <SettingsGroup {...group(TEAM)} />
           <Accounts coding={context.coding.on} onSaved={settings.refresh}>
             {(accounts) => (
-              <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
-                {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
-              </SettingsGroup>
+              <>
+                <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
+                  {(draft) => <RouteOrder {...draft} keyEntries={accounts.keyEntries} />}
+                </SettingsGroup>
+                <SettingsGroup {...group(MODELS)}>
+                  {(draft) => <ModelList {...draft} keysSet={accounts.keysSet} />}
+                </SettingsGroup>
+              </>
             )}
           </Accounts>
           {GROUPS.map((each) => (
@@ -138,8 +165,8 @@ interface OrderDraft {
   readonly onOrder?: (next: readonly string[]) => void;
 }
 
-/** One group of settings, saved together. `children` draws the group's `routeOrder` over its form, since each key's row is a form of its own. */
-function SettingsGroup({ group, saved: folder, inherited, context, onSaved, children }: { group: Group; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
+/** One group of settings, saved together. `children` draws the group's {@link DRAWN} fields over its form, since a key's row is a form of its own. */
+function SettingsGroup({ group, saved: folder, inherited, context, onSaved, children }: { group: Group; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (draft: OrderDraft & ModelsDraft) => ReactNode }) {
   const saveSettings = useAdminAction<SaveAnswer>(APP_ADMIN_SAVE);
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
@@ -182,20 +209,44 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
 
   // The order a folder that saved none runs on: the user settings', else Teammates' own.
   const unsavedOrder = Array.isArray(inherited.routeOrder) ? (inherited.routeOrder as string[]) : [...ROUTES];
-  const order: OrderDraft = {
+  const inForce: Saved = { ...inherited, ...folder };
+  const allowed = allowedModels(inForce);
+  const drawn: OrderDraft & ModelsDraft = {
     order: draft.routeOrder ? draft.routeOrder.split("\n") : unsavedOrder,
     ...(busy ? {} : { onOrder: (next) => setDraft((before) => ({ ...before, routeOrder: saved.routeOrder === "" && next.join() === unsavedOrder.join() ? "" : next.join("\n") })) }),
+    savedOrder: Array.isArray(inForce.routeOrder) ? (inForce.routeOrder as string[]) : ROUTES,
+    teamModel: pinned.has("model") ? context.model : text(inForce.model) || context.model,
+    models: {
+      off: (fromJson(draft.modelsOff) || inherited.modelsOff || []) as string[],
+      added: (fromJson(draft.modelsAdded) || inherited.modelsAdded || []) as string[],
+      // The user settings' choices stay under the folder's, as the server merges them.
+      first: { ...(inherited.routeFirst as Record<string, string> | undefined), ...(fromJson(draft.routeFirst) || {}) } as Record<string, string>,
+      inheritedFirst: (inherited.routeFirst ?? {}) as Record<string, string>,
+    },
+    ...(busy
+      ? {}
+      : {
+          onModels: (name, next) => {
+            const empty = Object.keys(next).length === 0 && (name === "routeFirst" || inherited[name] === undefined);
+            setDraft((before) => ({ ...before, [name]: empty ? "" : JSON.stringify(next) }));
+          },
+        }),
   };
   return (
     <ScreenSection title={group.title} description={group.description}>
-      {children?.(order)}
+      {children?.(drawn)}
       <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
-        {group.fields.filter((name) => name !== "routeOrder").map((name) => {
+        {group.fields.filter((name) => !DRAWN.has(name)).map((name) => {
           const spec = FIELDS[name];
           const pin = pinned.get(name);
           const variable = pin?.variable;
-          const hint = variable === undefined ? spec.hint : `Set by ${variable} where Teammates was started; change it there.`;
           const shown = pin === undefined ? draft[name] : spec.read({ [name]: pin.value });
+          // Said of what is saved, not of a name half typed.
+          const refused = NAMES_MODELS.has(name) && (pin !== undefined || shown === saved[name]) ? shown.split("\n").filter((model) => model !== "" && !includesModel(allowed, model)) : [];
+          const hint = [
+            ...(refused.length === 0 ? [] : [`${refused.join(", ")} can't run: turn it on or add it under Models.`]),
+            variable === undefined ? spec.hint : `Set by ${variable} where Teammates was started; change it there.`,
+          ].join(" ");
           const set = (text: string) => setDraft((before) => ({ ...before, [name]: text }));
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
           return (
@@ -203,7 +254,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
               {name === "claudeUserSettings" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
                 <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
-              ) : name === "models" || name === "checks" || name === "backupModels" ? (
+              ) : name === "checks" || name === "backupModels" ? (
                 <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
               ) : (
                 <input
@@ -268,7 +319,7 @@ type KeyEntries = (route: string) => ReactNode;
  * The install's keys, each under the one job it does: `children` draws the Direct API section, which
  * holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
  */
-function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries }) => ReactNode }) {
+function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries; keysSet: ReadonlySet<string> | undefined }) => ReactNode }) {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   // Coding off serves no such view.
@@ -307,6 +358,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
           </>
         ),
         keyEntries: (route) => entries((name) => routeOfKey(name) === route),
+        keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
       })}
       <ScreenSection title="Harnesses" description="The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API.">
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
@@ -317,9 +369,6 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     </>
   );
 }
-
-/** What the screen calls each account in the order. */
-const ROUTE_LABELS: Readonly<Record<string, string>> = { direct: "Your own keys", openrouter: "OpenRouter", vercel: "Vercel AI Gateway" };
 
 /**
  * The accounts model calls go to, in the order they are tried, each with its keys. Drag one by its

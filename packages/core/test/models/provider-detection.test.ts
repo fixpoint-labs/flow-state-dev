@@ -238,9 +238,21 @@ describe("describeModelRoute", () => {
   it("follows the app's own order when it has one", () => {
     const env = { AI_GATEWAY_API_KEY: "g", OPENROUTER_API_KEY: "o" };
     const order = ["direct", "openrouter", "vercel"];
-    expect(describeModelRoute("anthropic/claude-opus-5-5", env, order)).toEqual({ available: true, via: "OpenRouter" });
-    expect(describeModelRoute("anthropic/claude-opus-5-5", { ...env, ANTHROPIC_API_KEY: "a" }, order)).toEqual({ available: true, via: "anthropic key" });
-    expect(describeModelRoute("anthropic/claude-opus-5-5", env, ["direct"])).toMatchObject({ available: false });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: order })).toEqual({ available: true, via: "OpenRouter" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", { ...env, ANTHROPIC_API_KEY: "a" }, { routeOrder: order })).toEqual({ available: true, via: "anthropic key" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { routeOrder: ["direct"] })).toMatchObject({ available: false });
+  });
+
+  // Settings and hire read this: it must name the account the call will really start on.
+  it("follows a model's own first account, and says a model the app doesn't allow goes nowhere", () => {
+    const env = { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" };
+    const app = { routeOrder: ["direct", "openrouter"], routeFirst: { "anthropic/claude-opus-5.5": "openrouter" } };
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, app)).toEqual({ available: true, via: "OpenRouter" });
+    expect(describeModelRoute("anthropic/claude-sonnet-5-6", env, app)).toEqual({ available: true, via: "anthropic key" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, { ...app, routeOrder: ["direct"] })).toEqual({ available: true, via: "anthropic key" });
+    for (const off of ["openai/gpt-6-luna", "openrouter:openai/gpt-6-luna"]) {
+      expect(describeModelRoute(off, env, { allow: ["anthropic/claude-opus-5-5"] })).toEqual({ available: false, reason: "not allowed in this app" });
+    }
   });
 
   it("reports a malformed string instead of throwing", () => {

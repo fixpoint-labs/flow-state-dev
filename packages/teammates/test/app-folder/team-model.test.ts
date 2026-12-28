@@ -75,24 +75,37 @@ describe("a plugin's own model call", () => {
 
   it("runs on a Google model on a Google key alone, which Settings takes", async () => {
     vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "test-key");
-    const call = await openTeam({ model: "google/gemini-3-flash" });
+    const call = await openTeam({ model: "google/gemini-3.8-flash" });
     await call("chat");
     await call("utility"); // the small model the same key reaches
-    expect(asked).toEqual(["gemini-3-flash", "gemini-3.1-flash-lite"]);
+    expect(asked).toEqual(["gemini-3.8-flash", "gemini-3.1-flash-lite"]);
   }, 60_000);
 
   it("runs each type of work on the model Settings chooses for it, and the rest on the team's", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
-    const call = await openTeam({ model: "openai/team", utilityModel: "openai/small", planModel: "openai/planner", synthesizeModel: "openai/combiner", codeModel: "openai/coder" });
+    const models = { model: "openai/team", utilityModel: "openai/small", planModel: "openai/planner", synthesizeModel: "openai/combiner", codeModel: "openai/coder" };
+    const call = await openTeam({ ...models, modelsAdded: Object.values(models) });
     for (const intent of INTENTS) await call(intent);
     expect(asked).toEqual(["team", "small", "planner", "combiner", "coder", "team"]);
   }, 60_000);
 
   it("runs on the team's model when no key reaches the one chosen for the type of work", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
-    const call = await openTeam({ model: "openai/team", reasonModel: "anthropic/claude-opus-5-5" });
+    const call = await openTeam({ model: "openai/team", modelsAdded: ["openai/team"], reasonModel: "anthropic/claude-opus-5-5" });
     await call("reason");
     expect(asked).toEqual(["team"]);
+  }, 60_000);
+
+  // Off means it can't run: hiding it from the pickers would leave a plugin spending on it.
+  it("is refused by name, with no call made, for a model that is off or that nobody listed", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/gpt-6-sol", modelsOff: ["openai/gpt-6.2-astra"], planModel: "openai/gpt-6.2-astra", codeModel: "openai/unheard-of", reasonModel: "openai:gpt-6.2-astra" });
+    for (const [intent, model] of [["plan", "gpt-6.2-astra"], ["code", "unheard-of"], ["reason", "gpt-6.2-astra"]] as const) {
+      const result = await call(intent);
+      expect(result.status).toBe("failed");
+      expect(JSON.stringify(result)).toMatch(new RegExp(`${model}.*not allowed in this app`));
+    }
+    expect(asked).toEqual([]);
   }, 60_000);
 
   it("fails naming the provider and its key when no key reaches the team's model", async () => {

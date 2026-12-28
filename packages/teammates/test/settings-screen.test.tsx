@@ -5,6 +5,11 @@
  * folder's key file (keys are per install) and nothing else, a key is never shown back, and a
  * setting a variable pins is shown but not offered.
  */
+import { vi } from "vitest";
+// The app reads the launch environment once, on import: the keys of whoever runs this would show as set.
+vi.hoisted(() => {
+  for (const name of Object.keys(process.env)) if (name.endsWith("_API_KEY")) delete process.env[name];
+});
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,11 +17,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
+import { MODEL_LIST } from "@flow-state-dev/core/models";
 import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { StrictMode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
@@ -57,12 +63,12 @@ function filesHolding(dir: string, text: string): string[] {
 const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { teammates?: Record<string, unknown> }).teammates ?? {};
 
 /** A trusted repository opened in process as `teammates start` opens it, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { launch = {} }: { launch?: Record<string, string> } = {}) {
+async function drawn(ui: React.ReactElement, { launch = {}, settings }: { launch?: Record<string, string>; settings?: Record<string, unknown> } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
-  writeFileSync(join(root, ".flow-state", "settings.json"), "{}\n");
+  writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify(settings === undefined ? {} : { teammates: settings }));
   await grantTrust(root, [teammates]);
   const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
   const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
@@ -140,6 +146,78 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "vercel", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
   });
 
+  /** The Models section's row for `name`, once the keys are read. */
+  const modelEntry = async (name: string) => (await screen.findByRole("switch", { name }, LOAD)).closest("li")!;
+  const saveModels = () => fireEvent.click(within(screen.getByRole("form", { name: "Models" })).getByRole("button", { name: "Save" }));
+
+  it("lists the models Teammates ships, all on, and saves only what is turned off or added", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await modelEntry("Claude Opus 5.6");
+    expect(screen.getAllByRole<HTMLInputElement>("switch").map((box) => box.checked)).toEqual(MODEL_LIST.map(() => true));
+    // Off, nobody could answer.
+    expect((screen.getByRole("switch", { name: "GPT-6 Luna" }) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("switch", { name: "Claude Opus 5.6" }));
+    fireEvent.change(screen.getByLabelText("Model to add"), { target: { value: "grok-6" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a model" }));
+    expect(screen.getByRole("alert").textContent).toContain("maker/model");
+    fireEvent.change(screen.getByLabelText("Model to add"), { target: { value: "xai/grok-6" } });
+    fireEvent.submit(screen.getByRole("form", { name: "Add a model" }));
+    saveModels();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: ["anthropic/claude-opus-5-6"], modelsAdded: ["xai/grok-6"] }), LOAD);
+
+    // Back as it was, nothing is left saved, so a model shipped later isn't held back by a copy.
+    await within(screen.getByRole("form", { name: "Models" })).findByText("Saved.", undefined, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Remove grok-6" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Claude Opus 5.6" }));
+    saveModels();
+    await waitFor(() => expect(savedSettings(root)).toEqual({}), LOAD);
+  });
+
+  it("saves who to try first for a model, and says why a choice can't be followed", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    writeFileSync(keyFile(root), "ANTHROPIC_API_KEY=a\nOPENROUTER_API_KEY=o\n");
+    const opus = await modelEntry("Claude Opus 5.6");
+    await waitFor(() => expect(opus.textContent).toContain("Your Anthropic key"), LOAD);
+    const first = () => screen.getByLabelText("Try first for Claude Opus 5.6");
+    fireEvent.change(first(), { target: { value: "vercel" } });
+    expect(opus.textContent).toContain("Vercel AI Gateway isn't set");
+    fireEvent.change(first(), { target: { value: "openrouter" } });
+    expect(opus.querySelectorAll("p")[1]!.textContent).toBe("OpenRouter");
+    saveModels();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "openrouter" } }), LOAD);
+
+    await within(screen.getByRole("form", { name: "Models" })).findByText("Saved.", undefined, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Never ask OpenRouter" }));
+    saveDirect();
+    await waitFor(() => expect(opus.textContent).toContain("OpenRouter is out of the order above"), LOAD);
+    expect(opus.querySelectorAll("p")[1]!.textContent).toBe("Your Anthropic key");
+    expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
+  });
+
+  // An update must not leave a team silent with nothing said: its model may never have been on the list.
+  it("says when the team's own model can't run, and allows it with one press", async () => {
+    const { root } = await drawn(<SettingsScreen />, { settings: { model: "openai/gpt-5", planModel: "openai/gpt-5" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Allow it" }, LOAD));
+    expect(screen.getAllByText(/openai\/gpt-5 can't run/)).toHaveLength(2);
+    saveModels();
+    await waitFor(() => expect(savedSettings(root).modelsAdded).toEqual(["openai/gpt-5"]), LOAD);
+    await waitFor(() => expect(screen.queryByText(/openai\/gpt-5 can't run/)).toBeNull(), LOAD);
+  });
+
+  // The user settings sit under the folder's: an empty list has to be saved to turn their models back on.
+  it("shows a model the user's own settings turned off as off, and turns it on for this folder", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: ["anthropic/claude-opus-5.6"] } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByRole("switch", { name: "Claude Opus 5.6" }, LOAD)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    saveModels();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: [] }), LOAD);
+  });
+
   it("moves an account where it is dropped", async () => {
     const { root } = await drawn(<SettingsScreen />);
     await screen.findByRole("list", { name: "Order" }, LOAD);
@@ -151,7 +229,7 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).routeOrder).toEqual(["vercel", "direct", "openrouter"]), LOAD);
   });
 
-  // Taking an account out is how a person says never to spend there, so it says so, keeps its key in reach, and comes back.
+  // Taking an account out is how you say never to spend there, so it says so, keeps its key in reach, and comes back.
   it("takes an account out of the order and puts it back, and never leaves the order empty", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Never ask Vercel AI Gateway" }, LOAD));
