@@ -291,7 +291,7 @@ const TOOL_OF: Readonly<Record<string, string>> = { "claude-code": "anthropic", 
 export function providerOf({ id, kind }: Pick<SourceCost, "id" | "kind">): string | null {
   if (kind === "harness") return TOOL_OF[id] ?? id;
   if (id.startsWith("intent/")) return null;
-  // "openai/x", "openrouter/openai/x", "vercel:openai/x", or "openai:x" for a maker's own account.
+  // "openai/x", "vercel:openai/x", or "openai:x" for a maker's own account.
   return id.split(/[/:]/).at(-2)?.toLowerCase() ?? null;
 }
 const PROVIDERS: Readonly<Record<string, string>> = {

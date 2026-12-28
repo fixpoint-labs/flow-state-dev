@@ -275,7 +275,7 @@ describe("days and providers", () => {
 
   it("counts a model under its maker, whatever gateway its id names, and never guesses one", () => {
     const of = (id: string) => providerOf({ id, kind: "model" });
-    expect(["openai/gpt-6-sol", "openrouter/openai/gpt-6-sol", "vercel:openai/gpt-6-sol", "openai:gpt-6-sol"].map(of)).toEqual(["openai", "openai", "openai", "openai"]);
+    expect(["openai/gpt-6-sol", "openrouter:openai/gpt-6-sol", "vercel:openai/gpt-6-sol", "openai:gpt-6-sol"].map(of)).toEqual(["openai", "openai", "openai", "openai"]);
     expect(["gpt-6-sol", "intent/chat"].map(of)).toEqual([null, null]);
     expect(providerOf({ id: "claude-code", kind: "harness" })).toBe("anthropic");
     expect(["openai", "cursor", null].map(providerName)).toEqual(["OpenAI", "Cursor", "Provider not recorded"]);
