@@ -651,7 +651,7 @@ var index_default = defineKit({
   contributes: (input) => ({
     [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],
     [TEAMMATES.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", entry: ui("conversation-tab.tsx") } },
+    [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
     [TEAMMATES.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
     [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }
   }),
