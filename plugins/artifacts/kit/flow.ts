@@ -75,10 +75,11 @@ const search = defineView({
 export function createFlow(kinds: readonly KindFacts[]) {
   const ids = kinds.map((kind) => kind.id);
   const actions = [
-    // Other plugins may call this one: `{ title, kind, content, note, artifact?, by? }`.
+    // Other plugins may call this one: `{ title, kind, content, note, artifact?, by? }`, and
+    // with `newest`, the version it started from, a save over somebody's newer one is refused.
     handler({
       name: "save",
-      inputSchema: z.object({ artifact: id.optional(), title: text, kind: z.string().max(60), content: z.string(), note: text, by: text, session: text, reply: text }),
+      inputSchema: z.object({ artifact: id.optional(), newest: z.number().int().optional(), title: text, kind: z.string().max(60), content: z.string(), note: text, by: text, session: text, reply: text }),
       outputSchema: answer,
       resources: contentResources,
       execute: (input, ctx) => answering(() => save(ctx, ids, input)),

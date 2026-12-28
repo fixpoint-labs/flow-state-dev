@@ -479,10 +479,11 @@ var search = defineView({
 function createFlow(kinds) {
   const ids = kinds.map((kind) => kind.id);
   const actions = [
-    // Other plugins may call this one: `{ title, kind, content, note, artifact?, by? }`.
+    // Other plugins may call this one: `{ title, kind, content, note, artifact?, by? }`, and
+    // with `newest`, the version it started from, a save over somebody's newer one is refused.
     handler({
       name: "save",
-      inputSchema: z2.object({ artifact: id.optional(), title: text, kind: z2.string().max(60), content: z2.string(), note: text, by: text, session: text, reply: text }),
+      inputSchema: z2.object({ artifact: id.optional(), newest: z2.number().int().optional(), title: text, kind: z2.string().max(60), content: z2.string(), note: text, by: text, session: text, reply: text }),
       outputSchema: answer,
       resources: contentResources,
       execute: (input, ctx) => answering(() => save(ctx, ids, input))
@@ -554,6 +555,7 @@ import { z as z3 } from "zod";
 var kindsSlot = slot.keyed(
   uiSlotValueWith({ title: z3.string().min(1), plural: z3.string().optional(), extension: z3.string().regex(/^\w{1,10}$/), mime: z3.string().default("text/plain"), about: z3.string().min(1).max(1e3) })
 );
+var besideSlot = slot.keyed(uiSlotValueWith({ title: z3.string().min(1), kind: z3.string().optional() }));
 function allKinds(filled) {
   const added = Object.entries(filled).map(([id2, { title, plural = `${title}s`, extension, mime, about }]) => ({ id: id2, title, plural, extension, mime, about }));
   const taken = added.find((one2) => BUILT_IN.some((kind) => kind.id === one2.id));
@@ -646,7 +648,7 @@ var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.ren
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "artifacts",
-  slots: { kinds: kindsSlot },
+  slots: { kinds: kindsSlot, beside: besideSlot },
   requires: [TEAMMATES, WORKFORCE, CARDS],
   contributes: (input) => ({
     [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { MAKER, useAct, useContent, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
+import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
 import { CompareView, type Pair } from "./compare-view";
 import { boardPage } from "./design";
@@ -418,6 +419,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       <div className="af-work">{work}</div>
       <aside className="af-beside" aria-label="Changes and versions">
         {asking}
+        {artifact.sample || content === undefined ? null : <Beside artifact={artifact} version={version.n} content={content} drawn={body} ask={ask} />}
         {artifact.versions.length === 1 ? null : (
           <History
             artifact={artifact}

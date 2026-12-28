@@ -2,13 +2,14 @@
  * Artifacts: a page for everything kept, a tab for one conversation's, buttons under a reply,
  * a card in the conversation, Maker's tools, and the flow behind them.
  *
- * It declares one slot of its own, `artifacts.kinds`: another plugin fills it to add a kind.
+ * It declares two slots of its own: another plugin fills `artifacts.kinds` to add a kind, and
+ * `artifacts.beside` to put a panel beside an open artifact.
  */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
-import { allKinds, kindsSlot } from "./kinds";
+import { allKinds, besideSlot, kindsSlot } from "./kinds";
 import { createMixin } from "./mixin";
 
 const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } } as const;
@@ -20,7 +21,7 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 
 export default defineKit({
   name: "artifacts",
-  slots: { kinds: kindsSlot },
+  slots: { kinds: kindsSlot, beside: besideSlot },
   requires: [TEAMMATES, WORKFORCE, CARDS],
   contributes: (input) =>
     ({

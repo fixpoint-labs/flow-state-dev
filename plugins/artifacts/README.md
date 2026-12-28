@@ -43,4 +43,10 @@ contributes: () => ({
 
 The component gets `{ content, title, version, onProblem }`. Name `artifacts` in your `peerDependencies` too. Versions, comparing, asking for a change and downloading come with it.
 
-A plugin can also save one: run the action `save` of the flow `artifacts` with `{ title, kind, content, note, artifact?, by?, session? }`: `artifact` is the id of the one this is the next version of, `by` a teammate’s id, and `session` any name you want to find it by later in the view `list`. It answers `{ ok, id, version }`, or `{ ok: false, said }` with the reason.
+## Add a panel beside an artifact
+
+Fill the slot `artifacts.beside` with `{ title, kind?, entry }`, where `kind` is the kind it is for. Its component stands under *Ask for a change* and gets `{ artifact, version, content, drawn, ask }`: the artifact with its versions, the version on screen and its content, a ref to where it is drawn, and a way to write a request to Maker for the user to send.
+
+## Save from another plugin
+
+A plugin can also save one: run the action `save` of the flow `artifacts` with `{ title, kind, content, note, artifact?, newest?, by?, session? }`: `artifact` is the id of the one this is the next version of, `newest` the number of the version you started from, so that a newer one is never saved over, `by` a teammate’s id, and `session` any name you want to find it by later in the view `list`. It answers `{ ok, id, version }`, or `{ ok: false, said }` with the reason.
