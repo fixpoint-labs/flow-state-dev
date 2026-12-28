@@ -1,0 +1,105 @@
+/**
+ * What a plugin's own model call, and the team's helper calls, run on in an ordinary install: the
+ * folder's settings decide, with no `FSDEV_*` variable set. Every other test hands the app a
+ * scripted resolver, which answers any model string, so none of them can see this.
+ */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { openAppFolder } from "@flow-state-dev/app/host";
+import { createClient } from "@flow-state-dev/client";
+import { defineFlow, defineKit, generator } from "@flow-state-dev/core";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import { teammates } from "../../kit.mts";
+import { teammatesApp } from "../../server/app.ts";
+
+const INTENTS = ["chat", "utility", "plan", "synthesize", "code", "reason"] as const;
+
+/** A plugin's kit whose flow makes one model call per action, on the model string the action is named for. */
+const plugin = defineKit({
+  name: "own-calls",
+  install: () => {
+    const call = (name: string, model: string) => ({ block: generator({ name, model, itemVisibility: { client: false, history: false }, inputSchema: z.object({}), prompt: "Answer.", user: () => "Hello." }) });
+    return { flows: [defineFlow({ kind: "own-calls", actions: Object.fromEntries(INTENTS.map((intent) => [intent, call(intent, `intent/${intent}`)])) } as never)() as never] };
+  },
+});
+
+const cleanups: (() => Promise<void> | void)[] = [];
+/** The model named in each request that left for a provider: OpenAI's names it in the body, Google's in the address. */
+let asked: string[] = [];
+
+beforeEach(() => {
+  for (const name of Object.keys(process.env)) if (/^(FSDEV_|TEAMMATES_)|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  asked = [];
+  vi.stubGlobal("fetch", async (url: unknown, init?: { body?: string }) => {
+    const model = /\/models\/([^:/]+):/.exec(String(url))?.[1] ?? (JSON.parse(init?.body ?? "{}") as { model?: string }).model;
+    if (model !== undefined) asked.push(model); // GitHub is asked about the machine's token here too
+    return Response.json({ error: { message: "stop here", type: "invalid_request_error" } }, { status: 400 });
+  });
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Teammates on a new folder with `settings`, and what one of the plugin's calls failed with. */
+async function openTeam(settings: Record<string, unknown>) {
+  const root = mkdtempSync(join(tmpdir(), "teammates-team-model-"));
+  cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, ".flow-state"));
+  writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify({ teammates: { coding: false, ...settings } }));
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
+  const state = await teammatesApp(opened, { moreKits: [plugin()] });
+  cleanups.push(() => state.dispose().catch(() => {}));
+  const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
+  return async (action: (typeof INTENTS)[number]) => (await client.flow("own-calls").send(action, {}, { sessionId: "s1" })).result();
+}
+
+describe("a plugin's own model call", () => {
+  it("runs on the team's model from Settings when it asks for intent/chat", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/gpt-6-sol" });
+    await call("chat");
+    expect(asked).toEqual(["gpt-6-sol"]);
+  }, 60_000);
+
+  it("runs on the helper model when it asks for intent/utility, as a consult of another teammate's conversation does", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/gpt-6-sol" });
+    await call("utility");
+    expect(asked).toEqual(["gpt-6-luna"]);
+  }, 60_000);
+
+  it("runs on a Google model on a Google key alone, which Settings takes", async () => {
+    vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "test-key");
+    const call = await openTeam({ model: "google/gemini-3-flash" });
+    await call("chat");
+    await call("utility"); // the helper model needs an OpenAI key, so the team's stands in
+    expect(asked).toEqual(["gemini-3-flash", "gemini-3-flash"]);
+  }, 60_000);
+
+  it("runs each type of work on the model Settings chooses for it, and the rest on the team's", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/team", utilityModel: "openai/small", planModel: "openai/planner", synthesizeModel: "openai/combiner", codeModel: "openai/coder" });
+    for (const intent of INTENTS) await call(intent);
+    expect(asked).toEqual(["team", "small", "planner", "combiner", "coder", "team"]);
+  }, 60_000);
+
+  it("runs on the team's model when no key reaches the one chosen for the type of work", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/team", reasonModel: "anthropic/claude-opus-5-5" });
+    await call("reason");
+    expect(asked).toEqual(["team"]);
+  }, 60_000);
+
+  it("fails naming the provider and its key when no key reaches the team's model", async () => {
+    const call = await openTeam({ model: "openai/gpt-6-sol" });
+    const result = await call("chat");
+    expect(asked).toEqual([]);
+    expect(result.status).toBe("failed");
+    expect(JSON.stringify(result)).toContain("OPENAI_API_KEY");
+  }, 60_000);
+});

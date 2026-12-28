@@ -27,7 +27,6 @@ A plugin can review every pull request a coding task opens, and the task fixes w
   openTeammates({ ...options, kits: [reviewer()] });
   ```
 
-- **Teammates:** a block that names an intent the app doesn't declare, such as a plugin's, now runs on the model in the settings under `teammates start`. It failed before with "No model is configured".
 - **Workstreams:** a judge is given `did`, the line its milestone's act returned this round, or null.
 - **App host:** `slotFills(kits, key, fill)` (`@flow-state-dev/app/host`) is what fills one slot in code, for a host that reads it before it builds the app.
 
