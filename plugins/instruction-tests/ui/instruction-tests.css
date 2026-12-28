@@ -161,14 +161,14 @@ textarea.it-field {
 }
 .it-chips,
 .it-tabs,
-del + ins {
-  margin-left: 3px;
-}
 .it-more {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
+}
+.it-root del + ins {
+  margin-left: 3px;
 }
 .it-call {
   display: flex;

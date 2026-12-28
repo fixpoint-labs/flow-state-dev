@@ -29,19 +29,6 @@ export function Sure({ children, busy, onSure, className = "" }: { children: str
   );
 }
 
-/** The sidebar row's words: the icon, the plugin's name and one live line. */
-export function Launch({ name, line }: { name: string; line: string }) {
-  return (
-    <span className="it-launch">
-      <PluginIcon size={34} style={{ marginLeft: 1 }} />
-      <span className="it-launch-words">
-        <span className="it-launch-name">{name}</span>
-        <span className="it-launch-line">{line}</span>
-      </span>
-    </span>
-  );
-}
-
 /** The first screen: what this is in one line, and one thing to do. */
 export function Welcome({ title, children, body, actions }: { title: string; children: ReactNode; body?: ReactNode; actions: ReactNode }) {
   return (

@@ -1,7 +1,7 @@
 /** What the screens read and change: the plugin's own record, the team, and the teammate a tested change is put on. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { listed, sameModel } from "./models";
+import { listed, modelName, sameModel } from "./models";
 import { type Call, type Check, type Kept, LONGEST, type Outcome, ownOf, type Run, sameVersion, type Saved, type Version } from "./rules";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -61,18 +61,18 @@ export interface Live {
   readonly fixed: boolean;
   readonly version: Version;
 }
-const liveOf = (given: Instructions, model: string): Live => ({ fixed: given.fixed, version: { core: given.instructions ?? "", added: given.additionalInstructions ?? "", model } });
+const liveOf = (given: Instructions, own: string | null, teamModel: string): Live => ({ fixed: given.fixed, version: { core: given.instructions ?? "", added: given.additionalInstructions ?? "", model: own ?? teamModel, team: own === null } });
 export function useLiveVersion(teammate: Teammate, teamModel: string) {
   const { value, failed, refresh } = useLive<Instructions>(ROSTER, "workerInstructions", { id: teammate.id });
-  const model = teammate.model ?? teamModel;
-  return { live: useMemo(() => (value === undefined ? undefined : liveOf(value, model)), [value, model]), failed, refresh };
+  const own = teammate.model;
+  return { live: useMemo(() => (value === undefined ? undefined : liveOf(value, own, teamModel)), [value, own, teamModel]), failed, refresh };
 }
 async function readLive(client: Client, worker: string): Promise<Live> {
   const read = async <T>(flow: string, view: string, input: object = {}) => (await client.view(viewRef(flow, view), input as never)).value as T;
   const [given, roster, context] = await Promise.all([read<Instructions>(ROSTER, "workerInstructions", { id: worker }), read<Listed[]>(ROSTER, "roster"), read<Context>("lab-context", "context")]);
   const found = teammates(roster).find((one) => one.id === worker);
   if (found === undefined) throw new Error("That teammate isn't on your team any more.");
-  return liveOf(given, found.model ?? context.model);
+  return liveOf(given, found.model, context.model);
 }
 
 /** Each change resolves with nothing when it was made, or with why not in words. */
@@ -130,7 +130,12 @@ export function useActions(onDone: () => void): Actions {
         return problem === undefined ? { id } : { problem };
       },
       resume: async (id, more) => {
-        const turn = await readRun(id).then((run) => run?.turn, () => undefined);
+        const [before, team] = await Promise.all([readRun(id), client.view(viewRef("lab-context", "context"), {} as never)]).catch(() => [undefined, undefined]);
+        const turn = before?.turn;
+        // The rest would come from another model than the answers already there.
+        const was = [before?.now, before?.changed].find((one) => one?.team === true)?.model;
+        const is = (team?.value as Context | undefined)?.model;
+        if (was !== undefined && is !== undefined && was !== is) return `This test ran on ${modelName(was)}, and your team is on ${modelName(is)} now. Test the change again.`;
         return begun("resume", { run: id, more }, async () => (await readRun(id))?.turn !== turn);
       },
       stop: (id) => edit({ do: "stop", run: id }),
@@ -189,7 +194,7 @@ export function useFinished(worker: string): readonly { readonly title: string; 
 
 // ---- A reply, as a request
 
-/** A reply to save as a test, as the button under it hands it to the sheet. */
+/** A reply to save as a test, as the button under it hands it to the page. */
 export interface ReplyRef {
   readonly worker: string;
   readonly session: string;
@@ -286,7 +291,7 @@ export function writeDraft<T>(key: string, value: T | undefined): void {
   else localStorage.setItem(key, JSON.stringify(value));
   for (const changed of drafts) changed();
 }
-/** A value kept in this browser under `key`, so closing the sheet doesn't lose it. `undefined` clears it. There is one copy, whoever reads it: two would write over each other. */
+/** A value kept in this browser under `key`, so leaving the page doesn't lose it. `undefined` clears it. There is one copy, whoever reads it: two would write over each other. */
 export function useDraft<T>(key: string): [T | undefined, (value: T | undefined) => void] {
   const raw = useSyncExternalStore(watchDrafts, () => stored(key));
   return [useMemo(() => parsed<T>(raw), [raw]), useCallback((value: T | undefined) => writeDraft(key, value), [key])];

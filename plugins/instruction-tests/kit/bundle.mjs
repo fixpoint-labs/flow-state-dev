@@ -308,16 +308,12 @@ function begin(input, saved, at) {
 
 // ../../plugins/instruction-tests/kit/models.ts
 import { describeModelRoute } from "@flow-state-dev/core/models";
-var JUDGES = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash", "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"];
-function runnable(model) {
+var JUDGE = "intent/reason";
+function runnable({ model, team }) {
+  if (team === true) return "intent/chat";
   if (listed(model) === void 0) throw new Refused(`Instruction Tests can't run ${modelName(model)}.`);
   if (!describeModelRoute(model).available) throw new Refused(`There is no key here for ${modelName(model)}.`);
   return model;
-}
-function pickJudge() {
-  const found = JUDGES.find((model) => describeModelRoute(model).available);
-  if (found === void 0) throw new Refused("There is no key here for a model that can judge.");
-  return found;
 }
 
 // ../../plugins/instruction-tests/kit/prompts.ts
@@ -354,7 +350,7 @@ var side = z.enum(SIDES);
 var check = z.object({ id, kind: z.enum(KINDS), words: z.string(), count: z.number().nullable().default(null) });
 var mark = z.object({ met: z.boolean().nullable().default(null), quote: z.string().nullable().default(null), why: z.string().nullable().default(null) });
 var answer = z.object({ n: z.number(), text: z.string().nullable().default(null), why: z.string().nullable().default(null), words: z.number(), marks: z.array(mark), again: z.boolean().default(false) });
-var versionSchema = z.object({ core: z.string(), added: z.string(), model: id });
+var versionSchema = z.object({ core: z.string(), added: z.string(), model: id, team: z.boolean().default(false) });
 var words = { request: z.string(), material: z.string(), checks: z.array(check).max(20) };
 var savedInput = z.object({ id, worker: id, ...words, reply: z.string().max(200).nullable().default(null) });
 var runSchema = z.object({
@@ -365,7 +361,6 @@ var runSchema = z.object({
   fixed: z.boolean(),
   now: versionSchema,
   changed: versionSchema,
-  judge: z.string(),
   tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false), enough: z.boolean().default(false) })),
   beat: z.number(),
   stopped: z.boolean(),
@@ -526,7 +521,7 @@ var answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job }).m
   if (found === null || found.run.stopped) return null;
   if (found.run.turn !== given.turn || found.test[given.side].some((one) => one.n === given.n && !one.again)) return null;
   const version = found.run[given.side];
-  return { job: given, model: runnable(version.model), system: answering(version), user: requestWords(found.test), given: found.test[given.side].find((one) => one.n === given.n)?.text ?? null };
+  return { job: given, model: runnable(version), system: answering(version), user: requestWords(found.test), given: found.test[given.side].find((one) => one.n === given.n)?.text ?? null };
 }).exitIf((input) => input === null).map((input) => input).parallel({
   asked: sequencer({ name: "instruction-tests-which", inputSchema: task }).map((input) => input),
   // An answer that is already there is only judged.
@@ -537,7 +532,7 @@ var answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job }).m
     async (input, ctx) => {
       const found = input.written.text === null ? null : await testOf(ctx, input.job);
       if (found === null || !found.test.checks.some((check2) => check2.kind === "judged")) return [];
-      return [{ job: input.job, model: found.run.judge, system: JUDGING, user: judging(found.test, input.written.text), given: null }];
+      return [{ job: input.job, model: JUDGE, system: JUDGING, user: judging(found.test, input.written.text), given: null }];
     },
     judgeOrNot
   )
@@ -571,8 +566,8 @@ var start = handler({
   resources,
   execute: (input, ctx) => refusable(input.id, async () => {
     const saved = readKept(ctx).saved.filter((one) => one.worker === input.worker);
-    for (const { model } of [input.now, input.changed]) runnable(model);
-    const run2 = begin({ ...input, judge: pickJudge() }, saved, Date.now());
+    for (const version of [input.now, input.changed]) runnable(version);
+    const run2 = begin(input, saved, Date.now());
     await addRun(ctx, run2, { do: "summary", summary: summaryOf(run2) });
     return run2;
   })
@@ -585,7 +580,7 @@ var goOn = handler({
   resources,
   execute: ({ run: run2, more }, ctx) => refusable(run2, async () => {
     const found = await readRunNow(ctx, run2);
-    for (const version of [found?.now, found?.changed]) if (version !== void 0) runnable(version.model);
+    for (const version of [found?.now, found?.changed]) if (version !== void 0) runnable(version);
     return editKnownRun(ctx, run2, { do: "resume", more });
   })
 });
@@ -607,59 +602,16 @@ var createFlow = () => defineFlow({
   views: { show, run }
 })({ id: "instruction-tests" });
 
-// ../../plugins/instruction-tests/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/instruction-tests/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "instruction-tests",
   requires: [TEAMMATES],
-  contributes: (input) => fills(
-    { [TEAMMATES.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", entry: ui("reply-button.tsx") } } },
-    mainScreen(input, {
-      slug: "instruction-tests",
-      title: "Instruction Tests",
-      icon: "flask",
-      page: ui("main-page.tsx"),
-      fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
-    })
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "instruction-tests": { title: "Instruction Tests", icon: "flask", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "instruction-tests/save": { title: "Save as test", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

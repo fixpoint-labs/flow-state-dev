@@ -32,6 +32,8 @@ export interface Version {
   readonly core: string;
   readonly added: string;
   readonly model: string;
+  /** Whether that is the team's model, and not one the teammate was given. */
+  readonly team?: boolean;
 }
 /** One check on one answer. `met` is `null` when it couldn't be told. */
 export interface Mark {
@@ -82,8 +84,6 @@ export interface Run {
   readonly fixed: boolean;
   readonly now: Version;
   readonly changed: Version;
-  /** The model that decides the judged checks. */
-  readonly judge: string;
   readonly tests: readonly Tested[];
   /** When something last landed. */
   readonly beat: number;
@@ -561,7 +561,7 @@ export function change(run: Run, edit: RunEdit, at: number): Run {
   }
 }
 /** A new test of `changed` against `now`, on `saved`. */
-export function begin(input: Pick<Run, "id" | "worker" | "name" | "fixed" | "now" | "changed" | "judge">, saved: readonly Saved[], at: number): Run {
+export function begin(input: Pick<Run, "id" | "worker" | "name" | "fixed" | "now" | "changed">, saved: readonly Saved[], at: number): Run {
   if (sameVersion(input.now, input.changed)) throw new Refused("Nothing is changed yet.");
   if (saved.length === 0) throw new Refused("Save a request first.");
   if (told(input.now).length > LONGEST.instructions * 2 || told(input.changed).length > LONGEST.instructions * 2) throw new Refused("These instructions are too long to test.");

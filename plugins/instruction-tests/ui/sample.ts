@@ -62,7 +62,6 @@ export const SAMPLE: Run = {
   fixed: false,
   now: { core: NOW, added: "", model: MODEL },
   changed: { core: `${NOW} Be warm, and show that you understand how the customer feels.`, added: "", model: MODEL },
-  judge: "openai/gpt-6-sol",
   tests: [
     tested("late", "My order still isn't here. Where is it?", LATE, twice(late), twice(lateWarm)),
     tested("cancel", "Can I cancel my plan myself?", CANCEL, twice(cancel), twice(cancelWarm)),

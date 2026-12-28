@@ -1,4 +1,4 @@
-/** The models a test may run on. A test runs on the server's keys and its models come with the request, so the server runs only these. */
+/** The models a test may run on besides the team's own. A test runs on the server's keys and its models come with the request, so the server runs only these. */
 
 export const MODELS = [
   "anthropic/claude-haiku-5-5",

@@ -1,4 +1,4 @@
-/** Everything the plugin shows, on its page or in its sheet: the first time a sample, then a teammate's page, a request or a result. */
+/** Everything the plugin shows: the first time a sample, then a teammate's page, a request or a result. */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { type Actions, type Done, type Draft, draftKey, readDraft, type ReplyRef, replyRef, type Teammate, useActions, useDraft, useKeptRecord, useLiveVersion, useModels, useTeam, useUser, writeDraft } from "./api";
 import { Home } from "./home";

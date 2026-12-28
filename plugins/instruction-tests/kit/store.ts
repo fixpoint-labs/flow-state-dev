@@ -13,7 +13,7 @@ export const side = z.enum(SIDES);
 const check = z.object({ id, kind: z.enum(KINDS), words: z.string(), count: z.number().nullable().default(null) });
 const mark = z.object({ met: z.boolean().nullable().default(null), quote: z.string().nullable().default(null), why: z.string().nullable().default(null) });
 const answer = z.object({ n: z.number(), text: z.string().nullable().default(null), why: z.string().nullable().default(null), words: z.number(), marks: z.array(mark), again: z.boolean().default(false) });
-export const versionSchema = z.object({ core: z.string(), added: z.string(), model: id });
+export const versionSchema = z.object({ core: z.string(), added: z.string(), model: id, team: z.boolean().default(false) });
 const words = { request: z.string(), material: z.string(), checks: z.array(check).max(20) };
 /** A request as a screen sends it. Its lengths are the rules' to refuse. */
 export const savedInput = z.object({ id, worker: id, ...words, reply: z.string().max(200).nullable().default(null) });
@@ -25,7 +25,6 @@ export const runSchema = z.object({
   fixed: z.boolean(),
   now: versionSchema,
   changed: versionSchema,
-  judge: z.string(),
   tests: z.array(z.object({ id, ...words, now: z.array(answer), changed: z.array(answer), call: call.default(null), more: z.boolean().default(false), enough: z.boolean().default(false) })),
   beat: z.number(),
   stopped: z.boolean(),

@@ -1,6 +1,6 @@
 /** The `instruction-tests` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import type { ComponentType, ReactNode } from "react";
+import { type ComponentType, type ReactNode, useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
@@ -9,7 +9,7 @@ import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say } from "./example-plugin-host";
-import type { Kept } from "../../../plugins/instruction-tests/ui/rules";
+import type { Kept, Run } from "../../../plugins/instruction-tests/ui/rules";
 
 const SLUG = "instruction-tests";
 const WRITER = "teammates.writer";
@@ -39,12 +39,16 @@ const step: NonNullable<GeneratorModel["generateStep"]> = async (given) => {
 const resolver = Object.assign((id: string) => ({ modelId: id, generate: step, generateStep: step }), { resolveId: (id: string) => id }) as unknown as ModelResolver;
 
 const open = async () => {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string }>(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+  /** The page as Teammates draws it: what is open is held outside it. */
+  function Opened({ item: first }: { item?: string }) {
+    const [item, setItem] = useState(first);
+    return <Page item={item} openPage={(_page, next) => setItem(next)} />;
+  }
   const show = (item?: string) =>
     render(
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Launch />
-        <Sheet item={item} />
+        <Opened item={item} />
       </FlowProvider>,
     );
   return { app, show };
@@ -115,7 +119,7 @@ describe("instruction-tests screens", () => {
     expect((await kept(app)).runs[0]!.outcome).toBe("undone");
   });
 
-  it("draws the same on a page, where the address says what is open", async () => {
+  it("opens what the address says", async () => {
     const { app } = await open();
     await save(app);
     const Page = await loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx");
@@ -242,6 +246,26 @@ describe("instruction-tests screens", () => {
     expect(team.find((one) => one.id === WRITER)!.settings.model).toBe("openai/gpt-6-sol");
   });
 
+  it("runs on the team's model for a teammate that has none, and adds no answers from another to a result", async () => {
+    const { app, show } = await open();
+    await save(app);
+    const first = show();
+    await tryChange();
+    await screen.findByRole("heading", { name: "1 request got worse" }, later);
+    const [{ id }] = (await kept(app)).runs as [Kept["runs"][number]];
+    const read = async (run: string) => ((await app.client().view(viewRef(SLUG, "run"), { id: run } as never)).value as { run: Run }).run;
+    const run = await read(id);
+    expect([run.now, run.changed]).toMatchObject([{ model: "openai/gpt-6-luna", team: true }, { model: "openai/gpt-6-luna", team: true }]);
+    first.unmount();
+    // A result from when the team was on another model.
+    const [now, changed] = [run.now, run.changed].map((one) => ({ ...one, model: "openai/gpt-6-terra" }));
+    await (await app.client().flow(SLUG).send("test", { id: "run-before", worker: WRITER, name: "Writer", fixed: run.fixed, now, changed } as never, { sessionId: "before" })).result();
+    show("run-before");
+    await press("Get more answers");
+    await screen.findByText(/This test ran on GPT 6 Terra, and your team is on GPT 6 Luna now/, {}, later);
+    expect((await read("run-before")).tests[0]!.now).toHaveLength(6);
+  });
+
   it("says when a request was saved again elsewhere, and survives an address cut by hand", async () => {
     const { app, show } = await open();
     await save(app);
@@ -286,18 +310,18 @@ describe("instruction-tests screens", () => {
     }
     const { items } = await app.client().sessions.state(session.id, { includeItems: true, itemTypes: ["message"], limit: 100 } as never);
     const reply = (items as { id: string; role: string }[]).filter((one) => one.role === "assistant").at(-1)!;
-    const openSheet = vi.fn();
+    const openPage = vi.fn();
     const ReplyButton: ComponentType<{ onClick: () => void; children: ReactNode }> = (props) => <button onClick={props.onClick}>{props.children}</button>;
     const under = () =>
       render(
         <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-          <Reply workerId={WRITER} sessionId={session.id} replyId={reply.id} text="It costs $49 a month." openSheet={openSheet} ReplyButton={ReplyButton} />
+          <Reply workerId={WRITER} sessionId={session.id} replyId={reply.id} text="It costs $49 a month." openPage={openPage} ReplyButton={ReplyButton} />
         </FlowProvider>,
       );
     const button = under();
     await press("Save as test");
-    const [key, item] = openSheet.mock.calls[0] as [string, string];
-    expect(key).toBe("instruction-tests/main");
+    const [key, item] = openPage.mock.calls[0] as [string, string];
+    expect(key).toBe(SLUG);
     button.unmount();
 
     show(item);

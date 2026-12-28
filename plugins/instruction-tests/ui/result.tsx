@@ -259,7 +259,7 @@ export function Tests({ run, onCall, onMore, busy, sample }: { run: Run; onCall:
   return (
     <ul className="it-tests" aria-label="Requests, worst first">
       {order.map((test) => (
-        <TestRow key={test.id} test={test} judge={run.judge} waiting={waiting.has(test.id)} open={shown === test.id} onOpen={() => setOpen(shown === test.id ? null : test.id)} onCall={(call) => onCall(test.id, call)} onMore={onMore === undefined || test.more || SIDES.some((side) => test[side].every((one) => one.text === null)) ? undefined : () => onMore(test.id)} busy={busy} sample={sample} />
+        <TestRow key={test.id} test={test} waiting={waiting.has(test.id)} open={shown === test.id} onOpen={() => setOpen(shown === test.id ? null : test.id)} onCall={(call) => onCall(test.id, call)} onMore={onMore === undefined || test.more || SIDES.some((side) => test[side].every((one) => one.text === null)) ? undefined : () => onMore(test.id)} busy={busy} sample={sample} />
       ))}
     </ul>
   );
@@ -273,7 +273,7 @@ export function Pill({ verdict, children }: { verdict: Verdict | "waiting"; chil
   );
 }
 
-function TestRow({ test, judge, waiting, open, onOpen, onCall, onMore, busy, sample }: { test: Tested; judge: string; waiting: boolean; open: boolean; onOpen: () => void; onCall: (call: Call | null) => void; onMore?: () => void; busy?: boolean; sample?: boolean }) {
+function TestRow({ test, waiting, open, onOpen, onCall, onMore, busy, sample }: { test: Tested; waiting: boolean; open: boolean; onOpen: () => void; onCall: (call: Call | null) => void; onMore?: () => void; busy?: boolean; sample?: boolean }) {
   const body = useId();
   const result = resultOf(test);
   const missed = result === "same" ? stillMissed(test) : [];
@@ -289,14 +289,14 @@ function TestRow({ test, judge, waiting, open, onOpen, onCall, onMore, busy, sam
         <span className="it-chevron" aria-hidden />
       </button>
       <div id={body} hidden={!open}>
-        {open ? <Evidence test={test} judge={judge} onCall={waiting ? undefined : onCall} onMore={waiting ? undefined : onMore} busy={busy} sample={sample} /> : null}
+        {open ? <Evidence test={test} onCall={waiting ? undefined : onCall} onMore={waiting ? undefined : onMore} busy={busy} sample={sample} /> : null}
       </div>
     </li>
   );
 }
 
 const TITLES = { now: "Now", changed: "With the change" } as const;
-function Evidence({ test, judge, onCall, onMore, busy, sample }: { test: Tested; judge: string; onCall?: (call: Call | null) => void; onMore?: () => void; busy?: boolean; sample?: boolean }) {
+function Evidence({ test, onCall, onMore, busy, sample }: { test: Tested; onCall?: (call: Call | null) => void; onMore?: () => void; busy?: boolean; sample?: boolean }) {
   const ns = [...new Set([...test.now, ...test.changed].map((one) => one.n))].sort((a, b) => a - b);
   const [chosen, setChosen] = useState<number>();
   const n = chosen ?? tellingPair(test);
@@ -348,7 +348,7 @@ function Evidence({ test, judge, onCall, onMore, busy, sample }: { test: Tested;
           <pre>{test.material}</pre>
         </details>
       )}
-      {judged ? <p className="it-dim it-small">{sample ? "In this sample, the answers and what the model decided were written beforehand." : `${modelName(judge)} decided, one answer at a time, without knowing which version wrote it.`}</p> : null}
+      {judged ? <p className="it-dim it-small">{sample ? "In this sample, the answers and what the model decided were written beforehand." : "A model decided, one answer at a time, without knowing which version wrote it."}</p> : null}
       {onMore === undefined ? null : (
         <div className="it-more">
           <Button disabled={busy} onClick={onMore}>

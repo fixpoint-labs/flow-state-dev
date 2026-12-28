@@ -30,7 +30,7 @@ const tested = (now: (boolean | null)[], changed: (boolean | null)[], id = "t"):
 const [Y, N, U] = [true, false, null];
 const version = (core: string, added = "") => ({ core, added, model: LUNA });
 const saved = (id: string, checks: Check[] = [check("most", "", 60)]): Saved => ({ id, worker: "w", request: `Request ${id}`, material: "", checks, reply: null, at: 1 });
-const runOf = (tests: Tested[]): Run => ({ ...begin({ id: "r", worker: "w", name: "Writer", fixed: false, now: version("Old"), changed: version("New"), judge: LUNA }, [saved("t")], 1_000), tests });
+const runOf = (tests: Tested[]): Run => ({ ...begin({ id: "r", worker: "w", name: "Writer", fixed: false, now: version("Old"), changed: version("New") }, [saved("t")], 1_000), tests });
 
 describe("deciding a check", () => {
   it("counts words and finds whole phrases however they are set", () => {
@@ -267,6 +267,22 @@ describe("instruction-tests in Teammates", () => {
     expect((await kept(app)).runs).toEqual([]);
   });
 
+  it("answers for a teammate on the team's model with that model, whatever the request calls it, and judges with the one for hard questions", async () => {
+    const { resolver, calls } = obedient();
+    const app = await openPlugin(SLUG, { model: resolver });
+    await saveAll(app);
+    // A model that isn't listed, as a team may be on. Only its name is kept: it is never what runs.
+    const model = "elsewhere:openai/gpt-6-ultra-max";
+    const run = { ...TEST, now: { ...TEST.now, model, team: true }, changed: { ...TEST.changed, model, team: true } };
+    expect((await act(app, "test", run)).refused).toBeUndefined();
+    const used = (judging: boolean) => new Set(calls.filter((one) => one.system.includes("You check one answer") === judging).map((one) => one.model));
+    expect([used(false), used(true)]).toEqual([new Set(["intent/chat"]), new Set(["intent/reason"])]);
+    // Set against a model of its own, only that one is asked for by name.
+    calls.length = 0;
+    await act(app, "test", { ...run, id: "r2", changed: { ...TEST.now, model: LUNA } });
+    expect(used(false)).toEqual(new Set(["intent/chat", LUNA]));
+  });
+
   it("runs a teammate's model by the gateway and the dated version it is set to, and no route it doesn't know", async () => {
     const { resolver, calls } = obedient();
     const app = await openPlugin(SLUG, { model: resolver });
@@ -410,7 +426,7 @@ describe("instruction-tests in Teammates", () => {
     expect(after!.trim()).toBe("");
   });
 
-  it("gives no teammate a tool, and adds a row, a sheet and a reply button that build", async () => {
+  it("gives no teammate a tool, and adds a page and a reply button that build", async () => {
     const { resolver, calls } = scriptedModel([callTool("noSuchTool", {}), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: resolver });
     const workforce = createWorkforceClient(app.client());
@@ -418,7 +434,7 @@ describe("instruction-tests in Teammates", () => {
     await workforce.send(session.id, "Hi");
     await vi.waitFor(() => expect(calls.length).toBeGreaterThan(0), 5_000);
     expect(calls[0]!.tools.filter((tool) => /instruction|test/i.test(tool))).toEqual([]);
-    for (const [slot, key] of [["sectionItems", "workers/instruction-tests"], ["sheets", "instruction-tests/main"], ["replyButtons", "instruction-tests/save"]] as const) {
+    for (const [slot, key] of [["pages", "instruction-tests"], ["replyButtons", "instruction-tests/save"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill, key).toBeDefined();
       expect(fill!.error).toBeUndefined();

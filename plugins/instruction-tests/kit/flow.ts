@@ -3,7 +3,7 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Answer, begin, change, countWords, cut, decide, LONGEST, type Mark, missing, Refused, type Run, type RunEdit, type Ruling, summaryOf, weigh } from "../ui/rules";
-import { pickJudge, runnable } from "./models";
+import { JUDGE, runnable } from "./models";
 import { answering, JUDGING, judging, requestWords } from "./prompts";
 import { addRun, call, dropRun, id, keep, keepRun, keptSchema, outcome, readKept, readKeptNow, readRun, readRunNow, resources, runSchema, savedInput, side, versionSchema } from "./store";
 
@@ -129,7 +129,7 @@ const answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job })
     // Stopped and finished again meanwhile, or written by another window's "Finish it": it isn't paid for twice.
     if (found.run.turn !== given.turn || found.test[given.side].some((one) => one.n === given.n && !one.again)) return null;
     const version = found.run[given.side];
-    return { job: given, model: runnable(version.model), system: answering(version), user: requestWords(found.test), given: found.test[given.side].find((one) => one.n === given.n)?.text ?? null };
+    return { job: given, model: runnable(version), system: answering(version), user: requestWords(found.test), given: found.test[given.side].find((one) => one.n === given.n)?.text ?? null };
   })
   .exitIf((input) => input === null)
   .map((input) => input!)
@@ -145,7 +145,7 @@ const answerOne = sequencer({ name: "instruction-tests-one", inputSchema: job })
       async (input: { job: AnswerJob; written: z.infer<typeof written> }, ctx) => {
         const found = input.written.text === null ? null : await testOf(ctx, input.job);
         if (found === null || !found.test.checks.some((check) => check.kind === "judged")) return [];
-        return [{ job: input.job, model: found.run.judge, system: JUDGING, user: judging(found.test, input.written.text!), given: null }];
+        return [{ job: input.job, model: JUDGE, system: JUDGING, user: judging(found.test, input.written.text!), given: null }];
       },
       judgeOrNot,
     ),
@@ -188,8 +188,8 @@ const start = handler({
     refusable(input.id, async () => {
       const saved = readKept(ctx).saved.filter((one) => one.worker === input.worker);
       // The models as the request names them are kept: applying compares them with the teammate's.
-      for (const { model } of [input.now, input.changed]) runnable(model);
-      const run = begin({ ...input, judge: pickJudge() }, saved, Date.now());
+      for (const version of [input.now, input.changed]) runnable(version);
+      const run = begin(input, saved, Date.now());
       await addRun(ctx, run, { do: "summary", summary: summaryOf(run) });
       return run;
     }),
@@ -204,7 +204,7 @@ const goOn = handler({
     refusable(run, async () => {
       const found = await readRunNow(ctx, run);
       // Before it counts as running again: a key may have gone since it started.
-      for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version.model);
+      for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version);
       return editKnownRun(ctx, run, { do: "resume", more });
     }),
 });

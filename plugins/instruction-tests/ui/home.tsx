@@ -103,10 +103,10 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
   const own = ownOf(version, fixed);
   const words = draft?.words ?? own;
   const model = draft?.model ?? version.model;
-  const changed: Version = { ...version, model, ...(fixed ? { added: words } : { core: words }) };
+  const changed: Version = { ...version, ...(model === version.model ? {} : { model, team: false }), ...(fixed ? { added: words } : { core: words }) };
   const same = sameVersion(version, changed);
   const stale = draft !== undefined && draft.base !== own && !same;
-  const runs = listed(version.model) !== undefined;
+  const runs = version.team === true || listed(version.model) !== undefined;
   const options = [version.model, ...models.filter((one) => !sameModel(one, version.model))];
   const set = (over: Partial<Draft>) => {
     setProblem(undefined);
@@ -116,7 +116,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
   const start = async () => {
     setBusy(true);
     const { id, problem: why } = await actions.test(teammate, live, changed);
-    // The sheet may have been closed, or another teammate picked, while it was sent.
+    // The page may have been left, or another teammate picked, while it was sent.
     if (!here.current) return;
     setBusy(false);
     if (id === undefined) setProblem(why);
