@@ -1064,11 +1064,6 @@
 .of-question[data-bad] {
   background: var(--redbg);
 }
-.of-question label,
-.of-question .of-asked {
-  font-weight: 600;
-  white-space: pre-wrap;
-}
 .of-question form,
 .of-talk {
   display: grid;
@@ -1133,4 +1128,86 @@
   .of-request {
     grid-template-columns: 1fr;
   }
+}
+
+/* Long texts, folded to a line */
+.of-gist {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 72ch;
+  color: var(--ink2);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.of-gist span {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-sm);
+  color: var(--ink3);
+  font-size: 11.5px;
+}
+.of-more {
+  align-self: flex-start;
+  font-size: 13px;
+}
+/* The folding buttons line up with the text above them. */
+.of-asked > .of-btn,
+.of-long + .of-btn {
+  margin-left: calc(-1 * var(--s3));
+}
+.of-who > .of-btn,
+.of-who > .of-people {
+  margin-left: auto;
+}
+.of-asked {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.of-asked > .of-btn {
+  align-self: flex-start;
+}
+.of-asked > .of-said:first-child {
+  font-weight: 500;
+}
+.of-said li > ul,
+.of-said li > ol,
+.of-said li > pre {
+  margin-top: 2px;
+}
+.of-said blockquote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding-left: var(--s3);
+  border-left: 3px solid var(--line3);
+  color: var(--ink2);
+}
+.of-said pre {
+  max-height: 420px;
+  overflow: auto;
+  line-height: 1.5;
+  white-space: pre;
+}
+.of-diff span {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.of-diff [data-kind="added"] {
+  background: color-mix(in srgb, var(--done) 16%, transparent);
+}
+.of-diff [data-kind="removed"] {
+  background: var(--redbg);
+}
+.of-diff [data-kind="place"] {
+  color: var(--blue);
+}
+.of-diff [data-kind="file"] {
+  color: var(--ink3);
 }

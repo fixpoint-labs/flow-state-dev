@@ -1,0 +1,88 @@
+/** One line about each long text on show, written by the small helper model and kept, so each is written once. */
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { errorText, useLive, useRun } from "./shared/page";
+
+const FLOW = "my-work";
+/** As many as one call takes, and as much of each as it is shown. */
+const AT_ONCE = 6;
+const START = 5_000;
+const END = 2_500;
+
+/** The same text has the same key, whichever window asks. Two that share one is as good as impossible at this size. */
+export function keyFor(text: string): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57];
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2_654_435_761);
+    b = Math.imul(b ^ code, 1_597_334_677);
+  }
+  return `${text.length.toString(36)}-${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
+}
+const shown = (text: string) => (text.length <= START + END ? text : `${text.slice(0, START)}\n[the middle is left out]\n${text.slice(-END)}`);
+
+interface Summaries {
+  readonly lines: ReadonlyMap<string, string>;
+  readonly want: (key: string, text: string) => void;
+}
+const Shared = createContext<Summaries | undefined>(undefined);
+
+/** Writes the lines that are missing for what is drawn inside it, a few at a time. */
+export function WithSummaries({ children }: { children: ReactNode }) {
+  const { value } = useLive<{ lines: { key: string; line: string }[] }>(FLOW, "summaries");
+  const run = useRun(FLOW);
+  const [fresh, setFresh] = useState<readonly { key: string; line: string }[]>([]);
+  const [problem, setProblem] = useState<string>();
+  const lines = useMemo(() => new Map([...(value?.lines ?? []), ...fresh].map(({ key, line }) => [key, line])), [value, fresh]);
+  const wanted = useRef(new Map<string, string>());
+  const asked = useRef(new Set<string>());
+  const [asks, setAsks] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const want = useCallback((key: string, text: string) => {
+    if (wanted.current.has(key)) return;
+    wanted.current.set(key, text);
+    setAsks((now) => now + 1);
+  }, []);
+  const known = value !== undefined;
+  useEffect(() => {
+    if (!known || busy || problem !== undefined) return;
+    const next = [...wanted.current].filter(([key]) => !lines.has(key) && !asked.current.has(key)).slice(0, AT_ONCE);
+    if (next.length === 0) return;
+    // Each is asked for once: one the model leaves out keeps its first words.
+    for (const [key] of next) asked.current.add(key);
+    setBusy(true);
+    run<{ lines: { key: string; line: string }[] }>("summarize", { items: next.map(([key, text]) => ({ key, text: shown(text) })) })
+      .then(
+        (done) => setFresh((was) => [...was, ...done.lines]),
+        (error) => {
+          for (const [key] of next) asked.current.delete(key);
+          setProblem(errorText(error));
+        },
+      )
+      .finally(() => setBusy(false));
+  }, [known, busy, problem, asks, lines, run]);
+  const shared = useMemo(() => ({ lines, want }), [lines, want]);
+  return (
+    <Shared.Provider value={shared}>
+      {children}
+      {problem === undefined ? null : (
+        <p className="of-quiet">
+          Long items show their first words, because the helper model couldn’t write summaries: {problem}{" "}
+          <button type="button" className="of-link" onClick={() => setProblem(undefined)}>
+            Try again
+          </button>
+        </p>
+      )}
+    </Shared.Provider>
+  );
+}
+
+/** The line about `text`, once there is one. Asks for it when it is drawn, unless `text` is undefined. */
+export function useSummary(text: string | undefined): string | undefined {
+  const shared = useContext(Shared);
+  const key = useMemo(() => (text === undefined ? undefined : keyFor(text)), [text]);
+  const want = shared?.want;
+  useEffect(() => {
+    if (key !== undefined) want?.(key, text!);
+  }, [want, key, text]);
+  return key === undefined ? undefined : shared?.lines.get(key);
+}

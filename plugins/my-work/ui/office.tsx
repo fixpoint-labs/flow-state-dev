@@ -3,12 +3,13 @@ import { type FormEvent, type RefObject, useCallback, useEffect, useMemo, useRef
 import { errorText, type Links, messageTeammate, usePageClient, useReducedMotion } from "./shared/page";
 import { Announce, Button, Loading, Problem, SampleNote } from "./shared/parts";
 import { type Office, PresenceOf, useNow, useOffice } from "./api";
-import { useKept } from "./kept";
+import { useKept, useKeptList } from "./kept";
 import type { Handed, Job } from "./jobs";
 import { DeskPanel } from "./panel";
-import { type Desk, type Facts, type Flight, headline, LEAD } from "./rules";
+import { type Desk, type Facts, type Flight, headline, LEAD, setAside } from "./rules";
 import { SAMPLE_ANSWER, SAMPLE_REQUEST, useSample, useSampleWork } from "./sample";
 import { Stage, useDesks } from "./stage";
+import { WithSummaries } from "./summaries";
 import { Listen, useWork, type Work, WorkLine, WorkList } from "./work";
 import "./my-work.css";
 
@@ -16,12 +17,15 @@ import "./my-work.css";
 export default function MyWork({ item, openPage, ...links }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
   const view = item === "floor" ? "floor" : "work";
   const onView = useCallback((next: string) => openPage("my-work", next === "floor" ? "floor" : undefined), [openPage]);
-  const office = useOffice();
+  const live = useOffice();
+  const [away, putAway, bringBack] = useKeptList<string>("my-work.aside", 200);
+  const office = useMemo(() => (live.facts === undefined ? live : { ...live, facts: setAside(live.facts, new Set(away)) }), [live, away]);
+  const onAside = useCallback((id: string, gone: boolean) => (gone ? putAway([id]) : bringBack((one) => one === id)), [putAway, bringBack]);
   const [sample, setSample] = useState(false);
   const { facts, failed, refresh, setPresence } = office;
   const opened = useOpenDesk();
   const work = useWork(office, useNow(2_000));
-  const request = useRequest(office.presence[LEAD]?.conversation, work.hand, facts);
+  const request = useRequest(office.presence[LEAD]?.conversation, work.hand, live.facts);
   const sampleButton = useRef<HTMLButtonElement>(null);
   const [back, setBack] = useState(false);
   // The keyboard goes back to the button that started the sample.
@@ -47,7 +51,9 @@ export default function MyWork({ item, openPage, ...links }: Links & { item?: st
       ) : facts === undefined ? (
         failed === undefined ? <Loading label="Loading your work" /> : null
       ) : (
-        <RealOffice onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
+        <WithSummaries>
+        <RealOffice onAside={onAside} onFloor={view === "floor"} onView={onView} work={work} office={office} facts={facts} opened={opened} request={request} sampleButton={sampleButton} onSample={() => setSample(true)} {...links} />
+        </WithSummaries>
       )}
     </div>
   );
@@ -175,8 +181,9 @@ interface RealProps extends Links {
   readonly request: ReturnType<typeof useRequest>;
   readonly sampleButton: RefObject<HTMLButtonElement | null>;
   readonly onSample: () => void;
+  readonly onAside: (id: string, away: boolean) => void;
 }
-function RealOffice({ onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
+function RealOffice({ onAside, onFloor, onView, work, office, facts, opened, request, sampleButton, onSample, ...links }: RealProps) {
   // Papers only fly over the drawing.
   const still = useReducedMotion() || !onFloor;
   const { sent, land: landRequest, clear, answered, setAnswered } = request;
@@ -256,7 +263,7 @@ function RealOffice({ onFloor, onView, work, office, facts, opened, request, sam
         ) : (
           <RequestBox label={onFloor ? "Hand the team something big and watch the lamps come on." : "Hand the team something big. Chief of Staff splits it up, and the answer comes back here."} form={doorway} request={request} problem={request.problem ?? (onFloor ? request.failure : undefined)} suggest={isNew && EXAMPLE_FOR.every((name) => facts.team.some((one) => one.name === name))} />
         )}
-        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} now={now} {...links} />}
+        {onFloor ? <Stage desks={desks} air={flying} onLand={onLand} now={now} chosen={open} onChoose={choose} doorway={doorway} /> : <WorkList work={work} facts={facts} desks={desks} now={now} onAside={onAside} {...links} />}
       </div>
       {onFloor ? panel : null}
       <Announce>{sent !== undefined ? "Chief of Staff has your request." : fresh ? "Your answer is ready on Chief of Staff’s desk." : ""}</Announce>

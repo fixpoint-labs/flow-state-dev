@@ -627,5 +627,81 @@ describe("my-work screens", () => {
       fireEvent.click(no);
       expect(await screen.findByText("Answered. The task is cancelled.", {}, later)).toBeTruthy();
     }, 60_000);
+
+    /** An answer longer than a glance, with most of what Markdown has. */
+    const REPORT = `## Findings\n\nThe **settings page** is slow.\n\n1. Load\n   - \`a.ts\` reads twice\n   - see https://example.com/a.\n\n2. Save\n\n> Ship it\n\n\`\`\`diff\n@@ -1 +1 @@\n-old line\n+new line\n\`\`\`\n\n${"More detail. ".repeat(20)}`;
+    /** Answers with `reply`, and writes summaries with `line`. */
+    const helped = (reply: string, line: () => string): ModelResolver => {
+      const step: NonNullable<GeneratorModel["generateStep"]> = async ({ messages, tools }) => {
+        const all = JSON.stringify(messages);
+        if ((tools ?? []).length > 0) return say(reply);
+        return say(all.includes("work inbox") ? JSON.stringify({ items: [{ number: 1, summary: line() }] }) : '{"items":[]}');
+      };
+      const model: GeneratorModel = { modelId: "scripted/helped", generate: step, generateStep: step };
+      return Object.assign(() => model, { resolveId: (id: string) => id });
+    };
+
+    it("folds a long answer to the helper model's line, writes it once, and opens it as it was meant", async () => {
+      let written = 0;
+      const { show } = await open(helped(REPORT, () => (written += 1, "The settings page loads twice.")));
+      const page = show();
+      await request("Look at the settings page");
+      expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
+      expect(screen.queryByText("Findings")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Open the answer to Look at the settings page" }));
+      const card = screen.getByText("Findings").closest<HTMLElement>(".of-card")!;
+      expect(card.textContent).not.toMatch(/\*\*|```|## /);
+      expect(card.querySelectorAll("ol > li > ul > li")).toHaveLength(2);
+      expect(card.querySelectorAll("ol")).toHaveLength(1);
+      expect(within(card).getByRole("link", { name: "https://example.com/a" })).toBeTruthy();
+      expect(card.querySelector("blockquote")!.textContent).toBe("Ship it");
+      expect([...card.querySelectorAll(".of-diff [data-kind]")].map((line) => line.getAttribute("data-kind"))).toEqual(["place", "removed", "added"]);
+      // It is kept, so another visit doesn't ask the model again.
+      page.unmount();
+      show();
+      expect(await screen.findByText("The settings page loads twice.", {}, { timeout: 20_000 })).toBeTruthy();
+      expect(written).toBe(1);
+    }, 60_000);
+
+    it("shows the first words and says why when the helper model can't write, without asking over and over", async () => {
+      let tries = 0;
+      const { show } = await open(helped(REPORT, () => { tries += 1; throw new Error("No key"); }));
+      show();
+      await request("Look at the settings page");
+      expect(await screen.findByText(/the helper model couldn’t write summaries/, {}, { timeout: 30_000 })).toBeTruthy();
+      expect(screen.getByText(/^Findings The settings page is slow\./)).toBeTruthy();
+      const before = tries;
+      await new Promise((soon) => setTimeout(soon, 3_000));
+      expect(tries).toBe(before);
+    }, 60_000);
+
+    it("keeps a review by someone who left out of what needs you, and lets you set a question aside and bring it back", async () => {
+      const { app, show } = await open(helped("Noted.", () => "A code review of one test file."));
+      const review = (id: string, workerId: string, kind: string, prompt: string) => ({ id, task: null, since: 1, answerable: true, unanswerable: null, holds: [{ id, source: { kind: "suspension", flowId: "coder", sessionId: `s-${id}`, requestId: `r-${id}`, suspensionId: id }, ask: { kind, prompt }, openedAt: Date.now() - 11 * 86_400_000, answerable: true, unanswerable: null, detail: { workerId } }] });
+      const old = review("old", "teammates.coder", "review", `Asked: You are performing a **Security** code review.\n\`\`\`diff\n${"+a line\n".repeat(30)}\`\`\`\n\n1 commit on teammates/x:\n- Look\n\nAccept the changes, or ask for changes in words.`);
+      const asked = review("asked", RESEARCHER, "approval", "Send it today?");
+      show(async (input, init) => {
+        const answer = await app.fetcher(input, init);
+        if (!String(input).includes("/views/inbox")) return answer;
+        const body = (await answer.json()) as { output: { items: unknown[] } };
+        body.output.items.push(old, asked);
+        return new Response(JSON.stringify(body), { status: answer.status, headers: answer.headers });
+      });
+      expect(await screen.findByRole("heading", { name: /^1 needs you/ }, later)).toBeTruthy();
+      expect(screen.queryByText(/Security/)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Show what is set aside" }));
+      const aside = await section("Set aside");
+      expect(within(aside).getByText("Someone who left")).toBeTruthy();
+      expect(await within(aside).findByText("A code review of one test file.", {}, { timeout: 15_000 })).toBeTruthy();
+      expect(aside.textContent).not.toContain("+a line");
+      fireEvent.click(within(aside).getByRole("button", { name: "Show all" }));
+      expect(aside.querySelectorAll('[data-kind="added"]')).toHaveLength(30);
+      expect(within(aside).queryByRole("button", { name: "Bring back" })).toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: "Set aside the question from Researcher" }));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "Needs you" })).toBeNull());
+      fireEvent.click(within(await section("Set aside")).getByRole("button", { name: "Bring back" }));
+      expect(within(await section("Needs you")).getByText("Send it today?")).toBeTruthy();
+    }, 60_000);
   });
 });

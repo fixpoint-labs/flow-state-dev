@@ -60,10 +60,34 @@ export interface Facts {
   readonly team: readonly Teammate[];
   readonly tasks: readonly Task[];
   readonly waiting: readonly Waiting[];
+  /** Questions kept out of the way: you set them aside, or whoever asked has left. */
+  readonly aside?: readonly Aside[];
   /** The teammates with a reply running in a conversation. */
   readonly replying: ReadonlySet<string>;
   /** The teammates whose papers are in the air, on their way to other desks. */
   readonly handing?: ReadonlySet<string>;
+}
+
+export interface Aside {
+  readonly ask: Ask;
+  readonly held: Waiting["task"];
+  /** It was asked in a conversation of a teammate who isn't on the team any more. You can't bring it back into the list. */
+  readonly left: boolean;
+}
+/** `facts` with the questions in `ids`, and those of teammates who left, moved out of the way. One about a task stays, whoever asked it: the task is still in a list. */
+export function setAside(facts: Facts, ids: ReadonlySet<string>): Facts {
+  const aside: Aside[] = [];
+  const waiting = facts.waiting.flatMap((one) => {
+    const holds = one.holds.filter((ask) => {
+      const by = ask.detail?.workerId;
+      const left = one.task === null && by != null && !facts.team.some((mate) => mate.id === by);
+      if (!left && !ids.has(ask.id)) return true;
+      aside.push({ ask, held: one.task, left });
+      return false;
+    });
+    return holds.length === 0 ? [] : [{ ...one, holds }];
+  });
+  return { ...facts, waiting, aside };
 }
 
 export type State = "needs" | "working" | "silent" | "waiting" | "stuck" | "free";

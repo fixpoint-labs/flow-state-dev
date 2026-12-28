@@ -15,11 +15,12 @@ function put(key: string, text: string) {
 }
 
 /** A list kept under `key`, at most `most` long, newest last. Every window of the browser sees the same one. */
-export function useKeptList<T>(key: string, most: number): [readonly T[], (add: readonly T[]) => void] {
+export function useKeptList<T>(key: string, most: number): [readonly T[], (add: readonly T[]) => void, (drop: (one: T) => boolean) => void] {
   const text = useSyncExternalStore(onKept, () => localStorage.getItem(key) ?? "[]");
   const list = useMemo(() => listIn<T>(text), [text]);
   const add = useCallback((more: readonly T[]) => put(key, JSON.stringify([...listIn<T>(localStorage.getItem(key) ?? "[]"), ...more].slice(-most))), [key, most]);
-  return [list, add];
+  const drop = useCallback((goes: (one: T) => boolean) => put(key, JSON.stringify(listIn<T>(localStorage.getItem(key) ?? "[]").filter((one) => !goes(one)))), [key]);
+  return [list, add, drop];
 }
 function listIn<T>(text: string): readonly T[] {
   try {

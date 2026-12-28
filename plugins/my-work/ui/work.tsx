@@ -3,11 +3,13 @@ import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef
 import { useSessionFeed } from "@flow-state-dev/react";
 import type { Office } from "./api";
 import { changeOf, type Handed, isSilent, type Job, jobsOf, type Line, type Recorded, rescues, sessionsOf, type Trail, trailOf, type Turn } from "./jobs";
+import { isLong, plain, titleOf } from "./gist";
 import { hasDraft, useDraft, useKeptList } from "./kept";
-import { ENDING, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
+import { Asked, ENDING, Gist, Long, Question, Rescue, Result, TaskTitle, useSend } from "./panel";
 import { behind, type Facts, isAbout, isOpen, keyOf, LEAD, span, type Desk, type Task, type Teammate, to } from "./rules";
 import { type Links, messageTeammate, useLive, usePageClient } from "./shared/page";
 import { Announce, Button } from "./shared/parts";
+import { Rich } from "./rich";
 import { Face } from "./stage";
 
 /** Reading more conversations than this at once would keep the browser busy for old news. */
@@ -45,7 +47,8 @@ export function useWork({ facts, presence }: Office, now: number): Work {
       }),
     [],
   );
-  const loose = useMemo(() => facts?.waiting.flatMap((one) => (one.task === null ? one.holds : [])) ?? [], [facts]);
+  // What you set aside still belongs to its work. What was asked by someone who left has no work here.
+  const loose = useMemo(() => [...(facts?.waiting.flatMap((one) => (one.task === null ? one.holds : [])) ?? []), ...(facts?.aside?.flatMap(({ ask, held, left }) => (left || held !== null ? [] : [ask])) ?? [])], [facts]);
   const home = presence[LEAD];
   const main = home?.conversation;
   const always = useMemo(
@@ -123,9 +126,16 @@ interface Props extends Links {
   readonly now: number;
   /** Takes an answer in the sample. */
   readonly play?: (answer: string) => void;
+  /** Moves a question out of the list, or back into it. */
+  readonly onAside?: (id: string, away: boolean) => void;
 }
-export function WorkList({ work, facts, desks, now, play, openTask, openTeammate }: Props) {
+/** As many finished cards as show before you ask for more. */
+const SHOWN = 10;
+export function WorkList({ work, facts, desks, now, play, onAside, openTask, openTeammate }: Props) {
   const [earlier, setEarlier] = useState(false);
+  const [away, setAway] = useState(false);
+  const [most, setMost] = useState(SHOWN);
+  const aside = facts.aside ?? [];
   const { jobs, read, isRead, hand } = work;
   const asks = desks.flatMap((desk) => desk.asks.map((one) => ({ ...one, who: desk.who })));
   const under = jobs?.filter((job) => job.state === "open") ?? [];
@@ -150,7 +160,11 @@ export function WorkList({ work, facts, desks, now, play, openTask, openTeammate
   useEffect(() => {
     if (inside.current && (document.activeElement === null || document.activeElement === document.body)) list.current?.focus({ preventScroll: true });
   }, [waiting]);
-  const nothing = asks.length + under.length + ended.length === 0;
+  const putAway = (id: string, gone: boolean) => {
+    onAside?.(id, gone);
+    list.current?.focus({ preventScroll: true });
+  };
+  const nothing = asks.length + under.length + ended.length + aside.length === 0;
   return (
     <div className="of-work" ref={list} tabIndex={-1} onFocus={() => (inside.current = true)} onBlur={(event) => (inside.current = event.relatedTarget === null)} data-empty={nothing || undefined}>
       <div className="of-column">
@@ -158,7 +172,13 @@ export function WorkList({ work, facts, desks, now, play, openTask, openTeammate
         <Section title="Needs you" count={asks.length}>
           {asks.map(({ ask, task, who }) => (
             <li key={ask.id} className="of-card" data-tone="needs">
-              <Who who={who} note={`waiting ${span(now - ask.openedAt)}`} />
+              <Who who={who} note={`waiting ${span(now - ask.openedAt)}`}>
+                {onAside === undefined ? null : (
+                  <Button look="quiet" aria-label={`Set aside the question from ${who.name}`} onClick={() => putAway(ask.id, true)}>
+                    Set aside
+                  </Button>
+                )}
+              </Who>
               <Question ask={ask} about={task} request={jobs?.find((job) => job.asks.includes(ask.id))?.title} name={who.name} sample={false} play={play} blocks={task === undefined ? 0 : behind(task, facts.tasks)} openTask={openTask} openTeammate={openTeammate} />
             </li>
           ))}
@@ -176,9 +196,41 @@ export function WorkList({ work, facts, desks, now, play, openTask, openTeammate
             )
           }
         >
-          {ready.map((job) => (
+          {ready.slice(0, most).map((job) => (
             <Finished key={job.key} job={job} onRead={() => settle([job])} {...shared} />
           ))}
+          {ready.length <= most ? null : (
+            <li>
+              <Button onClick={() => setMost(most + SHOWN)}>Show {Math.min(SHOWN, ready.length - most)} more</Button>
+            </li>
+          )}
+        </Section>
+      )}
+      {aside.length === 0 ? null : (
+        <Section
+          title="Set aside"
+          count={aside.length}
+          action={
+            <Button look="quiet" aria-expanded={away} aria-label={`${away ? "Hide" : "Show"} what is set aside`} onClick={() => setAway(!away)}>
+              {away ? "Hide" : "Show"}
+            </Button>
+          }
+        >
+          {away
+            ? aside.map(({ ask, held, left }) => (
+                <li key={ask.id} className="of-card" data-tone="read">
+                  <Who who={facts.team.find((one) => one.id === ask.detail?.workerId)} note={`waiting ${span(now - ask.openedAt)}`} name={held === null ? undefined : (facts.tasks.find((task) => isAbout({ task: held }, task))?.title ?? "A task")}>
+                    {left ? null : (
+                      <Button look="quiet" onClick={() => putAway(ask.id, false)}>
+                        Bring back
+                      </Button>
+                    )}
+                  </Who>
+                  {left ? <p className="of-quiet">Whoever asked this isn’t on your team any more, so it no longer counts as needing you.</p> : null}
+                  <Asked ask={ask} id={`of-aside-${ask.id}`} />
+                </li>
+              ))
+            : null}
         </Section>
       )}
         {asks.length + ready.length > 0 || nothing ? null : <p className="of-quiet of-spare">Nothing needs you right now.</p>}
@@ -235,11 +287,12 @@ function Section({ title, count, action, children }: { title: string; count: num
   );
 }
 
-const Who = ({ who, note }: { who: Teammate | undefined; note: string }) => (
+const Who = ({ who, note, name = who?.name ?? "Someone who left", children }: { who: Teammate | undefined; note: string; name?: string; children?: ReactNode }) => (
   <p className="of-who">
     {who === undefined ? null : <Face who={who} />}
-    <strong>{who?.name ?? "Someone who left"}</strong>
+    <strong>{titleOf(name)}</strong>
     <span>{note}</span>
+    {children}
   </p>
 );
 
@@ -253,20 +306,53 @@ interface CardProps extends Links {
 const nameIn = (team: readonly Teammate[], id: string) => team.find((one) => one.id === id)?.name ?? "someone who left";
 
 /** What you said about it since, so the answer under it makes sense. */
-const Then = ({ job: { then, title } }: { job: Job }) => (then === undefined || then.text === title ? null : <p className="of-then">{then.rescue ? "You asked for what failed to be sorted out." : `You then said: “${then.text}”`}</p>);
+const Then = ({ job: { then, title } }: { job: Job }) => (then === undefined || then.text === title ? null : <p className="of-then">{then.rescue ? "You asked for what failed to be sorted out." : `You then said: “${titleOf(then.text)}”`}</p>);
+
+/** What you asked for, as a heading. A long one shows its first words, and all of it on request. */
+function JobTitle({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const title = titleOf(text);
+  // Its first words end in dots when there is more. So may what you wrote, or a title that was cut before it got here.
+  const more = title !== plain(text);
+  return (
+    <>
+      <h4 className="of-job">{title}</h4>
+      {more ? (
+        <button type="button" className="of-link of-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Hide the full request" : "Show the full request"}
+        </button>
+      ) : null}
+      {open ? <Rich text={text} /> : null}
+    </>
+  );
+}
+
+/** More pieces than this that are through are counted, and listed on request. */
+const FEW = 3;
+/** The pieces that are through in one line, such as "1 done, 4 failed". */
+const tally = (pieces: readonly Task[]) =>
+  ["done", "failed", "cancelled"]
+    .map((status) => [pieces.filter((task) => task.status === status).length, ENDING[status]!.toLowerCase()] as const)
+    .filter(([count]) => count > 0)
+    .map(([count, word]) => `${count} ${word}`)
+    .join(", ");
 
 /** Work that is still going: each piece, who has it, and where it stands. */
 function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps & { facts: Facts }) {
-  const done = job.pieces.filter((task) => !isOpen(task)).length;
+  const [all, setAll] = useState(false);
+  const through = job.pieces.filter((task) => !isOpen(task));
+  const done = through.length;
+  const folds = done > FEW;
   const word = (task: Task) => {
     if (facts.waiting.some((one) => isAbout(one, task))) return ["Waiting for you", "needs"];
+    if (facts.aside?.some(({ held }) => isAbout({ task: held }, task))) return ["You set it aside", ""];
     if (isSilent(task, now)) return [`Not responding for ${span(now - (task.updatedAt ?? now))}`, "bad"];
     if (task.status === "running") return [`At work for ${span(now - (task.startedAt ?? now))}`, "working"];
     return task.status === "queued" ? ["Up next", ""] : task.status === "waiting" ? ["On hold", ""] : [ENDING[task.status] ?? task.status, task.status === "failed" ? "bad" : "done"];
   };
   return (
     <li className="of-card">
-      <h4 className="of-job">{job.title}</h4>
+      <JobTitle text={job.title} />
       <p className="of-quiet">
         {nameIn(team, job.lead)} · {job.asks.length > 0 ? "waiting for your answer" : job.pieces.length === 0 ? "thinking" : done === job.pieces.length ? "putting it together" : `${done} of ${job.pieces.length} done`} · asked {span(now - job.askedAt)} ago
       </p>
@@ -274,6 +360,7 @@ function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps &
       {job.pieces.length === 0 ? null : (
         <ul className="of-pieces">
           {job.pieces.map((task) => {
+            if (folds && !all && !isOpen(task)) return null;
             const [text, tone] = word(task) as [string, string];
             return (
               <li key={keyOf(task)}>
@@ -286,6 +373,14 @@ function Going({ job, facts, team, now, openTask, onHand, rescued }: CardProps &
               </li>
             );
           })}
+          {folds ? (
+            <li>
+              <span className="of-quiet">{tally(through)}</span>
+              <Button look="quiet" aria-expanded={all} aria-label={`${all ? "Hide" : "Show"} the pieces that are through`} onClick={() => setAll(!all)}>
+                {all ? "Hide" : "Show"}
+              </Button>
+            </li>
+          ) : null}
         </ul>
       )}
     </li>
@@ -297,12 +392,31 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
   const lead = team.find((one) => one.id === job.lead);
   const [shown, setShown] = useState<string>();
   const [asking, setAsking] = useState(() => hasDraft(`change.${job.key}`));
+  // A long answer starts as one line, with the pieces it was made from. Not when it came to nothing: asking again is what matters then.
+  const long = job.answer !== undefined && job.state !== "lost" && isLong(job.answer);
+  const [open, setOpen] = useState(false);
+  const folded = long && !open;
+  const finish =
+    onRead === undefined ? null : (
+      <Button aria-label={`Done with ${titleOf(job.title)}`} onClick={onRead}>
+        Done
+      </Button>
+    );
   // One you had sorted out is listed as failed, and the answer says the rest.
   const failed = job.pieces.filter((task) => task.status === "failed" && (job.state === "lost" || !((rescued.get(task.id) ?? 0) >= (task.completedAt ?? 0))));
   return (
     <li className="of-card" data-tone={onRead === undefined ? "read" : undefined}>
-      <h4 className="of-job">{job.title}</h4>
-      <Who who={lead} note={`${span(now - job.endedAt)} ago`} />
+      <JobTitle text={job.title} />
+      <Who who={lead} note={`${span(now - job.endedAt)} ago`}>
+        {long ? (
+          <span className="of-people">
+            <Button aria-expanded={open} aria-label={`${open ? "Close" : "Open"} the answer to ${titleOf(job.title)}`} onClick={() => setOpen(!open)}>
+              {open ? "Close" : "Open"}
+            </Button>
+            {folded ? finish : null}
+          </span>
+        ) : null}
+      </Who>
       <Then job={job} />
       {job.state === "lost" ? (
         <p className="of-lost">
@@ -310,15 +424,15 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
         </p>
       ) : null}
       {job.state !== "lost" && (job.answer === undefined || job.early) ? <p className="of-quiet">{job.early ? "The pieces are through, but nothing was said about them since. This was said before:" : "The pieces are through. Nothing was said about them together."}</p> : null}
-      {job.answer === undefined ? null : <Long text={job.answer} />}
-      {job.pieces.length === 0 ? null : (
+      {job.answer === undefined ? null : folded ? <Gist text={job.answer} /> : long ? <Rich text={job.answer} /> : <Long text={job.answer} />}
+      {job.pieces.length === 0 || folded ? null : (
         <ul className="of-pieces" aria-label="Made from">
           {job.pieces.map((task) => (
             <li key={keyOf(task)}>
               <TaskTitle task={task} openTask={openTask} />
               <span className="of-quiet">{nameIn(team, to(task))}</span>
               {task.status === "done" && task.run !== null ? (
-                <Button look="quiet" aria-expanded={shown === keyOf(task)} aria-label={`${shown === keyOf(task) ? "Hide" : "Read"} the result of ${task.title}`} onClick={() => setShown((was) => (was === keyOf(task) ? undefined : keyOf(task)))}>
+                <Button look="quiet" aria-expanded={shown === keyOf(task)} aria-label={`${shown === keyOf(task) ? "Hide" : "Read"} the result of ${titleOf(task.title)}`} onClick={() => setShown((was) => (was === keyOf(task) ? undefined : keyOf(task)))}>
                   {shown === keyOf(task) ? "Hide" : "Read"}
                 </Button>
               ) : (
@@ -334,24 +448,22 @@ function Finished({ job, team, now, onHand, onRead, openTask, openTeammate, resc
       {failed.map((task) => (
         <Rescue key={keyOf(task)} task={task} team={team} sample={false} silent={false} of={job.key} onHand={onHand} askedAt={job.state === "lost" ? undefined : rescued.get(task.id)} />
       ))}
-      <div className="of-people">
-        {onRead === undefined ? null : (
-          <Button aria-label={`Done with ${job.title}`} onClick={onRead}>
-            Done
-          </Button>
-        )}
-        {lead?.talks ? (
-          <Button look="quiet" aria-expanded={asking} onClick={() => setAsking(!asking)}>
-            {job.state === "lost" ? "Ask again" : "Ask for a change"}
-          </Button>
-        ) : null}
-        {job.answer === undefined ? null : <Copy text={job.answer} />}
-        {openTeammate === undefined || !lead?.talks ? null : (
-          <Button look="quiet" onClick={() => openTeammate(job.lead)}>
-            Open conversation
-          </Button>
-        )}
-      </div>
+      {folded ? null : (
+        <div className="of-people">
+          {finish}
+          {lead?.talks ? (
+            <Button look="quiet" aria-expanded={asking} onClick={() => setAsking(!asking)}>
+              {job.state === "lost" ? "Ask again" : "Ask for a change"}
+            </Button>
+          ) : null}
+          {job.answer === undefined ? null : <Copy text={job.answer} />}
+          {openTeammate === undefined || !lead?.talks ? null : (
+            <Button look="quiet" onClick={() => openTeammate(job.lead)}>
+              Open conversation
+            </Button>
+          )}
+        </div>
+      )}
       {asking ? (
         <Change
           job={job}

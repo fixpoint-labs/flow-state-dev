@@ -1,7 +1,8 @@
-/** My Work: a page with the work you handed to your team. It keeps no data: it shows what Teammates already knows. */
+/** My Work: a page with the work you handed to your team. It shows what Teammates already knows, and keeps only a line about each long text. */
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
+import { createFlow } from "./summaries";
 
 const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
 
@@ -14,5 +15,5 @@ export default defineKit({
   contributes: () => ({
     [TEAMMATES.slots.pages]: { "my-work": { title: "My Work", icon: "briefcase", entry: ui("office.tsx") } },
   }),
-  install: () => ({ flows: [] }),
+  install: () => ({ flows: [createFlow()] }),
 });

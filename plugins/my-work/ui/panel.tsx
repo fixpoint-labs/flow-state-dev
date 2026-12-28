@@ -6,7 +6,9 @@ import { Button, Problem } from "./shared/parts";
 import { answer, answerableHere, isTyped, type Presence } from "./api";
 import { type Handed, rescueOf } from "./jobs";
 import { useDraft } from "./kept";
+import { gist, isLong, reviewOf, titleOf } from "./gist";
 import { Rich } from "./rich";
+import { useSummary } from "./summaries";
 import { type Desk, from, keyOf, LEAD, span, type Task, type Teammate, to } from "./rules";
 import { Face, stateWord } from "./stage";
 
@@ -143,11 +145,50 @@ export const Quiet = ({ children }: { children: ReactNode }) => <p className="of
 
 export function TaskTitle({ task, openTask }: { task: Task } & Pick<Links, "openTask">) {
   return openTask === undefined ? (
-    <span className="of-task">{task.title}</span>
+    <span className="of-task">{titleOf(task.title)}</span>
   ) : (
     <button type="button" className="of-task of-link" onClick={() => openTask({ sessionId: task.ownerSessionId, taskId: task.id })}>
-      {task.title}
+      {titleOf(task.title)}
     </button>
+  );
+}
+
+/** What a long text is about: the helper model's line, or its own first words until there is one. */
+export function Gist({ text, about = text }: { text: string; about?: string }) {
+  const line = useSummary(text);
+  return (
+    <p className="of-gist">
+      {line === undefined ? null : <span title="Written by the helper model from the full text">Summary</span>}
+      {line ?? gist(about, 260)}
+    </p>
+  );
+}
+
+/** What you are asked, folded when it is long. A coding run's review comes apart: what it did, its commits, and what was asked. */
+export function Asked({ ask, id }: { ask: Desk["asks"][number]["ask"]; id: string }) {
+  const [open, setOpen] = useState(false);
+  const { prompt, kind } = ask.ask;
+  const long = isLong(prompt);
+  const review = kind === "review" ? reviewOf(prompt) : undefined;
+  return (
+    <div id={id} className="of-asked">
+      {long && !open ? (
+        <Gist text={prompt} about={review?.said ?? review?.asked} />
+      ) : review === undefined ? (
+        <Rich text={prompt} />
+      ) : (
+        [
+          ["What it did", review.said],
+          ["The changes", review.work],
+          ["What was asked", review.asked],
+        ].map(([title, text]) => (text === undefined || text === "" ? null : <Part key={title} title={title!}><Rich text={text} /></Part>))
+      )}
+      {long ? (
+        <Button look="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? "Show less" : "Show all"}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -190,9 +231,9 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
   const cancels = ask.source.kind === "task" && about?.holds.find((hold) => hold.id === ask.id)?.ask.onReject !== "continue";
   const more = about?.holds.some((hold) => hold.id !== ask.id && hold.source.kind === "task" && !about.steers?.some((steer) => steer.answers === hold.id)) ?? false;
   return (
-    <div className="of-question" {...(typed ? {} : { role: "group", "aria-label": ask.ask.prompt })}>
-      {typed ? <label htmlFor={field}>{ask.ask.prompt}</label> : <p className="of-asked">{ask.ask.prompt}</p>}
-      {about !== undefined ? <Quiet>About “{about.title}”</Quiet> : request === undefined ? null : <Quiet>For your request “{request}”</Quiet>}
+    <div className="of-question" {...(typed ? {} : { role: "group", "aria-label": gist(ask.ask.prompt) })}>
+      <Asked ask={ask} id={`${field}-asked`} />
+      {about !== undefined ? <Quiet>About “{titleOf(about.title)}”</Quiet> : request === undefined ? null : <Quiet>For your request “{titleOf(request)}”</Quiet>}
       {blocks === 0 ? null : <Quiet>{blocks === 1 ? "1 more task waits behind this." : `${blocks} more tasks wait behind this.`}</Quiet>}
       {sample ? (
         <Quiet>In the sample, this one answers itself.</Quiet>
@@ -202,7 +243,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
         </p>
       ) : !answerableHere(ask) ? (
         <span className="of-people">
-          <Quiet>This needs more than a line. Answer it where it was asked.</Quiet>
+          <Quiet>{ask.ask.kind !== "review" ? "This needs more than a line. Answer it where it was asked." : about !== undefined ? "Its changes wait for your review in the task." : "Its changes wait for your review."}</Quiet>
           {about !== undefined && openTask !== undefined ? (
             <Button onClick={() => openTask({ sessionId: about.ownerSessionId, taskId: about.id })}>Open the task</Button>
           ) : about === undefined && openTeammate !== undefined && ask.detail?.workerId != null ? (
@@ -226,7 +267,7 @@ export function Question({ ask, about, name, sample, play, request, blocks = 0, 
             if (text.trim() !== "") say({ text: text.trim() });
           }}
         >
-          <input id={field} className="of-field" value={text} placeholder="Your answer" readOnly={busy} onChange={(event) => setText(event.target.value)} />
+          <input id={field} aria-labelledby={`${field}-asked`} className="of-field" value={text} placeholder="Your answer" readOnly={busy} onChange={(event) => setText(event.target.value)} />
           <Button type="submit" look="primary" disabled={busy || text.trim() === ""}>
             {busy ? "Sending" : "Answer"}
           </Button>
@@ -258,8 +299,8 @@ export function Rescue({ task, team, sample, silent, askedAt = 0, of, onHand }: 
       {silent ? <p>The task still says it is running, but nothing has moved. The app may have stopped partway.</p> : null}
       {silent ? null : (
         <>
-          <strong>“{task.title}” failed</strong>
-          <p>{why}</p>
+          <strong>“{titleOf(task.title)}” failed</strong>
+          <Long text={why} />
         </>
       )}
       {sample || helper === undefined || to(task) === helper.id ? null : asked ? (
@@ -339,7 +380,7 @@ function Ended({ task, now, openTask }: { task: Task; now: number } & Pick<Links
           {ENDING[task.status]} {span(now - (task.completedAt ?? task.updatedAt ?? now))} ago
         </span>
         {task.run === null || task.status !== "done" ? null : (
-          <Button look="quiet" aria-expanded={open} aria-label={`${open ? "Hide" : "Read"} the result of ${task.title}`} onClick={() => setOpen(!open)}>
+          <Button look="quiet" aria-expanded={open} aria-label={`${open ? "Hide" : "Read"} the result of ${titleOf(task.title)}`} onClick={() => setOpen(!open)}>
             {open ? "Hide" : "Read"}
           </Button>
         )}
