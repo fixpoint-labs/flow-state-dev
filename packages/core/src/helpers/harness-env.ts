@@ -10,6 +10,23 @@
  * out of names, so a host lists what the agent may see instead of what it may
  * not.
  */
+import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "../models/providerDetection";
+
+/**
+ * The keys an app's own model calls use: every provider's and gateway's. No
+ * coding harness gets one. A harness runs on its own sign-in or its own key, so
+ * a person can tell which account pays for a coding run.
+ */
+export const DIRECT_API_KEY_NAMES: readonly string[] = [...Object.values(PROVIDER_ENV_VARS), ...Object.values(GATEWAY_ENV_VARS)];
+
+/**
+ * `env` without {@link DIRECT_API_KEY_NAMES}, as a new object. Each harness
+ * package applies it where its process starts, so no option or setting of a
+ * host can hand a direct key over.
+ */
+export function withoutDirectApiKeys<V>(env: Readonly<Record<string, V>>): Record<string, V> {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !DIRECT_API_KEY_NAMES.includes(name)));
+}
 
 /**
  * The proxy settings, lower case: what a proxied network reads, in either case.
@@ -65,7 +82,7 @@ export interface HarnessEnvOptions {
  *
  * ```ts
  * claudeCodeAgent({
- *   env: harnessEnv({ pass: ["PATH", "HOME", "ANTHROPIC_API_KEY"] }),
+ *   env: harnessEnv({ pass: ["PATH", "HOME", "CLAUDE_CODE_API_KEY"] }),
  * });
  * ```
  *
@@ -98,6 +115,8 @@ export interface HarnessPassNames {
   readonly names: readonly string[];
   /** The entries that are not variable names: a host refuses them, naming its own setting. */
   readonly invalid: readonly string[];
+  /** The {@link DIRECT_API_KEY_NAMES} among them: a host refuses these too, since no harness gets one. */
+  readonly direct: readonly string[];
 }
 
 /**
@@ -106,12 +125,14 @@ export interface HarnessPassNames {
  * environment variable) or a list (a settings file). Each entry is trimmed,
  * blanks are dropped, a repeat counts once. An entry that is not a variable
  * name is returned in `invalid`, never passed: the host refuses it by the
- * name of the setting it came from.
+ * name of the setting it came from. So is a key for direct model calls, in
+ * `direct`.
  */
 export function parseHarnessPass(value: string | readonly string[] | undefined): HarnessPassNames {
   const entries = typeof value === "string" ? value.split(",") : (value ?? []);
   const given = [...new Set(entries.map((entry) => entry.trim()).filter((entry) => entry !== ""))];
-  return { names: given.filter((name) => VARIABLE_NAME.test(name)), invalid: given.filter((name) => !VARIABLE_NAME.test(name)) };
+  const direct = given.filter((name) => DIRECT_API_KEY_NAMES.includes(name));
+  return { names: given.filter((name) => VARIABLE_NAME.test(name) && !direct.includes(name)), invalid: given.filter((name) => !VARIABLE_NAME.test(name)), direct };
 }
 
 /** A GitHub account a coding run acts as, when it isn't the person whose machine runs it. */

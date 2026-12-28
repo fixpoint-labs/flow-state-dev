@@ -103,6 +103,17 @@ describe("cursorAgent — env set: the runtime's own process (V8, CI half)", () 
     expect(report.envKeys).toEqual([CANARY, "PATH"]);
   }, 30_000);
 
+  // The key pays for direct model calls; a coding run on it bills an account nobody chose for coding.
+  it("never holds a key for direct model calls, even one the host names", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-direct");
+    const block = cursorAgent({ ...FENCED_FAKE, env: harnessEnv({ pass: ["PATH", "ANTHROPIC_API_KEY"] }) });
+
+    const { error, items } = await testBlock(block, { input: { prompt: "echo" } });
+
+    expect(error).toBeNull();
+    expect(shellReport(items).envKeys).toEqual(["PATH"]);
+  }, 30_000);
+
   it("control: with env unset the same command sees the planted variable", async () => {
     vi.stubEnv(CANARY, "server-secret");
     const block = cursorAgent({ ...GATE_OFF, resolveCursorClient: inProcessFake });

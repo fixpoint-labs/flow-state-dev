@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
+import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -124,18 +125,81 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "vercel:anthropic/claude-opus-5.5" }), LOAD);
   });
 
-  it("saves whose account is asked first and the backup model, and refuses a name that is neither", async () => {
+  /** The accounts in the order shown, top first. */
+  const orderShown = () => within(screen.getByRole("list", { name: "Order" })).getAllByRole("heading").map((heading) => heading.textContent);
+  const saveDirect = () => fireEvent.click(within(screen.getByRole("form", { name: "Direct API" })).getByRole("button", { name: "Save" }));
+
+  it("saves the order of accounts as the arrows leave it, with the backup model", async () => {
     const { root } = await drawn(<SettingsScreen />);
-    const order = (await screen.findByLabelText("Who to ask first", undefined, LOAD)) as HTMLTextAreaElement;
-    expect(order.placeholder).toBe("direct\nopenrouter\nvercel");
-    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "When an account runs out" })).getByRole("button", { name: "Save" }));
-    fireEvent.change(order, { target: { value: "direct\nopen-router" } });
-    save();
-    expect((await screen.findByRole("alert", undefined, LOAD)).textContent).toContain("openrouter");
-    fireEvent.change(order, { target: { value: "direct\nopenrouter" } });
+    await screen.findByRole("list", { name: "Order" }, LOAD);
+    expect(orderShown()).toEqual(["Your own keys", "OpenRouter", "Vercel AI Gateway"]);
+    fireEvent.click(screen.getByRole("button", { name: "Move Vercel AI Gateway up" }));
+    expect(orderShown()).toEqual(["Your own keys", "Vercel AI Gateway", "OpenRouter"]);
     fireEvent.change(screen.getByLabelText("Backup models"), { target: { value: "openai/gpt-6.1-sol" } });
-    save();
-    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
+    saveDirect();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "vercel", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
+  });
+
+  it("moves an account where it is dropped", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    await screen.findByRole("list", { name: "Order" }, LOAD);
+    const heading = (name: string) => screen.getByRole("heading", { name });
+    fireEvent.dragStart(heading("Vercel AI Gateway").parentElement!);
+    fireEvent.dragOver(heading("Your own keys").closest("li")!);
+    fireEvent.drop(heading("Your own keys").closest("li")!);
+    saveDirect();
+    await waitFor(() => expect(savedSettings(root).routeOrder).toEqual(["vercel", "direct", "openrouter"]), LOAD);
+  });
+
+  // Taking an account out is how a person says never to spend there, so it says so, keeps its key in reach, and comes back.
+  it("takes an account out of the order and puts it back, and never leaves the order empty", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Never ask Vercel AI Gateway" }, LOAD));
+    expect(screen.getByText("Never asked")).toBeTruthy();
+    expect(await screen.findByText("AI_GATEWAY_API_KEY", undefined, LOAD)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Never ask OpenRouter" }));
+    expect((screen.getByRole("button", { name: "Never ask Your own keys" }) as HTMLButtonElement).disabled).toBe(true);
+    saveDirect();
+    await waitFor(() => expect(savedSettings(root).routeOrder).toEqual(["direct"]), LOAD);
+    // The order can't change while a save is landing.
+    const again = () => screen.getByRole("button", { name: "Ask OpenRouter again" }) as HTMLButtonElement;
+    await waitFor(() => expect(again().disabled).toBe(false), LOAD);
+    fireEvent.click(again());
+    expect(orderShown()).toEqual(["Your own keys", "OpenRouter"]);
+    saveDirect();
+    await waitFor(() => expect(savedSettings(root).routeOrder).toEqual(["direct", "openrouter"]), LOAD);
+  });
+
+  // One list let a person read "Anthropic" and "Claude Code" as one key: each key sits under its one job.
+  it("shows each key in one section, by what uses it", async () => {
+    await drawn(<SettingsScreen />);
+    await screen.findByText("ANTHROPIC_API_KEY", undefined, LOAD);
+    const keysIn = (section: string) => [...screen.getByRole("region", { name: section }).querySelectorAll("p")].map((p) => p.textContent ?? "").filter((text) => /^[A-Z_]+$/.test(text));
+    expect(keysIn("Direct API").sort()).toEqual([...DIRECT_API_KEY_NAMES].sort());
+    expect(keysIn("Harnesses")).toEqual(["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY"]);
+    expect(keysIn("Other services")).toEqual(["GITHUB_TOKEN"]);
+  });
+
+  it("saves Claude Code's own key apart from the Anthropic one", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add Claude Code key" }, LOAD));
+    fireEvent.change(screen.getByLabelText("CLAUDE_CODE_API_KEY"), { target: { value: "sk-for-coding" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Claude Code key" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(readFileSync(keyFile(root), "utf8").trim()).toBe("CLAUDE_CODE_API_KEY=sk-for-coding"), LOAD);
+    await screen.findByRole("button", { name: "Remove Claude Code key" }, LOAD);
+  });
+
+  it("says a coding agent with no key and no sign-in isn't set up, and what to do", async () => {
+    vi.stubEnv("CODEX_API_KEY", "");
+    vi.stubEnv("CODEX_HOME", mkdtempSync(join(HOME, "codex-")));
+    try {
+      await drawn(<SettingsScreen />);
+      const codex = (await screen.findByText("CODEX_API_KEY", undefined, LOAD)).closest("li")!;
+      await waitFor(() => expect(codex.textContent).toContain("Not set up"), { timeout: 30_000 });
+      expect(codex.textContent).toContain("codex login");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("says a saved check applies only once init confirms it", async () => {
