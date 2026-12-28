@@ -1,0 +1,56 @@
+<svg viewBox="0 0 940 300" role="img" aria-label="What changes. A generator calls a tool, and a limit fires. Today the caller stops waiting and tells the model the tool failed, but the tool runs on, and a retry starts another copy beside it. After, the limit fires the tool's abort signal, so the tool stops, and the model is told which tool timed out and after how long. The tools that call other services get a limit of their own when the app sets none: MCP tool calls and search 60 seconds, fetch 30 on every provider, and the MCP and search tools now pass a person's stop on."
+     xmlns="http://www.w3.org/2000/svg">
+  <style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  </style>
+  <rect class="bg" x="0" y="0" width="940" height="300"/>
+  <g id="call">
+    <rect class="ask" x="16" y="110" width="190" height="70" rx="6"/>
+    <text class="t-lbl" x="32" y="132">A TOOL CALL</text>
+    <text class="t-h" x="32" y="154" fill="var(--ink)">The limit fires</text>
+    <text class="t-s" x="32" y="170">app’s, or the tool’s own</text>
+  </g>
+  <g id="today">
+    <rect class="lost" x="236" y="24" width="688" height="100" rx="6"/>
+    <text class="t-tag c-mute" x="252" y="46">TODAY</text>
+    <text class="t-b" x="252" y="70">The model is told the tool failed. The tool runs on, unseen.</text>
+    <text class="t-b" x="252" y="92">A retry policy starts another copy beside it.</text>
+    <text class="t-s" x="252" y="112">MCP, search and hosted fetch have no limit of their own; MCP and search ignore a person’s stop</text>
+  </g>
+  <g id="after">
+    <rect class="chosen" x="236" y="146" width="688" height="130" rx="6"/>
+    <text class="t-tag c-code" x="252" y="168">AFTER</text>
+    <text class="t-b" x="252" y="192">The tool’s signal fires, so the tool stops. A retry starts only after.</text>
+    <text class="t-b" x="252" y="214">The model is told which tool timed out, and after how long.</text>
+    <text class="t-b" x="252" y="236">MCP tool calls and search: 60 seconds when the app sets none; fetch: 30, on every provider.</text>
+    <text class="t-s" x="252" y="258">a person’s stop reaches the MCP and search calls too</text>
+  </g>
+</svg>
