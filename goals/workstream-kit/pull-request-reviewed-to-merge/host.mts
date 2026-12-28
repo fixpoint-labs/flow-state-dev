@@ -21,8 +21,9 @@ import { gitHubAccountEnv, harnessItemProvenance, harnessRunHandleSchema, harnes
 import type { Harness, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { serve } from "@flow-state-dev/node";
 import { pullRequestDiffSchema, pullRequestReviewSchema } from "@flow-state-dev/workforce";
-import { openTeammates, UTILITY_MODEL } from "../../../packages/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
 import { teammates } from "../../../packages/teammates/kit.mts";
+import { UTILITY_MODEL } from "../../../packages/teammates/server/work-models.ts";
 import { signedInUser } from "../../teammates-lab/lab.mts";
 
 const need = (key: string): string => {

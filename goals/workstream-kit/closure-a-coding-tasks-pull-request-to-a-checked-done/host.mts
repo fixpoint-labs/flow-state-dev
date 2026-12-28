@@ -56,8 +56,9 @@ let sessions = 0;
 
 /** A built file of the installed Teammates, by name. */
 const installed = (name: string) => import(pathToFileURL(join(process.cwd(), "node_modules", "@flow-state-dev", "teammates", "dist", name)).href);
-const { openTeammates, UTILITY_MODEL } = (await installed("host.mjs")) as typeof import("../../../packages/teammates/host.mts");
+const { openTeammates } = (await installed("host.mjs")) as typeof import("../../../packages/teammates/host.mts");
 const { teammates } = (await installed("kit.mjs")) as typeof import("../../../packages/teammates/kit.mts");
+const { UTILITY_MODEL } = (await installed("server/work-models.js")) as typeof import("../../../packages/teammates/server/work-models.ts");
 
 const coder: Harness = {
   id: "goal-coder",

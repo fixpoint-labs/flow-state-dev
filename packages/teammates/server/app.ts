@@ -20,9 +20,10 @@ import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
-import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
+import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
+import { UTILITY_MODEL } from "./work-models.ts";
 
 // A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
@@ -79,8 +80,6 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     const config = kit.configSchema === undefined ? undefined : await kitSettings(kit as never, { key: pluginSettingsKey(name) }).read(where);
     plugins.push((config === undefined ? kit() : kit(config as Record<string, unknown>)) as KitInstance);
   }
-  // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-  const utilityModel = reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model;
   return openTeammates({
     folders,
     kits: [...plugins, ...(overrides.moreKits ?? [])],
@@ -111,10 +110,10 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
-    utilityModel,
+    // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
+    workModels: { utility: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model, ...settings.workModels },
     ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
-    // The folder's keys, and what `openTeammates` declares: a resolver of its own replaces those.
-    modelResolver: overrides.modelResolver ?? opened.models({ defaultModel: settings.model, intents: { utility: [utilityModel] } }),
+    ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }
