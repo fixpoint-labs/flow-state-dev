@@ -105,6 +105,7 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 var Unread = class extends Error {
 };
 var SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+var LONGEST_STACK = 10;
 var token;
 async function get(path) {
   token ??= readOperatorGitHubToken().token;
@@ -142,14 +143,15 @@ async function repositoryNamed(repository) {
 }
 var search = (query, more) => get(`/search/issues?q=${encodeURIComponent(query)}&${more}`);
 var pullOf = (item) => ({ n: item.number, title: firstWords(item.title.trim(), 300) });
-async function hasReached(repository, branch, n) {
-  const pull2 = await get(`/repos/${repository}/pulls/${n}`);
-  if (pull2.merge_commit_sha !== null) {
-    const { status } = await get(`/repos/${repository}/compare/${encodeURIComponent(branch)}...${pull2.merge_commit_sha}?per_page=1`);
-    if (status === "behind" || status === "identical") return true;
-  }
-  const carriers = await get(`/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${repository.split("/")[0]}:${pull2.base.ref}`)}`);
-  return carriers.some((one) => one.base.ref === branch && one.merged_at !== null && one.merged_at >= pull2.merged_at);
+async function hasReached(repository, branch, n, carriedBy = 0) {
+  const { base, merge_commit_sha: commit } = await get(`/repos/${repository}/pulls/${n}`);
+  if (commit === null) return false;
+  const isIn = async (ref) => ["behind", "identical"].includes((await get(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`)).status);
+  if (await isIn(branch)) return true;
+  if (base.ref === branch || carriedBy === LONGEST_STACK) return false;
+  const carriers = await get(`/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${repository.split("/")[0]}:${base.ref}`)}`);
+  for (const one of carriers) if (one.merged_at !== null && await isIn(one.head.sha) && await hasReached(repository, branch, one.number, carriedBy + 1)) return true;
+  return false;
 }
 async function gather(repository, week, now) {
   const { name, branch } = await repositoryNamed(repository);
@@ -271,7 +273,8 @@ var gatheredSchema = z3.object({
   given: z3.array(z3.object({ n: z3.number(), title: z3.string(), body: z3.string() })),
   refused: z3.string().optional()
 });
-var end = (ctx, began, more) => changeShelf(ctx, (now) => ({ state: { ...now, ...now.making?.at === began ? { making: null } : {}, ...more(now) }, result: null }));
+var hasTurn = (now, began) => now.making?.at === began;
+var end = (ctx, began, more) => changeShelf(ctx, (now) => ({ state: hasTurn(now, began) ? { ...now, making: null, ...more(now) } : now, result: null }));
 var read = handler({
   name: "read",
   inputSchema: makeInput,
@@ -316,13 +319,16 @@ var keep = handler({
   execute: async (said, ctx) => {
     const { began, report: report2, given, refused } = ctx.parent.input;
     if (report2 === null) return refused === void 0 ? {} : { refused };
+    const now = Date.now();
+    const mine = await changeShelf(ctx, (shelf2) => hasTurn(shelf2, began) ? { state: { ...shelf2, making: { week: report2.week, at: now } }, result: true } : { state: shelf2, result: false });
+    if (!mine) return {};
     const lines2 = said === null ? [] : kept(said, given.map((pull2) => ({ n: pull2.n, text: `${pull2.title}
 ${pull2.body}` })));
     await keepReport(ctx, { ...report2, lines: lines2, wording: given.length === 0 ? "none" : lines2.length === 0 ? "titles" : "model" });
     const { repository, week, at } = report2;
-    await end(ctx, began, (now) => ({
+    await end(ctx, now, (shelf2) => ({
       // The name as GitHub writes it, should it have been renamed.
-      made: [...now.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200)
+      made: [...shelf2.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200)
     }));
     return {};
   }

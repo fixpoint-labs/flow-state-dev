@@ -10,6 +10,8 @@ import { DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plainBody, t
 export class Unread extends Error {}
 
 const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+/** How many pull requests may have carried one on. It ends a loop of branches merged into each other. */
+const LONGEST_STACK = 10;
 let token: string | undefined;
 
 async function get<T>(path: string): Promise<T> {
@@ -64,15 +66,17 @@ const pullOf = (item: Found["items"][number]): Pull => ({ n: item.number, title:
  * Whether pull request `n`, merged into another branch, is in the default branch by now. A stack of pull requests
  * gets there so, and leaving those out would hide most of what a stack changed.
  */
-async function hasReached(repository: string, branch: string, n: number): Promise<boolean> {
-  const pull = await get<{ base: { ref: string }; merge_commit_sha: string | null; merged_at: string }>(`/repos/${repository}/pulls/${n}`);
-  if (pull.merge_commit_sha !== null) {
-    const { status } = await get<{ status: string }>(`/repos/${repository}/compare/${encodeURIComponent(branch)}...${pull.merge_commit_sha}?per_page=1`);
-    if (status === "behind" || status === "identical") return true;
-  }
-  // Squashed on its way there, its commit is gone: the pull request of the branch it went into says it.
-  const carriers = await get<readonly { base: { ref: string }; merged_at: string | null }[]>(`/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${repository.split("/")[0]}:${pull.base.ref}`)}`);
-  return carriers.some((one) => one.base.ref === branch && one.merged_at !== null && one.merged_at >= pull.merged_at);
+async function hasReached(repository: string, branch: string, n: number, carriedBy = 0): Promise<boolean> {
+  const { base, merge_commit_sha: commit } = await get<{ base: { ref: string }; merge_commit_sha: string | null }>(`/repos/${repository}/pulls/${n}`);
+  if (commit === null) return false;
+  const isIn = async (ref: string) => ["behind", "identical"].includes((await get<{ status: string }>(`/repos/${repository}/compare/${encodeURIComponent(ref)}...${commit}?per_page=1`)).status);
+  if (await isIn(branch)) return true;
+  if (base.ref === branch || carriedBy === LONGEST_STACK) return false;
+  // Squashed on its way, its commit isn't there. Then a merged pull request from the branch it went into carried it,
+  // if that one had the commit: a branch's name alone can be used again for something else.
+  const carriers = await get<readonly { number: number; merged_at: string | null; head: { sha: string } }[]>(`/repos/${repository}/pulls?state=closed&head=${encodeURIComponent(`${repository.split("/")[0]}:${base.ref}`)}`);
+  for (const one of carriers) if (one.merged_at !== null && (await isIn(one.head.sha)) && (await hasReached(repository, branch, one.number, carriedBy + 1))) return true;
+  return false;
 }
 
 /** A week's report without its lines, and what a model may read to write them. */

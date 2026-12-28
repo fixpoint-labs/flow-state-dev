@@ -16,7 +16,7 @@ Last week's report is there when you open the page. Press **Copy** if someone el
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.0.1.fsd-plugin`, approve it and restart.
 3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
 4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
 5. Press a number behind a line. It opens the pull request.

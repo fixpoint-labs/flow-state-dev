@@ -13,8 +13,10 @@ export interface FakePull {
   readonly body?: string;
   readonly merged?: number;
   readonly base?: string;
-  /** Merged into another branch: how it got into main since, if it did. */
-  readonly reached?: "merge" | "squash";
+  /** The branch it came from. */
+  readonly head?: string;
+  /** Its merge commit is in these: a branch, or the head of a pull request as `h<number>`. */
+  readonly within?: readonly string[];
   readonly draft?: boolean;
   readonly updated?: number;
 }
@@ -29,17 +31,15 @@ export function fakeGitHub(pulls: FakePull[]) {
     await world.hold;
     if (world.fail !== undefined) return new Response("{}", world.fail);
     if (url.pathname.toLowerCase() === "/repos/acme/shop") return Response.json({ full_name: "Acme/shop", default_branch: "main" });
+    const listed = (pull: FakePull) => ({ number: pull.number, base: { ref: pull.base ?? "main" }, head: { sha: `h${pull.number}` }, merge_commit_sha: `c${pull.number}`, merged_at: pull.merged === undefined ? null : new Date(pull.merged).toISOString() });
     const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)$/.exec(url.pathname);
-    if (one !== null) {
-      const pull = world.pulls.find((each) => each.number === Number(one[1]))!;
-      return Response.json({ base: { ref: pull.base ?? "main" }, merge_commit_sha: `c${pull.number}`, merged_at: new Date(pull.merged!).toISOString() });
+    if (one !== null) return Response.json(listed(world.pulls.find((pull) => pull.number === Number(one[1]))!));
+    const commit = /^\/repos\/Acme\/shop\/compare\/(\w+)\.\.\.c(\d+)$/.exec(url.pathname);
+    if (commit !== null) {
+      const pull = world.pulls.find((each) => each.number === Number(commit[2]))!;
+      return Response.json({ status: (pull.within ?? [pull.base ?? "main"]).includes(commit[1]!) ? "behind" : "diverged" });
     }
-    const commit = /^\/repos\/Acme\/shop\/compare\/main\.\.\.c(\d+)$/.exec(url.pathname);
-    if (commit !== null) return Response.json({ status: world.pulls.find((each) => each.number === Number(commit[1]))!.reached === "merge" ? "behind" : "diverged" });
-    if (url.pathname === "/repos/Acme/shop/pulls") {
-      const carried = world.pulls.filter((each) => each.reached === "squash" && url.searchParams.get("head") === `Acme:${each.base}`);
-      return Response.json(carried.map((each) => ({ base: { ref: "main" }, merged_at: new Date(each.merged! + 1_000).toISOString() })));
-    }
+    if (url.pathname === "/repos/Acme/shop/pulls") return Response.json(world.pulls.filter((pull) => pull.head !== undefined && url.searchParams.get("head") === `Acme:${pull.head}`).map(listed));
     if (url.pathname !== "/search/issues") return new Response("{}", { status: 404 });
     const query = url.searchParams.get("q")!;
     const [, from, to] = /merged:(\S+Z)\.\.(\S+Z)/.exec(query) ?? [];

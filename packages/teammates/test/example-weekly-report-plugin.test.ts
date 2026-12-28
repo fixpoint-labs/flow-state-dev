@@ -142,18 +142,51 @@ describe("the packed plugin", () => {
     expect((await shelfOf(again, "bob")).repository).toBeNull();
   });
 
-  it("counts what reached main by way of another branch, merged or squashed", async () => {
+  it("counts what reached main by way of other branches, merged or squashed, and nothing else", async () => {
+    const at = inLast(-100);
     fakeGitHub([
       ...WEEK,
-      { number: 21, title: "feat: first of a stack", body: "Pay in parts.", merged: inLast(101), base: "stack-2", reached: "merge" },
-      { number: 22, title: "feat: squashed on the way", merged: inLast(102), base: "stack-3", reached: "squash" },
+      { number: 21, title: "feat: merged on", body: "Pay in parts.", merged: inLast(101), base: "one", within: ["one", "main"] },
+      // Squashed into another branch of the stack, which was squashed into main.
+      { number: 22, title: "feat: squashed twice", merged: inLast(102), base: "two", within: ["two", "h30"] },
+      { number: 30, title: "feat: two", merged: at, head: "two", base: "three", within: ["three", "h31"] },
+      { number: 31, title: "feat: three", merged: at, head: "three" },
+      // The branch was made anew without it, and that one was merged.
+      { number: 23, title: "feat: lost on the way", merged: inLast(103), base: "four", within: [] },
+      { number: 32, title: "feat: four again", merged: at, head: "four" },
+      // Two branches merged into each other, and never into main.
+      { number: 24, title: "feat: round and round", merged: inLast(104), base: "five", within: ["h33"] },
+      { number: 33, title: "feat: five", merged: at, head: "five", base: "six", within: ["h34"] },
+      { number: 34, title: "feat: six", merged: at, head: "six", base: "five", within: ["h33"] },
     ]);
-    const model = writingModel(() => ({ can: [{ text: "Pay in parts", pulls: [21] }] }));
-    const app = await open(model);
+    const app = await open(writingModel(() => ({ can: [{ text: "Pay in parts", pulls: [21] }] })));
     await run(app, "make", { week: LAST });
     const report = (await reportOf(app))!;
     expect(report.merged.map((pull) => pull.n)).toEqual([22, 21, 12, 11, 10, 9, 8]);
-    expect(report).toMatchObject({ total: 7, asideTotal: 1, aside: [{ n: 7 }], lines: [{ pulls: [21] }] });
+    expect(report.aside.map((pull) => pull.n).sort()).toEqual([23, 24, 7]);
+    expect(report).toMatchObject({ total: 7, asideTotal: 3, lines: [{ pulls: [21] }] });
+  });
+
+  it("keeps the newer report when a run that was given up on ends after all, well or badly", async () => {
+    for (const late of ["well", "badly"]) {
+      const github = fakeGitHub(WEEK);
+      const app = await open(writingModel(() => WRITTEN));
+      let release = () => undefined as void;
+      github.hold = new Promise((done, fail) => (release = () => (late === "well" ? done() : fail(new Error("gone")))));
+      github.hold.catch(() => undefined);
+      const slow = run(app, "make", { week: LAST });
+      await vi.waitFor(async () => expect((await shelfOf(app)).making?.week).toBe(LAST));
+      github.hold = undefined;
+      const now = Date.now;
+      const clock = vi.spyOn(Date, "now").mockImplementation(() => now() + MAKING + 1_000);
+      expect(await run(app, "make", { week: LAST })).toEqual({});
+      const [report, shelf] = [await reportOf(app), await shelfOf(app)];
+      release();
+      await slow;
+      expect(await reportOf(app), late).toEqual(report);
+      expect(await shelfOf(app), late).toEqual(shelf);
+      clock.mockRestore();
+    }
   });
 
   it("shows the titles when the model fails, and keeps none of its lines that don't hold", async () => {

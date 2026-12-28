@@ -14,7 +14,7 @@ import { inWords, saidSchema, TASK } from "./writer";
 const doneSchema = z.object({ refused: z.string().optional() });
 /** `week: null`: the one that is due, if any. */
 const makeInput = z.object({ week: weekSchema.nullable() });
-/** `began` marks whose turn it is. A run that took too long must not end another's. */
+/** `began` marks whose turn it is. */
 const gatheredSchema = z.object({
   began: z.number(),
   report: reportSchema.nullable(),
@@ -22,8 +22,10 @@ const gatheredSchema = z.object({
   refused: z.string().optional(),
 });
 
+/** Whether the run that `began` then still has the turn. One that took too long leaves nothing behind. */
+const hasTurn = (now: Shelf, began: number) => now.making?.at === began;
 const end = (ctx: BlockContext, began: number, more: (now: Shelf) => Partial<Shelf>) =>
-  changeShelf(ctx, (now) => ({ state: { ...now, ...(now.making?.at === began ? { making: null } : {}), ...more(now) }, result: null }));
+  changeShelf(ctx, (now) => ({ state: hasTurn(now, began) ? { ...now, making: null, ...more(now) } : now, result: null }));
 
 const read = handler({
   name: "read",
@@ -70,12 +72,16 @@ const keep = handler({
   execute: async (said, ctx) => {
     const { began, report, given, refused } = ctx.parent!.input;
     if (report === null) return refused === undefined ? {} : { refused };
+    // Take the turn again before anything is kept. It has to be a write: what a run reads can be as old as the run.
+    const now = Date.now();
+    const mine = await changeShelf(ctx as never, (shelf) => (hasTurn(shelf, began) ? { state: { ...shelf, making: { week: report.week, at: now } }, result: true } : { state: shelf, result: false }));
+    if (!mine) return {};
     const lines = said === null ? [] : kept(said, given.map((pull) => ({ n: pull.n, text: `${pull.title}\n${pull.body}` })));
     await keepReport(ctx as never, { ...report, lines, wording: given.length === 0 ? "none" : lines.length === 0 ? "titles" : "model" });
     const { repository, week, at } = report;
-    await end(ctx as never, began, (now) => ({
+    await end(ctx as never, now, (shelf) => ({
       // The name as GitHub writes it, should it have been renamed.
-      made: [...now.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200),
+      made: [...shelf.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200),
     }));
     return {};
   },
