@@ -314,10 +314,15 @@ it("opens a page from an item of a section, and marks the item while its page is
 });
 
 it("refuses an icon Teammates doesn't have, naming the ones it does, and a count that names no view", () => {
-  const page = (teammates().definition.slots as unknown as Record<string, { schema: { safeParse: (value: unknown) => { success: boolean; error?: { message: string } } } }>).pages!.schema;
+  const slots = teammates().definition.slots as unknown as Record<string, { schema: { safeParse: (value: unknown) => { success: boolean; error?: { message: string } } } }>;
+  const page = slots.pages!.schema;
+  const panelTab = slots.panelTabs!.schema;
   const fill = { title: "Contracts", entry: "/ui/contracts.tsx" };
   expect(page.safeParse({ ...fill, icon: "table", waiting: "contracts-flow/waiting", rail: false }).success).toBe(true);
   expect(page.safeParse({ ...fill, icon: "tabel" }).error?.message).toContain("clipboard-list");
+  // A right panel tab takes the same names, and refuses the same.
+  expect(panelTab.safeParse({ ...fill, icon: "table" }).success).toBe(true);
+  expect(panelTab.safeParse({ ...fill, icon: "tabel" }).error?.message).toContain("clipboard-list");
   expect(page.safeParse({ ...fill, waiting: "contracts-flow" }).error?.message).toContain("<flow>/<view>");
 });
 
