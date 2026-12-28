@@ -12,7 +12,6 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkClaudeCodeReadiness, CLAUDE_CODE_SIGN_IN_REMEDY, probeClaudeCodeAccount } from "../../src/sdk/account-probe";
-import { resetClaudeCodeAuthPreferenceCache } from "../../src/sdk/auth-preference";
 
 /**
  * A scripted Claude Code signed in as `email` that, like the real one, takes
@@ -29,58 +28,35 @@ function signedInSdk(email: string) {
   });
 }
 
-describe("checkClaudeCodeReadiness under a host's default auth preference", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    resetClaudeCodeAuthPreferenceCache();
+describe("checkClaudeCodeReadiness on a server with a key for direct model calls", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const signedOut = async () => ({
+    query: () => ({ async *[Symbol.asyncIterator]() {}, accountInfo: async () => ({ apiProvider: "firstParty" }), close: () => {} }),
   });
 
-  it("reports the login and its account under prefer-login, though the server holds a key", async () => {
-    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "");
-    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk: signedInSdk("me@example.com") });
+  it("reports the sign-in, not the direct key, though the host handed the key over", async () => {
+    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, importSdk: signedInSdk("me@example.com") });
     expect(answer).toEqual({ ready: true, credential: "login", account: "me@example.com" });
   });
 
-  it("reports the key when the server sets FSD_CLAUDE_CODE_AUTH=api-key over the host's default", async () => {
-    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "api-key");
-    const answer = await checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk: signedInSdk("me@example.com") });
+  it("reports Claude Code's own key over the sign-in", async () => {
+    const answer = await checkClaudeCodeReadiness({ env: { CLAUDE_CODE_API_KEY: "sk-own" }, importSdk: signedInSdk("me@example.com") });
     expect(answer).toEqual({ ready: true, credential: "api-key" });
   });
-});
 
-describe("a stopped check under prefer-login", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-    resetClaudeCodeAuthPreferenceCache();
+  // Someone who ran Claude Code on the shared key finds it stopped: this is where they learn why.
+  it("with nothing of its own, says the direct key isn't used and what to do", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-direct");
+    const answer = await checkClaudeCodeReadiness({ env: {}, importSdk: signedOut });
+    expect(answer).toMatchObject({ ready: false, reason: expect.stringMatching(/ANTHROPIC_API_KEY.*direct model calls only/), remedy: expect.stringContaining("CLAUDE_CODE_API_KEY") });
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    expect(await checkClaudeCodeReadiness({ env: {}, importSdk: signedOut })).toMatchObject({ reason: expect.not.stringContaining("ANTHROPIC_API_KEY") });
   });
 
-  // The login probe `prefer-login` runs first starts Claude Code too: a stop must end it, or it
-  // keeps running, and writing under $HOME, after the host that started it has stopped.
-  it("closes the login probe's Claude Code when the check is stopped", async () => {
-    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "");
-    const started: Array<{ env: Record<string, string> | undefined; closed: boolean }> = [];
-    const importSdk = async () => ({
-      query: (args: { prompt: AsyncIterable<unknown>; options?: { env?: Record<string, string> } }) => {
-        const run = { env: args.options?.env, closed: false };
-        started.push(run);
-        return {
-          async *[Symbol.asyncIterator]() {},
-          // Never answers: only a stop ends it.
-          accountInfo: () => new Promise<Record<string, unknown>>(() => undefined),
-          close: () => {
-            run.closed = true;
-          },
-        };
-      },
-    });
-    const stop = new AbortController();
-    const answer = checkClaudeCodeReadiness({ env: { ANTHROPIC_API_KEY: "sk-direct" }, defaultAuth: "prefer-login", importSdk, signal: stop.signal, timeoutMs: 60_000 });
-    await vi.waitFor(() => expect(started).toHaveLength(1));
-    // The key-less environment: this is the login probe, not the account probe after it.
-    expect(started[0]!.env?.ANTHROPIC_API_KEY).toBeUndefined();
-    stop.abort();
-    await vi.waitFor(() => expect(started.every((run) => run.closed)).toBe(true), { timeout: 2_000 });
-    await answer;
+  it("is not ready while the server sets FSD_CLAUDE_CODE_AUTH, and says to remove it", async () => {
+    vi.stubEnv("FSD_CLAUDE_CODE_AUTH", "api-key");
+    const answer = await checkClaudeCodeReadiness({ env: {}, importSdk: signedInSdk("me@example.com") });
+    expect(answer).toMatchObject({ ready: false, reason: expect.stringContaining("FSD_CLAUDE_CODE_AUTH is gone"), remedy: "Remove FSD_CLAUDE_CODE_AUTH" });
   });
 });
 
@@ -111,10 +87,10 @@ function scriptedSdk(info: () => Promise<Record<string, unknown>>) {
 describe("probeClaudeCodeAccount, scripted", () => {
   it("says account when an API key source comes back, sends no message, and closes", async () => {
     const sdk = scriptedSdk(async () => ({ apiKeySource: "ANTHROPIC_API_KEY", apiProvider: "firstParty" }));
-    const env = { PATH: "/bin", ANTHROPIC_API_KEY: "k" };
+    const env = { PATH: "/bin", CLAUDE_CODE_API_KEY: "k" };
     const result = await probeClaudeCodeAccount({ env, importSdk: sdk.importSdk });
     expect(result).toEqual({ status: "account", apiKeySource: "ANTHROPIC_API_KEY" });
-    expect(sdk.seen.env).toEqual(env);
+    expect(sdk.seen.env).toEqual({ PATH: "/bin", ANTHROPIC_API_KEY: "k" });
     expect(sdk.seen.messagesSent).toBe(0);
     expect(sdk.seen.closed).toBe(true);
   });
@@ -214,8 +190,9 @@ describe("probeClaudeCodeAccount, on the installed Agent SDK", () => {
     expect(result.status).toBe("none");
   }, 30_000);
 
-  it("says account for the ANTHROPIC_API_KEY in the environment it is handed, without checking the key", async () => {
-    const result = await probeClaudeCodeAccount({ env: { ...base(), ANTHROPIC_API_KEY: "sk-ant-api03-not-a-real-key" } });
+  // The real program's own rule, which "a saved key wins over a sign-in" rests on.
+  it("runs on CLAUDE_CODE_API_KEY over a sign-in, without checking the key", async () => {
+    const result = await probeClaudeCodeAccount({ env: { ...base(), CLAUDE_CODE_API_KEY: "sk-ant-api03-not-a-real-key", CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat01-not-a-real-token" } });
     expect(result).toMatchObject({ status: "account", apiKeySource: "ANTHROPIC_API_KEY" });
   }, 30_000);
 });

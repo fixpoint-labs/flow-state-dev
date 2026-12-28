@@ -23,7 +23,7 @@
  * legs that run, and changes the host, which is built as this file loads, so
  * it reads `GOAL_CONTROL` there.
  *
- * Run:      CURSOR_API_KEY=… ANTHROPIC_API_KEY=… pnpm tsx goals/workspace/removal-takes-agent-state/run.mts
+ * Run:      CURSOR_API_KEY=… CLAUDE_CODE_API_KEY=… pnpm tsx goals/workspace/removal-takes-agent-state/run.mts
  *           GOAL_LEGS=s for the model-free leg alone
  * Control:  GOAL_CONTROL=no-hooks (no removers registered: must FAIL every store-removed and shared-named leg)
  */
@@ -58,8 +58,8 @@ const EXPECTED: Record<string, string[]> = {
   "no-hooks": ["cc:shared-named", "cc:store-removed", "cu:link-removed", "cu:store-removed", "s:link-removed", "s:shared-named", "s:store-removed"],
 };
 const LEGS = new Set((process.env.GOAL_LEGS ?? "s,cu,cc").split(","));
-if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
-  process.env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
+if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
+  process.env.CLAUDE_CODE_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
 }
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -142,7 +142,7 @@ async function cursorTurn(cwd: string): Promise<string> {
 /** One real Claude Code turn in `cwd`, with the scratch home. */
 async function claudeTurn(cwd: string): Promise<void> {
   const env: Record<string, string | undefined> = { HOME: home, IS_SANDBOX: "1" };
-  for (const name of ["PATH", "USER", "TMPDIR", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+  for (const name of ["PATH", "USER", "TMPDIR", "CLAUDE_CODE_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
   for await (const message of query({
@@ -241,8 +241,8 @@ await goal("workspace › removing a worktree takes the agent state its harnesse
     }
   })
   .leg("cc", "a real Claude Code run's project folder goes with its worktree; a shared one is kept and named", async ({ check, fail, evidence }) => {
-    if ((process.env.ANTHROPIC_API_KEY ?? "") === "") {
-      fail("blocked", "no ANTHROPIC_API_KEY (or MY_ANTHROPIC_API_KEY)");
+    if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "") {
+      fail("blocked", "no CLAUDE_CODE_API_KEY (or MY_ANTHROPIC_API_KEY)");
     } else {
       const solo = await provision("cc", "solo");
       const slash = await provision("cc", "a", "b");

@@ -1,14 +1,7 @@
 /**
- * How the lab signs Claude Code in, and who sees the account it is signed in as.
- *
- * - The lab's env file holds an `ANTHROPIC_API_KEY` for direct model calls,
- *   and Claude Code takes a key over a sign-in, so with nothing set every run
- *   was billed to the key. The lab's Claude Code harness is built with
- *   `prefer-login` as its default; an explicit `FSD_CLAUDE_CODE_AUTH` still
- *   wins (that rule is `@flow-state-dev/claude-code`'s, tested there).
- * - The harnesses list shows the account (an email) only to the machine's one
- *   user. A host built with `user`, which serves several users, gives every
- *   caller the credential kind but no account.
+ * Who sees the account Claude Code is signed in as: the harnesses list shows
+ * it (an email) only to the machine's one user. A host built with `user`, which
+ * serves several users, gives every caller the credential kind but no account.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -22,8 +15,6 @@ import { createInProcessFetch } from "@flow-state-dev/engine";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { scriptedModels } from "../../../labs/test-support/contract";
 
-const built = vi.hoisted(() => ({ claudeCode: [] as unknown[] }));
-
 /** A scripted harness with no process behind it, so opening the host starts no real run or check. */
 const inert = vi.hoisted(() => async (id: string, readiness?: Harness["readiness"]): Promise<Harness> => {
   const { scriptedHarness } = await import("@flow-state-dev/harness-manager");
@@ -34,10 +25,7 @@ vi.mock("@flow-state-dev/claude-code", async (importOriginal) => {
   const claudeCode = await inert("claude-code", async () => ({ ready: true, credential: "login", account: "owner@example.com" }));
   return {
     ...(await importOriginal<typeof import("@flow-state-dev/claude-code")>()),
-    claudeCodeHarness: (options: unknown) => {
-      built.claudeCode.push(options);
-      return claudeCode;
-    },
+    claudeCodeHarness: () => claudeCode,
   };
 });
 vi.mock("@flow-state-dev/codex", async (importOriginal) => {
@@ -53,7 +41,6 @@ const { openTeammates } = await import("../host.mts");
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
-  built.claudeCode.length = 0;
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
 });
 
@@ -89,13 +76,6 @@ async function openHost(user?: (context: PrincipalResolutionContext) => string |
     return entries.find((entry) => entry.harness === "claude-code");
   };
 }
-
-describe("the lab's Claude Code sign-in", () => {
-  it("prefers the machine's login over the server's API key when FSD_CLAUDE_CODE_AUTH is unset", async () => {
-    await openHost();
-    expect(built.claudeCode).toEqual([expect.objectContaining({ defaultAuth: "prefer-login" })]);
-  });
-});
 
 describe("who sees the account in the harnesses list", () => {
   it("shows the account to the lab's one user", async () => {

@@ -24,12 +24,13 @@ const command = z
     if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
   });
 
-/** The names of the server's variables every coding run is handed: each a variable name, refused where it was written. */
+/** The names of the server's variables every coding run is handed: each a variable name and none a key for direct model calls, refused where it was written. */
 const pass = z
   .array(z.string())
   .superRefine((names, ctx) => {
-    const { invalid } = parseHarnessPass(names);
+    const { invalid, direct } = parseHarnessPass(names);
     if (invalid.length > 0) ctx.addIssue({ code: "custom", message: `${invalid.map((name) => JSON.stringify(name)).join(", ")} ${invalid.length === 1 ? "is not a variable name" : "are not variable names"}.` });
+    if (direct.length > 0) ctx.addIssue({ code: "custom", message: `${direct.join(", ")} ${direct.length === 1 ? "is a key" : "are keys"} for direct model calls, which no coding agent is handed. Remove ${direct.length === 1 ? "it" : "them"}: a coding agent runs on its own sign-in or its own key, set in Settings under Harnesses.` });
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 

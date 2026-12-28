@@ -14,7 +14,7 @@
 
 **Run:** `pnpm tsx goals/shift-manager/a-projects-coding-run-reads-its-linear/run.mts`
 
-Needs `LINEAR_API_KEY`, a Claude Code that can run (signed in, or `ANTHROPIC_API_KEY`), and `git`.
+Needs `LINEAR_API_KEY`, a Claude Code that can run (signed in, or `CLAUDE_CODE_API_KEY`), and `git`.
 
 **Controls:** `--list` prints them. The tags: `title`, `linear-call`, `process-read`, `key-in-process`, `key-stored`.
 

@@ -152,19 +152,24 @@ describe("appendGitConfigEnv", () => {
 
 describe("parseHarnessPass", () => {
   it("reads a comma list into names: trimmed, blanks dropped, each once", () => {
-    expect(parseHarnessPass(" LINEAR_API_KEY, GH_TOKEN,,LINEAR_API_KEY ")).toEqual({ names: ["LINEAR_API_KEY", "GH_TOKEN"], invalid: [] });
+    expect(parseHarnessPass(" LINEAR_API_KEY, GH_TOKEN,,LINEAR_API_KEY ")).toEqual({ names: ["LINEAR_API_KEY", "GH_TOKEN"], invalid: [], direct: [] });
   });
 
   it("takes a list as given in a settings file, read the same way", () => {
-    expect(parseHarnessPass([" A_KEY", "", "A_KEY", "_B"])).toEqual({ names: ["A_KEY", "_B"], invalid: [] });
+    expect(parseHarnessPass([" A_KEY", "", "A_KEY", "_B"])).toEqual({ names: ["A_KEY", "_B"], invalid: [], direct: [] });
   });
 
   it("names what is not a variable name, so a host can refuse it by its own setting's name", () => {
-    expect(parseHarnessPass("GOOD,$(id),1BAD")).toEqual({ names: ["GOOD"], invalid: ["$(id)", "1BAD"] });
+    expect(parseHarnessPass("GOOD,$(id),1BAD")).toEqual({ names: ["GOOD"], invalid: ["$(id)", "1BAD"], direct: [] });
+  });
+
+  // A coding run on a direct key bills an account nobody chose for coding.
+  it("keeps a key for direct model calls out of the names, so a host can refuse it", () => {
+    expect(parseHarnessPass("LINEAR_API_KEY,ANTHROPIC_API_KEY,OPENROUTER_API_KEY")).toEqual({ names: ["LINEAR_API_KEY"], invalid: [], direct: ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY"] });
   });
 
   it("reads nothing as no names", () => {
-    expect(parseHarnessPass(undefined)).toEqual({ names: [], invalid: [] });
-    expect(parseHarnessPass("  ")).toEqual({ names: [], invalid: [] });
+    expect(parseHarnessPass(undefined)).toEqual({ names: [], invalid: [], direct: [] });
+    expect(parseHarnessPass("  ")).toEqual({ names: [], invalid: [], direct: [] });
   });
 });

@@ -29,6 +29,11 @@ const SMALL_MODELS: readonly { route: (typeof ROUTES)[number]; key: string; mode
   { route: "vercel", key: "AI_GATEWAY_API_KEY", model: UTILITY_MODEL },
 ];
 
+/** Who the key named `key` lets the app ask, or `undefined` for one no model call uses (a coding agent's, GitHub's). */
+export function routeOfKey(key: string): (typeof ROUTES)[number] | undefined {
+  return SMALL_MODELS.find((small) => small.key === key)?.route;
+}
+
 /** The small model on the first account in `order` that has a key in `env`, or `undefined` when none does. */
 export function helperModel(order: readonly string[], env: Readonly<Record<string, string | undefined>>): string | undefined {
   return order.flatMap((route) => SMALL_MODELS.filter((small) => small.route === route)).find((small) => Boolean(env[small.key]))?.model;

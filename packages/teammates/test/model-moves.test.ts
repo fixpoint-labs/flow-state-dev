@@ -1,9 +1,15 @@
 /** The line under a reply another account answered: a person must see whose budget paid, and why. */
 import { describe, expect, it } from "vitest";
-import { helperModel } from "../server/work-models.ts";
+import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
+import { helperModel, routeOfKey } from "../server/work-models.ts";
 import { movedLine } from "../src/lib/model-moves";
 
 const SONNET = "anthropic/claude-sonnet-5-6";
+
+// Settings files a key with no place in the order under Other services, away from the calls it pays for.
+it("every key for direct model calls has a place in the order", () => {
+  expect(DIRECT_API_KEY_NAMES.filter((name) => routeOfKey(name) === undefined)).toEqual([]);
+});
 
 describe("movedLine", () => {
   it("says nothing for a reply the first choice gave", () => {
