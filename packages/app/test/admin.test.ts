@@ -356,6 +356,10 @@ describe("what the settings view says about the server", () => {
     await save({ labels: ["a", "b"], title: "Notes" });
     expect(applied).toHaveLength(1);
     expect((await op.plugins()).changed).toBe(true);
+    // Sent again after a lost answer, it still waits as a whole.
+    await save({ labels: ["a", "b"], title: "Notes" });
+    expect(applied).toHaveLength(1);
+    expect((await op.plugins()).changed).toBe(true);
     // A live save doesn't call off the restart the other setting waits for.
     await save({ labels: ["c"], title: "Notes" });
     expect(applied.at(-1)).toEqual({ labels: ["c"], title: "Notes" });

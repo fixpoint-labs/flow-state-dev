@@ -87,6 +87,9 @@ export interface AppAdminOptions {
    * The app's own settings that apply as soon as they are saved. A save that changes only `settings`
    * asks for no restart: `apply` is handed the merged settings as saved, whole, and takes these from
    * them. Every other setting, and an edit to the file by hand, still waits for one.
+   *
+   * A save takes no start secret, and a restart does. So name only settings that grant nothing beyond
+   * what the operator's other actions already do, never a command, a path or who may sign in.
    */
   readonly live?: { readonly settings: readonly string[]; readonly apply: (saved: Record<string, unknown>) => void };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
@@ -250,13 +253,15 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           const settings = kitSettings(target.kit, { key: target.key });
           await state.inTurn(from, scope, async () => {
             const live = plugin === undefined ? options.live : undefined;
-            if (live === undefined || !changesOnly(live.settings, await settings.readScope(from, scope), value)) {
+            const was = live === undefined ? undefined : await settings.readScope(from, scope);
+            if (live === undefined || !changesOnly(live.settings, was, value)) {
               await settings.write(from, scope, value);
               state.saved = true;
               return;
             }
             await state.writeApplied(from, scope, () => settings.write(from, scope, value));
-            live.apply((await settings.read(from)) as Record<string, unknown>);
+            // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
+            if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
           });
           // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
           return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
