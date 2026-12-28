@@ -21,6 +21,8 @@ export function forceModelResolver(base: ModelResolver, modelId: string): ModelR
   );
   const providerOf = base.providerOf;
   if (providerOf !== undefined) override.providerOf = (id: string) => providerOf.call(base, id);
+  const resolveList = base.resolveList;
+  if (resolveList !== undefined) override.resolveList = (_ids, options) => base(modelId, undefined, options);
   // `--model` names a generator model; evaluators keep resolving their own
   // model strings through the base resolver's evaluation hook, when it has one.
   const resolveEvaluationModel = base.resolveEvaluationModel;
