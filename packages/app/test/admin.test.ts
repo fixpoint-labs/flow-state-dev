@@ -374,6 +374,18 @@ describe("what the settings view says about the server", () => {
     expect((await op.plugins()).changed).toBe(true);
   });
 
+  it("keeps waiting for a restart when the live change fails to apply, or another setting is written during the save", async () => {
+    const failing = (await open({ live: { settings: ["labels"], apply: () => { throw new Error("no"); } } })).as(OPERATOR);
+    expect((await failing.change("saveSettings", { scope: "folder", value: { labels: ["a"] } })).status).toBe("failed");
+    expect((await failing.plugins()).changed).toBe(true);
+
+    const file = join(box.root, ".flow-state/settings.json");
+    const meanwhile = () => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), "plugins.other": { greeting: "hi" } }));
+    const op = (await open({ live: { settings: ["labels"], apply: meanwhile } })).as(OPERATOR);
+    expect((await op.change("saveSettings", { scope: "folder", value: { labels: ["b"] } })).status).toBe("completed");
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
   it("applies nothing live from a save without the start secret: it waits for a restart, or on the guarded flow is refused", async () => {
     const applied: unknown[] = [];
     const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });

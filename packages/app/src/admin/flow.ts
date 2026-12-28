@@ -315,9 +315,11 @@ function saveAction(options: AppAdminOptions, state: AdminState, guarded?: AppAd
           state.saved = true;
           return;
         }
-        await state.writeApplied(from, scope, () => settings.write(from, scope, value));
-        // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
-        if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
+        await state.writeApplied(from, scope, target.key, async () => {
+          await settings.write(from, scope, value);
+          // The same save sent twice changes nothing: what the first left waiting for a restart still waits.
+          if (!isDeepStrictEqual(was, value)) live.apply((await settings.read(from)) as Record<string, unknown>);
+        });
       });
       // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
       return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
@@ -466,8 +468,12 @@ interface AdminState {
   readFrom(caller: Caller): Promise<ReadFrom>;
   /** Run `write` once every earlier write to `scope`'s folder has finished. */
   inTurn<T>(from: ReadFrom, scope: SettingsScope, write: () => Promise<T>): Promise<T>;
-  /** Run `write`, a change this server applies itself: `scope`'s settings file as written waits for no restart, unless it already did. */
-  writeApplied(from: ReadFrom, scope: SettingsScope, write: () => Promise<void>): Promise<void>;
+  /**
+   * Run `write`, which saves `key` in `scope`'s settings file and applies it here: the file as written then
+   * waits for no restart, unless it already did, or something else in it changed meanwhile. When `write`
+   * fails, what it saved waits for one.
+   */
+  writeApplied(from: ReadFrom, scope: SettingsScope, key: string, write: () => Promise<void>): Promise<void>;
   /** Run `change` once every earlier plugin change to this folder (a stage, an Apply, on, off, remove) has finished. */
   pluginTurn<T>(change: () => Promise<T>): Promise<T>;
   /** The host's own resolver, as the routes' bindings found it: the guarded flow's resolver reads it. */
@@ -535,11 +541,13 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       if (folder === undefined) throw new Error(`This read has no ${scope} scope.`);
       return writes.runExclusive(folder, write);
     },
-    writeApplied: async (from, scope, write) => {
+    writeApplied: async (from, scope, key, write) => {
       const file = join(scopeFolderOf(from, scope)!, SETTINGS_FILE); // `inTurn` refused a scope this read lacks.
+      const others = otherSettings(file, key); // Read before the fingerprint, so a change between the two counts as waiting.
       const waited = startedFrom.get(file) !== fingerprint(file);
       await write();
-      if (!waited) startedFrom.set(file, fingerprint(file));
+      const written = fingerprint(file);
+      if (!waited && isDeepStrictEqual(otherSettings(file, key), others)) startedFrom.set(file, written);
     },
     pluginTurn: (change) => writes.runExclusive(stageSlot(options.workingRoot), change),
   };
@@ -666,6 +674,13 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     },
   };
   return { flows: [buildFlow(options, state), buildGuardedFlow(options, state)], adapter };
+}
+
+/** What the settings file holds beside `key`; empty when there is no file. */
+function otherSettings(file: string, key: string): Record<string, unknown> {
+  if (!existsSync(file)) return {};
+  const { [key]: _saved, ...others } = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  return others;
 }
 
 /** A file's size and modified time, or `-` when it doesn't exist: enough to tell it changed. */
