@@ -4,7 +4,7 @@ import {
   FlaskConicalIcon, FolderIcon, GitBranchIcon, GlobeIcon, HistoryIcon, InboxIcon, KanbanIcon, LayersIcon, LayoutGridIcon,
   LibraryIcon, LightbulbIcon, LinkIcon, ListChecksIcon, MailIcon, MapPinIcon, MessageSquareIcon, PencilIcon, PhoneIcon,
   QuoteIcon, ReceiptIcon, RouteIcon, ScaleIcon, SearchIcon, ShieldIcon, StarIcon, TableIcon, TagIcon, TargetIcon,
-  UserRoundIcon, WalletIcon, WrenchIcon, type LucideIcon,
+  UserRoundIcon, Volume2Icon, WalletIcon, WrenchIcon, type LucideIcon,
 } from "lucide-react";
 import type { TAB_ICONS } from "../../server/tab-icons.ts";
 
@@ -19,7 +19,7 @@ const ICONS: Record<TabIconName, LucideIcon> = {
   "layout-grid": LayoutGridIcon, library: LibraryIcon, lightbulb: LightbulbIcon, link: LinkIcon, "list-checks": ListChecksIcon,
   mail: MailIcon, "map-pin": MapPinIcon, message: MessageSquareIcon, pencil: PencilIcon, phone: PhoneIcon, quote: QuoteIcon,
   receipt: ReceiptIcon, route: RouteIcon, scale: ScaleIcon, search: SearchIcon, shield: ShieldIcon, star: StarIcon,
-  table: TableIcon, tag: TagIcon, target: TargetIcon, user: UserRoundIcon, wallet: WalletIcon, wrench: WrenchIcon,
+  table: TableIcon, tag: TagIcon, target: TargetIcon, user: UserRoundIcon, volume: Volume2Icon, wallet: WalletIcon, wrench: WrenchIcon,
 };
 
 /** A plugin tab's mark: the icon it names, else its title's first letter. */
