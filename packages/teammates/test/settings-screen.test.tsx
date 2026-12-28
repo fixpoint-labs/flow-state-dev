@@ -17,7 +17,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
 import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
-import { MODEL_LIST } from "@flow-state-dev/core/models";
 import { signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -27,6 +26,8 @@ import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
 import { teammatesApp } from "../server/app";
+import { canReply, enabledModels } from "../server/model-list";
+import { DEFAULT_MODEL } from "../server/work-models";
 import { teammates } from "../kit.mts";
 
 /** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
@@ -71,7 +72,7 @@ async function drawn(ui: React.ReactElement, { launch = {}, settings }: { launch
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
   mkdirSync(join(root, ".flow-state"));
-  writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify(settings === undefined ? {} : { teammates: settings }));
+  writeFileSync(join(root, ".flow-state", "settings.json"), `${JSON.stringify(settings === undefined ? {} : { teammates: settings })}\n`);
   await grantTrust(root, [teammates]);
   const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
   const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
@@ -108,30 +109,105 @@ describe("the Settings screen", () => {
     expect(screen.queryByLabelText("Coding agent")).toBeNull();
   });
 
-  // A type left empty says which model answers it, so a person sees what leaving it empty does.
-  it("saves a model for one type of work, and shows what an empty one runs on", async () => {
+  const group = (name: string) => within(screen.getByRole("form", { name }));
+  const save = (name: string) => fireEvent.click(group(name).getByRole("button", { name: "Save" }));
+  const select = async (label: string) => (await screen.findByLabelText(label, undefined, LOAD)) as HTMLSelectElement;
+  const choices = (field: HTMLSelectElement) => [...field.options].map((option) => option.value);
+
+  // Nobody should have to know how a model's id is spelled to choose one: every field that takes a model is a choice.
+  it("offers the shipped models in every field that takes a model, and says what an empty one runs on", async () => {
     const { root } = await drawn(<SettingsScreen />);
-    const plan = (await screen.findByLabelText("Planning", undefined, LOAD)) as HTMLInputElement;
-    expect(plan.placeholder).toBe((screen.getByLabelText("Model") as HTMLInputElement).placeholder);
-    fireEvent.change(plan, { target: { value: "anthropic/claude-opus-5-5" } });
-    fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-5" }), LOAD);
+    const plan = await select("Planning");
+    for (const label of ["Model", "Small helper jobs", "Planning", "Combining sources", "Writing code", "Hard questions", "Add a backup model"]) {
+      const field = await select(label);
+      expect(field.tagName).toBe("SELECT");
+      expect(choices(field)).toEqual(["", ...enabledModels({ model: DEFAULT_MODEL }).filter(canReply)]);
+    }
+    expect(plan.options[0]!.textContent).toBe("The team's model · GPT-6 Luna");
+    fireEvent.change(plan, { target: { value: "anthropic/claude-opus-5-6" } });
+    save("Models by type of work");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-6" }), LOAD);
   });
 
-  // The server refuses to start on either, so saving one took the next restart down with it.
-  it("refuses a model for a type of work that isn't written as maker/model", async () => {
+  // An install saves only what it changed, so it gets the next release's models without anyone adding them.
+  it("turns a shipped model off everywhere, saving only that, and on again", async () => {
     const { root } = await drawn(<SettingsScreen />);
-    const plan = await screen.findByLabelText("Planning", undefined, LOAD);
-    const save = () => fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
-    for (const refused of ["intent/chat", "claude-opus-5-5"]) {
-      fireEvent.change(plan, { target: { value: refused } });
-      save();
-      await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("maker/model"), LOAD);
+    const plan = await select("Planning");
+    const opus = () => screen.getByRole("checkbox", { name: "Claude Opus 5.6" }) as HTMLInputElement;
+    expect(opus().checked).toBe(true);
+    fireEvent.click(opus());
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: ["anthropic/claude-opus-5-6"] }), LOAD);
+    await waitFor(() => expect(choices(plan)).not.toContain("anthropic/claude-opus-5-6"), LOAD);
+    await waitFor(() => expect(opus().disabled).toBe(false), LOAD);
+    fireEvent.click(opus());
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({}), LOAD);
+    expect((screen.getByRole("checkbox", { name: "GPT-6 Luna" }) as HTMLInputElement).disabled).toBe(true); // The team answers on it.
+  });
+
+  // The server refuses to start on either bad id, so adding one would take the next restart down with it.
+  it("adds a model we don't ship by its id, refusing one that isn't an id, and removes it", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const plan = await select("Planning");
+    const box = screen.getByLabelText("Add another model");
+    for (const refused of ["intent/chat", "claude-opus-5-6", "openrouter:acme/one"]) {
+      fireEvent.change(box, { target: { value: refused } });
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(screen.getByRole("alert").textContent).toContain("maker/model");
     }
-    expect(savedSettings(root).planModel).toBeUndefined();
-    fireEvent.change(plan, { target: { value: "vercel:anthropic/claude-opus-5.5" } });
-    save();
-    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "vercel:anthropic/claude-opus-5.5" }), LOAD);
+    fireEvent.change(box, { target: { value: "moonshotai/kimi-k3.1-pro" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsAdded: ["moonshotai/kimi-k3.1-pro"] }), LOAD);
+    await waitFor(() => expect(choices(plan)).toContain("moonshotai/kimi-k3.1-pro"), LOAD);
+    const remove = () => screen.getByRole("button", { name: "Remove moonshotai/kimi-k3.1-pro" }) as HTMLButtonElement;
+    await waitFor(() => expect(remove().disabled).toBe(false), LOAD);
+    fireEvent.click(remove());
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({}), LOAD);
+  });
+
+  // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
+  it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: dotted("anthropic/claude-opus-5-6"), codeModel: "acme/two" } });
+    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("Claude Opus 5.6");
+    const code = await select("Writing code");
+    expect(code.value).toBe("acme/two");
+    expect(code.selectedOptions[0]!.textContent).toBe("acme/two · not an enabled model");
+  });
+
+  it("keeps the model the team leaves on the list when we don't ship it", async () => {
+    const { root } = await drawn(<SettingsScreen />, { settings: { model: "acme/one" } });
+    fireEvent.change(await select("Model"), { target: { value: "openai/gpt-6.2-sol" } });
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ model: "openai/gpt-6.2-sol", modelsAdded: ["acme/one"] }), LOAD);
+  });
+
+  // A folder's copy of a list stops it following the user settings, so only the list that changed is saved.
+  it("changes one list without copying the other from the user settings", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: ["anthropic/claude-opus-5-6"], modelsAdded: ["acme/one"] } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.change(await screen.findByLabelText("Add another model", undefined, LOAD), { target: { value: "acme/two" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsAdded: ["acme/one", "acme/two"] }), LOAD);
+  });
+
+  // The folder's list wins over the user settings', so emptying it must save an empty one or the user's comes back.
+  it("empties a list the user settings fill", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { backupModels: ["openai/gpt-6.2-sol"] } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove GPT-6.2 Sol" }, LOAD));
+    save("Direct API");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ backupModels: [] }), LOAD);
+    expect(screen.queryByRole("button", { name: "Remove GPT-6.2 Sol" })).toBeNull();
   });
 
   /** The accounts in the order shown, top first. */
@@ -144,56 +220,31 @@ describe("the Settings screen", () => {
     expect(orderShown()).toEqual(["Your own keys", "OpenRouter", "Vercel AI Gateway"]);
     fireEvent.click(screen.getByRole("button", { name: "Move Vercel AI Gateway up" }));
     expect(orderShown()).toEqual(["Your own keys", "Vercel AI Gateway", "OpenRouter"]);
-    fireEvent.change(screen.getByLabelText("Backup models"), { target: { value: "openai/gpt-6.1-sol" } });
+    for (const value of ["openai/gpt-6.2-sol", "anthropic/claude-opus-5-6"]) fireEvent.change(screen.getByLabelText("Add a backup model"), { target: { value } });
+    fireEvent.click(screen.getByRole("button", { name: "Move Claude Opus 5.6 up" }));
     saveDirect();
-    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "vercel", "openrouter"], backupModels: ["openai/gpt-6.1-sol"] }), LOAD);
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "vercel", "openrouter"], backupModels: ["anthropic/claude-opus-5-6", "openai/gpt-6.2-sol"] }), LOAD);
   });
 
-  /** The Models section's row for `name`, once the keys are read. */
-  const modelEntry = async (name: string) => (await screen.findByRole("switch", { name }, LOAD)).closest("li")!;
-  const saveModels = () => fireEvent.click(within(screen.getByRole("form", { name: "Models" })).getByRole("button", { name: "Save" }));
-
-  it("lists the models Teammates ships, all on, and saves only what is turned off or added", async () => {
-    const { root } = await drawn(<SettingsScreen />);
-    await modelEntry("Claude Opus 5.6");
-    expect(screen.getAllByRole<HTMLInputElement>("switch").map((box) => box.checked)).toEqual(MODEL_LIST.map(() => true));
-    // Off, nobody could answer.
-    expect((screen.getByRole("switch", { name: "GPT-6 Luna" }) as HTMLInputElement).disabled).toBe(true);
-    fireEvent.click(screen.getByRole("switch", { name: "Claude Opus 5.6" }));
-    fireEvent.change(screen.getByLabelText("Model to add"), { target: { value: "grok-6" } });
-    fireEvent.submit(screen.getByRole("form", { name: "Add a model" }));
-    expect(screen.getByRole("alert").textContent).toContain("maker/model");
-    fireEvent.change(screen.getByLabelText("Model to add"), { target: { value: "xai/grok-6" } });
-    fireEvent.submit(screen.getByRole("form", { name: "Add a model" }));
-    saveModels();
-    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: ["anthropic/claude-opus-5-6"], modelsAdded: ["xai/grok-6"] }), LOAD);
-
-    // Back as it was, nothing is left saved, so a model shipped later isn't held back by a copy.
-    await within(screen.getByRole("form", { name: "Models" })).findByText("Saved.", undefined, LOAD);
-    fireEvent.click(screen.getByRole("button", { name: "Remove grok-6" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Claude Opus 5.6" }));
-    saveModels();
-    await waitFor(() => expect(savedSettings(root)).toEqual({}), LOAD);
-  });
+  /** The row for the model `name` in *Enabled models*. */
+  const modelEntry = async (name: string) => (await screen.findByRole("checkbox", { name }, LOAD)).closest("li")!;
 
   it("saves who to try first for a model, and says why a choice can't be followed", async () => {
     const { root } = await drawn(<SettingsScreen />);
     writeFileSync(keyFile(root), "ANTHROPIC_API_KEY=a\nOPENROUTER_API_KEY=o\n");
     const opus = await modelEntry("Claude Opus 5.6");
-    await waitFor(() => expect(opus.textContent).toContain("Your Anthropic key"), LOAD);
     const first = () => screen.getByLabelText("Try first for Claude Opus 5.6");
     fireEvent.change(first(), { target: { value: "vercel" } });
-    expect(opus.textContent).toContain("Vercel AI Gateway isn't set");
+    await waitFor(() => expect(opus.textContent).toContain("Vercel AI Gateway isn't set"), LOAD);
     fireEvent.change(first(), { target: { value: "openrouter" } });
-    expect(opus.querySelectorAll("p")[1]!.textContent).toBe("OpenRouter");
-    saveModels();
+    await waitFor(() => expect(opus.textContent).not.toContain("isn't set"), LOAD);
+    save("Team");
     await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "openrouter" } }), LOAD);
 
-    await within(screen.getByRole("form", { name: "Models" })).findByText("Saved.", undefined, LOAD);
+    await within(screen.getByRole("form", { name: "Team" })).findByText("Saved.", undefined, LOAD);
     fireEvent.click(screen.getByRole("button", { name: "Never ask OpenRouter" }));
     saveDirect();
-    await waitFor(() => expect(opus.textContent).toContain("OpenRouter is out of the order above"), LOAD);
-    expect(opus.querySelectorAll("p")[1]!.textContent).toBe("Your Anthropic key");
+    await waitFor(() => expect(opus.textContent).toContain("OpenRouter is out of the order"), LOAD);
     expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
   });
 
@@ -209,19 +260,9 @@ describe("the Settings screen", () => {
     expect(first().value).toBe("openrouter");
     fireEvent.change(first(), { target: { value: "vercel" } });
     expect(first().value).toBe("vercel");
-    saveModels();
+    save("Team");
     await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "vercel" } }), LOAD);
     expect(first().value).toBe("vercel");
-  });
-
-  // An update must not leave a team silent with nothing said: its model may never have been on the list.
-  it("says when the team's own model can't run, and allows it with one press", async () => {
-    const { root } = await drawn(<SettingsScreen />, { settings: { model: "openai/gpt-5", planModel: "openai/gpt-5" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Allow it" }, LOAD));
-    expect(screen.getAllByText(/openai\/gpt-5 can't run/)).toHaveLength(2);
-    saveModels();
-    await waitFor(() => expect(savedSettings(root).modelsAdded).toEqual(["openai/gpt-5"]), LOAD);
-    await waitFor(() => expect(screen.queryByText(/openai\/gpt-5 can't run/)).toBeNull(), LOAD);
   });
 
   // The user settings sit under the folder's: an empty list has to be saved to turn their models back on.
@@ -231,10 +272,10 @@ describe("the Settings screen", () => {
     writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: [dotted("anthropic/claude-opus-5-6")] } }));
     cleanups.push(() => rmSync(userSettings, { force: true }));
     const { root } = await drawn(<SettingsScreen />);
-    const box = (await screen.findByRole("switch", { name: "Claude Opus 5.6" }, LOAD)) as HTMLInputElement;
+    const box = (await screen.findByRole("checkbox", { name: "Claude Opus 5.6" }, LOAD)) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
-    saveModels();
+    save("Team");
     await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: [] }), LOAD);
   });
 
@@ -249,7 +290,7 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).routeOrder).toEqual(["vercel", "direct", "openrouter"]), LOAD);
   });
 
-  // Taking an account out is how you say never to spend there, so it says so, keeps its key in reach, and comes back.
+  // Taking an account out is how a person says never to spend there, so it says so, keeps its key in reach, and comes back.
   it("takes an account out of the order and puts it back, and never leaves the order empty", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.click(await screen.findByRole("button", { name: "Never ask Vercel AI Gateway" }, LOAD));

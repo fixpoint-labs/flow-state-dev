@@ -24,7 +24,7 @@ import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesO
 import { codingState } from "./coding-state.ts";
 import { directProviders } from "./direct-providers.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
-import { helperModel, includesModel } from "./work-models.ts";
+import { helperModel } from "./work-models.ts";
 
 // A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
@@ -67,9 +67,6 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // Once, at start: on in the repository that holds the folder, else off with why. No git or no
   // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
   const coding = await codingState(opened.workingRoot, settings);
-  if (overrides.modelResolver === undefined && !includesModel(settings.models, settings.model)) {
-    console.warn(`teammates: the team's model, ${settings.model}, is turned off or not on the list of models, so no teammate can answer on it. Turn it on or add it in Settings, under Models, or choose another.`);
-  }
   const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.

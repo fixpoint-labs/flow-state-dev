@@ -9,11 +9,10 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
-import { allowedModels, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
+import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE, MODELS_SETTING_GONE } from "./config-schema.ts";
+import { enabledModels } from "./model-list.ts";
 
-/** The model a new folder answers on. */
-const DEFAULT_MODEL = "openai/gpt-6-luna";
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
 
@@ -59,7 +58,7 @@ export interface PinnedSetting {
 export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
-  /** The only models Teammates calls: the ones it ships, and the ones added, without the ones turned off. */
+  /** The only models Teammates calls (`enabledModels`). */
   readonly models: readonly string[];
   /** A model's own first account, by model. */
   readonly routeFirst: Readonly<Record<string, string>>;
@@ -99,8 +98,8 @@ class VariableError extends Error {
  * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS` or `TEAMMATES_MODELS`, which are gone.
  */
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
-  const gone = Object.entries({ TEAMMATES_HARNESS: HARNESS_SETTING_GONE, TEAMMATES_MODELS: MODELS_SETTING_GONE }).filter(([variable]) => (launchEnv[variable] ?? "").trim() !== "");
-  if (gone.length > 0) throw new VariableError(gone.map(([variable, why]) => `${variable} ${why}`));
+  if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
+  if ((launchEnv.TEAMMATES_MODELS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_MODELS ${MODELS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
   const pinned: PinnedSetting[] = [];
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
@@ -115,10 +114,11 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof typeof SETTING_VARIABLES] ?? issue.path.join(".")}: ${issue.message}`));
   }
   const s: TeammatesConfig = { ...settings, ...pins.data };
+  const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Teammates",
-    model: s.model ?? DEFAULT_MODEL,
-    models: allowedModels(s),
+    model,
+    models: enabledModels({ model, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},
     routeOrder: s.routeOrder ?? ROUTES,
     backupModels: s.backupModels ?? [],

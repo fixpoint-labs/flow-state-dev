@@ -9,13 +9,13 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { ROUTES } from "./work-models.ts";
+import { MODEL_ID, MODEL_ID_PROBLEM, MODEL_NAME, ROUTES } from "./work-models.ts";
 
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
 
 /** What the removed `models` setting and `TEAMMATES_MODELS` are refused with. */
-export const MODELS_SETTING_GONE = "is gone: Teammates ships its list of models, all on. Add a model that isn't on it with `modelsAdded`, as maker/model with no account in front, and turn one off with `modelsOff`. Remove this setting.";
+export const MODELS_SETTING_GONE = "is gone: Teammates ships a list of models, each on until you turn it off in Settings. Remove this setting, and name a model the list doesn't have in `modelsAdded`.";
 
 /** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
 const command = z
@@ -37,11 +37,11 @@ const pass = z
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 
-/** One model for a type of work. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
-const workModel = z.string().trim().regex(/^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/, "write it as maker/model, such as openai/gpt-6.1-sol");
+/** One model, by its id. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 
 /** A model by its name alone: the maker, then the model, and no account. */
-const modelName = z.string().trim().regex(/^(?!intent\/)[\w-]+\/[^\s/]+$/, "write each as maker/model, such as openai/gpt-6.1-sol");
+const modelName = z.string().trim().regex(MODEL_NAME, "write each as maker/model, such as openai/gpt-6.1-sol");
 
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
@@ -52,8 +52,8 @@ export const configSchema = z
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
     models: z.undefined({ invalid_type_error: `\`models\` ${MODELS_SETTING_GONE}` }),
-    modelsOff: z.array(modelName).optional().describe("Models turned off, each as `maker/model`. One that is off is never called, by a teammate, a helper call, a plugin or as a backup."),
-    modelsAdded: z.array(modelName).optional().describe("Models allowed beside the ones Teammates ships, each as `maker/model`. A model that is on neither list is refused."),
+    modelsOff: z.array(modelName).optional().describe("The shipped models this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a helper call, a plugin or as a backup. The team's own `model` is always on."),
+    modelsAdded: z.array(modelName).optional().describe("Models offered and allowed beside the shipped ones, each as `maker/model`. A model on neither list is refused."),
     routeOrder: z
       .array(z.enum(ROUTES))
       .min(1)

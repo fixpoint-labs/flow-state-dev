@@ -7,7 +7,7 @@
 **Signal:**
 - **off**: a teammate's model, a helper's, a plugin's, the backup slot and an `openrouter:…` name each ask for a model that is off (in the other spelling than the list's) and for one nobody listed. Each is refused with the model's name, and no provider gets a call for it.
 - **first**: a model set to OpenRouter first is answered there, and another model still by Anthropic. On a 402 from OpenRouter, Anthropic answers and OpenRouter was asked once. On a 400 the call stops. With OpenRouter out of the order it gets nothing, and Settings says so on that model.
-- **fresh**: a new Teammates install with one key lists the shipped models in a browser, all on, and answers on one of them. Turning one off saves only that; as the team's model it is then refused with no call.
+- **fresh**: a new Teammates install with one key lists the shipped models in a browser, all on, and answers on one of them. Turning one off saves only that; a teammate hired on it answered before, and is then refused with no call.
 
 **Anti-game:** calls are counted at the providers, not in the app. Refused by name with a call made is a failure, and so is no call with nothing said.
 **Model:** stand-ins, no key needed

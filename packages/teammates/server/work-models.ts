@@ -1,4 +1,4 @@
-import { MODEL_LIST, modelKey } from "@flow-state-dev/core/helpers";
+import { namesModel } from "./model-list.ts";
 
 /**
  * The types of model work a flow can name without naming a model (`model: "intent/<name>"`), each with
@@ -15,6 +15,15 @@ export const WORK_MODELS = {
 
 /** The setting that chooses the model for one type of work. */
 export type WorkModelSetting = keyof typeof WORK_MODELS;
+
+/** The model a new folder answers on. */
+export const DEFAULT_MODEL = "openai/gpt-6-luna";
+
+/** A model as the server can start on it: `maker/model`, or `route:model`. An `intent/…` or a bare name is neither. */
+export const MODEL_ID = /^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/;
+export const MODEL_ID_PROBLEM = "write it as maker/model, such as openai/gpt-6.1-sol";
+/** A model by its maker and name, with no account in front: Settings chooses the account. */
+export const MODEL_NAME = /^(?!intent\/)[\w-]+\/[^\s/]+$/;
 
 /** The model small helper calls (`intent/utility`) run on, unless the first account in the order serves only another maker's. */
 export const UTILITY_MODEL = "openai/gpt-6-luna";
@@ -45,17 +54,5 @@ export function keyOfRoute(route: string, model: string): string | undefined {
 export function helperModel(order: readonly string[], env: Readonly<Record<string, string | undefined>>, allowed: readonly string[]): string | undefined {
   return order
     .flatMap((route) => SMALL_MODELS.filter((small) => small.route === route))
-    .find((small) => Boolean(env[small.key]) && includesModel(allowed, small.model))?.model;
+    .find((small) => Boolean(env[small.key]) && namesModel(allowed, small.model))?.model;
 }
-
-/** Whether `models` names `model`, in either spelling of its version. */
-export const includesModel = (models: readonly string[], model: string): boolean => models.some((each) => modelKey(each) === modelKey(model));
-
-/** The models that may be called: the shipped list and `modelsAdded`, without `modelsOff`. */
-export function allowedModels({ modelsAdded = [], modelsOff = [] }: { modelsAdded?: readonly string[]; modelsOff?: readonly string[] }): string[] {
-  const shipped = MODEL_LIST.map(({ id }) => id);
-  return [...shipped, ...modelsAdded.filter((model) => !includesModel(shipped, model))].filter((model) => !includesModel(modelsOff, model));
-}
-
-/** Whether `model` names the account that serves it (`openrouter:…`). A teammate saved with one runs on the team's model: Settings chooses the account. */
-export const namesGateway = (model: unknown): boolean => typeof model === "string" && /^(openrouter|vercel):/.test(model.trim());

@@ -19,32 +19,30 @@
  * stages values the form's one save writes with its own.
  */
 import { UiFill } from "@flow-state-dev/app/react";
-import { MODEL_LIST, modelKey } from "@flow-state-dev/core/helpers";
 import { isSendKey, useSubmit } from "@flow-state-dev/react";
 import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
+import { modelName, namesGateway, sameModel } from "../../server/model-list.ts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
-import { namesGateway } from "../../server/work-models.ts";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { READY_ROLES } from "../lib/ready-roles";
 import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import type { TeammatesWorkerSettingsProps } from "./fill-props";
 
-/** A model without its maker or the account it names: `openrouter:openai/gpt-6-sol` reads `gpt-6-sol`. */
+/** A model as the pickers show it: its name when we ship it, else its id without its maker or the account it names (`openrouter:acme/one` reads `one`). */
 export const shortModelName = (model: string) => {
+  const name = modelName(model);
+  if (name !== model) return name;
   let rest = model;
   const colon = model.indexOf(":");
   const slash = model.indexOf("/");
   if (colon !== -1 && (slash === -1 || colon < slash)) rest = model.slice(colon + 1);
   return rest.slice(rest.lastIndexOf("/") + 1) || model;
 };
-
-/** A model's name as its maker writes it (`Claude Sonnet 5.6`), or its short id when the shipped list doesn't have it. */
-export const modelName = (model: string) => MODEL_LIST.find((listed) => modelKey(listed.id) === modelKey(model))?.name ?? shortModelName(model);
 
 /** What a teammate's settings fields choose from: the lab's models, with their routes. */
 export type SettingsChoices = {
@@ -119,7 +117,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
  */
 function SettingsFields({ who, choices, picked, onChange }: { who: string; choices: SettingsChoices; picked: Picked; onChange: (next: Picked) => void }) {
   const models = choices.models ?? [];
-  const listed = picked.model === undefined || namesGateway(picked.model) ? undefined : models.find((m) => modelKey(m.id) === modelKey(picked.model!));
+  const listed = picked.model === undefined || namesGateway(picked.model) ? undefined : models.find((m) => sameModel(m.id, picked.model!));
   const extraModel = picked.model !== undefined && listed === undefined;
   const hint = !extraModel
     ? `What ${who}'s own replies run on, from its next reply.`
@@ -131,10 +129,10 @@ function SettingsFields({ who, choices, picked, onChange }: { who: string; choic
       {models.length === 0 && picked.model === undefined ? null : (
         <Field label="Model" hint={hint}>
           <select aria-label={`Model for ${who}`} value={listed?.id ?? picked.model ?? ""} onChange={(e) => onChange({ ...picked, model: e.target.value })} className={field}>
-            {extraModel ? <option value={picked.model}>{modelName(picked.model!)}</option> : null}
+            {extraModel ? <option value={picked.model}>{shortModelName(picked.model!)}</option> : null}
             {models.map((m) => (
               <option key={m.id} value={m.id} disabled={!m.available}>
-                {modelName(m.id)} · {m.available ? `via ${m.via}` : m.reason}
+                {shortModelName(m.id)} · {m.available ? `via ${m.via}` : m.reason}
               </option>
             ))}
           </select>

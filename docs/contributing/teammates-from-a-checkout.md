@@ -286,10 +286,11 @@ The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthes
 has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
 `synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
 
-Only allowed models run: the list core ships (`MODEL_LIST`), without `teammates.modelsOff` and with
-`teammates.modelsAdded`. *Models* in Settings turns them on and off, adds one, and chooses which account
-a model tries first (`teammates.routeFirst`). A call for any other model is refused by name, the team's
-own model included. The `models` setting and `TEAMMATES_MODELS` are gone and refused by name.
+Only the *Enabled models* in Settings run, and every model field offers them. Core ships that list
+(`MODEL_LIST`) with every model on. A folder saves only what it changed: `teammates.modelsOff`,
+`teammates.modelsAdded` for a model the list doesn't have, and `teammates.routeFirst` for the account a
+model asks first. A call for any other model is refused by name. The team's own model is always on. Each
+choice says where its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 
@@ -370,7 +371,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
-  model must be an allowed one (*Models* in Settings) with a key or gateway set, on the page's form too; a taken
+  model must be one of the enabled models with a key or gateway set, on the page's form too; a taken
   id, an unlisted model or one with no key is refused before anything is written. It never takes an
   API key.
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a

@@ -19,14 +19,15 @@ import { checkCommandsFrom, type WorkspaceSetup } from "@flow-state-dev/workspac
 import { z } from "zod";
 import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
-import { errorText, MODEL_LIST } from "@flow-state-dev/core/helpers";
+import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
 import { codersMixin } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
-import { namesGateway, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
+import { canReply, namesGateway } from "./server/model-list.ts";
+import { ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
@@ -126,7 +127,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  const models = (options.models ?? [options.model]).filter((id) => MODEL_LIST.find((listed) => listed.id === id)?.evaluatorOnly !== true);
+  const models = (options.models ?? [options.model]).filter(canReply);
   const routeOrder = options.routeOrder ?? ROUTES;
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -197,7 +198,7 @@ export async function openTeammates(options: TeammatesOptions) {
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
     // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
-    models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: [...options.models] }), ...(options.providers === undefined ? {} : { providers: options.providers }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model]])) },
+    models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: options.models.map(modelKey) }), ...(options.providers === undefined ? {} : { providers: options.providers }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model]])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });

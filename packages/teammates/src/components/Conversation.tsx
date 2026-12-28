@@ -16,7 +16,7 @@ import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
 import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
-import { namesGateway } from "../../server/work-models.ts";
+import { namesGateway } from "../../server/model-list.ts";
 import { EditForm, TeammateDialog } from "./TeammateForms";
 import { ResetButton } from "./TeammatePanel";
 import { ConnectionBanner, isFeedStale, STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";

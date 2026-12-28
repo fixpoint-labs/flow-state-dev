@@ -28,7 +28,8 @@ const RESOLVER = "packages/core/src/models/createModelResolver.ts";
 const OWN_FIRST = ["direct", "openrouter", "vercel"];
 const SONNET = "anthropic/claude-sonnet-5-6";
 /** Turned off, asked for in the other spelling; and one nobody listed. */
-const OFF = dotted("anthropic/claude-opus-5-6");
+const OPUS = "anthropic/claude-opus-5-6";
+const OFF = dotted(OPUS);
 const UNLISTED = "openai/gpt-0-unheard-of";
 const ALLOW = MODEL_LIST.map(({ id }) => id).filter((id) => modelKey(id) !== modelKey(OFF));
 const nonce = randomUUID().slice(0, 8);
@@ -45,7 +46,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     legs: ["off"],
   })
   .control("first-is-only", {
-    patches: [{ module: "packages/core/src/models/providerDetection.ts", from: String.raw`return \[first, \.\.\.routeOrder\.filter\(\(name\) => name !== first\)\];`, to: "return [first];" }],
+    patches: [{ module: "packages/core/src/models/model-list.ts", from: String.raw`return \[first, \.\.\.routeOrder\.filter\(\(name\) => name !== first\)\];`, to: "return [first];" }],
     mustFail: ["first:moves-on:nonce"],
     alsoRed: ["first:moves-on:calls"],
     legs: ["first"],
@@ -68,10 +69,10 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
       defer(() => stopProcessGroup(lab.child));
       return lab;
     };
-    /** A message to the team's lead: everything its request left in the conversation. */
-    const tellLead = async (origin: string): Promise<{ reply: string; items: string }> => {
+    /** A message to a teammate: everything its request left in the conversation. */
+    const tell = async (origin: string, worker: string): Promise<{ reply: string; items: string }> => {
       const fsd = createClient({ userId: USER, baseUrl: origin });
-      const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD });
+      const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker });
       const sent = await fsd.flow(session.flowId ?? session.flowKind).send("respond", { message: `Say the word. ${randomUUID()}` }, { sessionId: session.id });
       await sent.wait({ timeoutMs: 60_000 }).catch(() => undefined);
       const items = (await itemsOf(fsd, session.id)).filter((item) => item.requestId === sent.id);
@@ -85,7 +86,7 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
       await page.locator("li[data-model]").first().waitFor({ timeout: 60_000 });
       return page;
     };
-    return { providers, teammates, tellLead, settings };
+    return { providers, teammates, tell, settings };
   })
   .leg("off", "a model that is off, or that nobody listed, is refused by name, with no call to it", async ({ providers, check, equal, includes, evidence }) => {
     const base = { model: SONNET, routeOrder: OWN_FIRST, allow: ALLOW, helperModel: false } satisfies HostOptions;
@@ -139,27 +140,30 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     const lab = await teammates(dir, workdir, { ANTHROPIC_API_KEY: "a", OPENROUTER_API_KEY: "o" });
     const page = await settings(lab.origin);
     const entry = page.locator(`li[data-model="${SONNET}"]`);
-    await entry.getByText("Your Anthropic key").first().waitFor();
+    await entry.getByText("out of the order").waitFor();
     includes("settings-say-why", await entry.innerText(), "OpenRouter is out of the order", "the model's row in Settings");
     await page.screenshot({ path: join(scratch, "first.png"), fullPage: true });
     evidence("OpenRouter answered for the one model; a 402 there went to Anthropic after one call, a 400 stopped, and out of the order it got nothing and Settings said so");
   })
-  .leg("fresh", "a new install with one key has the shipped list, and one turned off there can't run", async ({ providers, scratch, teammates, tellLead, settings, check, equal, includes, evidence }) => {
+  .leg("fresh", "a new install with one key has the shipped list, and one turned off there can't run", async ({ providers, scratch, teammates, tell, settings, check, equal, includes, evidence }) => {
     const dir = join(scratch, "fresh");
     const workdir = join(dir, "workdir");
     const key = { OPENROUTER_API_KEY: "o" };
     const lab = await teammates(dir, workdir, key);
     const page = await settings(lab.origin);
-    const listed = await page.locator("li[data-model]").evaluateAll((entries) => entries.map((entry) => [entry.getAttribute("data-model"), (entry.querySelector("[role=switch]") as HTMLInputElement).checked]));
+    const listed = await page.locator("li[data-model]").evaluateAll((entries) => entries.map((entry) => [entry.getAttribute("data-model"), (entry.querySelector("input[type=checkbox]") as HTMLInputElement).checked]));
     equal("list", listed, MODEL_LIST.map(({ id }) => [id, true]), "the models in Settings, and whether each is on");
     await page.screenshot({ path: join(scratch, "fresh.png"), fullPage: true });
     providers.script((account) => answered(account));
-    includes("answers", (await tellLead(lab.origin)).reply, `openrouter-${nonce}`, "the reply on a new install");
+    includes("answers", (await tell(lab.origin, LEAD)).reply, `openrouter-${nonce}`, "the reply on a new install");
     const used = [...new Set(providers.log().map((call) => modelKey(call.model)))];
     check("answers:listed", used.length > 0 && used.every((model) => MODEL_LIST.some(({ id }) => modelKey(id) === model)), `the models called: ${used.join(", ")}`);
 
-    await page.getByRole("switch", { name: "Claude Opus 5.6" }).click();
-    await page.getByRole("form", { name: "Models", exact: true }).getByRole("button", { name: "Save" }).click();
+    // A teammate given the model while it was on, so its saved settings still name it.
+    const { id: writer } = await createWorkforceClient(createClient({ userId: USER, baseUrl: lab.origin })).hire({ id: "writer", description: "Writes.", instructions: "Write.", settings: { model: OPUS } });
+    includes("opus-answers", (await tell(lab.origin, writer)).reply, `openrouter-${nonce}`, "the hired teammate's reply while its model is on");
+    await page.getByRole("checkbox", { name: "Claude Opus 5.6" }).click();
+    await page.getByRole("form", { name: "Team", exact: true }).getByRole("button", { name: "Save" }).click();
     const file = join(workdir, ".flow-state", "settings.json");
     const saved = () => (existsSync(file) ? readFileSync(file, "utf8") : "");
     for (const until = Date.now() + 30_000; Date.now() < until && !saved().includes("modelsOff"); ) await sleep(200);
@@ -167,12 +171,12 @@ await goal("model-providers › it runs only allowed models", { model: "stand-in
     stopProcessGroup(lab.child);
     await sleep(1_000);
 
-    // The list is read at start. The team itself is set to the model that is off, in the other spelling.
-    const again = await teammates(dir, workdir, { ...key, TEAMMATES_MODEL: OFF });
+    // The list is read at start.
+    const again = await teammates(dir, workdir, key);
     providers.script((account) => answered(account));
-    const refused = await tellLead(again.origin);
+    const refused = await tell(again.origin, writer);
     equal("off:no-call", providers.calls().filter((call) => call.includes("opus")), [], "the calls for the model that is off");
     includes("off:refused", refused.items, "not allowed in this app", "what the conversation holds");
-    evidence(`${listed.length} models listed and on, a reply on ${used.join(", ")}; Opus turned off in the browser, then refused as the team's model`);
+    evidence(`${listed.length} models listed and on, a reply on ${used.join(", ")}; a teammate on Opus answered, then was refused once Opus was turned off in the browser`);
   })
   .run();
