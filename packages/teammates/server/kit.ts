@@ -9,7 +9,7 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
-import { WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
+import { ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 
 /** The model a new folder answers on. */
@@ -61,6 +61,10 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
+  /** Who is asked to serve a model, in order. */
+  readonly routeOrder: readonly string[];
+  /** The models that answer when nobody can serve the one asked for. */
+  readonly backupModels: readonly string[];
   /** The model chosen for each type of work, by intent (`intent/<name>`); an intent nobody chose is absent. */
   readonly workModels: Readonly<Record<string, string>>;
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
@@ -113,6 +117,8 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: [...new Set([model, ...(s.models ?? [])])],
+    routeOrder: s.routeOrder ?? ROUTES,
+    backupModels: s.backupModels ?? [],
     workModels: Object.fromEntries(
       Object.entries(WORK_MODELS).flatMap(([setting, intent]) => {
         const chosen = s[setting as WorkModelSetting];

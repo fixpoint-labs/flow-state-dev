@@ -235,6 +235,14 @@ describe("describeModelRoute", () => {
     expect(JSON.stringify(describeModelRoute("openrouter:x/y", { OPENROUTER_API_KEY: "secret" }))).not.toContain("secret");
   });
 
+  it("follows the app's own order when it has one", () => {
+    const env = { AI_GATEWAY_API_KEY: "g", OPENROUTER_API_KEY: "o" };
+    const order = ["direct", "openrouter", "vercel"];
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, order)).toEqual({ available: true, via: "OpenRouter" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", { ...env, ANTHROPIC_API_KEY: "a" }, order)).toEqual({ available: true, via: "anthropic key" });
+    expect(describeModelRoute("anthropic/claude-opus-5-5", env, ["direct"])).toMatchObject({ available: false });
+  });
+
   it("reports a malformed string instead of throwing", () => {
     expect(describeModelRoute("nope")).toMatchObject({ available: false });
   });

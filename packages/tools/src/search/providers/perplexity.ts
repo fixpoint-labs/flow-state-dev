@@ -27,6 +27,7 @@ export const perplexityAdapter: SearchProviderAdapter = {
       "https://api.perplexity.ai/search",
       {
         method: "POST",
+        signal: options.signal,
         headers: {
           Authorization: `Bearer ${options.apiKey}`,
           "Content-Type": "application/json",

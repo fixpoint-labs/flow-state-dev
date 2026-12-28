@@ -46,6 +46,13 @@ export interface FetchConfig {
    * public host; an empty list allows none.
    */
   allowedHosts?: string[];
+  /**
+   * How long one fetch may take, in milliseconds, on every provider: the request,
+   * any redirects and reading the page. Default 30s; `false` for no limit. A fetch
+   * past it is aborted and fails as a retryable `fetch_transport_error` with
+   * `errorType: "timeout"`.
+   */
+  timeoutMs?: number | false;
   /** Explicit API keys. If omitted, auto-detect from env vars. */
   keys?: {
     firecrawl?: string;
@@ -62,7 +69,7 @@ export interface FetchProviderAdapter {
     options: {
       waitForJS: boolean;
       apiKey?: string;
-      /** The run's signal; aborting it aborts the request. */
+      /** The run's signal joined with the tool's limit; aborting it aborts the request. */
       signal?: AbortSignal;
       /** See {@link FetchConfig.allowedHosts}. */
       allowedHosts?: string[];

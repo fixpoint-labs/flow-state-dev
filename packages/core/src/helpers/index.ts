@@ -62,7 +62,7 @@ export { stripAnsi } from "./strip-ansi";
 export { isWindowsReservedName } from "@flow-state-dev/contracts/helpers/windows-reserved-name";
 export { ONE_OFF_SESSION_PREFIX, isOneOffSessionId, oneOffSessionId } from "@flow-state-dev/contracts/helpers";
 export { MAX_SEGMENT_LENGTH, segmentNameProblem, type SegmentNameProblem } from "./segment-name";
-export { withTimeout } from "./with-timeout";
+export { withDeadline, withTimeout, type WithDeadlineOptions } from "./with-timeout";
 export {
   mergeRetryPolicy,
   isRetryableUnderPolicy,
