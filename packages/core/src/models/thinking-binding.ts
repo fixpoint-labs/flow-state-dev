@@ -53,6 +53,8 @@ function usesPreservedThinking(languageModel: unknown): boolean {
   const modelId = (languageModel as { modelId?: unknown } | undefined)?.modelId;
   if (typeof modelId !== "string") return false;
   const family = detectProviderFamily(languageModel);
+  // Not OpenRouter: its provider reads only `providerOptions.openrouter`, so
+  // an Anthropic binding set here would never reach the request.
   const anthropicModel = family === "anthropic" || (family === "gateway" && modelId.startsWith("anthropic/"));
   return anthropicModel && PRESERVED_THINKING_MODEL.test(modelId.replaceAll(".", "-"));
 }
