@@ -200,7 +200,7 @@ function listed(items: readonly string[], extra: number, max: number): string {
   return shown.length === 0 ? `${more} file${more === 1 ? "" : "s"}` : `${shown.join(", ")} and ${more} more`;
 }
 
-/** The most of the summaries together, and of the list of files not read, that a body gives room to. */
+/** The most of the summaries together, and of the list of files not read, that a body gives space to. */
 const MAX_SUMMARY_CHARS = 800;
 const MAX_UNREAD_CHARS = 600;
 
@@ -219,18 +219,18 @@ export interface ReviewBodyInput {
 /**
  * The review's body, at most {@link MAX_SUBSCRIPTION_EVENT_TEXT} characters, and how many findings it
  * shows. Its first line says who wrote it, since it appears under the user's name. With several
- * reviewers each summary and finding says whose it is, the summaries split the room one has, and
+ * reviewers each summary and finding says whose it is, the summaries split the space one has, and
  * findings are taken from each reviewer in turn, so one with many can't crowd out another's. A finding
  * that doesn't fit is left out whole, and counted.
  */
 export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBodyInput): { body: string; shown: number } {
   const names = [...new Set(reviewers.map(defused))];
   const whose = (reviewer: string, before: string, after = "") => (names.length === 1 ? "" : `${before}${defused(reviewer)}${after}`);
-  const room = Math.floor(MAX_SUMMARY_CHARS / Math.max(1, said.length));
+  const share = Math.floor(MAX_SUMMARY_CHARS / Math.max(1, said.length));
   const summaries = said.flatMap(({ reviewer, review }) => {
     const summary = [...defused(review.summary)];
     if (summary.length === 0) return [];
-    return [`Summary${whose(reviewer, " by ")}: ${summary.length > room ? `${summary.slice(0, room).join("")}…` : summary.join("")}`];
+    return [`Summary${whose(reviewer, " by ")}: ${summary.length > share ? `${summary.slice(0, share).join("")}…` : summary.join("")}`];
   });
   const top = [`Review of ${shortSha(head)} by ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}.`, ...summaries].join("\n\n");
   const found = said
@@ -356,8 +356,8 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
     .map((answers) => {
       const asked = names.map((reviewer, i) => ({ reviewer, ...(answers[i] as z.infer<typeof askedSchema>) }));
       const failures = asked.filter((each) => each.review === null);
-      const room = Math.floor(MAX_REASON_CHARS / Math.max(1, failures.length)) - 2;
-      if (failures.length > 0) throw new Error(failures.map(({ reviewer, failed }) => `${reviewer}: ${failed}`.slice(0, room)).join("; "));
+      const share = Math.floor(MAX_REASON_CHARS / Math.max(1, failures.length)) - 2;
+      if (failures.length > 0) throw new Error(failures.map(({ reviewer, failed }) => `${reviewer}: ${failed}`.slice(0, share)).join("; "));
       return asked.map(({ reviewer, review }) => ({ reviewer, review: review! }));
     });
 
