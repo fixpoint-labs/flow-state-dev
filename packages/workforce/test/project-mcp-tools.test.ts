@@ -45,7 +45,8 @@ const GITHUB_URL = "https://mcp.github.example/mcp";
 
 /** The servers the host offers its runs. The project writes may offer more (`jira`), as a host that dropped one would. */
 const SERVERS: ProjectMcpServers = {
-  linear: { url: LINEAR_URL, seedEnv: "LINEAR_MCP_API_KEY" },
+  // A server whose reports take minutes to build sets its own limit.
+  linear: { url: LINEAR_URL, seedEnv: "LINEAR_MCP_API_KEY", timeoutMs: 5 * 60_000 },
   github: { url: GITHUB_URL }
 };
 
@@ -59,9 +60,13 @@ type Relayed = {
   failure?: string;
 };
 
+/** Each connection's time limit, by server, as the last connection to it was opened. */
+const limitsSeen: Record<string, number | false | undefined> = {};
+
 /** The scripted MCP client: records each connection's key, and fails `github` naming its address and key. */
 function scriptedClients(keys: Record<string, string>[], failGithub: () => boolean) {
   return async (config: MCPServerConfig): Promise<MCPClient> => {
+    limitsSeen[config.name] = config.timeoutMs;
     const transport = config.transport as { url: string; headers?: Record<string, string> };
     const auth = transport.headers?.Authorization ?? "";
     keys.at(-1)![config.name] = auth.replace(/^Bearer /, "");
@@ -217,6 +222,15 @@ describe("the servers a coding run is relayed (BR-13)", () => {
     expect(run.keys).toEqual({ linear: "alice-linear-key" });
     expect(run.answer).toEqual({ content: [{ type: "text", text: "linear ABC-1 via a key" }] });
     expect(run.notices).toEqual([]);
+  });
+
+  it("opens each connection with the limit the host set for that server, and the default for one that set none", async () => {
+    const h = await boot();
+    await h.createProject("alice", { id: "storefront", title: "Storefront", mcpServers: ["linear", "github"] });
+    await h.setKey("alice", "linear", "alice-linear-key");
+    await h.setKey("alice", "github", "alice-github-key");
+    await h.file("alice", await h.projectConversation("alice", "storefront"));
+    expect(limitsSeen).toEqual({ linear: 5 * 60_000, github: undefined });
   });
 
   it("takes the server's address and the owner's key out of a failed call before the run sees it", async () => {

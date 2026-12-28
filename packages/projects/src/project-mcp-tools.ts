@@ -57,6 +57,11 @@ export interface ProjectMcpServerConfig {
    * nobody is at the keyboard for (a goal check, CI).
    */
   seedEnv?: string;
+  /**
+   * How long one call to this server, and connecting to it, may take, in
+   * milliseconds. Default 60s; `false` for no limit. See `MCPServerConfig.timeoutMs`.
+   */
+  timeoutMs?: number | false;
 }
 
 /** The servers a host offers, by name. */
@@ -236,7 +241,11 @@ export async function planProjectMcp(
       continue;
     }
     secrets.push(key);
-    configs.push({ name, transport: { type: "http", url: entry.url, headers: { Authorization: `Bearer ${key}` } } });
+    configs.push({
+      name,
+      transport: { type: "http", url: entry.url, headers: { Authorization: `Bearer ${key}` } },
+      ...(entry.timeoutMs === undefined ? {} : { timeoutMs: entry.timeoutMs })
+    });
   }
   return { project: found.project, visibility: found.visibility, owner: found.owner, configs, secrets, skipped };
 }
