@@ -13,11 +13,13 @@ import { TAB_ICONS } from "./tab-icons.ts";
 
 const placed = { title: z.string().min(1), order: z.number().optional() };
 
+/** What a tab drawn as an icon alone takes: one of Teammates' own icons, by name; without one, the title's first letter. */
+const icon = z.enum(TAB_ICONS).optional();
+
 /** What a page and a sidebar share: each has a tab on the left rail. */
 const tab = {
   ...placed,
-  /** One of Teammates' own icons, by name; without one, the title's first letter. */
-  icon: z.enum(TAB_ICONS).optional(),
+  icon,
   /** What the tab counts as waiting on the user: a view of the plugin's own, `<flow>/<view>`, that takes no input and answers a number. */
   waiting: z.string().regex(/^[^/\s]+\/[^/\s]+$/, 'name a view as "<flow>/<view>"').optional(),
 };
@@ -42,7 +44,7 @@ export const slots = {
   /** Under each reply, beside Copy. */
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
-  panelTabs: slot.keyed(uiSlotValueWith({ ...placed, worker: z.string().min(1).optional() })),
+  panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
   workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
 };

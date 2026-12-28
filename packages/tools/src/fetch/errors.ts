@@ -145,6 +145,22 @@ export function transportFetchError(provider: string, url: string, cause: unknow
 }
 
 /**
+ * Build the `FlowError` thrown when the fetch tool's own limit passes: a
+ * transport timeout, retryable like one, whose message also names the tool and
+ * the limit (`deadline`, as `withDeadline` words it).
+ */
+export function deadlineFetchError(provider: string, url: string, deadline: string): FlowError {
+  return new FlowError(`${provider} fetch failed (timeout) for ${url}: ${deadline}`, {
+    code: "fetch_transport_error",
+    retryable: true,
+    details: {
+      errorType: "timeout" satisfies FetchErrorType,
+      url,
+    },
+  });
+}
+
+/**
  * Build the `FlowError` thrown when the network guard refuses a URL — a
  * non-public destination, a non-HTTP scheme, or embedded credentials.
  *

@@ -38,6 +38,7 @@ export const parallelAdapter: SearchProviderAdapter = {
     // no topic/category filter. The objective string is the only intent channel.
     const response = await globalThis.fetch(PARALLEL_SEARCH_ENDPOINT, {
       method: "POST",
+      signal: options.signal,
       headers: {
         "x-api-key": options.apiKey,
         "Content-Type": "application/json",
