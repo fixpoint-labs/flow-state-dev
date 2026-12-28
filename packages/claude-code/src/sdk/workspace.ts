@@ -296,8 +296,6 @@ export function createClaudeCodeWorkspaceMixin(
 
   return defineMixin({
     name,
-    // Declared HERE: a mixin's `tools` carry no resources up (see `./mixin`).
-    resources: claudeCodeWorkspaceResources,
     presets: {
       tools: { tools: [workspaceAgent] },
       default: ["tools"],

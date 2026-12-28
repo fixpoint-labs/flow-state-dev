@@ -1,5 +1,98 @@
 # @flow-state-dev/claude-code
 
+## 0.6.0
+
+### Minor Changes
+
+- ec17d9d: **Breaking: capabilities are now mixins (FIX-3256).** `defineCapability` is `defineMixin`, and a block reads a mixin's fns at `ctx.fns.<name>` instead of `ctx.cap.<name>`. Nothing else changes: blocks still list mixins in `uses`, configure them with `.with()`, and a mixin's helpers are still declared under `fns`. There is no alias, so update every import and call:
+
+  - `defineCapability` → `defineMixin`; `@flow-state-dev/core/capability` → `@flow-state-dev/core/mixin`.
+  - Types: `DefinedCapability`, `ConfiguredCapability`, `CapabilityRef` → `DefinedMixin`, `ConfiguredMixin`, `MixinRef`, and every other `Capability` type the same way (`CapabilityConfig` → `MixinConfig`, `InferCapabilitySessionState` → `InferMixinSessionState`, …). The type of `ctx.fns` is `InferMixinFns`.
+  - Shipped mixins drop `Capability` for `Mixin`: `createMemoryCapability` → `createMemoryMixin`, `workingMemoryCapability` → `workingMemoryMixin`, `createBashCapability` → `createBashMixin`, `createMcpCapability` → `createMcpMixin`, `createTaskBoardCapability` → `createTaskBoardMixin`, `createWorkforceCapability` → `createWorkforceMixin`, `attachmentsCapability` → `attachmentsMixin`, `createClaudeCodeAgentCapability` → `createClaudeCodeAgentMixin`, `createCodexAgentCapability` → `createCodexAgentMixin`, `createCursorAgentCapability` → `createCursorAgentMixin`, and the rest, with their option types (`*CapabilityOptions` → `*MixinOptions`).
+  - The renamed root exports, by package: memory `createWorkingMemoryMixin`, `workingMemoryMixin`, `createEpisodicMemoryMixin`, `episodicMemoryMixin`, `createSemanticMemoryMixin`, `semanticMemoryMixin`, `createDigestMemoryMixin`, `digestMemoryMixin`, `EpisodicMemoryMixinConfig`, `SemanticMemoryMixinConfig`, `DigestMemoryMixinConfig`, `MEMORY_MIXIN_PRESETS`, `MemoryMixinPreset`; orchestration `createTaskToolsMixin`; workforce `createWorkforceMixin`, `WorkforceMixinOptions`, `createRoutinesMixin`, `consultSessionsMixin`, `CONSULT_SESSIONS_MIXIN`, `hireWorkersMixin`, `sourceReadMixin`, `SourceReadMixinOptions`, `mcpCredentialsMixin`, `projectMcpMixin`, `PROJECT_MCP_MIXIN`, `ProjectMcpMixinOptions`, `projectWorkspaceMixin`, `PROJECT_SOURCE_MIXIN`, `WorkerMixinSelection`; harness-manager `harnessReadinessMixin`; claude-code `createClaudeCodeWorkspaceMixin`, `ClaudeCodeWorkspaceMixinOptions`; codex `createCodexAgentMixin`; cursor `createCursorAgentMixin`.
+  - A board's and a memory system's handle is `.mixin`, not `.capability`: `uses: [board.mixin]`, `uses: [mem.mixin.with({ recall: false })]`.
+  - A worker file picks presets under `mixins:` instead of `capabilities:`, and a stored worker's settings carry `mixins`.
+
+  Store adapters keep their `capabilities` slots, and `GET /capabilities` and `PushCapability` are unchanged.
+
+  Docs: every page that shows `defineCapability`, `ctx.cap`, a `*Capability` export or a worker's `capabilities:` key; the Capabilities concept, reference and "write a capability" pages become Mixins pages; packages/memory/README.md, packages/orchestration/README.md, packages/workforce/README.md, packages/harness-manager/README.md, packages/claude-code/README.md, packages/codex/README.md, packages/cursor/README.md
+
+- f18e4cd: A Claude Code run can opt in to the operator's own Claude Code settings (FIX-3346).
+
+  - **`userSettings` on `claudeCodeHarness`.** When true, a run also loads the operator's `~/.claude`: their `CLAUDE.md`, skills, agents, plugins, MCP servers and `settings.json`, as the `claude` CLI does, beside the folder's own settings. Hooks in those settings still don't run. Off by default, so a run behaves the same whoever operates the machine.
+  - **Teammates: `teammates.claudeUserSettings` / `TEAMMATES_CLAUDE_USER_SETTINGS`.** It turns `userSettings` on for Teammates' Claude Code coder. Only a trusted folder can set it. Settings → Coding offers it as a checkbox, _Load my own Claude Code settings_. Off by default.
+
+  Docs: docs/catalog/harnesses/claude-code.md, docs/catalog/starters/teammates.md, and packages/claude-code/README.md.
+
+- 95895e4: Teammates' Claude Code coder runs like Claude Code in the terminal: high effort, the keys the operator names, and a feed line that says what the run loaded (FIX-3322).
+
+  - **`effort` on `claudeCodeHarness` and `claudeCodeAgent`.** How hard a run thinks (`low`, `medium`, `high`, `xhigh`, `max`). On the harness it is the default: a model selection's own effort wins (`{ id, params: { effort: "max" } }`). Unset, Claude Code's own default applies, so other hosts see no change.
+  - **Effort variants in Claude Code's model list.** `listClaudeCodeModels` lists each model's effort levels, as the SDK reports them, as `variants` (`{ params: { effort } }`). A coding task can name an effort the model offers. A model that reports no levels has no variants, so a task that names an effort for it is refused and runs the default model.
+  - **`claude-code-loaded`, one line per run.** `claudeCodeAgent` writes one keyed `data` item of type `CLAUDE_CODE_LOADED`: the model and skills the run reported, the `CLAUDE.md` files it loaded, and its effort (marked as asked until the run's first tool reports it). Read it with `readClaudeCodeLoaded`, which returns a `ClaudeCodeLoaded`, exported from the package root and from the new `@flow-state-dev/claude-code/browser` entry, which is safe to bundle for a browser.
+  - **`parseHarnessPass` in `@flow-state-dev/core/harness`.** It reads a list of variable names from a host setting (a comma list or an array) and returns the names and the entries that are not variable names. A host can then refuse the bad entries by its own setting's name.
+  - **Teammates: `teammates.pass` / `TEAMMATES_PASS`.** These name the server's keys that every coding run gets (Claude Code, Codex and Cursor), such as `LINEAR_API_KEY`. Only a trusted folder can set it. A name that is not a variable name is refused at start. A key that is not named reaches no coder. Codex runs `contained`, so it can read a named key but cannot reach a service other than GitHub.
+  - **Teammates: Claude Code runs at high effort** unless the task's model names another effort. A task's feed shows the run's `claude-code-loaded` line at the top, and a skill step reads `Used skill <name>`.
+
+  Docs: docs/catalog/harnesses/claude-code.md, docs/catalog/starters/teammates.md, and packages/claude-code/README.md.
+
+- e5237cf: `claudeCodeAgent` takes `hooks` instead of `onErrored` (FIX-3133). Pass `hooks: { blockErrored: [block] }`: blocks, not a function, run in order when the run throws, and `blockCompleted` when it returns. `onErrored` is refused by name. The workspace mixin's own reconcile runs first on that list and a caller's fills join it after; a reconcile that throws is reported on the request's logger and the caller's fills still run.
+
+  Docs: the Claude Code reference's `claudeCodeAgent` options and the workspace mixin's failure path.
+
+- 0a38494: `createClaudeCodeAgentMixin`, `createCodexAgentMixin`, `createCursorAgentMixin` and core's `harnessAgentMixin` declare no resources of their own: the flow registers the agent's collections because the agent is one of the generator's tools (FIX-3400). With the agent switched off (`.with({ tools: false })`, or a generator whose own `tools` leave the agent out), the flow registers none of them, since nothing would write them. `testBlock` on a generator holding one of these mixins doesn't register them either, as with any other tool; `testFlow` runs it through a flow, where they are registered.
+
+### Patch Changes
+
+- 5818e2e: Two follow-ups to stopping and putting back a start (FIX-3227, FIX-3236; part of FIX-3156).
+
+  - **A failed restart names a plugin applied since the last good start, whatever the failing start left.** `lastFailure.plugins` names each enable turned off. Those names come from the allow file the failing start left, and also from the copy taken just before that start began. A start killed mid-write, leaving the allow file unreadable, no longer hides that the plugin applied before it came back off.
+  - **A Claude Code check that is already stopped starts no login probe.** Under `prefer-login`, `applyClaudeCodeAuthPreference(env, { signal })` with an aborted signal keeps the key and starts nothing, instead of a probe nobody would wait on or stop.
+
+- a382ce4: Stopping an app ends the coding-harness readiness checks it started (FIX-3236).
+
+  - **`KitStartedHost.signal`** (optional). A kit's `onStarted` gets an `AbortSignal` that aborts as `dispose()` begins; the engine always passes it. A kit whose work starts a process, or waits on one, ends it then, so it never outlives the app. `dispose()` still gives start-up work up to five seconds before the stores close. Code that builds a `KitStartedHost` itself, a test double for instance, can pass a `signal`; without one, its kits get no stop notice.
+  - **The harness kit ends every readiness check when the app stops**, whichever read started it: the start log, the readiness view, or a task's check. Claude Code's check no longer keeps running, and writing under `$HOME`, after the host stops.
+  - **`harnesses({ logReadiness: true })` checks once the app serves**, as the kit's start-up work, not while the kit installs, so `dispose()` waits for it. A process that only resolves the runtime (`fsdev run`, chat) no longer prints the table. A stopped app prints no table.
+  - **Claude Code's check closes its login probe when stopped.** Under `prefer-login` with `ANTHROPIC_API_KEY` set, the check first asks Claude Code whether a login works without the key. That probe now hears the check's `signal` too (`applyClaudeCodeAuthPreference(env, { signal })`), so a stop closes it instead of leaving it running for up to ten seconds. A stopped probe answers unknown: the key is kept and nothing is remembered.
+  - **`harnessReadiness(slots, { signal })`**: the host's stop. Once it aborts, every running check is aborted and reads as unanswered; a check started after it reads that way at once.
+
+  Docs: the harness kit's `logReadiness` option says the checks run once the app serves and end when it stops. The kit reference's `onStarted` host gains `signal`.
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [044eadf]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [7b69b87]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [187964b]
+- Updated dependencies [b513c6a]
+- Updated dependencies [08247ca]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/workspace@0.7.0
+
 ## 0.5.0
 
 ### Minor Changes

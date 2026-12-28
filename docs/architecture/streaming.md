@@ -118,7 +118,7 @@ The request stream carries these event types:
 | `request.in_progress` | Execution underway |
 | `item.added` | New item in the stream |
 | `item.done` | Item finalized |
-| `content.added` | Content part added to an item |
+| `content.added` | Content part added to an item; a second one at the same index replaces that part (readers reset it) |
 | `content.delta` | Text chunk appended |
 | `content.audio.delta` | Audio chunk appended (streaming TTS, live-only) |
 | `content.done` | Content part finalized |
@@ -201,7 +201,7 @@ Replayable events are persisted **before** they are flushed to the SSE wire. The
 | Boundary | Replayable on the events log | Mutates `request.items` snapshot |
 | -- | -- | -- |
 | `item.added` (message/reasoning) | yes | yes |
-| `content.added` | yes | no |
+| `content.added` | yes | yes, when the part already holds text: the new part replaces it (a model step that starts again takes its half answer back this way, FIX-3375) |
 | `content.delta` | **no** (FIX-479) | yes — accumulates text in-place |
 | `content.audio.delta` | **no** (FIX-523) | no — durable snapshot is the eventual `OutputAudioContent` |
 | `content.done` | yes | no |

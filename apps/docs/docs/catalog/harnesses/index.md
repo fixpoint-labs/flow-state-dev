@@ -1,7 +1,7 @@
 ---
 title: Harnesses
 type: catalog
-description: Run a coding agent such as Claude Code, Codex or Cursor on a task in a checkout of its own, pick the agent and model per conversation, and hold the task open until checks and, if you ask, a user say the work is done.
+description: Run a coding agent such as Claude Code, Codex or Cursor on a task in a checkout of its own, choose the agent by the worker a task goes to, and hold the task open until checks and, if you ask, a user say the work is done.
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -16,16 +16,16 @@ So the kit gives each task a checkout of its own, a git branch in a directory ma
 
 Harnesses is a kit, a feature an app installs with one config line. It needs Workforce, the kit that runs workers, each a named agent defined by a Markdown file. [Coding harnesses](../../concepts/coding-harnesses.md) explains the model. This page is what the kit adds.
 
-<Figure svg={WhatThisInstalls} caption="What the harnesses kit installs" description={"Three columns. On the left, your app: a coding worker file with flow coder, which runs on the default harness, and fsdev.config.ts calling workforce, harnesses with a workspace, and fill with claudeCodeHarness. Arrows lead from the worker file to the coder flow, which runs each coding task in its own checkout, and from the config to the harnesses flow, which says which agents can run here. An arrow leads from the harnesses flow to its readiness view, with a row per agent filled. Along the bottom, the kit opens one slot for agents, harnesses, which is highlighted, and fills slots in Workforce: workerFlows, which adds the coder flow, and uses, which adds agent readiness to context. Two notes say the kit requires Workforce, and that every agent is a value the app fills in."} />
+<Figure svg={WhatThisInstalls} caption="What the harnesses kit installs" description={"Three columns. On the left, your app: a coding worker file with flow coder, which runs on the one agent filled, and fsdev.config.ts calling workforce, harnesses with a workspace, and fill with claudeCodeHarness. Arrows lead from the worker file to the coder flow, which runs each coding task in its own checkout, and from the config to the harnesses flow, which says which agents can run here. An arrow leads from the harnesses flow to its readiness view, with a row per agent filled. Along the bottom, the kit opens one slot for agents, harnesses, which is highlighted, and fills slots in Workforce: workerFlows, which adds the coder flow, and uses, which adds agent readiness to context. Two notes say the kit requires Workforce, and that every agent is a value the app fills in."} />
 
 ## What you get
 
 - **A checkout per task.** A task such as `fix-cart-test` runs on its own branch. A failed attempt leaves its changes there, and a retry continues from them.
 - **A verdict before done.** The task completes when the run ended normally and your checks pass in its checkout, not when the agent goes quiet.
 - **Questions that wait.** A review, or a tool approval, holds the task and its checkout until a user answers.
-- **A coder per conversation.** A user picks the agent and model their conversation's coding work runs on. A task keeps the ones it started with.
+- **An agent per coder.** The worker a task goes to decides its coding agent. A task may name a model, and keeps the agent and model it started with.
 - **Modes.** An app names its kinds of coding work, such as `implement` and `answer`, each with its own brief and its own test of done.
-- **Project code.** With one setting, a task works in the repository of its conversation's project.
+- **Project code.** With one setting, a task works in a project's repository.
 
 ## Install it
 
@@ -34,30 +34,37 @@ pnpm add @flow-state-dev/harness-manager @flow-state-dev/claude-code @anthropic-
 ```
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { createFlowState } from "@flow-state-dev/engine";
 import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const workspace = localRepoWorkspaceHost({ root: "./runs", repo: "/work/acme-shop", baseRef: "main" });
 const checks = { commands: ["pnpm test"] };
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
-    harnesses({ workspace, checks, defaultHarness: "claude-code" }),
+    harnesses({ workspace, checks }),
   ],
   fill: { [harnesses.slots.harnesses]: [claudeCodeHarness()] },
   dispatchDrainTimeoutMs: codingDrainBudgetMs({ checks }),
 });
 ```
 
-`workspace` is the one required key. Its `root` is the directory every checkout is made under, and every run is a branch of `/work/acme-shop` cut from `main`. `fill` puts Claude Code in the kit's slot, and `defaultHarness` names it as the agent coding work runs on unless something says otherwise.
+`workspace` turns coding on. Its `root` is the directory every checkout is made under, and every run is a branch of `/work/acme-shop` cut from `main`. `fill` puts Claude Code in the kit's slot.
+
+With no `workspace`, `harnesses({})` leaves coding off. The kit then serves only the view task cards read, `codingBoard`, with no `coder` flow and no readiness check.
 
 `codingDrainBudgetMs` takes the options you give `harnesses` that set how long a run can take, so a shutdown waits long enough for one.
 
-A worker becomes a coding worker with one line in its file. It needs no `harness:` line, because the kit names a default:
+A worker becomes a coding worker with the `flow: coder` line in its file. It needs no `harness:` line here, because only one harness is filled:
 
 ```md title="workforce/teams/engineering/workers/coder/WORKER.md"
 ---
@@ -80,7 +87,7 @@ Each task gets a git worktree in a folder under `root`, on its own branch, whose
 
 ### The verdict
 
-A task completes when its run ended normally and, if it changed files, the commands in `checks` pass in the run's checkout. With `pullRequests` on, the default, a pull request the run opened holds the task until it merges or closes. With `review` on, a user's review holds it too.
+A task completes when its run ended normally and, if it changed files, the commands in `checks` pass in the run's checkout. With `pullRequests` on, the default, a pull request the run opened holds the task until it merges or closes. With `review` on, a user's review holds it too, except in [some cases where the run already pushed all its commits to its pull request](../../reference/harness-runs.md#what-marks-a-runs-task-complete).
 
 In the app above, `fix-cart-test` completes only when `pnpm test` passes in its checkout. A green check is evidence, not proof: the checkout's scripts are ones the agent could edit.
 
@@ -88,34 +95,22 @@ Anything short of done fails the attempt, and the next attempt's brief says why.
 
 ### Which agent a task runs on
 
-A task's harness, its model and whether it only plans are its run settings. The server writes them when the task is filed, and whoever files the task can't set them. They come from the first of these that applies:
+The agent belongs to the worker. A task assigned to a coder runs on the harness that coder's `harness:` line names, and nothing on the task overrides it. To run a task on another agent, assign it to another coder.
 
-1. The coding run the task was filed from. A run that hands work on keeps it on its own agent.
-2. The conversation's *Code with* pick, below.
-3. The kit's `defaultHarness` and that harness's default model.
+With more than one harness filled, every coder names one, and a worker that names none is refused at start.
 
-With none of those, the task runs on the `harness:` line of its worker's file. The first run freezes the settings for the task's whole life, so a retry or a line typed to the run a week later reaches the same agent and model.
+A task can name its model, checked against the coder's harness:
 
-To fix a worker to one agent, give its file a `lock:` block with `harness: codex` on the line under it. A task that would run on anything else is refused when it is filed, naming the worker, and is never moved to fit. [The kits reference](../../reference/kits.md#run-settings) has the order in full, how a model is checked, and what a lock can fix.
-
-### Code with
-
-*Code with* is a user's pick of agent and model for one conversation. The kit adds it to every worker session as the field `codeWith`, and a screen sends it with a message:
-
-```ts title="src/lib/code-with.ts"
-import type { Client } from "@flow-state-dev/client";
-import { CODE_WITH_FIELD, harnessModelsViewRef } from "@flow-state-dev/harness-manager/browser";
-import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
-
-export const modelsFor = (client: Client, harness: string) => client.view(harnessModelsViewRef(), { harness });
-
-export const askCodex = (client: Client, sessionId: string, text: string) =>
-  createWorkforceClient(client).send(sessionId, text, {
-    fields: { [CODE_WITH_FIELD]: { harness: "codex", model: "gpt-6-luna" } },
-  });
+```json title="A createTask call"
+{
+  "title": "Fix the cart test",
+  "goal": "cart.test.ts passes.",
+  "assignee": "engineering.coder",
+  "input": { "model": { "id": "gpt-6-luna", "params": { "effort": "high" } } }
+}
 ```
 
-Coding tasks filed from that conversation run on Codex until a later message picks something else. A pick naming an agent the app didn't fill, or a model that agent doesn't list, refuses the whole request, message included. `modelsFor` reads the list a [model picker](../../reference/kits.md#code-with) shows.
+That call suits a coder with `harness: codex`. A model the harness doesn't list is refused with the ones it does. Leave `model` out and the run uses the harness's default. [Harness runs](../../reference/harness-runs.md#what-the-kit-adds) has the rest of these rules.
 
 ### Modes
 
@@ -160,16 +155,17 @@ export async function askForChanges(client: Client, item: InboxItem, words: stri
 
 ### A project's code and files
 
-Set `project: true` and a task works in its session's project: it needs one, runs in its checkout, and passes the project's checks in place of the kit's `checks`. The host's `source` must be `projectWorkspace()`:
+Set `project: true` and a task works in a project: its conversation's, set with the `setWorkProject` tool, or else the one the task names. It needs one, runs in its checkout, and passes the project's checks in place of the kit's `checks`. The host's `source` comes from `@flow-state-dev/projects`, and Workforce's `runProjectLookup` tells it which project a run is in:
 
 ```ts title="src/lib/workspace.ts"
 import { localWorkspaceHost } from "@flow-state-dev/workspace";
-import { projectWorkspace } from "@flow-state-dev/workforce";
+import { projectWorkspace } from "@flow-state-dev/projects";
+import { runProjectLookup } from "@flow-state-dev/workforce";
 
 export const workspace = localWorkspaceHost({
   root: "./runs",
   remotes: { allow: ["github.com"] },
-  source: projectWorkspace(),
+  source: projectWorkspace(runProjectLookup),
 });
 ```
 
@@ -177,9 +173,11 @@ Pass it as `harnesses({ workspace, project: true })`. [Projects](../workforce/pr
 
 ## Slots it opens
 
-The kit opens one slot, `harnesses`. Each entry is a harness value, one coding agent with an `id`: `claudeCodeHarness()` is `claude-code`, `codexHarness()` is `codex` and `cursorHarness()` is `cursor`. Add Codex with `pnpm add @flow-state-dev/codex @openai/codex-sdk@0.164.0` and one more entry:
+The kit opens one slot, `harnesses`. Each entry is a harness value, one coding agent with an `id`: `claudeCodeHarness()` is `claude-code`, `codexHarness()` is `codex` and `cursorHarness()` is `cursor`. Add Codex with `pnpm add @flow-state-dev/codex @openai/codex-sdk@0.164.0` and one more entry. With several filled, each coder's file needs a `harness:` line:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { claudeCodeHarness } from "@flow-state-dev/claude-code";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
@@ -187,10 +185,13 @@ import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { workspace } from "./src/lib/workspace";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
-    harnesses({ workspace, project: true, defaultHarness: "codex" }),
+    harnesses({ workspace, project: true }),
   ],
   fill: {
     [harnesses.slots.harnesses]: [
@@ -206,12 +207,11 @@ export default createFlowState({
 
 ## Slots it fills and views it serves
 
-The kit requires `workforce`. It fills four of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; `sessionFields` with `codeWith`, and `codingRun`, a field the server writes; and `uses` with a mixin that tells a worker which agents are ready and which one coding work runs on.
+The kit requires `workforce`. It fills three of Workforce's slots: `workerFlows` with the `coder` flow, which every coding worker runs; `flows` with the `harnesses` flow; and `uses` with a mixin that tells a worker which agents are ready.
 
 The `harnesses` flow holds the kit's views:
 
 - `readiness`, read with no session, has a row per agent filled, saying whether this machine can run it and what to do if not. A ready row says whether a run signs in with a login or an API key. With `exposeAccount: true` it also names the account, for a host whose one user owns the machine.
-- `models` lists one agent's models and its default.
 - [`codingBoard`](../../reference/harness-runs.md#the-coding-board) lists a conversation's coding tasks, with the agent each runs on.
 
 Before each task starts, the `coder` flow checks that its agent can run on this machine. If it can't, the task fails at once with the reason and what to run to fix it, and it never moves to another agent. A worker file whose `harness:` names an agent nobody filled stops the app at start, naming that agent.
@@ -223,6 +223,6 @@ Besides the options above, the kit takes `screenshots`, `replies`, `worker`, `br
 ## Next
 
 - [Coding harnesses](../../concepts/coding-harnesses.md): the model, a checkout and a verdict, and why the agent is a slot.
-- [Kits and slots](../../reference/kits.md#the-harness-kit): every option, modes, run settings, locks and *Code with*.
+- [Kits and slots](../../reference/kits.md#the-harness-kit): every option, modes and a coding task's input.
 - [Harness runs](../../reference/harness-runs.md): run states, the verdict contract, access levels and workspace options.
 - [Projects](../workforce/projects.md): the project a coding task works in.

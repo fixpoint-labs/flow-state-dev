@@ -18,6 +18,7 @@
  * imports or stages a plugin.
  */
 import { existsSync, lstatSync, readdirSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { ENV_FILE, PLUGIN_MANIFEST, PLUGINS_DIR, SETTINGS_FILE, TRUST_FILE } from "@flow-state-dev/core/flow-state-dir";
@@ -156,16 +157,20 @@ export async function startDraft(workingRoot: string, scopes: readonly PluginSco
   }
   const files = all.filter(readable).sort();
   // Every file read and checked before any is copied, so a refusal leaves no half-made draft.
-  const copies: [string, string][] = [];
+  const copies: [string, string | Buffer][] = [];
   for (const file of files) {
     const text = await installed.read(`${from.plugin}/${file}`);
     if (text === null) continue;
-    // A file that doesn't read as UTF-8 text would be damaged by the copy, and Plugin Manager only writes text.
-    if (text.includes("\uFFFD")) throw new PluginDraftRefused(`The installed plugin "${from.plugin}" holds ${file}, which isn't text, so Plugin Manager can't copy it without damaging it.`);
-    copies.push([file, file === PLUGIN_MANIFEST ? renamed(from.plugin, text, draft) : text]);
+    // A file that isn't text, such as a PNG icon, goes over byte for byte: the place reads and writes text.
+    if (isText(text)) copies.push([file, file === PLUGIN_MANIFEST ? renamed(from.plugin, text, draft) : text]);
+    else copies.push([file, await readFile(join(installed.root, from.plugin, file))]);
   }
   if (!copies.some(([file]) => file === PLUGIN_MANIFEST)) renamed(from.plugin, null, draft);
-  for (const [file, text] of copies) await place.write(`${draft}/${file}`, text);
+  for (const [file, content] of copies) {
+    // The place checks the path and makes its folders; the draft is new, so nothing else writes there.
+    await place.write(`${draft}/${file}`, typeof content === "string" ? content : "");
+    if (typeof content !== "string") await writeFile(join(place.root, draft, file), content);
+  }
   return { name: draft, files };
 }
 
@@ -208,14 +213,14 @@ export async function readyDraft(workingRoot: string, draft: string): Promise<vo
  * A place to read `scope`'s installed plugin `plugin` from: only `read` and `list`, so nothing is
  * written through it. @throws PluginDraftRefused when the name is refused or it isn't installed there.
  */
-function installedPlace(scopes: readonly PluginScope[], scope: "user" | "folder", plugin: string): Pick<HostPlace, "read" | "list"> {
+function installedPlace(scopes: readonly PluginScope[], scope: "user" | "folder", plugin: string): Pick<HostPlace, "root" | "read" | "list"> {
   draftName(plugin);
   const at = scopes.find((entry) => entry.scope === scope);
   const dir = at === undefined ? undefined : join(at.path, PLUGINS_DIR);
   // Checked before the place opens: opening one makes its folder.
   if (dir === undefined || !existsSync(join(dir, plugin))) throw new PluginDraftRefused(`No plugin "${plugin}" is installed in the ${scope} scope.`);
   const place = createHostPlace(dir);
-  return { read: (path) => place.read(path), list: (prefixes) => place.list(prefixes) };
+  return { root: place.root, read: (path) => place.read(path), list: (prefixes) => place.list(prefixes) };
 }
 
 /** Refuse a `package.json` that doesn't read or names a plugin other than `draft`. */
@@ -250,8 +255,12 @@ const readable = (file: string) => {
   }
 };
 
-/** `content` once it fits. @throws PluginDraftRefused when it is too large to hand the model. */
+/** Whether a file read as UTF-8 was text: a byte that isn't reads as U+FFFD. */
+const isText = (content: string) => !content.includes("\uFFFD");
+
+/** `content` once it fits. @throws PluginDraftRefused when it isn't text, or is too large to hand the model. */
 function capped(at: string, content: string): string {
+  if (!isText(content)) throw new PluginDraftRefused(`${at} isn't text. It stays in the plugin as it is.`);
   const bytes = Buffer.byteLength(content);
   if (bytes > MAX_DRAFT_FILE_BYTES) throw new PluginDraftRefused(`${at} is ${bytes} bytes; Plugin Manager reads files of at most ${MAX_DRAFT_FILE_BYTES} bytes.`);
   return content;

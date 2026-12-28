@@ -365,7 +365,8 @@ function shapesDeclaredIn(text: string): Set<string> {
     if (shape === undefined) continue;
     // A `<slot>` shape is one sentence standing for both slots, so it becomes
     // both. Everything else passes through untouched.
-    if (shape.includes(SLOT_PLACEHOLDER)) {
+    // `slots/<slot>.md` is an instruction slot's own file, not a document folder.
+    if (shape.includes(SLOT_PLACEHOLDER) && !shape.includes(`slots/${SLOT_PLACEHOLDER}`)) {
       for (const slot of DOCUMENT_FOLDERS) shapes.add(shape.replace(SLOT_PLACEHOLDER, slot));
       continue;
     }
@@ -514,6 +515,16 @@ const skillDoc = (name: string): string =>
   `---\nname: ${name}\ndescription: The ${name} skill.\n---\n\nDo ${name}.\n`;
 
 const PUBLISHED_SHAPES: readonly PublishedShape[] = [
+  {
+    shape: "teams/<team>/workers/<worker>/slots/<slot>.md",
+    publishedIn: {
+      file: "apps/docs/docs/reference/workforce-folder.md",
+      quote: "A plugin fills one with a file at the worker's path plus `slots/<slot>.md`:",
+    },
+    write: (root) => writeFile(root, "teams/alpha/workers/lead/slots/policies.md", "Offer a replacement first.\n"),
+    // The fixture's `WORKER.md` declares no slot, so a file that was read is refused by name.
+    accountedFor: (out) => out.reported.some((line) => line.includes('fills slot "policies" of worker "alpha.lead"')),
+  },
   {
     shape: "teams/<team>/workers/<worker>/WORKER.md",
     publishedIn: {
@@ -980,7 +991,7 @@ const PUBLISHED_SHAPES: readonly PublishedShape[] = [
     shape: "teams/<team>/resources/<name>.cts",
     publishedIn: {
       file: "apps/docs/docs/reference/workforce-folder.md",
-      quote: "A `.cts` code file is refused at startup, naming its path: rename it to `.ts` or `.mts`.",
+      quote: "The kit does not read a `.cts` file: rename it to `.ts` or `.mts`.",
     },
     write: (root) => writeFile(root, "teams/alpha/resources/ledger.cts", "module.exports = {};\n"),
     accountedFor: (out) =>

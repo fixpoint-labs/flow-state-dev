@@ -11,7 +11,9 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
+import { MODEL_STALL_LIMITS } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
+import { attemptUsageOf } from "../models/step-attempt";
 import type { AttachmentAccepts } from "../attachments";
 import type {
   BlockConfig,
@@ -32,6 +34,7 @@ import type { DeclaredResourceEntry } from "../types/block";
 import type {
   CachingConfig,
   GeneratorModel,
+  GeneratorModelTimeout,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
@@ -543,6 +546,18 @@ export interface GeneratorConfig<
   user?: TypedUserSlotFn<TInput, TCtx> | GeneratorSlotStatic | Array<GeneratorSlotStatic>;
   tools?: GeneratorTool[] | ((input: NoInfer<TInput>, ctx: TCtx) => MaybePromise<GeneratorTool[]>);
   /**
+   * Names of tools to turn off for this run. Applied last, over everything the
+   * model would be offered: `tools`, what mixins bring (their `controlTools`
+   * included), `providerTools` and `search` (named `web_search`, or
+   * `google_search` on Google). It can only take tools away.
+   *
+   * Read once, when the run starts. A name that matches no tool turns nothing
+   * off and logs a warning. To let whoever opens a session choose, declare the
+   * list as session state and read it here:
+   * `disabledTools: (_input, ctx) => ctx.session.state.disabledTools ?? []`.
+   */
+  disabledTools?: (input: NoInfer<TInput>, ctx: TCtx) => readonly string[];
+  /**
    * Enable provider-native web search. When `true`, uses defaults.
    * When an object, maps normalized config to the provider's native search tool.
    * The provider is detected at execution time from the resolved model.
@@ -575,6 +590,17 @@ export interface GeneratorConfig<
    * placement via user-supplied provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
+  /**
+   * Limits on each model call, in milliseconds: how long the model may send
+   * nothing before its first output (`firstChunkMs`), between outputs
+   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
+   * defaults to 4 minutes; a key you set replaces only that key's default.
+   * A call that passes a limit fails with an error naming it, and a fallback
+   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
+   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
+   * needs its own `fetch`: Node's default one drops a silent call there.
+   */
+  timeout?: GeneratorModelTimeout | false;
   /** When true (default), auto-inject tool name+description pairs into the system context. */
   describeTools?: boolean;
 }
@@ -599,6 +625,29 @@ async function resolveValueOrFn<T, TInput, TCtx extends BlockContext>(
   return typeof value === "function"
     ? (value as (input: TInput, ctx: TCtx) => MaybePromise<T | undefined>)(input, ctx)
     : value;
+}
+
+/**
+ * Refuses a generator's `timeout` that can't be a limit: a key FSD does not
+ * pass to the model call (`totalMs`, `toolMs`), or a value that is not a
+ * positive, finite number of milliseconds. Checked when the generator is
+ * defined, so a bad limit fails at startup rather than on the first call.
+ */
+function assertModelTimeout(timeout: unknown, label: string): void {
+  if (timeout === undefined || timeout === false) return;
+  if (typeof timeout !== "object" || timeout === null || Array.isArray(timeout)) {
+    throw new Error(`${label}: \`timeout\` must be an object of limits or \`false\`.`);
+  }
+  for (const [key, value] of Object.entries(timeout)) {
+    if (!(MODEL_STALL_LIMITS as readonly string[]).includes(key)) {
+      throw new Error(
+        `${label}: \`timeout.${key}\` is not a model-call limit. Use ${MODEL_STALL_LIMITS.map((k) => `\`${k}\``).join(", ")}.`
+      );
+    }
+    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
+      throw new Error(`${label}: \`timeout.${key}\` must be a positive number of milliseconds.`);
+    }
+  }
 }
 
 function isGeneratorModel(value: unknown): value is GeneratorModel {
@@ -983,6 +1032,14 @@ function logUnparseableCandidate(
     `[generator:${source}] "${blockName}" output failed schema validation: ${error.message}\n` +
     `[generator:${source}] candidate (${typeof candidate === 'string' ? 'string' : 'non-string'}): ${dump}`,
   );
+}
+
+/** Say which `disabledTools` names match nothing this run could offer: a misspelled one leaves its tool on. */
+function warnOfUnmatchedDisabledTools(blockName: string, disabled: ReadonlySet<string>, tools: readonly { name: string }[]): void {
+  const names = new Set(tools.map((tool) => tool.name));
+  const unmatched = [...disabled].filter((name) => !names.has(name));
+  if (unmatched.length === 0) return;
+  console.warn(`[generator] "${blockName}" disabledTools names no tool it has: ${unmatched.map((name) => `"${name}"`).join(", ")}. Nothing was turned off for it.`);
 }
 
 async function attemptDefaultRepair(candidate: unknown): Promise<unknown> {
@@ -2014,6 +2071,7 @@ async function runOwnedGenerateLoop(params: {
   prepareStep: PrepareStepFn | undefined;
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
+  timeout: GeneratorModelTimeout | false | undefined;
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
@@ -2083,6 +2141,7 @@ async function runOwnedGenerateLoop(params: {
       signal: ctx.signal,
       providerOptions: params.providerOptions,
       caching: params.caching,
+      timeout: params.timeout,
     });
     params.progress.pastFirstCall = true;
 
@@ -2213,17 +2272,71 @@ function createStreamEmissionState(
     // item list matches the natural stream order (reasoning before text).
     reasoningItemId: `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`,
     reasoningContentIndex: 0,
-    reasoningStarted: false,
+    /** The reasoning item is emitted and not yet closed. */
+    reasoningOpen: false,
     reasoningAccumulated: "",
     messageItem: null as Record<string, unknown> | null,
     messageEmitted: false,
     accumulated: "",
+    /** The step's first text delta opens with a paragraph break (set per step by the owned loop). */
+    paragraphBreak: false,
+    /** The step's citations, held until its `finish` so a withdrawn attempt's never show. */
+    heldSources: [] as GeneratorModelSource[],
+    /** What the step had shown when it began: a `step_reset` rewinds to it. */
+    stepStart: { textLength: 0, paragraphBreak: false, reasoningLength: 0 },
     resolvedIdentity,
     finalResult: undefined as GeneratorModelResult | undefined,
   };
 }
 
 type StreamEmissionState = ReturnType<typeof createStreamEmissionState>;
+
+/** Records what the step has shown as it begins, for {@link rewindToStepStart}. */
+function markStepStart(s: StreamEmissionState): void {
+  s.heldSources = [];
+  s.stepStart = {
+    textLength: s.accumulated.length,
+    paragraphBreak: s.paragraphBreak,
+    reasoningLength: s.reasoningAccumulated.length,
+  };
+}
+
+/**
+ * A `step_reset`: the step's model call starts again, so what it
+ * streamed so far is taken back. The message text goes back to its length at
+ * the step's start, re-placed on the same part with `content.added` (every
+ * reader replaces the part); the paragraph break is armed again; open
+ * reasoning rewinds the same way, while reasoning the attempt finished stays
+ * finished (closing it armed a new item for the next reasoning); held
+ * citations are dropped. Nothing to re-place when the step had shown no text.
+ */
+async function rewindToStepStart(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
+  const start = s.stepStart;
+  s.heldSources = [];
+  s.paragraphBreak = start.paragraphBreak;
+  if (s.accumulated.length !== start.textLength) {
+    s.accumulated = s.accumulated.slice(0, start.textLength);
+    if (s.emit && s.messageEmitted) {
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.itemId,
+        contentIndex: s.contentPartIndex,
+        content: { type: "output_text", text: s.accumulated }
+      });
+    }
+  }
+  if (s.reasoningOpen) {
+    if (s.reasoningAccumulated.length !== start.reasoningLength) {
+      s.reasoningAccumulated = s.reasoningAccumulated.slice(0, start.reasoningLength);
+      await ctx.response.emit({
+        type: "content.added",
+        itemId: s.reasoningItemId,
+        contentIndex: s.reasoningContentIndex,
+        content: { type: "reasoning_text", text: s.reasoningAccumulated }
+      });
+    }
+  }
+}
 
 /**
  * Processes one framework stream chunk: emits the incremental
@@ -2244,8 +2357,8 @@ async function handleGeneratorStreamChunk(
   }
   if (chunk.type === "reasoning_delta" && chunk.reasoningDelta !== undefined) {
     if (emit) {
-      if (!s.reasoningStarted) {
-        s.reasoningStarted = true;
+      if (!s.reasoningOpen) {
+        s.reasoningOpen = true;
         const reasoningItem = {
           id: s.reasoningItemId,
           type: "reasoning" as const,
@@ -2279,9 +2392,8 @@ async function handleGeneratorStreamChunk(
       });
     }
   } else if (chunk.type === "text_delta" && chunk.textDelta !== undefined) {
+    if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
     if (!s.messageEmitted) {
-      if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
-
       if (emit) {
         s.messageItem = {
           id: s.itemId,
@@ -2368,12 +2480,16 @@ async function handleGeneratorStreamChunk(
       await ctx.response.emit({ type: "item.done", item: toolResultItem });
     }
   } else if (chunk.type === "source_url" && chunk.source !== undefined) {
-    if (emit) {
-      const sourceItem = buildSourceItem(chunk.source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
+    if (emit) s.heldSources.push(chunk.source);
+  } else if (chunk.type === "step_reset") {
+    await rewindToStepStart(s, ctx);
+  } else if (chunk.type === "finish") {
+    for (const source of s.heldSources) {
+      const sourceItem = buildSourceItem(source, ctx, provenance, itemVisibility, agentName, s.resolvedIdentity);
       await ctx.response.emit({ type: "item.added", item: sourceItem });
       await ctx.response.emit({ type: "item.done", item: sourceItem });
     }
-  } else if (chunk.type === "finish") {
+    s.heldSources = [];
     s.finalResult = chunk.fullResult;
     if (s.finalResult?.resolvedIdentity !== undefined) {
       s.resolvedIdentity = s.finalResult.resolvedIdentity;
@@ -2381,9 +2497,14 @@ async function handleGeneratorStreamChunk(
   }
 }
 
-/** Close the streamed reasoning item: `content.done` with its text, then `item.done` as completed. */
+/**
+ * Close the streamed reasoning item: `content.done` with its text, then
+ * `item.done` as completed. Later reasoning (a later step's, or a restarted
+ * attempt's) opens a new item: a closed one never takes more deltas.
+ */
 async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext): Promise<void> {
   const { itemVisibility, agentName, provenance, ownedBy, taskId } = s;
+  s.reasoningOpen = false;
   await ctx.response.emit({
     type: "content.done",
     itemId: s.reasoningItemId,
@@ -2409,6 +2530,8 @@ async function closeStreamedReasoning(s: StreamEmissionState, ctx: BlockContext)
       summary: [{ type: "reasoning_text" as const, text: s.reasoningAccumulated }]
     }
   });
+  s.reasoningItemId = `item_reasoning_${Date.now()}_${Math.random().toString(16).slice(2)}`;
+  s.reasoningAccumulated = "";
 }
 
 // FIX-480.
@@ -2429,8 +2552,8 @@ async function finalizeStreamedMessage(
   const { emit, itemVisibility, agentName, provenance, ownedBy, taskId } = s;
   // If no text deltas arrived, still finalize reasoning and emit a message
   // envelope so downstream consumers see a completed assistant turn.
+  if (emit && s.reasoningOpen) await closeStreamedReasoning(s, ctx);
   if (!s.messageEmitted) {
-    if (emit && s.reasoningStarted) await closeStreamedReasoning(s, ctx);
     if (emit) {
       s.messageItem = {
         id: s.itemId,
@@ -2535,6 +2658,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     maxSteps,
     providerOptions: resolvedProviderOpts,
     caching: resolvedCaching,
+    timeout: config.timeout,
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
@@ -2670,23 +2794,37 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
     s.finalResult = undefined;
     // A step that writes text after earlier text opens with a paragraph
     // break. A tool-only step never consumes this, so it adds no break.
-    let paragraphBreak = s.accumulated.length > 0;
-    for await (const raw of prep.stepModel.streamStep!({
-      messages,
-      tools: activeStepTools(toolset, activeToolNames),
-      providerTools: providerTools.length > 0 ? providerTools : undefined,
-      maxTokens: config.maxTokens,
-      signal: ctx.signal,
-      providerOptions: resolvedProviderOpts,
-      caching: resolvedCaching,
-    })) {
-      let chunk = remapChunkToolNames(raw, toolset);
-      if (paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
-        paragraphBreak = false;
-        chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+    // A `step_reset` arms it again (`rewindToStepStart`).
+    s.paragraphBreak = s.accumulated.length > 0;
+    markStepStart(s);
+    try {
+      for await (const raw of prep.stepModel.streamStep!({
+        messages,
+        tools: activeStepTools(toolset, activeToolNames),
+        providerTools: providerTools.length > 0 ? providerTools : undefined,
+        maxTokens: config.maxTokens,
+        signal: ctx.signal,
+        providerOptions: resolvedProviderOpts,
+        caching: resolvedCaching,
+        timeout: config.timeout,
+      })) {
+        let chunk = remapChunkToolNames(raw, toolset);
+        if (chunk.type === "step_reset") {
+          // The withdrawn attempt still spent what it reported.
+          usage = addGeneratorUsage(usage, chunk.usage);
+          reportStepSpend(ctx, prep.stepModel, chunk.usage, undefined, s.resolvedIdentity);
+        }
+        if (s.paragraphBreak && chunk.type === "text_delta" && chunk.textDelta) {
+          s.paragraphBreak = false;
+          chunk = { ...chunk, textDelta: `\n\n${chunk.textDelta}` };
+        }
+        await handleGeneratorStreamChunk(chunk, s, ctx);
+        progress.pastFirstCall = true;
       }
-      await handleGeneratorStreamChunk(chunk, s, ctx);
-      progress.pastFirstCall = true;
+    } catch (err) {
+      // A step whose last attempt failed after reporting usage spent it too.
+      reportStepSpend(ctx, prep.stepModel, attemptUsageOf(err), undefined, s.resolvedIdentity);
+      throw err;
     }
 
     // Widened read: the handler mutates `s.finalResult` inside the loop, so
@@ -2825,6 +2963,7 @@ export function generator<
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
   rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
+  assertModelTimeout(config.timeout, `Generator "${String(config.name)}"`);
   const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
@@ -3054,19 +3193,25 @@ export function generator<
       );
 
       // Resolve provider-native tools (search + explicit providerTools).
-      const resolvedProviderTools: ProviderTool[] = [
+      const allProviderTools: ProviderTool[] = [
         ...(normalizedConfig.providerTools ?? [])
       ];
       if (normalizedConfig.search) {
         const searchConfig = normalizedConfig.search === true ? {} : normalizedConfig.search;
         const searchTool = model.resolveSearchTool?.(searchConfig);
         if (searchTool) {
-          resolvedProviderTools.push({ __providerTool: true, ...searchTool });
+          allProviderTools.push({ __providerTool: true, ...searchTool });
         }
       }
+      const disabledTools = new Set(
+        await resolveValueOrFn<readonly string[], TInput, BlockContext>(normalizedConfig.disabledTools, input, ctx)
+      );
+      const isOn = (tool: { name: string }): boolean => !disabledTools.has(tool.name);
+      const resolvedProviderTools = allProviderTools.filter(isOn);
 
       const autoDescribe = normalizedConfig.describeTools !== false;
       const resolvedToolBlocks = await resolveTools(normalizedConfig.tools, input, ctx);
+      warnOfUnmatchedDisabledTools(blockName, disabledTools, [...resolvedToolBlocks, ...allProviderTools]);
       // Dedupe by object identity first: mixin presets can contribute the
       // SAME tool instance twice (e.g. a tool present in both a skills catalog
       // and a feature-flag preset), which is harmless — it's one tool. Only
@@ -3080,7 +3225,7 @@ export function generator<
       // `foo/bar`) are NOT rejected — `computeToolAliases` disambiguates those.
       const seenToolRefs = new Set<GeneratorTool>();
       const toolBlocks: GeneratorTool[] = [];
-      for (const t of resolvedToolBlocks) {
+      for (const t of resolvedToolBlocks.filter(isOn)) {
         if (seenToolRefs.has(t)) continue;
         seenToolRefs.add(t);
         toolBlocks.push(t);
@@ -3192,7 +3337,7 @@ export function generator<
           let activeTools: string[] | undefined;
           let freshToolDescription: string | undefined;
           if (hasDynamicTools) {
-            const freshTools = await resolveTools(normalizedConfig.tools, input, ctx);
+            const freshTools = (await resolveTools(normalizedConfig.tools, input, ctx)).filter(isOn);
             activeTools = freshTools.map((t) => t.name);
             if (autoDescribe) {
               freshToolDescription = buildToolDescriptionContext(freshTools);
@@ -3402,6 +3547,7 @@ export function generator<
               prepareStep: prepareStepFn,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               systemPrefixCount,
               progress,
             })
@@ -3417,6 +3563,7 @@ export function generator<
               maxSteps,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               prepareStep: prepareStepFn
             });
             })();

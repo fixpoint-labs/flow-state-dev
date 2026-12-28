@@ -9,8 +9,8 @@
  * here draws an entry. The goal check (`goals/teammates-lab/`) and the
  * contract test (`test/contract/`) prove the real host; this proves the UI.
  *
- * Three teammates, each with one conversation, and one hidden coding
- * worker, whose tasks run on the harness the server filled. Your first ask to
+ * Three teammates, each with one conversation, and a hidden
+ * coder for each coding agent. Your first ask to
  * Lead makes it message researcher; researcher looks the fact up and
  * replies. The stand-in files no tasks: a conversation's tasks are read
  * through the coding board view, which a test serves from `stub-server.ts`
@@ -24,7 +24,7 @@
  * whether the engine retries it (`retryable`) as the engine does: by its
  * source, the built-in ones and a host's own (`retrySources`).
  */
-import { listedFills } from "./ui-fills";
+import { listedFills, pluginViewAt } from "./ui-fills";
 import { createElement, type ReactNode } from "react";
 import { ClientHttpError, type Client, type ClientFetch, type SessionConnectionStatus } from "@flow-state-dev/client";
 import type { FileContent } from "@flow-state-dev/core/items";
@@ -46,6 +46,8 @@ type ScriptedTeammate = {
   name: string;
   role: string;
   takesTasks?: boolean;
+  /** How apps offer it, as its file says; a coder is always `none`. */
+  userSession?: RosterEntry["userSession"];
   own?: boolean;
   edited?: boolean;
   harness?: string;
@@ -54,6 +56,10 @@ type ScriptedTeammate = {
   /** A hired teammate's own instructions; a file's teammate's are its file's (`coreInstructions`). */
   instructions?: string | null;
   additionalInstructions?: string | null;
+  /** Who it hands work to, as its settings say. */
+  delegates?: "all" | string[];
+  delegatesExcept?: string[];
+  preferredCoder?: string | null;
 };
 
 /** A file's teammate's core instructions, as the stand-in's files hold them. */
@@ -69,6 +75,8 @@ type StoredItem = Record<string, any> & { id: string; requestId: string };
 export interface ScriptedOptions {
   /** Multiplies every delay. 1 is real time; tests pass a small number. */
   speed?: number;
+  /** The teammates that hand work on, as the context view names them; Lead alone when absent. */
+  delegates?: Record<string, "all">;
   /** The clock, in ms. */
   now?: () => number;
   /** Turns past the window are summarized for the worker, not dropped. */
@@ -77,6 +85,10 @@ export interface ScriptedOptions {
   unreachableReads?: number;
   /** A host's own request sources the engine also retries (its `publicReentrySources`). */
   retrySources?: readonly string[];
+  /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
+  shownSettings?: Record<string, string[]>;
+  /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
+  plugins?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
   historyUnreadable?: boolean;
 }
@@ -135,10 +147,13 @@ const RESPOND = "respond";
 const RECEIVE = TURN_ACTIONS.find((action) => action !== RESPOND && /receive/i.test(action)) ?? "messageReceived";
 
 const ROSTER: ScriptedTeammate[] = [
-  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
+  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
-  { id: "teammates.coder", name: "Coder", role: "Runs coding tasks in the background, on the coder picked in Code with.", takesTasks: true },
+  { id: "teammates.plugin-builder", name: "Plugin Builder", role: "Builds plugin drafts in the background.", userSession: "none" },
+  { id: "teammates.claude-code", name: "Claude Code", role: "Runs coding tasks in the background, on Claude Code.", takesTasks: true, harness: "claude-code" },
+  { id: "teammates.codex", name: "Codex", role: "Runs coding tasks in the background, on Codex.", takesTasks: true, harness: "codex" },
+  { id: "teammates.cursor", name: "Cursor", role: "Runs coding tasks in the background, on Cursor.", takesTasks: true, harness: "cursor" },
 ];
 const LEAD = "teammates.chief-of-staff";
 const RESEARCHER = "teammates.researcher";
@@ -497,11 +512,13 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       teamName: null,
       forkedFrom: null,
       edited: teammate.edited === true,
-      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }) },
+      userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
+      settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
+      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
     }));
-  const hire = ({ id, description, instructions }: { id: string; description?: string; instructions?: string }) => {
+  const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
-    workers.set(id, { teammate: { id, name: id, role: description ?? "", own: true, instructions: instructions?.trim() ? instructions : null }, sessionId: `conversation:${id}`, items: [], turns: [], lastActiveAt: now(), deferred: [] });
+    workers.set(id, { teammate: { ...settings, id, name: id, role: description ?? "", own: true, instructions: instructions?.trim() ? instructions : null }, sessionId: `conversation:${id}`, items: [], turns: [], lastActiveAt: now(), deferred: [] });
     fired.delete(id);
     notify();
     return { id, flow: "agent" };
@@ -517,7 +534,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
   }: {
     id: string;
     name?: string | null;
-    settingsPatch?: { icon?: string; color?: string; harness?: string };
+    settingsPatch?: Partial<ScriptedTeammate>;
     instructions?: string | null;
     additionalInstructions?: string | null;
   }) => {
@@ -526,7 +543,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     if (instructions !== undefined) w.teammate = { ...w.teammate, instructions };
     if (additionalInstructions !== undefined) w.teammate = { ...w.teammate, additionalInstructions };
     if (name !== undefined) w.teammate = { ...w.teammate, name: name === null ? id.slice(id.lastIndexOf(".") + 1) : name };
-    // The look and default harness the form changed, as the roster's settings patch merges them.
+    // The look and coder settings the form changed, as the roster's settings patch merges them.
     if (settingsPatch !== undefined) w.teammate = { ...w.teammate, ...settingsPatch };
     if (!w.teammate.own) w.teammate = { ...w.teammate, edited: true };
     notify();
@@ -586,7 +603,13 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     if (options.summary !== true || w.turns.length <= WINDOW_TURNS) return {};
     return { historySummary: { clientData: { throughRequestId: w.turns[w.turns.length - WINDOW_TURNS - 1]!.id, complete: true, folds: 1 } } };
   };
-  const VIEWS: Record<string, (input: any) => unknown> = {
+  // Who a conversation can hand work to, as Workforce's delegates view answers it: its worker's list, less its exceptions.
+  const delegatesOf = ({ teammate }: ScriptedWorker) => {
+    const listed = teammate.delegates === "all" ? rosterEntries().map((w) => w.id) : (teammate.delegates ?? []);
+    const delegates = listed.filter((id) => teammate.delegatesExcept?.includes(id) !== true).map((id) => ({ worker: id, description: null, takes: "tasks", inputSchema: null }));
+    return { delegates, fallback: null, max: 25, filingSessionId: teammate.id };
+  };
+  const VIEWS: Record<string, (input: any, sessionId: string) => unknown> = {
     roster: () => {
       if (unreachable > 0) {
         unreachable -= 1;
@@ -594,12 +617,11 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       }
       return rosterEntries();
     },
-    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: { [LEAD]: "all" as const } }),
+    context: () => ({ folder: "/work/launch-site", folderProblem: null, coding: { on: true as const }, githubProblem: null, model: "openai/gpt-6-luna", models: [], setup: null, checks: [], delegates: options.delegates ?? { [LEAD]: "all" as const }, plugins: options.plugins ?? {} }),
     readiness: () => [
       { harness: "claude-code", label: "Claude Code", ready: true, reason: null, remedy: null, unanswered: false },
       { harness: "codex", label: "Codex", ready: false, reason: "Codex has no credential", remedy: "Run `codex login`", unanswered: false },
-      // The lab's `harness` setting names Cursor: the readiness view marks it chosen.
-      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false, chosen: true },
+      { harness: "cursor", label: "Cursor", ready: true, reason: null, remedy: null, unanswered: false },
     ],
     // Only a teammate has a conversation; it runs while a turn of its does.
     workerSessions: ({ worker: id }) => {
@@ -610,6 +632,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     },
     sessionTurns,
     workerMessages,
+    delegates: (_input, sessionId) => delegatesOf(ofSession(sessionId)),
     // The stand-in files no tasks: each conversation's coding board is empty (a test serves rows from `stub-server.ts`).
     codingBoard: () => [],
     // A file's teammate's core instructions are its file's; a hired one's are its own.
@@ -701,10 +724,10 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
 
   const client = {
     userId: "you",
-    async view(ref: { view: string }, input: unknown) {
+    async view(ref: { view: string }, input: unknown, read: { sessionId?: string } = {}) {
       const answer = VIEWS[ref.view];
       if (answer === undefined) throw new Error(`the stand-in serves no view "${ref.view}"`);
-      return { value: answer(input ?? {}), topics: [] };
+      return { value: answer(input ?? {}, read.sessionId ?? ""), topics: [] };
     },
     // Every change the stand-in makes is a notice to every live read, one per turn of the event loop however many
     // changes it holds, as a socket delivers them. Push covers every topic until a test says the socket went
@@ -739,8 +762,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       };
     },
     resource: () => ({
-      // The worker inventory, the one resource the page lists: a conversation's door takes a turn's fields.
-      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false, doorTakesFields: true } }],
+      // The worker inventory, the one resource the page lists.
+      listAll: async () => [{ value: { kind: "agent", doorTakesTask: false } }],
       async send(action: string, input: any) {
         rosterWrites.push({ action, input });
         if (action === "hire") return hire(input);
@@ -797,6 +820,8 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     const path = new URL(url, "http://x").pathname;
     // The UI slots' fills view: the sidebar's tabs, items and sheets, as `ui-fills.ts` stands them in.
     if (path.endsWith("/app-ui/views/fills")) return json({ output: listedFills((JSON.parse(String(init?.body)) as { input: { slot: string } }).input.slot), topics: [] });
+    const plugin = pluginViewAt(path);
+    if (plugin !== undefined) return json({ output: plugin, topics: [] });
     const blob = /\/api\/flows\/blobs\/([^/]+)$/.exec(path);
     if (blob !== null) {
       const bytes = uploads.get(blob[1]!);
@@ -890,5 +915,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, settings: {}, ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [], ...fields,
 });

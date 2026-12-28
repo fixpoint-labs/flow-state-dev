@@ -229,8 +229,8 @@ What happens after the request is recorded shows on its record and its stream, n
 | Case | Result |
 | --- | --- |
 | The input fails the action's schema | The request ends `failed`. Async checks in the schema count, and the user's message is not stored for an input the schema refuses. |
-| The flow's `request.onStarted` hook throws | The request is recorded `failed`, with the error. `request.onErrored` and `request.onFinished` run. |
-| A stop was accepted while `request.onStarted` was running, and the hook then throws | The request ends `aborted`, not `failed`. `request.onFinished` runs with that status, and `request.onErrored` does not run. |
+| A [`requestStarted` fill](./hooks.md) (`request.hooks`) throws | The request is recorded `failed`, with the error. The entry's `hooks.actionErrored` fills run, then the `requestFinished` fills, with `status: "failed"`. |
+| A stop was accepted while a `requestStarted` fill was running, and the fill then throws | The request ends `aborted`, not `failed`. The `requestFinished` fills run with `status: "aborted"`, and `actionErrored` fills do not run. |
 
 Stream headers: `content-type: text/event-stream; charset=utf-8`, `cache-control: no-cache, no-transform`, `connection: keep-alive`, `x-accel-buffering: no`, `x-request-id`, `x-session-id`.
 

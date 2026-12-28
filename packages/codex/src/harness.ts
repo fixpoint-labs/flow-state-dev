@@ -31,12 +31,13 @@
  * dirs and network to GitHub only. With `access`, the value's own level, every
  * run is narrowed to at most it.
  */
-import { appendGitConfigEnv, harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessFeeds } from "@flow-state-dev/core/harness";
+import { appendGitConfigEnv, harnessEnv, harnessModelId, ownLevelAccess, type Harness, type HarnessAccess, type HarnessFeeds, type HarnessModel } from "@flow-state-dev/core/harness";
 import { checkCodexReadiness } from "./account-probe";
 import { codexRunProfile } from "./access";
 import { codexAgent, type CodexAgentOptions } from "./agent";
 import { CODEX_PASS } from "./env-pass";
 import { listCodexModels } from "./model-list";
+import type { CodexEffort } from "./types";
 import { readCodexUsage } from "./usage";
 
 /** What `codexHarness` takes: the Codex block's options, less what each run feeds it. */
@@ -93,8 +94,15 @@ function sandboxOf(thread: CodexAgentOptions["thread"], feeds: HarnessFeeds): Pa
   };
 }
 
+/** The effort a fed selection names in its params, if any. */
+function effortOf(model: HarnessModel | null | undefined): CodexEffort | undefined {
+  const effort = typeof model === "object" && model !== null ? model.params?.effort : undefined;
+  return typeof effort === "string" && effort !== "" ? (effort as CodexEffort) : undefined;
+}
+
 /**
- * Codex as a harness value.
+ * Codex as a harness value. A fed model's `params.effort` is how hard that run
+ * thinks (`{ id, params: { effort: "high" } }`), over the options' `effort`.
  *
  * @param options The Codex block's options. Its client's environment is always Codex's own.
  */
@@ -103,6 +111,7 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
   const env = () => ({ ...harnessEnv({ pass: CODEX_PASS }), ...extraEnv });
   // FIX-2878: the model a run fed none runs, when the options name one outright.
   const ownModel = agentOptions.model;
+  const ownEffort = agentOptions.effort;
   const defaultModel = typeof ownModel === "string" && ownModel !== "" ? ownModel : agentOptions.thread?.model;
   return {
     id: "codex",
@@ -125,6 +134,7 @@ export function codexHarness(options: CodexHarnessOptions = {}): Harness {
           : {
               model: async (ctx) =>
                 harnessModelId(await fed(ctx)) ?? (typeof ownModel === "function" ? await ownModel(ctx) : ownModel) ?? threadModel,
+              effort: async (ctx) => effortOf(await fed(ctx)) ?? (typeof ownEffort === "function" ? await ownEffort(ctx) : ownEffort),
             }),
         cwd: feeds.cwd,
         resume: feeds.resume,

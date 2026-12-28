@@ -225,14 +225,13 @@ export function gitAnsweredNo(err: unknown): boolean {
  * raised, never read as no.
  */
 export async function isAncestor(
-  git: (cwd: string, args: string[], timeoutMs: number) => Promise<string>,
+  git: (cwd: string, args: string[]) => Promise<string>,
   repo: string,
   ancestor: string,
   commit: string,
-  timeoutMs: number,
 ): Promise<boolean> {
   try {
-    await git(repo, ["merge-base", "--is-ancestor", ancestor, commit], timeoutMs);
+    await git(repo, ["merge-base", "--is-ancestor", ancestor, commit]);
     return true;
   } catch (err) {
     if (gitAnsweredNo(err)) return false;
@@ -487,7 +486,7 @@ export async function provisionWorktree(request: WorktreeRequest): Promise<Workt
 
     const commit = await git(checkout, ["rev-parse", "--verify", "HEAD^{commit}"], left());
     const tip = await git(repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`], left());
-    if (tip === commit || (await isAncestor(git, repo, tip, commit, left()))) {
+    if (tip === commit || (await isAncestor((cwd, args) => git(cwd, args, left()), repo, tip, commit))) {
       // Compare-and-swap on the tip read above, so a branch that moved since
       // is not overwritten.
       if (tip !== commit) await git(checkout, ["update-ref", `refs/heads/${branch}`, commit, tip], left());
