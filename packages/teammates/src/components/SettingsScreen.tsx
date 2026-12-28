@@ -17,7 +17,7 @@ import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { HARNESSES } from "../../server/harnesses.ts";
+import { UTILITY_MODEL, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useAdminAction, useRestart } from "./AppScreen";
@@ -33,10 +33,14 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
-  name: { label: "Team name", hint: "In the page's title and the sidebar.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
+  name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on, as provider/model.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
   models: { label: "Models a teammate can be given", hint: "One per line. Hire and Edit offer these.", read: (v: Saved) => listText(v.models), write: lines },
-  harness: { label: "Coding agent", hint: "What a coding task runs on, unless the conversation picks another.", read: (v: Saved) => text(v.harness), write: (input: string) => input },
+  utilityModel: { label: "Small helper jobs", hint: "Titles, labels and short lookups (intent/utility). Empty: a small OpenAI model when its key is set.", read: (v: Saved) => text(v.utilityModel), write: (input: string) => input.trim() },
+  planModel: { label: "Planning", hint: "Working out the steps of a job (intent/plan).", read: (v: Saved) => text(v.planModel), write: (input: string) => input.trim() },
+  synthesizeModel: { label: "Combining sources", hint: "Turning several texts into one answer (intent/synthesize).", read: (v: Saved) => text(v.synthesizeModel), write: (input: string) => input.trim() },
+  codeModel: { label: "Writing code", hint: "Code a plugin writes itself (intent/code). Coding tasks run on a coding agent instead.", read: (v: Saved) => text(v.codeModel), write: (input: string) => input.trim() },
+  reasonModel: { label: "Hard questions", hint: "Work that needs careful reasoning (intent/reason).", read: (v: Saved) => text(v.reasonModel), write: (input: string) => input.trim() },
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
@@ -51,7 +55,12 @@ function lines(text: string): string[] | "" {
 
 const GROUPS: readonly { title: string; description: string; fields: readonly FieldName[] }[] = [
   { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "models"] },
-  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["harness", "setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
+  {
+    title: "Models by type of work",
+    description: "Plugins and helper calls can ask for a type of work instead of a model. A type left empty, or whose model has no key, uses the team's model above.",
+    fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
+  },
+  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
 ];
 
 const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -154,17 +163,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { 
           const common = { "aria-label": spec.label, disabled: variable !== undefined || busy, className: cn(field, "w-full disabled:opacity-60") };
           return (
             <Field key={name} label={spec.label} hint={hint}>
-              {name === "harness" ? (
-                <select {...common} value={shown} onChange={(e) => set(e.target.value)}>
-                  {/* Unset here, your own settings' agent still applies; only with none there does each conversation pick. */}
-                  <option value="">{typeof inherited.harness === "string" ? `From your own settings (${inherited.harness})` : "None: each conversation picks one in Code with"}</option>
-                  {HARNESSES.map((h) => (
-                    <option key={h} value={h}>
-                      {h}
-                    </option>
-                  ))}
-                </select>
-              ) : name === "claudeUserSettings" ? (
+              {name === "claudeUserSettings" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
                 <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
               ) : name === "models" || name === "checks" ? (
@@ -174,9 +173,9 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { 
                   {...common}
                   value={shown}
                   inputMode={name === "runTimeoutMs" ? "numeric" : undefined}
-                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : undefined}
+                  placeholder={name === "name" ? "Teammates" : name === "model" ? context.model : name in WORK_MODELS ? text(inherited[name]) || (name === "utilityModel" ? UTILITY_MODEL : context.model) : undefined}
                   onChange={(e) => set(e.target.value)}
-                  className={cn(common.className, (name === "setup" || name === "model") && "font-mono text-xs")}
+                  className={cn(common.className, (name === "setup" || name === "model" || name in WORK_MODELS) && "font-mono text-xs")}
                 />
               )}
             </Field>
@@ -190,7 +189,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved }: { 
           )}
           {done !== undefined && changed.length === 0 && problem === undefined ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The coding agent, setup, checks, Claude Code settings and user apply once you confirm them with teammates init." : "Saved."}
+              {done.needsInit ? "Saved. The setup, checks, Claude Code settings and user apply once you confirm them with teammates init." : "Saved."}
             </span>
           ) : null}
           <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>

@@ -15,7 +15,7 @@ import { REPO_ROOT, runGoal } from "../../lib/index.mts";
 const GOALS = [
   "harness-manager/a-task-runs-on-its-own-coder",
   "shift-manager/its-coder-is-the-shared-flow",
-  "teammates-lab/code-with-reaches-the-task",
+  "teammates-lab/coding-goes-to-the-coder-you-asked-for",
   "workforce/a-task-fits-its-flow",
   "teammates-lab/routes-only-to-ready-harnesses",
   "devforce-lab/it-codes-in-the-projects-repository",
@@ -29,10 +29,6 @@ const ABSENT: Record<string, { why: string; retired: boolean }> = {
   "harness-manager/a-run-keeps-its-key-across-the-rename": {
     why: "deleted with the legacy run-key read it graded, when the epic was amended so an old record is abandoned, not read",
     retired: true,
-  },
-  "teammates-lab/one-default-picks-the-coder": {
-    why: "never landed; its one-default signal is graded by the closure's own row a3",
-    retired: false,
   },
 };
 

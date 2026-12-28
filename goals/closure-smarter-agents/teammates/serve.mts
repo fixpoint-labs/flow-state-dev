@@ -33,7 +33,6 @@ export function teammatesServe(d: Draw, p: ClosurePass, scratch: string, workdir
     logTo: join(scratch, "server.log"),
     env: {
       TEAMMATES_USER: USER,
-      TEAMMATES_HARNESS: "claude-code",
       // The working folder's checks are its data, like a project's in the other apps: a fixture, not a switch.
       TEAMMATES_CHECKS: d.coder.check,
     },

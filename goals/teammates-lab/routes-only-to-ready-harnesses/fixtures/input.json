@@ -1,10 +1,9 @@
 {
   "lead": "teammates.chief-of-staff",
-  "coder": "teammates.coder",
-  "pick": "codex",
+  "coder": "teammates.codex",
   "asks": [
-    "Add a line to the README that says the team meets on Thursdays.",
-    "Add one line to README.md: \"Questions go to the #team channel.\""
+    "Have Codex add a line to the README that says the team meets on Thursdays.",
+    "Ask Codex to add one line to README.md: \"Questions go to the #team channel.\""
   ],
   "remedy": "codex login"
 }

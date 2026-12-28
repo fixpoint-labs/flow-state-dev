@@ -17,7 +17,7 @@ You can talk to a worker, or hand it a task and come back later. Everyone who us
 
 In most frameworks an agent is one thing: a model, a prompt, some tools, and a loop the framework runs for you. A worker can be exactly that, and the ones that come with Workforce, the kit that provides workers, are.
 
-The difference is underneath. A worker runs on a flow, a self-contained piece of your app's backend with the actions it exposes, and you decide what the flow is. It can be one model call. It can be several, with a plan, a draft and a review. It can be mostly plain code that asks a model one question at the end. From the outside it is the same worker either way: it has a name, and you talk to it the same way. It takes tasks when its flow declares the `contributor` role, as the built-in agent flow does.
+The difference is underneath. A worker runs on a flow, a self-contained piece of your app's backend with the actions it exposes, and you decide what the flow is. It can be one model call. It can be several, with a plan, a draft and a review. It can be mostly plain code that asks a model one question at the end. From the outside it is the same worker either way: it has a name, and you talk to it the same way. It takes tasks when its flow declares what runs one, as the built-in agent flow does.
 
 So "worker" names the job, and the flow decides how the job gets done. [What runs a worker](#what-runs-a-worker) shows how to change it.
 
@@ -42,18 +42,23 @@ That file gives you a worker with the id `engineering.lead`, made from its team 
 
 ## Install the workers
 
-Workforce is a kit, a feature your app installs. Point it at the folder:
+Workforce is a kit, a feature your app installs. `folders` points it at your app's folder, where it reads `workforce/`:
 
 ```ts title="fsdev.config.ts"
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createFlowState } from "@flow-state-dev/engine";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = path.dirname(fileURLToPath(import.meta.url));
+
 export default createFlowState({
-  kits: [workforce({ directory: "./workforce" })],
+  kits: [workforce({ agent: { model: "openai/gpt-6-luna" } })],
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
 });
 ```
 
-The folder is read when the app starts. A file in it that Workforce doesn't read, or a `WORKER.md` that doesn't load, stops the app from starting, and the error names the file. The [WORKER.md reference](../reference/worker-md.md) lists what makes a file unusable.
+The folder is read when the app starts, and without `folders` no files are read. A `WORKER.md` that doesn't load stops the app, and the error names it. A file Workforce doesn't read is only listed in the install report. The [WORKER.md reference](../reference/worker-md.md) lists what makes a file unusable.
 
 ## Talk to one
 
@@ -87,14 +92,14 @@ When you want one front door for a whole team, make it a [coordinator](../catalo
 
 Every session of a worker that files keeps its own [board](./tasks-and-boards.md), and a worker files onto the board of the session it is in. So the tasks the lead hands out sit on the board of the conversation Alice had with it.
 
-A page reads them through the `tasks` collection of that session. `BoardColumns` from `@flow-state-dev/workforce/react` draws the board by status, waiting, running and done:
+A page reads one conversation's board through its `tasks` collection, on a flow that keeps a board, as the built-in worker flow does. The read returns that session's tasks only. For all of Alice's tasks, read the [`inbox` view](../reference/workforce.md#views-the-kit-serves) on `workforce-roster`. `BoardColumns` from `@flow-state-dev/workforce/react` draws the board by status, such as queued, running, waiting and done:
 
-```tsx title="src/app/lead-tasks.tsx"
+```tsx title="src/app/conversation-tasks.tsx"
 import { useMemo } from "react";
 import { createClient } from "@flow-state-dev/client";
 import { BoardColumns } from "@flow-state-dev/workforce/react";
 
-export function LeadTasks({ userId, sessionId }: { userId: string; sessionId: string }) {
+export function ConversationTasks({ userId, sessionId }: { userId: string; sessionId: string }) {
   const client = useMemo(() => createClient({ userId, baseUrl: "" }), [userId]);
 
   // sessionId is Alice's conversation with engineering.lead, from ensureWorkerSession.
@@ -102,7 +107,7 @@ export function LeadTasks({ userId, sessionId }: { userId: string; sessionId: st
 }
 ```
 
-The session has to be on a flow that keeps a board, and the built-in worker flow is one. The read returns the tasks of every session Alice has filed from, never another user's. The read leaves out each task's input, output and metadata, but the session's stream carries them each time the task changes, so keep secrets out of them. `BoardList` draws the same board as one list, and `Roster` draws a user's workers. [Workforce screens](../catalog/workforce/screens.md) covers their options.
+The read leaves out each task's input, output and metadata, but the session's stream carries them each time the task changes, so keep secrets out of them. `BoardList` draws the same board as one list, and `Roster` draws a user's workers. [Workforce screens](../catalog/workforce/screens.md) covers their options.
 
 ## Whose worker it is
 
@@ -125,10 +130,10 @@ flow: request-triage
 Answer directly when the request is about a feature that already shipped.
 ```
 
-The flow lives in its own file, `workforce/flows/workers/request-triage.ts`, and `fsdev gen`, the command that generates your app's registration files, writes it into `workforce/workforce.gen.ts`. Pass that module to the kit, or the worker that names the flow stops the app from starting: `import * as generated from "./workforce/workforce.gen"`, then `workforce({ directory: "./workforce", generated })`. The flow can give the worker fixed steps, branching, or a review before anything is sent:
+The flow lives in its own file, `workforce/flows/workers/request-triage.ts`, and `fsdev gen`, the command that generates your app's registration files, writes it into `workforce/workforce.gen.ts`. Pass that module to the kit, or the worker that names the flow stops the app from starting: `import * as generated from "./workforce/workforce.gen"`, then `workforce({ generated })`. The flow can give the worker fixed steps, branching, or a review before anything is sent:
 
 ```ts title="workforce/flows/workers/request-triage.ts"
-import { defineFlow, handler } from "@flow-state-dev/core";
+import { handler } from "@flow-state-dev/core";
 import { workerConfigSchema, workerFlow } from "@flow-state-dev/workforce";
 import { z } from "zod";
 
@@ -145,20 +150,19 @@ const triage = handler({
   }),
 });
 
-export default workerFlow((installation) =>
-  defineFlow({
-    kind: "request-triage",
-    configSchema: workerConfigSchema(),
-    session: installation.session(),
-    resources: { ...installation.resources },
-    actions: {
-      respond: { inputSchema: message, block: triage, userMessage: (input) => input.message },
-    },
-  }),
-);
+export default workerFlow((installation) => ({
+  kind: "request-triage",
+  configSchema: workerConfigSchema(),
+  session: installation.session(),
+  resources: { ...installation.resources },
+  actions: {
+    respond: { inputSchema: message, block: triage, userMessage: (input: { message: string }) => input.message },
+  },
+  onMessageReceived: triage,
+}));
 ```
 
-`workerFlow` hands your function the `installation`, the object that runs this app's workers. The flow takes its session and resources from it so each session records which worker it belongs to. `respond` is the action every worker flow must have, and it is how the app talks to the worker.
+`workerFlow` hands your function the `installation`, the object that runs this app's workers. The flow takes its session and resources from it so each session records which worker it belongs to. A worker flow needs a `respond` action, which is how the app talks to the worker, and `onMessageReceived`, the block that runs when another worker messages it. Add `onTaskReceived` and the worker takes tasks too.
 
 ## What it gets you
 

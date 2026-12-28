@@ -142,7 +142,7 @@ const packageRules = {
     typeOnly: new Set([]),
     deny: new Set(["react", "patterns"]),
     allowSubpaths: new Set(["@flow-state-dev/engine/folder"]),
-    allowUnder: { dir: "src/react", specifiers: new Set(["@flow-state-dev/react/internal"]) }
+    allowUnder: { dir: "src/react", specifiers: new Set(["@flow-state-dev/react", "@flow-state-dev/react/internal"]) }
   }
 };
 

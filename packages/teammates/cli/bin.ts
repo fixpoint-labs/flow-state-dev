@@ -23,9 +23,9 @@ import { join } from "node:path";
 import { AppHostError, createAppCli, launchEnv, signInVariables, type AppCommandArgs } from "@flow-state-dev/app/host";
 import { teammatesApp } from "../server/app.ts";
 import { teammates } from "../kit.mts";
-import { DEFAULT_PORT, OLD_LAYOUT, teamName } from "../server/kit.ts";
+import { DEFAULT_PORT, folderSettings, OLD_LAYOUT } from "../server/kit.ts";
 import { packageRoot } from "../server/package-root.ts";
-import { codingOffLine, folderCodingState } from "../server/coding-state.ts";
+import { codingOffLine, codingState } from "../server/coding-state.ts";
 import { teammatesReadiness } from "../server/readiness.ts";
 
 /** Bad arguments or a folder a command refuses: exit 2, before anything is written or listens. */
@@ -47,11 +47,11 @@ const cli = createAppCli({
   // D1: the folder `init` makes Teammates' becomes a git repository when none holds it.
   gitRepository: true,
   // The sign-in page shows the team's own name, as the Settings screen does.
-  signInName: (workingRoot) => teamName(workingRoot, launchEnv()),
+  signInName: async (workingRoot) => (await folderSettings(workingRoot, launchEnv())).name,
   readiness: (workingRoot) => teammatesReadiness(workingRoot),
   // FIX-3258: coding off, and why, after init and in the start banner.
   notices: async (workingRoot) => {
-    const off = codingOffLine(await folderCodingState(workingRoot, launchEnv()));
+    const off = codingOffLine(await codingState(workingRoot, await folderSettings(workingRoot, launchEnv())));
     return off === undefined ? [] : [off];
   },
   start: (opened) => teammatesApp(opened),

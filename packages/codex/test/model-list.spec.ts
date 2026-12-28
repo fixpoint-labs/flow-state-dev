@@ -57,6 +57,19 @@ describe("listCodexModels", () => {
     expect(readFileSync(LOG, "utf8")).toContain("REQUEST initialized\nREQUEST model/list");
   });
 
+  // Without them a filing that asks for an effort has nothing to be checked against, and is refused for every level.
+  it("lists each model's effort levels as variants, as a run takes them", async () => {
+    const levels = [{ reasoningEffort: "low", description: "Fast" }, { reasoningEffort: "xhigh", description: "Deep" }];
+    const found = await list([{ data: [row("gpt-a", { isDefault: true, supportedReasoningEfforts: levels }), row("gpt-b", { supportedReasoningEfforts: [] })], nextCursor: null }]);
+    expect(found).toMatchObject({
+      models: [
+        { id: "gpt-a", variants: [{ params: { effort: "low" }, label: "effort low" }, { params: { effort: "xhigh" }, label: "effort xhigh" }] },
+        { id: "gpt-b" },
+      ],
+    });
+    expect((found as { models: object[] }).models[1]).not.toHaveProperty("variants");
+  });
+
   it("reads every page Codex has", async () => {
     const found = await list([
       { data: [row("gpt-a", { isDefault: true })], nextCursor: "1" },

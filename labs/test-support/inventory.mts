@@ -147,7 +147,7 @@ export function filesUnder(dir: string, root: string): string[] {
 /** The kind of code a file of the app is, by its path alone (ER-1's classes, with the small flows in `flows/`). */
 type Kind = "config" | "flow" | "ui" | "outside" | "other";
 
-const OUTSIDE = [/^README\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.config\.ts$/, /^index\.html$/, /^test\//,
+const OUTSIDE = [/^README\.md$/, /^CHANGELOG\.md$/, /^package\.json$/, /^tsconfig\.json$/, /^vite\.config\.ts$/, /^index\.html$/, /^test\//,
   // Tooling ER-1 doesn't name, counted outside with it: no logic.
   /^components\.json$/, /^vitest(\.[a-z]+)?\.config\.ts$/, /^cli\/index\.ts$/,
   // The screenshot command a coding run's review runs (`FSD_SCREENSHOTS_DIR`): it boots the app and photographs it.

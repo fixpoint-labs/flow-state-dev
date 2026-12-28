@@ -44,7 +44,6 @@ import { workerSessionsViewRef } from "../src/workers/session-views-ref";
 import { createWorkerInstallation, type WorkerInstallation } from "../src/workers/installation";
 import { ROSTER_FLOW } from "../src/workers/keys";
 import { hireWorkforce, type HireWorkforceOptions } from "../src/workers/register";
-import type { SettingsOnSave } from "../src/workers/worker-flow";
 import { mockEvaluationModel } from "@flow-state-dev/testing";
 
 export const ORG = "acme";
@@ -235,7 +234,7 @@ export type BoardHostOptions = {
    */
   agentModel?: GeneratorModel;
   /** More of the `agent` flow's registration: its shown and retired settings, and what a save writes for its settings. */
-  registration?: { agent?: { showSettings?: readonly string[]; retiredSettings?: readonly string[]; settingsOnSave?: SettingsOnSave } };
+  registration?: { agent?: { showSettings?: readonly string[]; retiredSettings?: readonly string[] } };
   /** More worker flows, built on the installation, registered beside the four, keyed by `kind`. */
   flows?: (installation: WorkerInstallation) => Record<string, unknown>;
   /** More scripted generators, by block name. */
