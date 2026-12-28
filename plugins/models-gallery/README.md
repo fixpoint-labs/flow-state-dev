@@ -18,7 +18,7 @@ An added model is ready at once, or after a restart on a Teammates that needs on
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/models-gallery --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/models-gallery-1.0.2.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/models-gallery-1.0.3.fsd-plugin`, approve it and restart.
 3. Press **Models Gallery** on the left rail, and add a model.
 4. Restart from **Settings**, open the model again, and give it to a teammate.
 

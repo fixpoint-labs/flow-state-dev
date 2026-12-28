@@ -8,6 +8,7 @@ import { day, list, Out, price, SettingsLink, Tag, tokens, why } from "./words";
 
 export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gallery; onBack: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
+  // Moves focus to the model's name when it opens, so the keyboard and a screen reader start here and not on the list that is gone.
   useEffect(() => {
     title.current?.focus();
   }, []);
@@ -27,13 +28,13 @@ export function Detail({ model, gallery, onBack }: { model: Shown; gallery: Gall
         {has === undefined ? <Add model={model} gallery={gallery} look="primary" /> : <State has={has} />}
       </header>
       {has !== undefined ? null : blocked !== null ? (
-        <p className="mg-note"><span>{blocked.long} You can add one in <SettingsLink>Settings</SettingsLink>.</span></p>
+        <p className="mg-note"><span>{blocked.long}{model.served.unread ? null : <> You can add one in <SettingsLink>Settings</SettingsLink>.</>}</span></p>
       ) : gallery.locked !== null ? (
         <p className="mg-note">{gallery.locked}</p>
       ) : null}
       {has?.state === "waiting" ? <p className="mg-note" role="status"><span>{model.name} is saved. <SettingsLink>Restart from Settings</SettingsLink>, and then you can give it to a teammate here.</span></p> : null}
       {has?.state === "blocked" ? <p className="mg-note"><span>{model.name} is on your list, and none of your keys reach it. You can add one in <SettingsLink>Settings</SettingsLink>.</span></p> : null}
-      {model.leaves === null ? null : <Problem>OpenRouter stops serving this model on {day(Date.parse(model.leaves))}.</Problem>}
+      {model.leaves === null ? null : <Problem>OpenRouter stops serving this model on {day(Date.parse(model.leaves), "long", "UTC")}.</Problem>}
       {model.about === "" ? null : <p className="mg-about">{model.about} <Out href={`https://openrouter.ai/${model.id}`}>More on OpenRouter</Out></p>}
       <dl className="mg-facts">
         <Fact name="Price, read / written">{price(model)} for 1M tokens</Fact>
@@ -91,7 +92,7 @@ function Give({ model, as, gallery }: { model: Shown; as: string; gallery: Galle
   const others = gallery.team.filter((one) => !on.includes(one));
   const nameFor = (id: string) => gallery.models.find((other) => sameModel(other.id, id))?.name ?? id;
   const picked = others.filter((one) => chosen.includes(one.id));
-  const give = async (gifts: readonly { worker: string; model: string }[], after: readonly Teammate[] | undefined) => {
+  const give = async (gifts: Parameters<Gallery["give"]>[0], after: readonly Teammate[] | undefined) => {
     setBusy(true);
     const refused = await gallery.give(gifts);
     setFailed(refused);
@@ -109,7 +110,7 @@ function Give({ model, as, gallery }: { model: Shown; as: string; gallery: Galle
       {gave === undefined ? null : (
         <p className="mg-note" role="status">
           <span>{list(gave.map((one) => one.name))} now {gave.length === 1 ? "runs" : "run"} on {model.name}, from the next message.</span>
-          <Button disabled={busy} onClick={() => void give(gave.map((one) => ({ worker: one.id, model: runsOn(one) })), undefined)}>Undo</Button>
+          <Button disabled={busy} onClick={() => void give(gave.map((one) => ({ worker: one.id, model: one.model })), undefined)}>Undo</Button>
         </p>
       )}
       {others.length === 0 ? null : (

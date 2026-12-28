@@ -67,11 +67,14 @@ export interface Catalog {
   readonly vercelRead: boolean;
   readonly models: readonly Model[];
 }
-/** The account that would serve a model here and what to ask it for. `via` alone: that account doesn't list it. */
+/** The account that would serve a model here and what to ask it for. `via` alone: that account doesn't list it, or its list is `unread`. */
 export interface Served {
   readonly via: string | null;
   readonly id: string | null;
+  readonly unread?: true;
 }
+/** Whether its maker's own key can run a model. OpenAI's API doesn't serve the open models OpenAI publishes. */
+export const ownKeyServes = ({ id, open }: Model) => !(open && id.startsWith("openai/"));
 
 const DAY = 86_400_000;
 /** A list older than this is read again when the page opens. */
@@ -91,12 +94,20 @@ export interface Saved {
   readonly folder: Readonly<Record<string, unknown>> | null;
 }
 const ids = (value: unknown): readonly string[] => (Array.isArray(value) ? value.filter((one): one is string => typeof one === "string") : []);
-/** The models saved as ones a teammate can be given. */
-export const savedModels = (saved: Saved | null | undefined) => ids(saved?.folder?.models ?? saved?.user?.models);
-/** The folder's settings with `id` put on that list or taken off it. A save replaces all of them, so every other one is kept as it is. */
+/** What the settings say of the list: the models put on it beside the ones it starts from, and the ones taken off, which wins. */
+export const savedLists = (saved: Saved | null | undefined) => {
+  const read = (name: string) => ids(saved?.folder?.[name] ?? saved?.user?.[name]);
+  return { added: read("modelsAdded"), off: read("modelsOff") };
+};
+/**
+ * The folder's settings with `id` put on the list or taken off it. It goes in one list and leaves the
+ * other, so this holds whichever models the list starts from. A save replaces all the settings, so
+ * every other one is kept as it is.
+ */
 export function withModel(saved: Saved | null, id: string, on: boolean): Record<string, unknown> {
-  const others = savedModels(saved).filter((one) => !sameModel(one, id));
-  return { ...saved?.folder, models: on ? [...others, id] : others };
+  const { added, off } = savedLists(saved);
+  const without = (list: readonly string[]) => list.filter((one) => !sameModel(one, id));
+  return { ...saved?.folder, modelsAdded: on ? [...without(added), id] : without(added), modelsOff: on ? without(off) : [...without(off), id] };
 }
 
 /** The line a model belongs to, without its version: `anthropic/claude-opus` for every Claude Opus. */

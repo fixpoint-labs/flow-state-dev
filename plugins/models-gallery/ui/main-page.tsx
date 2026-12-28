@@ -22,7 +22,7 @@ type Tab = (typeof TABS)[number]["id"];
 
 export default function MainPage({ item, openPage }: Links & { item?: string }) {
   const { gallery, failed, refresh } = useGallery();
-  const { busy, problem, fetchAgain } = useFetched(gallery?.at, refresh);
+  const { busy, problem, fetchAgain } = useFetched(gallery?.due, refresh);
   const open = (id?: string) => openPage(PAGE, id);
   const model = item === undefined ? undefined : gallery?.models.find((one) => sameModel(one.id, item));
 
@@ -134,7 +134,7 @@ function Ranking({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) =
       {tab === "mine" ? (
         <Yours gallery={gallery} onOpen={onOpen} />
       ) : shown.length === 0 ? (
-        <p className="mg-none">{text.trim() === "" ? "You have every model on this list." : `No model here matches “${text.trim()}”.`}</p>
+        <p className="mg-none">{text.trim() === "" ? (rows.length === 0 ? (order === "score" ? `No model here has a score for ${work.label} yet.` : "There are no models on this list.") : "You have every model on this list.") : `No model here matches “${text.trim()}”.`}</p>
       ) : (
         <>
           <Columns score={order === "score" ? work.label : order === "used" ? `${WORKS[0].label} score` : "Listed"} />
@@ -215,6 +215,7 @@ function Yours({ gallery, onOpen }: { gallery: Gallery; onOpen: (id: string) => 
   const [failed, setFailed] = useState<string>();
   const [taken, setTaken] = useState<Enabled>();
   const undo = useRef<HTMLButtonElement>(null);
+  // The button that was pressed is gone with its row, so focus moves to Undo and isn't lost.
   useEffect(() => {
     if (taken !== undefined) undo.current?.focus();
   }, [taken]);

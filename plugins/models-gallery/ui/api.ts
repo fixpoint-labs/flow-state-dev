@@ -1,7 +1,7 @@
 /** What the page reads and changes: the public list, the models Teammates may use (its own setting), and which teammate runs on which. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
-import { type Catalog, type Mine, type Model, sameModel, type Saved, savedModels, type Served, STALE, withModel } from "./rules";
+import { type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
 export type Shown = Model & { readonly served: Served };
@@ -19,6 +19,8 @@ export interface Enabled extends Mine {
 type Done = Promise<string | undefined>;
 export interface Gallery {
   readonly at: number | null;
+  /** The public list is missing, old or only partly read, so it is read again when the page opens. */
+  readonly due: boolean;
   readonly models: readonly Shown[];
   readonly mine: readonly Enabled[];
   /** The teammates that can be given a model. */
@@ -28,13 +30,13 @@ export interface Gallery {
   readonly locked: string | null;
   readonly turnOn: (id: string) => Done;
   readonly turnOff: (id: string) => Done;
-  /** Give each teammate its model. Stops at the first refusal and says who that was. */
-  readonly give: (gifts: readonly { readonly worker: string; readonly model: string }[]) => Done;
+  /** Give each teammate its model, or `null` to have it follow the team's again. Stops at the first refusal and says who that was. */
+  readonly give: (gifts: readonly { readonly worker: string; readonly model: string | null }[]) => Done;
 }
 
 const ROSTER = "workforce-roster";
 type Listed = { id: string; flow: string; name: string | null; settings: { model?: unknown }; shownSettings: readonly string[] };
-type Context = { model: string; models: readonly { id: string; available: boolean }[]; pinned: readonly { setting: string; variable: string }[] };
+type Context = { model: string; models: readonly { id: string; available: boolean }[] };
 type Settings = { app: Saved | null; folderTrusted: boolean };
 
 const nameOf = ({ id, name }: Listed) => name ?? id.slice(id.lastIndexOf(".") + 1);
@@ -82,15 +84,13 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
 
   const gallery = useMemo((): Gallery | undefined => {
     if (context.value === undefined || roster.value === undefined || list.value === undefined) return undefined;
-    const { model: teamModel, models: running, pinned } = context.value;
-    const variable = pinned.find((one) => one.setting === "models")?.variable;
-    // A list set by a variable stands in for the saved one, after a restart too.
-    const saved = settings.value === undefined || variable !== undefined ? [] : savedModels(settings.value.app);
+    const { model: teamModel, models: running } = context.value;
+    const { added, off } = savedLists(settings.value?.app);
     const everyone = roster.value.map((one) => ({ ...one, model: typeof one.settings.model === "string" && one.settings.model !== "" ? one.settings.model : null }));
     const chosen = everyone.filter((one) => one.shownSettings.includes("model") && one.flow !== "coder");
     // One that was taken off the list still runs until a restart, so it isn't shown as on.
-    const gone = (id: string) => settings.value !== undefined && variable === undefined && !sameModel(id, teamModel) && !saved.some((one) => sameModel(one, id));
-    const all = [teamModel, ...running.map((one) => one.id).filter((id) => !gone(id)), ...saved, ...chosen.flatMap((one) => one.model ?? [])];
+    const gone = (id: string) => !sameModel(id, teamModel) && off.some((one) => sameModel(one, id));
+    const all = [teamModel, ...[...running.map((one) => one.id), ...added].filter((id) => !gone(id)), ...chosen.flatMap((one) => one.model ?? [])];
     const mine = all
       .filter((id, at) => all.findIndex((other) => sameModel(other, id)) === at)
       .map((id): Enabled => {
@@ -102,27 +102,35 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
           state: live === undefined ? "waiting" : live.available ? "ready" : "blocked",
         };
       });
+    const at = list.value.catalog?.at ?? null;
+    const models: readonly Shown[] = list.value.catalog?.models ?? [];
     return {
-      at: list.value.catalog?.at ?? null,
-      models: list.value.catalog?.models ?? [],
+      at,
+      due: at === null || Date.now() - at > STALE || models.some((one) => one.served.unread),
+      models,
       mine,
       team: chosen.map((one) => ({ id: one.id, name: nameOf(one), model: one.model })),
       teamModel,
       locked:
-        variable !== undefined
-          ? `The list of models is set by ${variable} on the machine that runs Teammates, so it can't be changed here.`
-          : settings.value === undefined
-            ? "Only whoever runs Teammates can add a model."
-            : settings.value.folderTrusted
-              ? null
-              : "This folder isn't trusted yet, so its settings can't be changed. You can trust it in Settings.",
+        settings.value === undefined
+          ? "Only whoever runs Teammates can add a model."
+          : settings.value.folderTrusted
+            ? null
+            : "This folder isn't trusted yet, so its settings can't be changed. You can trust it in Settings.",
       turnOn: (id) => saveModel(id, true),
       turnOff: (id) => saveModel(id, false),
       give: async (gifts) => {
         try {
           for (const { worker, model } of gifts) {
             try {
-              await runRoster("edit", { id: worker, settingsPatch: { model } });
+              if (model !== null) {
+                await runRoster("edit", { id: worker, settingsPatch: { model } });
+                continue;
+              }
+              // A patch can set a model and not clear one, so the settings are saved whole without it, read right before.
+              const now = (await client.view(viewRef(ROSTER, "roster"), {} as never)).value as Listed[];
+              const { model: _model, ...settings } = now.find((one) => one.id === worker)?.settings ?? {};
+              await runRoster("edit", { id: worker, settings });
             } catch (error) {
               return `${chosen.filter((one) => one.id === worker).map(nameOf)[0] ?? "That teammate"} wasn't changed. ${errorText(error)}`;
             }
@@ -133,14 +141,14 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
         }
       },
     };
-  }, [context.value, roster.value, list.value, settings.value, saveModel, runRoster, roster.refresh]);
+  }, [context.value, roster.value, list.value, settings.value, saveModel, client, runRoster, roster.refresh]);
 
   const failed = context.failed ?? roster.failed ?? list.failed;
   return { gallery, failed, refresh };
 }
 
 /** Fetches the public list again: by itself when the page opens on none or an old one, and when asked. */
-export function useFetched(at: number | null | undefined, landed: () => void) {
+export function useFetched(due: boolean | undefined, landed: () => void) {
   const run = useRun("models-gallery");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
@@ -157,10 +165,11 @@ export function useFetched(at: number | null | undefined, landed: () => void) {
       setBusy(false);
     }
   }, [run, landed]);
+  // Fetches from the network, once each time the page opens, so nobody has to press Refresh to see today's list.
   useEffect(() => {
-    if (at === undefined || began.current) return;
+    if (due === undefined || began.current) return;
     began.current = true;
-    if (at === null || Date.now() - at > STALE) void fetchAgain();
-  }, [at, fetchAgain]);
+    if (due) void fetchAgain();
+  }, [due, fetchAgain]);
   return { busy, problem, fetchAgain };
 }

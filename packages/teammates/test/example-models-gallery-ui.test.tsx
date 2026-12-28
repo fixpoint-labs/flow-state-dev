@@ -3,6 +3,7 @@ import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
@@ -29,11 +30,11 @@ const model = (id: string, name: string, score: number, price: string) => ({
 const LIST = { data: [model("openai/gpt-6-luna", "OpenAI: GPT-6 Luna", 24, "0.0000001"), model("anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", 65, "0.000004"), model("x/plain", "X: Plain", 20, "0.000004")] };
 
 type Props = { item?: string; openPage: (key: string, item?: string) => void };
-async function openGallery(answer: () => Response) {
+async function openGallery(answer: () => Response, models?: readonly string[]) {
   // Only the public lists go out: the page itself talks to the host in this process.
   const out = vi.fn(async () => answer());
   vi.stubGlobal("fetch", out);
-  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Props>(SLUG, "main-page.tsx")]);
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { models }), loadScreen<Props>(SLUG, "main-page.tsx")]);
   function Window() {
     const [item, setItem] = useState<string>();
     return <Page item={item} openPage={(_key, next) => setItem(next)} />;
@@ -67,6 +68,26 @@ describe("models-gallery screens", () => {
     expect(screen.getAllByText("3").length).toBe(1);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nothing like it" } });
     expect(screen.getByText("No model here matches “nothing like it”.")).toBeTruthy();
+    // No model has this score, which isn't the same as having them all.
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "Type of work" }), { target: { value: "coding" } });
+    expect(screen.getByText("No model here has a score for Coding yet.")).toBeTruthy();
+  });
+
+  it("puts a teammate back on the team's model with Undo, without pinning that model", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "made-up");
+    vi.stubEnv("ANTHROPIC_API_KEY", "made-up");
+    const { app } = await openGallery(() => Response.json(LIST), ["openai/gpt-6-luna", "anthropic/claude-opus-5.6"]);
+    const chosen = async () => ((await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { settings: { model?: unknown } }[]).flatMap((one) => one.settings.model ?? []);
+    const before = await chosen();
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Claude Opus 5.6/ }, { timeout: 5_000 }))[0]!);
+    fireEvent.click((await screen.findAllByRole("checkbox"))[0]!);
+    fireEvent.click(screen.getByRole("button", { name: /^Give it to / }));
+    const undo = await screen.findByRole("button", { name: "Undo" }, { timeout: 5_000 });
+    expect(await chosen()).toHaveLength(before.length + 1);
+    fireEvent.click(undo);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(), { timeout: 5_000 });
+    expect(await chosen()).toEqual(before);
   });
 
   it("says when the list doesn't load, and tries again on request", async () => {

@@ -1,6 +1,6 @@
 {
   "name": "models-gallery",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "See new and top-ranked models you don't have yet, add one, and give it to a teammate.",
   "files": ["kit", "ui", "README.md", "icon.svg"],

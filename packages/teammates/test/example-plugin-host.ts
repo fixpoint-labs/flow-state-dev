@@ -90,7 +90,7 @@ export interface OpenedPlugin {
 }
 
 /** Pack the plugin, add the packed file to a folder, and open Teammates over that folder. */
-export async function openPlugin(slug: string, options: { config?: Record<string, unknown>; model?: ModelResolver } = {}): Promise<OpenedPlugin> {
+export async function openPlugin(slug: string, options: { config?: Record<string, unknown>; model?: ModelResolver; models?: readonly string[] } = {}): Promise<OpenedPlugin> {
   const box = sandbox(slug);
   await grantTrust(box.repo, []);
   const packed = await packPlugin(box.copy, join(box.root, "out"));
@@ -109,6 +109,7 @@ export async function openPlugin(slug: string, options: { config?: Record<string
     const app = await openTeammates({
       store: join(box.root, "teammates.sqlite"),
       model: "openai/gpt-6-luna",
+      ...(options.models === undefined ? {} : { models: options.models }),
       userId: "alice",
       user: (context) => context.request?.headers.get("x-test-user") ?? "alice",
       workdir: box.repo,

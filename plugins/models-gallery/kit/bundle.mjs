@@ -8,9 +8,6 @@ import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z as z3 } from "zod";
 
-// ../../plugins/models-gallery/kit/catalog.ts
-import { z } from "zod";
-
 // ../../plugins/models-gallery/ui/rules.ts
 var WORKS = [
   { id: "overall", label: "Overall", from: "aa", field: "intelligence_index" },
@@ -28,11 +25,13 @@ var WORKS = [
   { id: "charts", label: "Charts", from: "da", field: "models/dataviz" },
   { id: "spreadsheets", label: "Spreadsheets", from: "da", field: "agents/spreadsheet" }
 ];
+var ownKeyServes = ({ id, open }) => !(open && id.startsWith("openai/"));
 var DAY = 864e5;
 var NEW = 14 * DAY;
 var bare = (id) => id.replace(/^[^:/]+:/, "").replace(/:.*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
 
 // ../../plugins/models-gallery/kit/catalog.ts
+import { z } from "zod";
 var OPENROUTER = "https://openrouter.ai/api/v1/models?sort=top-weekly";
 var VERCEL = "https://ai-gateway.vercel.sh/v1/models";
 var ABOUT = 600;
@@ -148,13 +147,18 @@ var refresh = handler({
   }
 });
 function servedBy(model, vercelRead, order) {
-  const route = describeModelRoute(model.id, process.env, order);
-  if (!route.available) return { via: null, id: null };
-  if (route.via !== "Vercel AI Gateway" || !vercelRead) return { via: route.via, id: model.id };
-  return { via: route.via, id: model.vercel };
+  const ways = ownKeyServes(model) ? [""] : order.filter((one) => one !== "direct").map((one) => `${one}:`);
+  for (const way of ways) {
+    const route = describeModelRoute(way + model.id, process.env, order);
+    if (!route.available) continue;
+    if (route.via !== "Vercel AI Gateway") return { via: route.via, id: way + model.id };
+    if (!vercelRead) return { via: route.via, id: null, unread: true };
+    return { via: route.via, id: model.vercel === null ? null : way + model.vercel };
+  }
+  return { via: null, id: null };
 }
 var showInput = z3.object({ order: z3.array(z3.enum(["direct", "openrouter", "vercel"])).min(1).default(["direct", "openrouter", "vercel"]) });
-var shownSchema = z3.object({ catalog: catalogSchema.extend({ models: z3.array(modelSchema.extend({ served: z3.object({ via: z3.string().nullable(), id: z3.string().nullable() }) })) }).nullable() });
+var shownSchema = z3.object({ catalog: catalogSchema.extend({ models: z3.array(modelSchema.extend({ served: z3.object({ via: z3.string().nullable(), id: z3.string().nullable(), unread: z3.literal(true).optional() }) })) }).nullable() });
 var show = defineView({
   scope: "user",
   description: "The models a teammate could run on, as last fetched, and which of this machine's accounts would serve each. Null before the first time.",

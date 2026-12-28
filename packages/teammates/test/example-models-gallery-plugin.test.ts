@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { readCatalog } from "../../../plugins/models-gallery/kit/catalog";
 import { bare, lineOf, type Mine, picks, ranked, sameModel, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
+import { enabledModels, SHIPPED_MODELS } from "../server/model-list";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "models-gallery";
@@ -101,13 +102,24 @@ describe("the models gallery's list", () => {
 });
 
 describe("saving which models are on", () => {
-  it("changes the list and keeps every other setting, since a save replaces them all", () => {
-    const saved = { user: { models: ["x/from-user"], name: "Mine" }, folder: { checks: ["pnpm test"], models: ["openai/gpt-6-luna"] } };
-    expect(withModel(saved, "anthropic/claude-opus-5.6", true)).toEqual({ checks: ["pnpm test"], models: ["openai/gpt-6-luna", "anthropic/claude-opus-5.6"] });
-    expect(withModel(saved, "openrouter:openai/gpt-6-luna", false)).toEqual({ checks: ["pnpm test"], models: [] });
+  /** What Teammates then offers, starting from the list it ships. */
+  const offered = (value: Record<string, unknown>) => enabledModels({ model: "openai/gpt-6-luna", off: value.modelsOff as string[], added: value.modelsAdded as string[] });
+  const saved = { user: { name: "Mine" }, folder: { checks: ["pnpm test"] } };
+  it("turns a model Teammates doesn't ship on and off, and keeps every other setting, since a save replaces them all", () => {
+    const on = withModel(saved, "deepseek/deepseek-v4.1-flash", true);
+    expect(on).toEqual({ checks: ["pnpm test"], modelsAdded: ["deepseek/deepseek-v4.1-flash"], modelsOff: [] });
+    expect(offered(on)).toContain("deepseek/deepseek-v4.1-flash");
+    expect(offered(withModel({ user: null, folder: on }, "deepseek/deepseek-v4.1-flash", false))).toEqual(offered({}));
   });
-  it("starts from the user's own list while the folder has none, or adding one would drop the rest", () => {
-    expect(withModel({ user: { models: ["x/from-user"] }, folder: null }, "x/new", true)).toEqual({ models: ["x/from-user", "x/new"] });
+  it("turns one Teammates ships off and on, in either spelling, and never puts it on the list twice", () => {
+    const shipped = SHIPPED_MODELS[1]!.id;
+    const off = withModel(saved, shipped, false);
+    expect(offered(off)).toHaveLength(offered({}).length - 1);
+    expect(offered(withModel({ user: null, folder: off }, shipped.replace("5-6", "5.6"), true))).toHaveLength(offered({}).length);
+  });
+  it("starts from the user's own lists while the folder has none, or a change would drop the rest", () => {
+    const user = { modelsAdded: ["x/from-user"], modelsOff: ["x/off"] };
+    expect(withModel({ user, folder: null }, "x/new", true)).toEqual({ modelsAdded: ["x/from-user", "x/new"], modelsOff: ["x/off"] });
   });
 });
 
@@ -154,6 +166,21 @@ describe("models-gallery plugin", () => {
     expect((await refresh()).status).not.toBe("completed");
     app = await app.restart();
     expect((await show()).catalog!.models).toHaveLength(5);
+  });
+
+  it("asks a gateway for an open model its maker's own key can't run, and doesn't guess what an unread gateway serves", async () => {
+    const open = { data: [listed("openai/gpt-oss-2", "OpenAI: gpt-oss 2", "2026-10-01", 30, ["0.0000001", "0.0000005"], { is_open_weight: true })] };
+    vi.stubGlobal("fetch", async (url: string) => (String(url).includes("openrouter") ? Response.json(open) : new Response("", { status: 503 })));
+    vi.stubEnv("OPENAI_API_KEY", "made-up");
+    const app = await openPlugin(SLUG);
+    expect((await (await app.client().flow(SLUG).send("refresh", {}, { sessionId: "s1" })).result()).status).toBe("completed");
+    const served = async () => ((await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { catalog: { models: { served: unknown }[] } }).catalog.models[0]!.served;
+    expect(await served()).toEqual({ via: null, id: null });
+    vi.stubEnv("AI_GATEWAY_API_KEY", "made-up");
+    expect(await served()).toEqual({ via: "Vercel AI Gateway", id: null, unread: true });
+    // By name: the plain id would be sent to OpenAI's own API first.
+    vi.stubEnv("OPENROUTER_API_KEY", "made-up");
+    expect(await served()).toEqual({ via: "OpenRouter", id: "openrouter:openai/gpt-oss-2" });
   });
 
   it("adds a page that builds", async () => {

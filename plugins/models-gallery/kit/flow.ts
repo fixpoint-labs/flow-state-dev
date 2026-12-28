@@ -2,7 +2,7 @@
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z } from "zod";
-import type { Model, Served } from "../ui/rules";
+import { type Model, ownKeyServes, type Served } from "../ui/rules";
 import { fetchCatalog } from "./catalog";
 import { catalogSchema, keep, modelSchema, readKept, resources } from "./store";
 
@@ -21,14 +21,21 @@ const refresh = handler({
 
 /** Who serves `model` with the keys this machine has, and the id it goes by there. Names only: a key is never read out. */
 function servedBy(model: Model, vercelRead: boolean, order: readonly string[]): Served {
-  const route = describeModelRoute(model.id, process.env, order);
-  if (!route.available) return { via: null, id: null };
-  if (route.via !== "Vercel AI Gateway" || !vercelRead) return { via: route.via, id: model.id };
-  return { via: route.via, id: model.vercel };
+  // Where the maker's own key can't run it, it is asked for through a gateway by name, or that key would be tried first.
+  const ways = ownKeyServes(model) ? [""] : order.filter((one) => one !== "direct").map((one) => `${one}:`);
+  for (const way of ways) {
+    const route = describeModelRoute(way + model.id, process.env, order);
+    if (!route.available) continue;
+    if (route.via !== "Vercel AI Gateway") return { via: route.via, id: way + model.id };
+    // Without Vercel's list, whether it serves this model isn't known, and a guess would be kept for a day.
+    if (!vercelRead) return { via: route.via, id: null, unread: true };
+    return { via: route.via, id: model.vercel === null ? null : way + model.vercel };
+  }
+  return { via: null, id: null };
 }
 
 const showInput = z.object({ order: z.array(z.enum(["direct", "openrouter", "vercel"])).min(1).default(["direct", "openrouter", "vercel"]) });
-const shownSchema = z.object({ catalog: catalogSchema.extend({ models: z.array(modelSchema.extend({ served: z.object({ via: z.string().nullable(), id: z.string().nullable() }) })) }).nullable() });
+const shownSchema = z.object({ catalog: catalogSchema.extend({ models: z.array(modelSchema.extend({ served: z.object({ via: z.string().nullable(), id: z.string().nullable(), unread: z.literal(true).optional() }) })) }).nullable() });
 const show = defineView({
   scope: "user",
   description: "The models a teammate could run on, as last fetched, and which of this machine's accounts would serve each. Null before the first time.",
