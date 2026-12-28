@@ -13,12 +13,12 @@ See the latest and the top-ranked models you don't have yet, add one to Teammate
 
 Nothing changes unless you press a button. The team's model and the models for each type of work stay in **Settings**.
 
-An added model is ready after Teammates restarts. The page says so until then.
+An added model is ready at once, or after a restart on a Teammates that needs one. The page says so until then.
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/models-gallery --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/models-gallery-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/models-gallery-1.0.1.fsd-plugin`, approve it and restart.
 3. Press **Models Gallery** on the left rail, and add a model.
 4. Restart from **Settings**, open the model again, and give it to a teammate.
 

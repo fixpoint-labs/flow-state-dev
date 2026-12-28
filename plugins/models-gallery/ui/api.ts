@@ -56,8 +56,11 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
       try {
         // Read right before the save, which replaces the whole of the folder's settings.
         const now = (await client.view(viewRef("app-admin", "settings"), {} as never)).value as Settings;
-        const sent = await client.flow("app-admin").send("saveSettings", { scope: "folder", value: withModel(now.app, id, on) }, { sessionId: newId("models-gallery") });
-        const done = await sent.result({ pollMs: 100 });
+        const save = async (flow: string) =>
+          (await client.flow(flow).send("saveSettings", { scope: "folder", value: withModel(now.app, id, on) }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
+        // The guarded save applies at once. A Teammates without it, or a page opened without its start secret, waits for a restart.
+        const first = await save("app-admin-guarded").catch(() => undefined);
+        const done = first?.status === "completed" ? first : await save("app-admin");
         return done.status === "completed" ? undefined : (done.error?.message ?? "Teammates didn't save that.");
       } catch (error) {
         return `Teammates didn't confirm that. ${errorText(error)}`;
