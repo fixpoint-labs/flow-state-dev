@@ -1,4 +1,4 @@
-/** The kinds an artifact can be: the built-in ones, and those other plugins add through the `artifacts.kinds` slot. */
+/** What other plugins can add: a kind of artifact (`artifacts.kinds`), or a panel beside one (`artifacts.beside`). */
 import { slot } from "@flow-state-dev/core";
 import { uiSlotValueWith } from "@flow-state-dev/app/kit";
 import { z } from "zod";
@@ -11,6 +11,12 @@ import { BUILT_IN, type KindFacts } from "../ui/rules";
 export const kindsSlot = slot.keyed(
   uiSlotValueWith({ title: z.string().min(1), plural: z.string().optional(), extension: z.string().regex(/^\w{1,10}$/), mime: z.string().default("text/plain"), about: z.string().min(1).max(1_000) }),
 );
+
+/**
+ * A panel beside an open artifact, under "Ask for a change". `entry` default-exports a component with
+ * the `BesideProps` of `ui/beside.tsx`. `kind` is the kind it is for; without it, every kind.
+ */
+export const besideSlot = slot.keyed(uiSlotValueWith({ title: z.string().min(1), kind: z.string().optional() }));
 
 type Filled = Readonly<Record<string, Omit<KindFacts, "id" | "plural"> & { plural?: string }>>;
 /** Every kind there is. A built-in one can't be replaced. */

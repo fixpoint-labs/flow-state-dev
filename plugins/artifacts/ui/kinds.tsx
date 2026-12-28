@@ -33,7 +33,7 @@ interface Kind extends KindFacts {
   readonly Drawn: ComponentType<BuiltInProps>;
 }
 
-type Fill = { key: string; title?: string; fields?: { plural?: string; extension?: string; mime?: string; about?: string }; url?: string; css?: string; error?: string };
+export type Fill = { key: string; title?: string; fields?: { plural?: string; extension?: string; mime?: string; about?: string; kind?: string }; url?: string; css?: string; error?: string };
 const DRAWN: Record<string, ComponentType<BuiltInProps>> = { document: DocumentView, app: AppView, design: DesignView, drawing: DrawingView };
 const OWN: readonly Kind[] = BUILT_IN.map((kind) => ({ ...kind, Drawn: DRAWN[kind.id]! }));
 
@@ -64,10 +64,9 @@ function drawnBy(fill: Fill): ComponentType<BuiltInProps> {
   return drawn;
 }
 
-type Loaded = ComponentType<KindProps>;
-const modules = new Map<string, Promise<Loaded>>();
+const modules = new Map<string, Promise<ComponentType<never>>>();
 /** The page doesn't hand plugins its own loader for a slot's components, so this is the short of it: one import, and its stylesheet. */
-function load(fill: Fill, userId: string | undefined): Promise<Loaded> {
+function load<Props>(fill: Fill, userId: string | undefined): Promise<ComponentType<Props>> {
   // An import carries no body, so the user rides on the address, as in the page's own.
   const address = (path: string) => {
     const url = new URL(path, document.baseURI);
@@ -77,44 +76,50 @@ function load(fill: Fill, userId: string | undefined): Promise<Loaded> {
   let loading = modules.get(fill.url!);
   if (loading === undefined) {
     if (fill.css !== undefined) document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: address(fill.css) }));
-    loading = import(/* @vite-ignore */ address(fill.url!)).then((module: { default: Loaded }) => module.default);
+    loading = import(/* @vite-ignore */ address(fill.url!)).then((module: { default: ComponentType<never> }) => module.default);
     loading.catch(() => modules.delete(fill.url!));
     modules.set(fill.url!, loading);
   }
-  return loading;
+  return loading as Promise<ComponentType<Props>>;
 }
 
-function Added({ kind, content, title, version, onProblem }: BuiltInProps & { kind: Fill }) {
+/** Another plugin's component, once it is here. */
+export function useLoaded<Props>(fill: Fill): { component?: ComponentType<Props>; failed?: boolean } {
   const { userId } = useFlowContext();
-  const [Drawn, setDrawn] = useState<{ component?: Loaded; failed?: boolean }>({ failed: kind.url === undefined });
+  const [loaded, setLoaded] = useState<{ component?: ComponentType<Props>; failed?: boolean }>({ failed: fill.url === undefined });
   useEffect(() => {
-    if (kind.url === undefined) return;
+    if (fill.url === undefined) return;
     let current = true;
-    load(kind, userId).then(
-      (component) => current && setDrawn({ component }),
-      () => current && setDrawn({ failed: true }),
+    load<Props>(fill, userId).then(
+      (component) => current && setLoaded({ component }),
+      () => current && setLoaded({ failed: true }),
     );
     return () => {
       current = false;
     };
-  }, [kind, userId]);
+  }, [fill, userId]);
+  return loaded;
+}
+
+function Added({ kind, content, title, version, onProblem }: BuiltInProps & { kind: Fill }) {
+  const Drawn = useLoaded<KindProps>(kind);
   if (Drawn.failed) return <Source why="What draws this kind didn’t load, so here is its source." content={content} />;
   if (Drawn.component === undefined) return <Loading />;
   return (
-    <Guard key={content} content={content}>
+    <Guard key={content} instead={<Source why="This couldn’t be drawn, so here is its source." content={content} />}>
       <Drawn.component content={content} title={title} version={version} onProblem={onProblem} />
     </Guard>
   );
 }
 
-/** Another plugin's component that breaks costs its own drawing, not the page. */
-class Guard extends Component<{ content: string; children: ReactNode }, { broken: boolean }> {
+/** Another plugin's component that breaks costs its own place, not the page. */
+export class Guard extends Component<{ instead: ReactNode; children: ReactNode }, { broken: boolean }> {
   override state = { broken: false };
   static getDerivedStateFromError() {
     return { broken: true };
   }
   override render() {
-    return this.state.broken ? <Source why="This couldn’t be drawn, so here is its source." content={this.props.content} /> : this.props.children;
+    return this.state.broken ? this.props.instead : this.props.children;
   }
 }
 

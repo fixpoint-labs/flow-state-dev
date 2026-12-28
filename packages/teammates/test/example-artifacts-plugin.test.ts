@@ -177,15 +177,15 @@ describe("artifacts plugin", () => {
     }
   });
 
-  it("lets another plugin add tables, say, beside documents and apps", async () => {
+  it("lets another plugin add tables, say, and a panel, and save without undoing somebody's newer version", async () => {
     const root = mkdtempSync(join(tmpdir(), "artifacts-table-"));
     const entry = join(root, "table.tsx");
     writeFileSync(entry, "export default function Table({ content }) { return <table><tbody>{content.split('\\n').map((line) => <tr key={line}><td>{line}</td></tr>)}</tbody></table>; }");
     const { default: artifacts } = (await import(/* @vite-ignore */ KIT)) as { default: ReturnType<typeof defineKit> };
     const table = defineKit({
       name: "tables",
-      requires: [{ kitName: "artifacts", slots: { kinds: "artifacts.kinds" } }],
-      contributes: () => ({ "artifacts.kinds": { table: { title: "Table", extension: "csv", mime: "text/csv", about: "Comma-separated values, one record a line.", entry } } }),
+      requires: [{ kitName: "artifacts", slots: { kinds: "artifacts.kinds", beside: "artifacts.beside" } }],
+      contributes: () => ({ "artifacts.kinds": { table: { title: "Table", extension: "csv", mime: "text/csv", about: "Comma-separated values, one record a line.", entry } }, "artifacts.beside": { sums: { title: "Sums", kind: "table", entry } } }),
       install: () => ({ flows: [] }),
     });
     const app = await openTeammates({ store: join(root, "teammates.sqlite"), model: "openai/gpt-6-luna", userId: "alice", workdir: root, runsRoot: join(root, "runs"), modelResolver: scriptedModel([]).resolver, kits: [artifacts({}), table({})] });
@@ -193,10 +193,13 @@ describe("artifacts plugin", () => {
       const fetcher = createInProcessFetch(app as never) as unknown as typeof fetch;
       const client = createClient({ userId: "alice", baseUrl: "", fetcher });
       const { save, list } = using({ client: () => client });
-      expect(await save("a,b", { kind: "table" })).toMatchObject({ ok: true });
+      const { id } = await save("a,b", { kind: "table" });
+      expect(await save("a,b,c", { kind: "table", artifact: id, newest: 1 })).toMatchObject({ ok: true, version: 2 });
+      expect(await save("a,b,d", { kind: "table", artifact: id, newest: 1 })).toMatchObject({ ok: false });
       expect(await list()).toMatchObject([{ kind: "table" }]);
       const fills = (await client.view(viewRef("app-ui", "fills"), { slot: "artifacts.kinds" } as never)).value;
       expect(fills).toMatchObject([{ key: "table", title: "Table", url: expect.any(String), fields: { extension: "csv" } }]);
+      expect((await client.view(viewRef("app-ui", "fills"), { slot: "artifacts.beside" } as never)).value).toMatchObject([{ key: "sums", title: "Sums", url: expect.any(String), fields: { kind: "table" } }]);
     } finally {
       await (app as unknown as { dispose?: () => Promise<void> }).dispose?.();
       rmSync(root, { recursive: true, force: true });
