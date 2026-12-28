@@ -154,12 +154,14 @@ export function picks<M extends Model>(models: readonly M[], mine: readonly Mine
   });
   upgrades.slice(0, 2).forEach(({ next, why }) => add(next, why));
 
+  // It must beat every one you have. Only one about to go away can still score higher, and then the reason says so.
+  const leads = (model: M | undefined, among: readonly M[], why: string) => {
+    if (model === undefined || !had.every((score) => overall(model)! > score)) return;
+    add(model, among.some((one) => (overall(one) ?? 0) > overall(model)!) ? `${why}, not counting any about to go away` : why);
+  };
   const best = byScore[0];
-  if (best !== undefined && had.every((score) => overall(best)! > score)) add(best, "Highest overall score of any model here");
-  if (best !== undefined && !reach(best)) {
-    const usable = byScore.find(reach);
-    if (usable !== undefined && had.every((score) => overall(usable)! > score)) add(usable, "Highest overall score among the models your keys reach");
-  }
+  leads(best, models, "Highest overall score of any model here");
+  if (best !== undefined && !reach(best)) leads(byScore.find(reach), models.filter(reach), "Highest overall score among the models your keys reach");
 
   const teams = mine.find((one) => one.team);
   const teamsOwn = teams === undefined ? undefined : factsOf(teams.id);
@@ -173,7 +175,7 @@ export function picks<M extends Model>(models: readonly M[], mine: readonly Mine
   }
 
   const popular = [...out].sort((a, b) => a.used - b.used)[0];
-  add(popular, popular?.used === 1 ? "Most used of these models on OpenRouter last week" : `Number ${popular?.used} by use on OpenRouter last week, the highest you don't have`);
+  add(popular, popular?.used === 1 ? "Most used of these models on OpenRouter last week" : `Number ${popular?.used} by use on OpenRouter last week`);
 
   // What came out lately and already ranks near the top fills what is left.
   const places = ranked(models, "score", WORKS[0]);

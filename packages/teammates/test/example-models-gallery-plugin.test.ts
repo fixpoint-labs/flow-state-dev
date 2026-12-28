@@ -75,7 +75,7 @@ describe("the models gallery's list", () => {
   it("picks each model you lack for a reason that is true, and never one about to go", () => {
     expect(picks(models, mine, NOW, () => true).map(({ model, why }) => [model.name, ...why])).toEqual([
       ["GPT-6.4 Luna", "Newer version of GPT-6 Luna, your team's model"],
-      ["Claude Opus 5.6", "Highest overall score of any model here"],
+      ["Claude Opus 5.6", "Highest overall score of any model here, not counting any about to go away"],
       ["DeepSeek V4.1 Flash", "Scores 16 points higher than GPT-6 Luna, your team's model, for no more money", "Most used of these models on OpenRouter last week"],
     ]);
     // Once you have the best, nothing is said to beat it, and a dearer model isn't sold as cheaper.

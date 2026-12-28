@@ -39,6 +39,14 @@ type Settings = { app: Saved | null; folderTrusted: boolean };
 
 const nameOf = ({ id, name }: Listed) => name ?? id.slice(id.lastIndexOf(".") + 1);
 
+/** One change to the list at a time: each reads the whole list and saves it again, so two at once would lose one. */
+let last: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const next = last.then(change);
+  last = next.catch(() => undefined);
+  return next;
+}
+
 /** Everything the page draws. `gallery` is undefined until each part was read once. */
 export function useGallery(): { readonly gallery: Gallery | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
   const client = usePageClient();
@@ -52,7 +60,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
   const refresh = () => [context, settings, list, roster].forEach((one) => one.refresh());
 
   const saveModel = useCallback(
-    async (id: string, on: boolean): Done => {
+    (id: string, on: boolean): Done => inTurn(async () => {
       try {
         // Read right before the save, which replaces the whole of the folder's settings.
         const now = (await client.view(viewRef("app-admin", "settings"), {} as never)).value as Settings;
@@ -68,18 +76,20 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
         settings.refresh();
         context.refresh();
       }
-    },
+    }),
     [client, settings.refresh, context.refresh],
   );
 
   const gallery = useMemo((): Gallery | undefined => {
     if (context.value === undefined || roster.value === undefined || list.value === undefined) return undefined;
     const { model: teamModel, models: running, pinned } = context.value;
-    const saved = settings.value === undefined ? [] : savedModels(settings.value.app);
+    const variable = pinned.find((one) => one.setting === "models")?.variable;
+    // A list set by a variable stands in for the saved one, after a restart too.
+    const saved = settings.value === undefined || variable !== undefined ? [] : savedModels(settings.value.app);
     const everyone = roster.value.map((one) => ({ ...one, model: typeof one.settings.model === "string" && one.settings.model !== "" ? one.settings.model : null }));
     const chosen = everyone.filter((one) => one.shownSettings.includes("model") && one.flow !== "coder");
     // One that was taken off the list still runs until a restart, so it isn't shown as on.
-    const gone = (id: string) => settings.value !== undefined && !pinned.some((one) => one.setting === "models") && !sameModel(id, teamModel) && !saved.some((one) => sameModel(one, id));
+    const gone = (id: string) => settings.value !== undefined && variable === undefined && !sameModel(id, teamModel) && !saved.some((one) => sameModel(one, id));
     const all = [teamModel, ...running.map((one) => one.id).filter((id) => !gone(id)), ...saved, ...chosen.flatMap((one) => one.model ?? [])];
     const mine = all
       .filter((id, at) => all.findIndex((other) => sameModel(other, id)) === at)
@@ -92,7 +102,6 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
           state: live === undefined ? "waiting" : live.available ? "ready" : "blocked",
         };
       });
-    const variable = pinned.find((one) => one.setting === "models")?.variable;
     return {
       at: list.value.catalog?.at ?? null,
       models: list.value.catalog?.models ?? [],
