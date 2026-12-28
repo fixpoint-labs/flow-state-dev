@@ -253,6 +253,19 @@ describe("the app's model list, on the roster's own hire", () => {
     }
   });
 
+  // The gateways write Anthropic's versions with a dot; no other maker's id has a second spelling.
+  it("takes a listed Anthropic model in either spelling of its version, and no other maker's", async () => {
+    const lab = open([], { models: ["openrouter:anthropic/claude-sonnet-5-6", "openai/gpt-6.2-sol"] });
+    try {
+      vi.stubEnv("OPENROUTER_API_KEY", "set");
+      vi.stubEnv("OPENAI_API_KEY", "set");
+      expect((await lab.h.hire("alice", { id: "analyst", settings: { model: "openrouter:anthropic/claude-sonnet-5.6" } })).error).toBeUndefined();
+      expect(messageOf((await lab.h.hire("alice", { id: "other", settings: { model: "openai/gpt-6-2-sol" } })).error)).toContain("isn't a model this app runs workers on");
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
   it("hires on a listed model with its key; a worker naming no model is not checked", async () => {
     const lab = open([], checks);
     try {

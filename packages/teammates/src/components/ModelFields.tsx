@@ -5,7 +5,8 @@
  */
 import { useState } from "react";
 import { ArrowUpIcon } from "lucide-react";
-import { modelName, namesModel, sameModel, SHIPPED_MODELS } from "../../server/model-list.ts";
+import { sameModel } from "@flow-state-dev/core/helpers";
+import { modelName, namesModel, SHIPPED_MODELS } from "../../server/model-list.ts";
 import { MODEL_ID, MODEL_ID_PROBLEM } from "../../server/work-models.ts";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { cn } from "../lib/utils";

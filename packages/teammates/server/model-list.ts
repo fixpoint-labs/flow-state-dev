@@ -4,6 +4,8 @@
  * an old copy. Its own file, with no server code: the server and the Settings screen both read it.
  */
 
+import { sameModel } from "@flow-state-dev/core/helpers";
+
 /** The shipped models, by maker, each under an id both OpenRouter and Vercel AI Gateway serve. */
 export const SHIPPED_MODELS: readonly { readonly id: string; readonly name: string }[] = [
   { id: "anthropic/claude-fable-5-2", name: "Claude Fable 5.2" },
@@ -20,10 +22,6 @@ export const SHIPPED_MODELS: readonly { readonly id: string; readonly name: stri
   { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
 ];
 
-/** An Anthropic id with its version as Anthropic writes it (`5-6`; the gateways write `5.6`). Other makers use one spelling. */
-const spelled = (id: string): string => (/(^|:)anthropic[/:]/.test(id) ? id.replaceAll(".", "-") : id);
-/** Whether two ids name one model. */
-export const sameModel = (a: string, b: string): boolean => spelled(a) === spelled(b);
 /** Whether `ids` names `id`, in either spelling. */
 export const namesModel = (ids: readonly string[], id: string): boolean => ids.some((each) => sameModel(each, id));
 
