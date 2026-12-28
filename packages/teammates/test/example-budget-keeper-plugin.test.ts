@@ -189,12 +189,12 @@ function judged(sides: ("from" | "to" | "same")[]): Kept {
 }
 
 describe("which model fits a kind of work", () => {
-  const row = (id: string, over: object = {}) => ({ id, description: "", architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], ...over });
+  const entry = (id: string, over: object = {}) => ({ id, description: "", architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], ...over });
   const scored = (id: string, coding: number | null, elo?: number) =>
-    row(id, { benchmarks: { artificial_analysis: { coding_agent_index: coding }, ...(elo === undefined ? {} : { design_arena: [{ arena: "models", category: "website", elo }] }) } });
+    entry(id, { benchmarks: { artificial_analysis: { coding_agent_index: coding }, ...(elo === undefined ? {} : { design_arena: [{ arena: "models", category: "website", elo }] }) } });
   const tokens = { input: 900_000, output: 100_000 };
   const costs = pricesOf({}, { on: "2026-12-28", prices: { "a/now": [2, 10], "a/same-price": [2, 10], "a/cheap": [0.2, 1], "a/bit-cheaper": [1.8, 9], "a/dear": [4, 20], "z/out": [1, 5], "z/out-worse": [1, 5] }, long: {} });
-  const weigh = (rows: object[], work = "coding") => ({ work: workOf(work), facts: factsOf(readCatalog({ data: rows }, 0)), prices: costs });
+  const weigh = (listed: object[], work = "coding") => ({ work: workOf(work), facts: factsOf(readCatalog({ data: listed }, 0)), prices: costs });
 
   it("reads the public list, and leaves out what isn't one text model you could name", () => {
     const { models } = readCatalog(
@@ -203,9 +203,9 @@ describe("which model fits a kind of work", () => {
           { ...scored("openai/gpt-6-luna", 26, 1262.04), description: "Fast, see [the post](https://evil.example).", created: 1_791_397_883, context_length: 1_050_000, architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] } },
           scored("openai/gpt-6-luna:batch", 99),
           scored("~openai/latest", 99),
-          row("x/painter", { architecture: { input_modalities: ["text"], output_modalities: ["image"] } }),
+          entry("x/painter", { architecture: { input_modalities: ["text"], output_modalities: ["image"] } }),
           { id: 5 },
-          row("x/unscored", { benchmarks: { artificial_analysis: { coding_agent_index: "high" }, design_arena: [null, { arena: "models" }] } }),
+          entry("x/unscored", { benchmarks: { artificial_analysis: { coding_agent_index: "high" }, design_arena: [null, { arena: "models" }] } }),
         ],
       },
       7,
@@ -215,7 +215,7 @@ describe("which model fits a kind of work", () => {
       { id: "x/unscored", about: "", added: null, context: null, reads: [], tools: true, scores: {} },
     ]);
     // An answer without one score would wipe out a good list.
-    expect(() => readCatalog({ data: [row("x/unscored")] }, 7)).toThrow(/empty/);
+    expect(() => readCatalog({ data: [entry("x/unscored")] }, 7)).toThrow(/empty/);
   });
 
   it("finds a model however its id is written, and never takes a longer name for it", () => {
@@ -240,9 +240,9 @@ describe("which model fits a kind of work", () => {
   });
 
   it("weighs a rating on its own scale, where 20 points are nothing", () => {
-    const rows = [scored("a/now", null, 1300), scored("a/same-price", null, 1320), scored("a/cheap", null, 1280)];
-    expect(fitOf(weigh(rows, "websites"), "a/now", "a/same-price", tokens)).toBeNull();
-    expect(fitOf(weigh(rows, "websites"), "a/now", "a/cheap", tokens)?.why).toBe("cheaper");
+    const listed = [scored("a/now", null, 1300), scored("a/same-price", null, 1320), scored("a/cheap", null, 1280)];
+    expect(fitOf(weigh(listed, "websites"), "a/now", "a/same-price", tokens)).toBeNull();
+    expect(fitOf(weigh(listed, "websites"), "a/now", "a/cheap", tokens)?.why).toBe("cheaper");
   });
 
   it("offers the strongest and the cheapest, and says each in words", () => {

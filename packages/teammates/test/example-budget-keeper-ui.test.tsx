@@ -389,8 +389,8 @@ const scoresAnswer = (coding: Record<string, number>) => {
     if (!url.startsWith("https://openrouter.ai/")) return real(input, init);
     asked.push({ url, init });
     if (down) return new Response("", { status: 503 });
-    const row = ([id, score]: [string, number]) => ({ id, description: `About ${id}.`, context_length: 1_000_000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], benchmarks: { artificial_analysis: { coding_agent_index: score } } });
-    return Response.json({ data: Object.entries(coding).map(row) });
+    const entry = ([id, score]: [string, number]) => ({ id, description: `About ${id}.`, context_length: 1_000_000, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"], benchmarks: { artificial_analysis: { coding_agent_index: score } } });
+    return Response.json({ data: Object.entries(coding).map(entry) });
   });
   return { asked, fail: (on: boolean) => (down = on) };
 };
