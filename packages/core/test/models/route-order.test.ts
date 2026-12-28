@@ -200,7 +200,10 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(calls.at(-1)).toBe("openai gpt-6.1-sol");
   });
 
-  it("an evaluator follows the order, and its failure sends the next one elsewhere", async () => {
+  it.each([
+    ["is spent", async () => { throw new APICallError({ message: "spent", url: "https://provider.example", requestBodyValues: {}, statusCode: 402 }); }],
+    ["never answers", () => new Promise<never>(() => {})],
+  ])("an evaluator follows the order, and an account that %s sends the next one elsewhere", async (_, answer) => {
     const asked: string[] = [];
     const evaluates = (account: string) => ({
       evaluationModel: (id: string) => ({
@@ -210,12 +213,12 @@ describe("createModelResolver: routeOrder and backupModels", () => {
         supportedQuestionTypes: ["choice", "score", "boolean"],
         doEvaluate: async () => {
           asked.push(account);
-          throw new APICallError({ message: "spent", url: "https://provider.example", requestBodyValues: {}, statusCode: 402 });
+          return answer();
         },
       }),
     });
     const resolveModel = createModelResolver({ env: {}, routeOrder: ["openrouter", "vercel"], gateways: { openrouter: evaluates("openrouter"), vercel: evaluates("vercel") } });
-    const block = evaluator({ name: "judge", model: "typesafe-ai/jev", questions: { ok: boolean("Is it ok?") } });
+    const block = evaluator({ name: "judge", model: "typesafe-ai/jev", questions: { ok: boolean("Is it ok?") }, timeout: { stepMs: 20 } });
     await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
     await expect(runForTest(block, "state", createMockContext({ resolveModel }))).rejects.toThrow();
     expect(asked).toEqual(["openrouter", "vercel"]);
