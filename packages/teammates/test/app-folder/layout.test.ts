@@ -106,6 +106,8 @@ describe("the teammates kit's settings", () => {
     expect(pinned.pass).toEqual(["NOTION_TOKEN", "SENTRY_TOKEN"]);
     expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS" }]);
     expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,$(id)" })).toThrow(/TEAMMATES_PASS: .*"\$\(id\)"/);
+    // A key for direct model calls would bill a coding run to an account nobody chose for coding.
+    expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,OPENROUTER_API_KEY" })).toThrow(/TEAMMATES_PASS: OPENROUTER_API_KEY is a key for direct model calls/);
     // A folder nobody trusted can't name the server's keys; a trusted one can, and a bad name is refused where it was written.
     const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["LINEAR_API_KEY", " LINEAR_API_KEY "] } }) });
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });

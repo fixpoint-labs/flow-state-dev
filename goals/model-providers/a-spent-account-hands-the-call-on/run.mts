@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { actingAs, messageText, type CapturedItem } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { buildHost, type HostOptions } from "./app/host.mts";
-import { standIns, type Reply, type Script } from "./providers.mts";
+import { standIns, type Reply, type Script } from "../providers.mts";
 
 const OWN_FIRST = ["direct", "openrouter", "vercel"];
 const SONNET = { model: "anthropic/claude-sonnet-5-6", routeOrder: OWN_FIRST };

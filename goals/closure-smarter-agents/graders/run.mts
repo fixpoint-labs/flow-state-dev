@@ -297,7 +297,7 @@ const modelRules: [string, boolean, boolean][] = [
   ["on: the resolver names Anthropic as the provider", haiku.providerOf?.("openai/gpt-6-luna") === "anthropic" && haiku.resolveId("intent/chat") === HAIKU, true],
   ["off: the app's own config is served, nothing added", JSON.stringify(servedOff) === JSON.stringify({ args: appConfigArgs, env: {} }), true],
   ["on: the wrapper config is served over the app's", servedOn.args[1] === HAIKU_CONFIG && servedOn.env.CLOSURE_APP_CONFIG === "/app/fsdev.config.ts", true],
-  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.ANTHROPIC_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
+  ["on: Claude Code gets the key, the gateway gets none", servedOn.env.CLAUDE_CODE_API_KEY === KEY && servedOn.env.AI_GATEWAY_API_KEY === "", true],
   ["on with no --config: refused", throwsNaming(() => servedModel(HAIKU, ["--port", "1"], { MY_ANTHROPIC_API_KEY: KEY }), "--config"), true],
   ["on: a Claude Code run in the repository is set to Haiku", JSON.parse(claudeCodeSettings(HAIKU)[".claude/settings.json"] ?? "{}").model === HAIKU_ID, true],
   ["off: the repository sets no Claude Code model", Object.keys(claudeCodeSettings(APP_MODELS)).length === 0, true],

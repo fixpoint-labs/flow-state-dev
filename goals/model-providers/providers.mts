@@ -8,7 +8,7 @@
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-export const HOSTS = {
+const HOSTS = {
   "api.anthropic.com": "anthropic",
   "api.openai.com": "openai",
   "openrouter.ai": "openrouter",
@@ -22,6 +22,8 @@ export type Reply = { silent: true } | { text: string } | { tool: string; args: 
 export interface Call {
   account: Account;
   model: string;
+  /** The key the call was made with. */
+  key: string;
 }
 /** `n` is the 1-based number of this account's call since the last `script`. */
 export type Script = (account: Account, n: number) => Reply;
@@ -103,7 +105,7 @@ export async function standIns() {
       // Vercel's gateway names the model in a header, the others in the body.
       const body = JSON.parse(raw || "{}") as { model?: string; stream?: boolean };
       const model = String(req.headers["ai-language-model-id"] ?? body.model);
-      calls.push({ account, model });
+      calls.push({ account, model, key: String(req.headers["x-api-key"] ?? req.headers.authorization ?? "").replace(/^Bearer /, "") });
       send(res, account, script(account, calls.filter((c) => c.account === account).length), model, body.stream === true);
     });
   });
@@ -116,13 +118,15 @@ export async function standIns() {
     const account = HOSTS[url.host as keyof typeof HOSTS];
     if (account === undefined) return outside(input, init);
     if (real.includes(account)) {
-      calls.push({ account, model: String((JSON.parse(String(init?.body)) as { model?: string }).model) });
+      calls.push({ account, model: String((JSON.parse(String(init?.body)) as { model?: string }).model), key: "" });
       return outside(input, init);
     }
     return outside(`http://127.0.0.1:${port}/${url.host}${url.pathname}${url.search}`, init);
   };
 
   return {
+    /** Where the stand-ins listen, for another process: a call to `https://<host>/<path>` goes to `<url>/<host>/<path>`. */
+    url: `http://127.0.0.1:${port}`,
     /** Set what each account answers from now on, and forget the calls so far. */
     script(next: Script, realAccounts: readonly Account[] = []): void {
       script = next;
@@ -131,6 +135,8 @@ export async function standIns() {
     },
     /** The calls since the last `script`, in order. */
     calls: () => calls.map((c) => `${c.account} ${c.model}`),
+    /** The same calls, each with the key it was made with. */
+    log: (): readonly Call[] => calls,
     close: () => {
       globalThis.fetch = outside;
       server.closeAllConnections();

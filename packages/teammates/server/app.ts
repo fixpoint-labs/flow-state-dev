@@ -30,7 +30,7 @@ import { helperModel } from "./work-models.ts";
 hostLibrariesFrom(import.meta.url);
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.

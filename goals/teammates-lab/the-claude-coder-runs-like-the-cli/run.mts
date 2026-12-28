@@ -116,8 +116,7 @@ await goal("teammates-lab › the Claude Code coder runs like the CLI", { model:
       ...(control === "empty-pass" ? {} : { TEAMMATES_PASS: named.name }),
       [named.name]: named.value,
       [unnamed.name]: unnamed.value,
-      ANTHROPIC_API_KEY: process.env.MY_ANTHROPIC_API_KEY!,
-      FSD_CLAUDE_CODE_AUTH: "api-key",
+      CLAUDE_CODE_API_KEY: process.env.MY_ANTHROPIC_API_KEY!,
     };
     const lab = await startTeammates(scratch, USER, env, repo);
     defer(() => stopProcessGroup(lab.child));
