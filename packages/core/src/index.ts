@@ -346,6 +346,7 @@ export type {
   CachingTtl,
   GeneratorModel,
   GeneratorModelCallOptions,
+  GeneratorModelTimeout,
   GeneratorModelLoopOptions,
   GeneratorModelResult,
   GeneratorModelSource,
@@ -372,6 +373,7 @@ export type {
   EvaluatorOutput,
   EvaluatorQuestion,
   EvaluatorQuestions,
+  EvaluatorTimeout,
   ScoreAnswer,
   ScoreQuestion
 } from "./types/evaluation";
