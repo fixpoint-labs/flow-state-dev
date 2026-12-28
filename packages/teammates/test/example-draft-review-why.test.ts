@@ -55,7 +55,7 @@ describe("why a draft-review round failed", () => {
     const { client } = await failing(() => words);
     for (const [said, told] of [
       ['No model is configured for "intent/chat": the app sets no `models.intents.chat`.', "needs a newer Teammates. Update Teammates first."],
-      ['No provider available for "openai". Tried: direct key (OPENAI_API_KEY is not set), gateways (none configured for this provider).', "no key that reaches the team's model. Add one in Settings, under Keys, or choose another Model"],
+      ['No provider available for "openai". Tried: direct key (OPENAI_API_KEY is not set), gateways (none configured for this provider).', "no key that reaches the team's model. Add one under Keys in Settings, or choose another Model"],
       ["Incorrect API key provided: sk-bad.", "wasn't accepted. Check it in Settings, under Keys."],
       ["You exceeded your current quota, please check your plan and billing details.", "has no credit left or has reached its limit. Add credit"],
       ["API key budget exceeded. Current spend: $100.48, limit: $100.00.", "has no credit left or has reached its limit."],

@@ -868,7 +868,7 @@ var SAFE2 = "Your comments are safe: send them again.";
 var PICK = "or choose another Model in Settings";
 var REASONS = [
   [/no model is configured/i, "This version of Draft Review needs a newer Teammates.", "Update Teammates first."],
-  [/no provider available|not installed|failed to load/i, "Teammates has no key that reaches the team's model.", `Add one in Settings, under Keys, ${PICK}. Restart Teammates.`],
+  [/no provider available|not installed|failed to load/i, "Teammates has no key that reaches the team's model.", "Add one under Keys in Settings, or choose another Model there, and restart Teammates."],
   [/budget|quota|credit|billing|payment|\b402\b/i, "The key for the team's model has no credit left or has reached its limit.", `Add credit or raise the limit with its provider, ${PICK}.`],
   [/api[ -]?key|x-api-key|unauthori[sz]ed|authenticat|\b401\b/i, "The key for the team's model wasn't accepted.", "Check it in Settings, under Keys."],
   [/rate.?limit|too many requests|overloaded|\b(429|529)\b/i, "The team's model is too busy right now.", "Wait a minute first."],
