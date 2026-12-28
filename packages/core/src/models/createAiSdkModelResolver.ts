@@ -1,10 +1,11 @@
-import { generateText, streamText, Output, isStepCount } from "ai";
+import { generateText, streamText, wrapLanguageModel, Output, isStepCount } from "ai";
 import type {
   CachingConfig,
   GeneratorModel,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
+  GeneratorModelTimeout,
   GeneratorModelTool,
   GeneratorModelToolCall,
   GeneratorSearchConfig,
@@ -16,7 +17,15 @@ import type {
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
 import { asRecord } from "./as-record";
+import {
+  DEFAULT_MODEL_CALL_LIMIT_MS,
+  describeModelStall,
+  modelStallError,
+  modelStallOf,
+  modelStallReason,
+} from "../errors/model-stall";
 import { isRetryableError } from "./fallbackModel";
+import { moveOnFor } from "./move-on";
 import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
@@ -298,6 +307,119 @@ function parseStructuredOutputFromText(text: string | undefined): unknown {
 }
 
 // ---------------------------------------------------------------------------
+// Call limits (FIX-861)
+// ---------------------------------------------------------------------------
+
+/** A call's limits: the generator's keys over the defaults, or none for `false`. */
+function resolveCallLimits(
+  timeout: GeneratorModelTimeout | false | undefined
+): Required<GeneratorModelTimeout> | undefined {
+  if (timeout === false) return undefined;
+  return {
+    firstChunkMs: timeout?.firstChunkMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+    chunkMs: timeout?.chunkMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+    stepMs: timeout?.stepMs ?? DEFAULT_MODEL_CALL_LIMIT_MS,
+  };
+}
+
+/**
+ * The SDK's stream parts, with a stall that ends the stream itself (the
+ * adapter's own first-output clock errors it) named like one the SDK reports.
+ */
+async function* withStallNamed(parts: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+  try {
+    yield* parts;
+  } catch (error) {
+    const stall = modelStallOf(error);
+    throw stall === undefined ? error : modelStallError(stall, error, "ModelStreamError");
+  }
+}
+
+/** Whether a provider stream part is model output, as the SDK's first-output clock counts it. */
+function isProviderOutputPart(part: Record<string, unknown>): boolean {
+  switch (part.type) {
+    case "text-delta":
+    case "reasoning-delta":
+    case "tool-input-delta":
+      return typeof part.delta === "string" && part.delta.length > 0;
+    case "file":
+    case "reasoning-file":
+    case "tool-call":
+      return true;
+    default:
+      return false;
+  }
+}
+
+/**
+ * The language model with the wait for its first output bounded by
+ * `firstChunkMs` from the moment the request goes out. The SDK's own
+ * first-output clock starts only once the provider has answered the request,
+ * so a provider that accepts the connection and never sends headers is not
+ * bounded by it, and one that answers late gets the whole limit again. This
+ * clock runs from the request to the first output part, aborting the request
+ * with the SDK's own `TimeoutError` reason. A model that is not an object with
+ * `doStream` (a gateway id string) is passed through.
+ */
+function boundStreamOpen(languageModel: unknown, firstChunkMs: number | undefined): unknown {
+  if (firstChunkMs === undefined) return languageModel;
+  if (typeof languageModel !== "object" || languageModel === null) return languageModel;
+  const target = languageModel as { doStream?: (params: Record<string, unknown>) => Promise<unknown> };
+  if (typeof target.doStream !== "function") return languageModel;
+  const doStream = target.doStream.bind(target);
+  return new Proxy(target, {
+    get(obj, prop) {
+      if (prop === "doStream") {
+        return async (params: Record<string, unknown>) => {
+          const controller = new AbortController();
+          const callerSignal = params.abortSignal as AbortSignal | undefined;
+          const signal = callerSignal === undefined ? controller.signal : AbortSignal.any([callerSignal, controller.signal]);
+          const reason = modelStallReason("firstChunkMs", firstChunkMs);
+          let stalled: ((reason: Error) => void) | undefined;
+          let rejectOpening: ((reason: Error) => void) | undefined;
+          const timer = setTimeout(() => {
+            controller.abort(reason);
+            rejectOpening?.(reason);
+            stalled?.(reason);
+          }, firstChunkMs);
+          const stop = () => clearTimeout(timer);
+          callerSignal?.addEventListener("abort", stop, { once: true });
+          const opening = doStream({ ...params, abortSignal: signal });
+          // The opening rejects once aborted; that rejection is the timer's to report.
+          opening.catch(() => undefined);
+          let result: { stream: ReadableStream<Record<string, unknown>> };
+          try {
+            result = (await Promise.race([
+              opening,
+              new Promise<never>((_, reject) => (rejectOpening = reject)),
+            ])) as typeof result;
+          } catch (error) {
+            stop();
+            throw error;
+          }
+          // Still waiting for output: the clock keeps running until the first part that is.
+          const stream = result.stream.pipeThrough(
+            new TransformStream<Record<string, unknown>, Record<string, unknown>>({
+              start(c) {
+                stalled = (r) => c.error(r);
+              },
+              transform(part, c) {
+                if (isProviderOutputPart(part)) stop();
+                c.enqueue(part);
+              },
+              flush: stop,
+            })
+          );
+          return { ...result, stream };
+        };
+      }
+      const value = Reflect.get(obj, prop, obj);
+      return typeof value === "function" ? value.bind(obj) : value;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Shared request builder — single place to compile AI SDK config
 // ---------------------------------------------------------------------------
 
@@ -314,9 +436,12 @@ function buildAiSdkRequest(
     providerOptions?: Record<string, unknown>;
     prepareStep?: PrepareStepFn;
     caching?: CachingConfig;
+    timeout?: GeneratorModelTimeout | false;
   },
+  call: "stream" | "generate",
   resolveLanguageModel?: ResolveAiSdkLanguageModel
 ): { request: Record<string, unknown>; toolNameMap: ToolNameMap | undefined } {
+  const limits = resolveCallLimits(options.timeout);
   // Historical tool-call / tool-result messages carry the framework's tool
   // names (e.g. `tf.memory/recall`). When AI SDK serialises those into
   // OpenAI's request format the toolName lands in `input[N].name`, which
@@ -324,7 +449,7 @@ function buildAiSdkRequest(
   // names. Sanitize every toolName reference in inbound messages so the
   // alias the model previously saw matches the alias it sees now.
   const request: Record<string, unknown> = {
-    model: languageModel,
+    model: call === "stream" ? boundStreamOpen(languageModel, limits?.firstChunkMs) : languageModel,
     messages: sanitizeToolNamesInMessages(options.messages),
     // AI SDK 7 rejects system messages inside `messages` by default. The
     // framework deliberately keeps the system prefix in `messages` (rather
@@ -432,7 +557,8 @@ function buildAiSdkRequest(
       // re-resolve the model ID to an AI SDK LanguageModel for this step.
       if (result?.modelId !== undefined && resolveLanguageModel !== undefined) {
         const { modelId: _modelId, ...rest } = result;
-        return { ...rest, model: resolveLanguageModel(result.modelId) };
+        const stepModel = resolveLanguageModel(result.modelId);
+        return { ...rest, model: call === "stream" ? boundStreamOpen(stepModel, limits?.firstChunkMs) : stepModel };
       }
 
       return result;
@@ -458,6 +584,17 @@ function buildAiSdkRequest(
 
   if (options.providerOptions !== undefined) {
     request.providerOptions = options.providerOptions;
+  }
+
+  // The SDK runs the clocks. A streamed call gets the two output clocks only:
+  // the step clock is not reset by output, so it would fail a long answer that
+  // streams steadily. An unstreamed call gets the step clock only (the SDK
+  // warns on the output clocks outside a stream).
+  if (limits !== undefined) {
+    request.timeout =
+      call === "stream"
+        ? { firstChunkMs: limits.firstChunkMs, chunkMs: limits.chunkMs }
+        : { stepMs: limits.stepMs };
   }
 
   // Apply prompt-cache markers (Anthropic cacheControl / gateway auto)
@@ -819,7 +956,33 @@ export function wrapAiSdkModel(
       ? (languageModel as Record<string, unknown>).modelId as string
       : "unknown");
 
-  return createGeneratorModelFromAiSdk(resolvedId, languageModel, undefined, undefined, identityHints);
+  return createGeneratorModelFromAiSdk(resolvedId, failSpentAtOnce(languageModel), undefined, undefined, identityHints);
+}
+
+/**
+ * The model, with the SDK's own retry off for an account that is out of
+ * budget. OpenAI and Anthropic say so with a 429, which the SDK takes for a
+ * rate limit and asks twice more, seconds apart, before the caller hears.
+ */
+function failSpentAtOnce(languageModel: unknown): unknown {
+  if (typeof (languageModel as { doGenerate?: unknown } | null)?.doGenerate !== "function") return languageModel;
+  const once = async <T>(call: () => PromiseLike<T>): Promise<T> => {
+    try {
+      return await call();
+    } catch (error) {
+      if (moveOnFor(error)?.kind === "account" && (error as { isRetryable?: boolean }).isRetryable === true) {
+        Object.assign(error as object, { isRetryable: false });
+      }
+      throw error;
+    }
+  };
+  return wrapLanguageModel({
+    model: languageModel as Parameters<typeof wrapLanguageModel>[0]["model"],
+    middleware: {
+      wrapGenerate: ({ doGenerate }) => once(doGenerate),
+      wrapStream: ({ doStream }) => once(doStream),
+    },
+  });
 }
 
 /**
@@ -876,7 +1039,7 @@ function createGeneratorModelFromAiSdk(
     modelId,
 
     async generate(options): Promise<GeneratorModelResult> {
-      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, resolveLanguageModel);
+      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, "generate", resolveLanguageModel);
       try {
         const result = (await generateText(
           request as any
@@ -889,6 +1052,10 @@ function createGeneratorModelFromAiSdk(
         );
         return normalized;
       } catch (err: unknown) {
+        // A call that passed its limit says so, and for how long; the SDK's
+        // `TimeoutError` stays the cause.
+        const stall = modelStallOf(err);
+        if (stall !== undefined) throw modelStallError(stall, err, "ModelCallError");
         // AI SDK throws NoObjectGeneratedError / NoOutputGeneratedError when
         // the model returns empty or unparseable output for structured generation.
         // Extract the diagnostic fields (text, cause, usage) before deciding
@@ -940,7 +1107,7 @@ function createGeneratorModelFromAiSdk(
     },
 
     async *stream(options): AsyncGenerator<GeneratorModelStreamChunk> {
-      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, resolveLanguageModel);
+      const { request, toolNameMap } = buildAiSdkRequest(languageModel, options, "stream", resolveLanguageModel);
       // Baseline identity from framework hints. The provider-reported model
       // id only lands on the final response, so chunks emitted before
       // `finish` carry this baseline; the `finish` chunk refines to the
@@ -987,7 +1154,7 @@ function createGeneratorModelFromAiSdk(
       // types use hyphenated names: "text-delta", "reasoning-delta",
       // "tool-input-delta", "tool-call", "source", "finish", etc.; text and
       // reasoning deltas carry their payload in `text`.
-      for await (const part of (result as any).stream) {
+      for await (const part of withStallNamed((result as any).stream as AsyncIterable<unknown>)) {
         const partRecord = part as Record<string, unknown>;
         let chunk: GeneratorModelStreamChunk | undefined;
 
@@ -1131,8 +1298,14 @@ function createGeneratorModelFromAiSdk(
               : new Error(String(streamError))
             : undefined;
         const cause = providerError ?? rejection;
+        // A call that passed one of its limits says which, and for how long.
+        const stall = modelStallOf(cause);
         const wrapped = new Error(
-          providerError === undefined ? "AI SDK stream failed" : describeProviderError(providerError),
+          stall !== undefined
+            ? describeModelStall(stall)
+            : providerError === undefined
+              ? "AI SDK stream failed"
+              : describeProviderError(providerError),
           { cause }
         );
         wrapped.name = "ModelStreamError";

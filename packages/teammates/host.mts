@@ -26,12 +26,11 @@ import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
+import { ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
 import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
-/** The model helper calls run on unless the host names another. */
-export const UTILITY_MODEL = "openai/gpt-6-luna";
 /** The one organization every request of the lab is taken under. */
 const LAB_ORG = "teammates-lab";
 
@@ -61,8 +60,17 @@ export interface TeammatesOptions {
   staleThresholdMs?: number;
   modelResolver?: ModelResolver;
   github?: OperatorGitHubTokenRead;
-  /** The model helper calls run on (a consult, a title). Default `openai/gpt-6-luna`. */
-  utilityModel?: string;
+  /**
+   * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`.
+   */
+  workModels?: Readonly<Record<string, string>>;
+  /** The providers called on this server's own keys, by maker. Unset: whatever core finds by its keys. */
+  providers?: Readonly<Record<string, unknown>>;
+  /** Who is asked to serve a model, in order (`createModelResolver`'s `routeOrder`). Default your own keys, OpenRouter, Vercel. */
+  routeOrder?: readonly string[];
+  /** The models that answer when nobody in `routeOrder` can serve the one asked for. */
+  backupModels?: readonly string[];
   /** The evaluation model the trusted reviewers' edit check runs on. Default the gateway's `typesafe-ai/jev`. */
   judgeModel?: string;
   githubApiUrl?: string;
@@ -116,6 +124,7 @@ export async function openTeammates(options: TeammatesOptions) {
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const models = [...new Set([options.model, ...(options.models ?? [])])];
+  const routeOrder = options.routeOrder ?? ROUTES;
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
     (answer) => (answer.usable ? null : answer.problem),
@@ -144,7 +153,7 @@ export async function openTeammates(options: TeammatesOptions) {
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
-      hire: { models }, messages: { resolveSession: mainSessionResolver(() => installation) },
+      hire: { models, routeOrder }, messages: { resolveSession: mainSessionResolver(() => installation) },
       github: { provider: github, poll: true },
     }),
     harnesses({
@@ -176,7 +185,7 @@ export async function openTeammates(options: TeammatesOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, delegates: team.delegates, plugins: team.plugins, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, routeOrder, delegates: team.delegates, plugins: team.plugins, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),
@@ -184,7 +193,8 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    models: { default: options.model, intents: { utility: [options.utilityModel ?? UTILITY_MODEL] } },
+    // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
+    models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], ...(options.providers === undefined ? {} : { providers: options.providers }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model]])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });
