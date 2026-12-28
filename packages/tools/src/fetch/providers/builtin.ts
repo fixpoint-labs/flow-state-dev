@@ -18,7 +18,9 @@ export const builtinFetchAdapter: FetchProviderAdapter = {
 
     try {
       ({ response, finalUrl, readBody } = await fetchValidated(url, {
+        // The tool's own limit is on the signal; no second deadline here.
         signal: options.signal,
+        timeoutMs: false,
         allowedHosts: options.allowedHosts,
       }));
     } catch (cause) {

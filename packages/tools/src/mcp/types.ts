@@ -31,6 +31,13 @@ export type MCPServerMetadata = {
 export type MCPServerConfig = {
   name: string;
   transport: MCPTransportConfig;
+  /**
+   * How long one call to this server's tools, and connecting to it (`initialize`
+   * and `tools/list`), may take, in milliseconds. Default 60s; `false` for no
+   * limit. A call past it is aborted and comes back to the model as a tool
+   * failure that is not retried, since the server may already have acted on it.
+   */
+  timeoutMs?: number | false;
 } & MCPServerMetadata;
 
 // ---------------------------------------------------------------------------
