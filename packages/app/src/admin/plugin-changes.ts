@@ -39,7 +39,7 @@ import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
-import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
+import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree, readPluginTree } from "../host/plugins/fetch-tree";
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
@@ -323,8 +323,8 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
-    // The installed plugin is the diff's base, not what is installed: its host range isn't held, so a draft can fix one this FSD refuses.
-    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`, { range: false }) : undefined;
+    // Only the diff's base, being replaced: read it, don't judge it.
+    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {

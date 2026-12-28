@@ -1232,26 +1232,32 @@ describe("a plugin draft, staged from the page", () => {
     ]);
   });
 
-  // The draft is the fix for an installed plugin this FSD refuses: its preview and Apply hold the draft's range, never the old one's.
-  it("previews and applies a draft over an installed plugin whose host range no longer holds, and still holds the draft's own", async () => {
+  // The draft is the fix for an installed plugin this FSD refuses: its preview reads the installed copy as the diff's base and
+  // judges only the draft, so an old range or a leftover plugin.json never blocks the update that clears it.
+  it("previews and applies a draft over an installed plugin this FSD refuses, and still holds the draft's own range", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
     const installed = join(folderScope(), "plugins", "notes");
-    box.plant(installed, { "package.json": JSON.stringify({ name: "notes", version: "1.0.1", peerDependencies: { "@flow-state-dev/core": ">=9.0.0" }, flowState: {} }), "notes.md": "old\n" });
-    const base = await treeHash(installed);
-    draft("notes", { "notes.md": "new\n" });
-    expect((await op.change("stagePlugin", { draft: "notes" })).status).toBe("completed");
-    const preview = (await op.change("previewPlugin", {})).output!;
-    expect(preview).toMatchObject({ ok: true, name: "notes" });
-    const shown = preview.draft as { base: string; changes: Array<{ path: string; status: string }> };
-    expect(shown.base).toBe(base);
-    expect(shown.changes.map((change) => [change.path, change.status])).toEqual([
-      ["notes.md", "modified"],
-      ["package.json", "modified"],
-    ]);
-    const applied = await op.change("applyPlugin", { hash: preview.hash });
-    expect(applied.output).toEqual({ ok: true, name: "notes", hash: preview.hash, scope: "folder" });
-    expect(await treeHash(installed)).toBe(preview.hash);
+    const old = (range: string) => JSON.stringify({ name: "notes", version: "1.0.1", peerDependencies: { "@flow-state-dev/core": range }, flowState: {} });
+    const bases: Array<[string, Record<string, string>, Array<[string, string]>]> = [
+      ["a range this FSD is outside", { "package.json": old(">=9.0.0") }, []],
+      ["a leftover plugin.json", { "package.json": old(">=0.0.0"), "plugin.json": "{}" }, [["plugin.json", "removed"]]],
+    ];
+    for (const [why, files, more] of bases) {
+      rmSync(installed, { recursive: true, force: true });
+      box.plant(installed, { ...files, "notes.md": "old\n" });
+      const base = await treeHash(installed);
+      draft("notes", { "notes.md": "new\n" });
+      expect((await op.change("stagePlugin", { draft: "notes" })).status, why).toBe("completed");
+      const preview = (await op.change("previewPlugin", {})).output!;
+      expect(preview, why).toMatchObject({ ok: true, name: "notes" });
+      const shown = preview.draft as { base: string; changes: Array<{ path: string; status: string }> };
+      expect(shown.base, why).toBe(base);
+      expect(shown.changes.map((change) => [change.path, change.status]), why).toEqual([["notes.md", "modified"], ["package.json", "modified"], ...more]);
+      const applied = await op.change("applyPlugin", { hash: preview.hash });
+      expect(applied.output, why).toEqual({ ok: true, name: "notes", hash: preview.hash, scope: "folder" });
+      expect(await treeHash(installed), why).toBe(preview.hash);
+    }
 
     box.plant(draft("notes", {}), { "package.json": JSON.stringify({ name: "notes", version: "1.0.2", peerDependencies: { "@flow-state-dev/core": ">=9.0.0" }, flowState: {} }) });
     const refused = await op.change("stagePlugin", { draft: "notes" });
