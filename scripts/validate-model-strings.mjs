@@ -130,6 +130,10 @@ const REJECTION_IMPL_FILES = new Set([
   // Pins that Teammates turns the dotted Anthropic id into the one Anthropic
   // serves, so it has to quote the dotted form as its input.
   "packages/teammates/test/app-folder/direct-providers.test.ts",
+  // The Models Gallery reads OpenRouter's and Vercel's public lists, which spell
+  // Anthropic's ids with a dot: these tests' input is those lists as they come.
+  "packages/teammates/test/example-models-gallery-plugin.test.ts",
+  "packages/teammates/test/example-models-gallery-ui.test.tsx",
 ]);
 
 /**
