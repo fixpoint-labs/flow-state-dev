@@ -1,7 +1,7 @@
 /** The report itself, as a draft to work on or as approved. */
-import { type FormEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Announce, Button, Problem } from "./shared/parts";
-import { type Links, newId, useStartAtTop } from "./shared/page";
+import { type Links, newId } from "./shared/page";
 import type { Held } from "./api";
 import type { History } from "./history";
 import { ageOf, asHtml, asMarkdown, changedSince, type Fact, HEADINGS, leftOut, type Line, LONGEST, MOST, nextOf, openTasks, type Outcome, OUTCOMES, outcomeOf, outline, type Past, type Promised, type Report, type Section, SECTIONS, type Settled, titled, whyOf } from "./rules";
@@ -11,7 +11,8 @@ import { day, happened, many, titleOf } from "./words";
 interface Shared {
   readonly history: History | undefined;
   readonly nameOf: (id: string | null) => string | undefined;
-  readonly openTask: Links["openTask"];
+  /** Missing for the sample, whose tasks are made up. */
+  readonly openTask: Links["openTask"] | undefined;
 }
 
 /** What was typed in the two add fields and not added yet, by report, so that a look at another week doesn't lose it. */
@@ -35,7 +36,6 @@ interface DocumentProps extends Shared {
   readonly now: number;
   /** Tells what is half typed in the sample from the same week's own report. */
   readonly name: string;
-  readonly inSheet: boolean;
   /** The user just made it, so the keyboard goes to it. */
   readonly arrived?: boolean;
   /** A later report follows this one up. */
@@ -43,7 +43,7 @@ interface DocumentProps extends Shared {
   readonly onForget?: (fact: Fact) => void;
 }
 
-export function Document({ report, held, facts, until, now, history, nameOf, openTask, onForget, inSheet, name, arrived = false, followed = false }: DocumentProps) {
+export function Document({ report, held, facts, until, now, history, nameOf, openTask, onForget, name, arrived = false, followed = false }: DocumentProps) {
   const { act } = held;
   const draft = report.status === "draft";
   const [removed, setRemoved] = useState<{ line: Line; at: number }>();
@@ -56,24 +56,15 @@ export function Document({ report, held, facts, until, now, history, nameOf, ope
   const open = report.past.filter((one) => settle(one).outcome === null);
   const next = nextOf(report, settle);
   const more = useMemo(() => (draft ? leftOut(report, facts) : []), [draft, report, facts]);
-  const sheet = useRef<HTMLElement>(null);
-  // The press that opened the report let go of the sheet's own hold.
-  const hold = useStartAtTop();
-  const root = useCallback(
-    (node: HTMLElement | null) => {
-      sheet.current = node;
-      if (inSheet) hold(node);
-    },
-    [hold, inSheet],
-  );
+  const doc = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (arrived) sheet.current?.focus({ preventScroll: true });
+    if (arrived) doc.current?.focus({ preventScroll: true });
   }, []);
   /** Where the keyboard goes once a pressed button is gone: a selector in this report. */
   const then = useRef<string>(undefined);
   useEffect(() => {
     if (then.current === undefined) return;
-    const to = sheet.current?.querySelector<HTMLElement>(then.current);
+    const to = doc.current?.querySelector<HTMLElement>(then.current);
     if (to == null) return;
     then.current = undefined;
     to.focus();
@@ -82,11 +73,11 @@ export function Document({ report, held, facts, until, now, history, nameOf, ope
   const commit = (text: string) => act({ do: "promise", id: newId("promise"), text, task: null, first: report.week });
   const approve = () => {
     // Words that can't be saved as they are would be lost.
-    const wrong = sheet.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    const wrong = doc.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (wrong != null) return wrong.focus();
     if (open.length > 0) {
       setRefused(true);
-      sheet.current?.querySelector<HTMLElement>('.wk-past [data-outcome="open"] button')?.focus();
+      doc.current?.querySelector<HTMLElement>('.wk-past [data-outcome="open"] button')?.focus();
       return;
     }
     // Typed and not added: the user means it to be in.
@@ -104,7 +95,7 @@ export function Document({ report, held, facts, until, now, history, nameOf, ope
   const parts = outline(report, settle);
 
   return (
-    <article ref={root} tabIndex={-1} className="wk-doc" data-status={report.status} aria-label={titleOf(report)}>
+    <article ref={doc} tabIndex={-1} className="wk-doc" data-status={report.status} aria-label={titleOf(report)}>
       <Bar report={report} until={until} parts={parts} open={open.length} unsure={unsure} approve={approve} reopen={() => { act({ do: "reopen" }); then.current = '.wk-bar [data-look="primary"]'; }} held={held} followed={followed} />
       {refused && open.length > 0 ? <Problem>{open.length === 1 ? "One promise needs" : `${open.length} promises need`} an answer first: done, not yet or dropped?</Problem> : null}
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}

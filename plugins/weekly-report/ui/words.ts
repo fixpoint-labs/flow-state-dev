@@ -1,5 +1,5 @@
 /** Dates and records in the words a user reads. */
-import { type Fact, type Kept, type Report, shift, startOf } from "./rules";
+import { type Fact, type Report, shift, startOf } from "./rules";
 
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options);
 const DAY = format({ weekday: "short", day: "numeric", month: "short" });
@@ -37,13 +37,4 @@ export function counted(facts: readonly Fact[]): string {
     n("reply") === 0 ? "" : many(n("reply"), "reply you kept", "replies you kept"),
   ].filter((part) => part !== "");
   return parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)!}`;
-}
-
-/** The sidebar's second line. */
-export function standing(kept: readonly Kept[], week: string, now: number): string {
-  const report = kept.find((one) => one.week === week);
-  if (report?.status === "approved") return "Approved";
-  const due = new Date(now).getDay() === 5;
-  if (report?.status === "draft") return due ? "Due today, in draft" : `Draft, ${many(report.lines, "line")}`;
-  return due ? "Due today" : "Not started";
 }

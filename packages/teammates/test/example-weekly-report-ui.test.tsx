@@ -1,6 +1,7 @@
 /** The `weekly-report` plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
@@ -23,6 +24,14 @@ const page = (app: OpenedPlugin, children: React.ReactNode) =>
       {children}
     </FlowProvider>,
   );
+/** The page as Teammates draws it: the record open in it is the address's, which only `openPage` moves. */
+async function loadPage() {
+  const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
+  return function Opened({ item: first, ...links }: { item?: string; openTask?: (task: unknown) => void }) {
+    const [item, setItem] = useState(first);
+    return <Page openTask={() => undefined} {...links} item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
+  };
+}
 const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEvent.click(within(at).getByRole("button", { name }));
 
 describe("weekly-report screens", () => {
@@ -31,7 +40,7 @@ describe("weekly-report screens", () => {
       (records) => records.map((record) => (record.includes("$40") ? { text: "Compared hosting; the smallest plan costs $40", quote: "costs $40 a month", doubt: false, worth: true } : { text: "x", quote: "", doubt: false, worth: true })),
       [callTool("createTask", { assignee: "teammates.writer", title: "Compare hosting", goal: "Compare hosting prices." }), say("Filed."), say("The smallest costs $40 a month."), say("Done.")],
     );
-    const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadScreen<{ openTask?: (task: unknown) => void }>(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: model.resolver }), loadPage()]);
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.chief-of-staff" });
     await workforce.send(session.id, "Compare hosting, please");
@@ -41,7 +50,7 @@ describe("weekly-report screens", () => {
     }, SLOW);
 
     const openTask = vi.fn();
-    page(app, [<Launch key="l" />, <Sheet key="s" openTask={openTask} />]);
+    page(app, <Page openTask={openTask} />);
     expect(await screen.findByText(/Ready to draft: 1 finished task\./, undefined, SLOW)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Draft the report" }));
     const line = (await screen.findByRole("textbox", { name: "Line: Compared hosting; the smallest plan costs $40" }, SLOW)) as HTMLTextAreaElement;
@@ -61,7 +70,10 @@ describe("weekly-report screens", () => {
     expect(await screen.findByRole("button", { name: "Reopen" })).toBeTruthy();
     expect((document.activeElement as HTMLElement).textContent).toBe("Copy");
     expect(screen.queryByRole("textbox")).toBeNull();
-    await waitFor(() => expect(within(document.body).getAllByText("Approved").length).toBe(3), SLOW);
+    await waitFor(async () => {
+      const { reports } = (await app.client().view(viewRef(SLUG, "shelf"), {} as never)).value as { reports: { status: string }[] };
+      expect(reports.map((report) => report.status)).toEqual(["approved"]);
+    }, SLOW);
 
     const writeText = vi.fn(async (_text: string) => undefined);
     const clipboard = vi.spyOn(navigator, "clipboard", "get").mockReturnValue({ writeText } as unknown as Clipboard);
@@ -78,8 +90,8 @@ describe("weekly-report screens", () => {
   }, 40_000);
 
   it("shows a labelled sample that stores nothing, and asks about a promise nobody can answer for", async () => {
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx")]);
-    page(app, <Sheet />);
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    page(app, <Page />);
     expect(await screen.findByText(/Nothing is on record for this week yet/, undefined, SLOW)).toBeTruthy();
     press("Show me a sample");
     expect(screen.getByText("Sample.")).toBeTruthy();
@@ -117,10 +129,10 @@ describe("weekly-report screens", () => {
 
   it("shows a change made in another window, and loses nothing when a save fails", async () => {
     // Loaded twice: each window has a copy of the plugin's code to itself.
-    const [app, Sheet, Other] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
+    const [app, Page, Other] = await Promise.all([openPlugin(SLUG), loadPage(), loadPage()]);
     let broken = false;
     const fetcher: typeof fetch = (input, init) => (broken && /\/weekly-report\/.*\/actions\//.test(String(input instanceof Request ? input.url : input)) ? Promise.reject(new TypeError("Failed to fetch")) : app.fetcher(input, init));
-    const [a, b] = [page(app, <Sheet />), page({ ...app, fetcher }, <Other />)];
+    const [a, b] = [page(app, <Page />), page({ ...app, fetcher }, <Other />)];
     fireEvent.click(await within(a.container).findByRole("button", { name: "Start a blank report" }, SLOW));
     const add = async (at: HTMLElement, text: string) => {
       const field = await within(at).findByRole("textbox", { name: "A line of your own" }, SLOW);
@@ -152,8 +164,8 @@ describe("weekly-report screens", () => {
   }, 15_000);
 
   it("puts a line back on Escape, and says when one is too long to save", async () => {
-    const [app, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen(SLUG, "report-sheet.tsx")]);
-    page(app, <Sheet />);
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    page(app, <Page />);
     fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, SLOW));
     const line = screen.getByRole("textbox", { name: "Line: Fixed the sign-up form on small phones" }) as HTMLTextAreaElement;
     line.focus();
@@ -171,14 +183,14 @@ describe("weekly-report screens", () => {
   });
 
   it("keeps a reply from a conversation, and says it has it", async () => {
-    const [app, Keep, Sheet] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx"), loadScreen(SLUG, "report-sheet.tsx")]);
-    const openSheet = vi.fn();
+    const [app, Keep, Page] = await Promise.all([openPlugin(SLUG), loadScreen<Record<string, unknown>>(SLUG, "reply-button.tsx"), loadPage()]);
+    const openPage = vi.fn();
     const ReplyButton = (props: { onClick: () => void; children: React.ReactNode }) => <button onClick={props.onClick}>{props.children}</button>;
-    page(app, <Keep workerId="teammates.writer" sessionId="s" replyId="r1" text={"## Result\n\nThe **contract** is signed."} openSheet={openSheet} ReplyButton={ReplyButton} />);
+    page(app, <Keep workerId="teammates.writer" sessionId="s" replyId="r1" text={"## Result\n\nThe **contract** is signed."} openPage={openPage} ReplyButton={ReplyButton} />);
     fireEvent.click(await screen.findByRole("button", { name: "Add to weekly report" }));
     fireEvent.click(await screen.findByRole("button", { name: "In weekly report" }, SLOW));
-    expect(openSheet).toHaveBeenCalledWith("weekly-report/main", undefined);
-    page(app, <Sheet />);
+    expect(openPage).toHaveBeenCalledWith(SLUG, undefined);
+    page(app, <Page />);
     expect(await screen.findByText(/Ready to draft: 1 reply you kept\./, undefined, SLOW)).toBeTruthy();
   });
 });

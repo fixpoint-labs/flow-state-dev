@@ -3,7 +3,7 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { z } from "zod";
 import { type Act, apply, before, begin, MOST, Refused, SECTIONS, unfinished, WEEKS_BACK, weeksBetween } from "../ui/rules";
 import { changeReport, changeShelf, factSchema, keptOf, lineSchema, outcomeSchema, readReport, readShelf, reportSchema, resources, shelfSchema, tiedSchema, trimHeld, weekSchema } from "./store";
-import { inWords, saidSchema, TASK, writingModel } from "./writer";
+import { inWords, saidSchema, TASK } from "./writer";
 
 const id = z.string().min(1).max(300);
 /** The report after a change, so the window that made it needn't wait for its next read. */
@@ -14,7 +14,7 @@ const weekInput = z.object({ week: weekSchema, from: z.number(), until: z.number
 
 const word = generator({
   name: "word",
-  model: () => writingModel(),
+  model: "intent/chat",
   inputSchema: weekInput,
   outputSchema: saidSchema,
   prompt: TASK,

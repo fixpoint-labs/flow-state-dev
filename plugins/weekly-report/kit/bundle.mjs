@@ -250,12 +250,7 @@ var keptOf = (shelf2) => shelf2.reports;
 var trimHeld = (held) => held.length <= MOST.held ? held : [...held.filter((one) => one.week !== null).slice(-10), ...held.filter((one) => one.week === null)].slice(-MOST.held);
 
 // ../../plugins/weekly-report/kit/writer.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z as z2 } from "zod";
-var SMALL = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-function writingModel(env = process.env) {
-  return env.TEAMMATES_MODEL?.trim() || (SMALL.find((model) => describeModelRoute(model, env).available) ?? SMALL[0]);
-}
 var saidSchema = z2.object({ lines: z2.array(z2.object({ id: z2.string(), text: z2.string(), quote: z2.string(), doubt: z2.boolean(), worth: z2.boolean() })) });
 var TASK = `You word the lines of a weekly status report. The reader is the writer's manager or client: they know the project, not the tools or the software team behind it.
 
@@ -297,7 +292,7 @@ var changedSchema = z3.object({ report: reportSchema.nullable(), refused: z3.str
 var weekInput = z3.object({ week: weekSchema, from: z3.number(), until: z3.number(), facts: z3.array(factSchema).max(MOST.facts) });
 var word = generator({
   name: "word",
-  model: () => writingModel(),
+  model: "intent/chat",
   inputSchema: weekInput,
   outputSchema: saidSchema,
   prompt: TASK,
@@ -422,53 +417,16 @@ var createFlow = () => defineFlow({
   views: { shelf, report }
 })({ id: "weekly-report" });
 
-// ../../plugins/weekly-report/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting === void 0 ? {} : { waiting } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-function fills(...sets) {
-  const all = {};
-  for (const set of sets) {
-    for (const [slot, given] of Object.entries(set)) {
-      const had = all[slot];
-      all[slot] = had === void 0 ? given : Array.isArray(had) && Array.isArray(given) ? [...had, ...given] : { ...had, ...given };
-    }
-  }
-  return all;
-}
-
 // ../../plugins/weekly-report/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { ...MAIN_SCREEN_SLOTS, replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "weekly-report",
   requires: [TEAMMATES],
-  contributes: (input) => fills(
-    { [TEAMMATES.slots.replyButtons]: { "weekly-report/keep": { title: "Add to weekly report", entry: ui("reply-button.tsx") } } },
-    mainScreen(input, { slug: "weekly-report", title: "Weekly Report", icon: "calendar", page: ui("main-page.tsx"), fallback: { sheet: ui("report-sheet.tsx"), row: ui("launch.tsx") } })
-  ),
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "weekly-report": { title: "Weekly Report", icon: "calendar", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.replyButtons]: { "weekly-report/keep": { title: "Add to weekly report", entry: ui("reply-button.tsx") } }
+  }),
   install: () => ({ flows: [createFlow()] })
 });
 export {

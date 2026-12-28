@@ -10,6 +10,8 @@ export function readingModelOf(word: (records: readonly string[]) => readonly Wo
   const other = resolver("any") as GeneratorModel;
   const prompts: string[] = [];
   const tools: number[] = [];
+  /** The models asked for by name. */
+  const asked: string[] = [];
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const said = options.messages.map((one: { content?: unknown }) => (typeof one.content === "string" ? one.content : JSON.stringify(one.content))).join("\n");
     const records = [...said.matchAll(/<record id="\d+" kind="\w+">([\s\S]*?)<\/record>/g)].map((match) => match[1]!);
@@ -20,5 +22,5 @@ export function readingModelOf(word: (records: readonly string[]) => readonly Wo
     return { text: JSON.stringify({ lines }), finishReason: "stop" } as GeneratorModelResult;
   };
   const model: GeneratorModel = { modelId: "scripted/weekly-report", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }) as ModelResolver, prompts, tools, calls: calls as readonly ModelCall[] };
+  return { resolver: Object.assign((id: string) => (asked.push(id), model), { resolveId: (id: string) => id }) as ModelResolver, prompts, tools, asked, calls: calls as readonly ModelCall[] };
 }

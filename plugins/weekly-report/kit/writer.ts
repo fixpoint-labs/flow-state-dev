@@ -1,14 +1,6 @@
 /** What a model is told about the week. It gets no tools, and it can't add a fact: only say one in fewer words. */
-import { describeModelRoute } from "@flow-state-dev/core/models";
 import { z } from "zod";
 import type { Fact } from "../ui/rules";
-
-/** Small models that write a plain sentence well. Teammates runs its own helper calls on the first. */
-const SMALL = ["openai/gpt-6-luna", "anthropic/claude-haiku-5-5", "google/gemini-3.8-flash"];
-/** The model the server's owner pins, or a small one this server has a key for. The page never names it. */
-export function writingModel(env: Readonly<Record<string, string | undefined>> = process.env): string {
-  return env.TEAMMATES_MODEL?.trim() || (SMALL.find((model) => describeModelRoute(model, env).available) ?? SMALL[0]!);
-}
 
 export const saidSchema = z.object({ lines: z.array(z.object({ id: z.string(), text: z.string(), quote: z.string(), doubt: z.boolean(), worth: z.boolean() })) });
 

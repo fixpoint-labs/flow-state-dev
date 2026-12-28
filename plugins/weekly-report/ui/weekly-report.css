@@ -117,10 +117,6 @@
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--card);
 }
-/* A sheet scrolls with this much space above. */
-[data-sheet] .wk-bar {
-  top: -16px;
-}
 .wk-bar small {
   display: block;
 }

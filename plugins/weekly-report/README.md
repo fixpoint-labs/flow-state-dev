@@ -15,15 +15,15 @@ You edit it like a document, approve it, and press **Copy**. It pastes with its 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-1.0.0.fsd-plugin`, approve it and restart.
-3. Press **Weekly Report**, on the left rail or in the Team list, then **Show me a sample**. Press **Approve**: it stops, because one promise has no answer yet. Answer it, and approve again.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-1.1.0.fsd-plugin`, approve it and restart.
+3. Press **Weekly Report** on the left rail, then **Show me a sample**. Press **Approve**: it stops, because one promise has no answer yet. Answer it, and approve again.
 4. **Remove sample**. If a teammate has finished anything this week, press **Draft the report** for your own. If not, start a blank one.
 5. In any conversation, press **Add to weekly report** under a reply worth passing on.
 
 ## How the draft is made
 
 - **What happened comes from the record, not from a model.** Your conversations keep each task's steps with their times. Finished means the task finished in this report's time. A failure that was redone and finished isn't listed.
-- **A model only shortens the words.** It gets the records and no tools. Its wording is kept only if the words it quotes and every number and amount in it are in the record. Otherwise the line is the task's own title. Without a model key you get the titles, and the report says so. A small model does this, with one call for each draft.
+- **A model only shortens the words.** It gets the records and no tools. Its wording is kept only if the words it quotes and every number and amount in it are in the record. Otherwise the line is the task's own title. Without a model key you get the titles, and the report says so. It uses the model your team runs on, chosen in **Settings**, with one call for each draft.
 - **It says when "finished" may not mean done.** If a result says something like "I have no access to that", the line is marked **Check this**. A model decides that, so read the results that matter to you.
 - **Nothing is dropped in silence.** What didn't make the ten lines is under **Left out**, with a button to add it.
 - **A skipped week isn't lost.** A report covers the time since the last one you approved, up to two weeks before its own. After a longer gap it covers its own week, and you can draft the two before it first.

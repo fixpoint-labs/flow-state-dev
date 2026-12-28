@@ -1,6 +1,6 @@
 /** The report: one week at a time, a sample when there is nothing yet. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type Links, useStartAtTop } from "./shared/page";
+import type { Links } from "./shared/page";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import { type OnRecord, type Shelf, useHold, usePageReport, useRecord, useShelf, useStoredReport } from "./api";
 import { Document } from "./document";
@@ -28,12 +28,11 @@ function firstWeek(reports: readonly Kept[], now: number): string {
   return early && status(current) === "none" && (status(last) === "draft" || (status(last) === "none" && before(reports, last) !== undefined)) ? last : current;
 }
 
-/** `week`: the one asked for, if any. `inSheet`: Teammates opens a tall sheet at its end, and a page at its start. */
-export function Reports({ week: asked, onWeek, openTask, inSheet = false }: Links & { week: string | undefined; onWeek: (week: string) => void; inSheet?: boolean }) {
+/** `week`: the one asked for, if any. */
+export function Reports({ week: asked, onWeek, openTask }: Pick<Links, "openTask"> & { week: string | undefined; onWeek: (week: string) => void }) {
   const shelf = useShelf();
   const record = useRecord();
   const now = useNow();
-  const top = useStartAtTop();
   const [first, setFirst] = useState<string>();
   const [sample, setSample] = useState(false);
   const reports = shelf.value?.reports.filter((one) => one.status !== "none");
@@ -48,9 +47,9 @@ export function Reports({ week: asked, onWeek, openTask, inSheet = false }: Link
   const failed = shelf.failed ?? record.failed;
 
   return (
-    <div className="wk-root" ref={inSheet ? top : undefined} data-sheet={inSheet || undefined}>
+    <div className="wk-root">
       {sample ? (
-        <Sample inSheet={inSheet} week={shift(current, -1)} onClose={() => setSample(false)} />
+        <Sample week={shift(current, -1)} onClose={() => setSample(false)} />
       ) : (
         <>
           {failed === undefined ? null : (
@@ -68,7 +67,7 @@ export function Reports({ week: asked, onWeek, openTask, inSheet = false }: Link
           ) : (
             <>
               <Weeks weeks={weeks} week={chosen} current={current} onChoose={onWeek} />
-              <Week key={chosen} week={chosen} shelf={shelf.value} record={record} now={now} openTask={openTask} inSheet={inSheet} onWeek={onWeek} fresh={reports!.length === 0} onSample={() => setSample(true)} />
+              <Week key={chosen} week={chosen} shelf={shelf.value} record={record} now={now} openTask={openTask} onWeek={onWeek} fresh={reports!.length === 0} onSample={() => setSample(true)} />
             </>
           )}
         </>
@@ -107,7 +106,7 @@ function Weeks({ weeks, week, current, onChoose }: { weeks: readonly string[]; w
   );
 }
 
-function Week({ week, shelf, record, now, openTask, inSheet, onWeek, fresh, onSample }: { inSheet: boolean; onWeek: (week: string) => void;  week: string; shelf: Shelf; record: OnRecord; now: number; fresh: boolean; onSample: () => void } & Links) {
+function Week({ week, shelf, record, now, openTask, onWeek, fresh, onSample }: { onWeek: (week: string) => void; week: string; shelf: Shelf; record: OnRecord; now: number; fresh: boolean; onSample: () => void } & Pick<Links, "openTask">) {
   const held = useStoredReport(week);
   const hold = useHold();
   const made = useRef(false);
@@ -128,7 +127,7 @@ function Week({ week, shelf, record, now, openTask, inSheet, onWeek, fresh, onSa
     return (
       <>
         {report.status === "draft" ? unread : null}
-        <Document inSheet={inSheet} name={week} now={now} arrived={made.current} followed={kept.some((one) => one.week > week)} report={report} held={held} facts={facts} until={until} history={history} nameOf={record.nameOf} openTask={openTask} onForget={(fact) => void hold(week, fact, false).catch(() => undefined)} />
+        <Document name={week} now={now} arrived={made.current} followed={kept.some((one) => one.week > week)} report={report} held={held} facts={facts} until={until} history={history} nameOf={record.nameOf} openTask={openTask} onForget={(fact) => void hold(week, fact, false).catch(() => undefined)} />
       </>
     );
   }
@@ -213,7 +212,7 @@ function Week({ week, shelf, record, now, openTask, inSheet, onWeek, fresh, onSa
   );
 }
 
-function Sample({ week, onClose, inSheet }: { inSheet: boolean; week: string; onClose: () => void }) {
+function Sample({ week, onClose }: { week: string; onClose: () => void }) {
   const sample = useMemo(() => sampleWeek(week), [week]);
   const held = usePageReport(() => sample.report, sample.now);
   const report = held.report!;
@@ -221,7 +220,7 @@ function Sample({ week, onClose, inSheet }: { inSheet: boolean; week: string; on
   return (
     <>
       <SampleNote onRemove={onClose}>A made-up Friday, with last week’s promises followed up. Try it: nothing is saved.</SampleNote>
-      {report.status === "none" ? <p className="wk-meta">You discarded the sample’s draft.</p> : <Document inSheet={inSheet} name="sample" now={sample.now} report={report} held={held} facts={facts} until={sample.now} history={sample.history} nameOf={sampleName} openTask={undefined} />}
+      {report.status === "none" ? <p className="wk-meta">You discarded the sample’s draft.</p> : <Document name="sample" now={sample.now} report={report} held={held} facts={facts} until={sample.now} history={sample.history} nameOf={sampleName} openTask={undefined} />}
     </>
   );
 }

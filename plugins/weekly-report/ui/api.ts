@@ -162,7 +162,7 @@ const REACH = 30 * 86_400_000;
 const SETTLES = 5_000;
 /** A message from another teammate can add to a conversation and move none of its times, so even a settled one is read again after this. */
 const HOLDS = 5 * 60_000;
-/** What was read of each conversation, by user, kept while the page is open so the sheet opens at once the next time. */
+/** What was read of each conversation, by user, kept while Teammates is open so the page opens at once the next time. */
 const reads = new Map<string, Map<string, Read>>();
 const PAGE = 2_000;
 const AT_ONCE = 4;

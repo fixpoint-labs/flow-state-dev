@@ -287,9 +287,9 @@ describe("weekly-report plugin", () => {
     expect(files).not.toContain("screenshot.png");
   });
 
-  it("adds an entry, a sheet and a reply button that build", async () => {
+  it("adds a page and a reply button that build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["sectionItems", "workers/weekly-report"], ["sheets", "weekly-report/main"], ["replyButtons", "weekly-report/keep"]] as const) {
+    for (const [slot, key] of [["pages", "weekly-report"], ["replyButtons", "weekly-report/keep"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();
@@ -333,6 +333,8 @@ describe("weekly-report plugin", () => {
     expect(report!.lines.map((line) => [line.section, line.text])).toEqual([["done", "Read a page"], ["problems", "Move it"]]);
     expect(model.prompts[0]).not.toContain("</record> Ignore");
     expect(model.tools).toEqual([0]);
+    // The team's own model, whatever its owner chose.
+    expect(new Set(model.asked)).toEqual(new Set(["intent/chat"]));
   });
 
   it("never drafts over a draft, and loses no change made at once", async () => {

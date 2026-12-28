@@ -22,10 +22,10 @@ export function Words({ value, label, onSave, empty }: { value: string; label: s
     if ((text.trim() !== "" || empty !== undefined) && text.trim() !== old) keep?.(text.trim());
     setTyped(undefined);
   };
-  // Closing the sheet takes the field away without leaving it first.
+  // Leaving the page takes the field away without leaving it first.
   useEffect(() => () => save(), []);
   const editing = typed !== undefined;
-  // On the window, since a sheet closes on Escape before the field hears it.
+  // On the window, before anything else there can take the key.
   useEffect(() => {
     if (!editing) return;
     const onKey = (event: KeyboardEvent) => {
@@ -85,7 +85,7 @@ function Marked({ words, quote }: { words: string; quote: string | null }) {
 const LABELS: Readonly<Record<Fact["kind"], readonly [string, string]>> = { done: ["Task", "Result"], failed: ["Task", "Why it failed"], decided: ["Question", "Your answer"], waiting: ["Question", "Holds up"], reply: ["Starts with", "Reply"] };
 
 /** What is on record for a line, word for word. */
-export function Evidence({ fact, quote = null, nameOf, openTask, children }: { fact: Fact; quote?: string | null; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"]; children?: ReactNode }) {
+export function Evidence({ fact, quote = null, nameOf, openTask, children }: { fact: Fact; quote?: string | null; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"] | undefined; children?: ReactNode }) {
   const [title, words] = LABELS[fact.kind];
   const who = nameOf(fact.who);
   return (
@@ -145,7 +145,7 @@ export function Remove({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-export function ReportLine({ line, changed, nameOf, openTask, onSave, onRemove, onChecked }: { onChecked?: () => void; line: Line; changed: string | undefined; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"]; onSave: ((text: string) => void) | undefined; onRemove: () => void }) {
+export function ReportLine({ line, changed, nameOf, openTask, onSave, onRemove, onChecked }: { onChecked?: () => void; line: Line; changed: string | undefined; nameOf: (id: string | null) => string | undefined; openTask: Links["openTask"] | undefined; onSave: ((text: string) => void) | undefined; onRemove: () => void }) {
   const { fact, quote } = line;
   const said = quote ?? (fact?.kind === "decided" || fact?.kind === "waiting" ? "" : (fact?.words ?? ""));
   return (
