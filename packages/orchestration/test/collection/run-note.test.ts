@@ -6,7 +6,8 @@
  * every case below but the first fails, the note still on the row.
  */
 import { describe, expect, it } from "vitest";
-import { ticketForClaim, type TaskCollectionRef } from "../../src/tasks";
+import { ticketForClaim, type Task, type TaskCollectionRef } from "../../src/tasks";
+import { applyAbandonmentSettlement } from "../../src/tasks/collection/internal";
 import { createStateBackedTaskCollection } from "../../src/tasks/collection/state-backed";
 import { createFakeSequencerState } from "../helpers";
 
@@ -51,6 +52,14 @@ describe("a run's status note lives only while the row runs", () => {
     await collection.fail("t", "boom", { claim });
     expect(collection.get("t")?.status).toBe("queued");
     expect(collection.get("t")?.statusNote).toBeUndefined();
+  });
+
+  it("goes when a run whose lease lapsed has spent its abandonments and fails", async () => {
+    const { collection } = await noted("note-abandoned");
+    const running = collection.get("t") as Task;
+    const failed = applyAbandonmentSettlement(running, running.leaseUntil! + 1, 1);
+    expect(failed.status).toBe("failed");
+    expect(failed.statusNote).toBeUndefined();
   });
 
   it("goes when a run whose lease lapsed is reclaimed", async () => {

@@ -1059,15 +1059,16 @@ export function applyAbandonmentSettlement<TInput, TOutput>(
 ): Task<TInput, TOutput> {
   return recordEnding(
     task,
-    {
-      ...withoutRunNote(task),
-      status: "failed",
+    // The note goes with the run: read off the failed row, not the running one it replaces.
+    withoutRunNote({
+      ...task,
+      status: "failed" as const,
       error: abandonmentExhaustedError(task.id, maxAbandonments),
       completedAt: now,
       leaseUntil: undefined,
       claimedBy: undefined,
       updatedAt: now,
-    },
+    }),
     recording
   );
 }
