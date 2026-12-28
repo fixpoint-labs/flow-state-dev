@@ -44,7 +44,7 @@ anyway, or adding a plugin shouldn't by itself be enough to wake a coder.
 | | |
 |---|---|
 | **Instead of** | Handing the plugin a function that calls GitHub for this pull request |
-| **Because** | A diff is text written by others, and can mislead a reviewer. Here the worst a diff can cause is a wrong review: one per head, never an approval, on that pull request only. Its first line says which plugin wrote it, since it appears under your name |
+| **Because** | A diff is text written by others, and can mislead a reviewer. Here the worst a diff can cause is a wrong review: one per head, never an approval, on that pull request only. It says which plugins wrote it, since it appears under your name |
 | **Locks in** | What a judge is given (title, description, changed files with their diffs, files left out) and returns (a summary, and findings by file and line). Other people's plugins, and hosts without Teammates, will depend on it. One that needs the whole repository, or to run tests, needs a wider contract later |
 
 ![D2 trade-off: the plugin judges and our code posts, chosen, beside handing the plugin a GitHub call function. Decided by what a misleading diff can cause: a wrong review, or anything the reviewer is fooled into posting. The price is a reviewer that sees only the diff](figures/d2-plugin-judges.svg)
@@ -61,11 +61,22 @@ sandbox. The show-and-ask when you add one is the gate for that.
 - **Settled by Jake, 2026-12-22.** The reviewer is its own first-party plugin in top-level
   `plugins/`. It neither waits for nor builds on #6581. Teammates gets one slot; filling it turns
   the workstream on; unfilled, nothing changes.
-- **One reviewer contract, in Workforce.** `pullRequestWorkstream({ review })` takes the judge.
+- **Settled by Jake, 2026-12-28.** The slot takes several reviewers, so that a security plugin, for
+  example, can review beside the first-party one. It took one before, and refused a second.
+- **Several reviewers, one review per head.** They get the same diff, run side by side and don't see
+  each other's findings. Each one costs a model call per head. The first line names all of them, in
+  the order they were installed, and each finding names its own. Two that report the same line both
+  stay: merging them would take another model call, which could drop one.
+- **They share the body's space.** The summaries split the room that one has now, and findings are
+  taken from each reviewer in turn, so one with many can't crowd out the others.
+- **One failing means the head isn't reviewed.** Nothing is posted, and the person is asked, with the
+  reviewer's name and the reason. "One more round" asks all of them again.
+- **One reviewer contract, in Workforce.** `pullRequestWorkstream({ reviewers })` takes the judges,
+  each with the name its findings carry.
   Workforce reads, checks, posts and records, beside `operatorGitHub` and `reviewReplies`, whose
-  authenticated post it shares. Teammates passes the slot's fill through. Were `review` still an
+  authenticated post it shares. Teammates passes the slot's fills through. Were a reviewer still an
   act that posts, a host's own review would never be on record, so `reviewed` would never pass.
-- **The slot replaces the option, and takes one fill.** Two are refused by name at start.
+- **The slot replaces the option.**
 - **One body, no line comments.** Each line comment is its own event: another wake, another of the
   task's 30 deliveries an hour, and a conversation. Some repositories block a merge on open ones,
   and Teammates gives its coding runs no way to answer.
@@ -103,6 +114,8 @@ sandbox. The show-and-ask when you add one is the gate for that.
 | Recognise the review by its id | Survives an edit by someone else, who could then steer the task. An id also exists only after posting, unless we use GitHub's pending reviews, which nobody has tried here |
 | Hear the account's own reviews, but not its comments | The closest simpler option: no record. But a coding run that posts a review against its brief would steer itself, and could pass `reviewed` |
 | Mark the review with hidden text | Anyone who can comment can copy it |
+| One review per reviewer | Each is its own event, so the task is woken once for each and may fix one finding before it has read the next |
+| Post what the others found when one reviewer fails | The head would count as reviewed with, say, its security review missing |
 | Line comments as well, for people to read | They repeat the body, and leave conversations open |
 | Tell the task the findings directly | Breaks [ER-7](../../epics/FIX-3307/DECISIONS.md): reviews reach the task by GitHub only |
 | Build the reviewer in, no plugin | It spends model money on every push for people who didn't ask |
@@ -141,6 +154,8 @@ is recognised was wrong.** This replaces the author's own pass on the draft.
 - **Review 1** — recognised by exact text, because an edit keeps the id. One body, because each
   line comment woke the task. One reviewer contract, in Workforce. The record left the follow's
   row, because a refollow replaces it. A failure asks at once, because it could go silent.
+- **After approval** — the slot takes several reviewers, which share one review. The implementation
+  already open on the earlier text (#6914) has to follow, and its goal check runs again.
 
 ## For the implementer
 
