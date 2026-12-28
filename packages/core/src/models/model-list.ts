@@ -59,3 +59,15 @@ export function modelKey(model: string): string {
   }
   return id.startsWith("anthropic/") ? id.replaceAll(".", "-") : id;
 }
+
+/** The account `routeFirst` names for `model`, in either spelling. Of two spellings the last wins: settings laid over others come after them. */
+export function firstRouteOf(model: string, routeFirst: Readonly<Record<string, string>>): string | undefined {
+  return Object.entries(routeFirst).filter(([name]) => modelKey(name) === modelKey(model)).at(-1)?.[1];
+}
+
+/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. */
+export function routesInOrder(model: string, routeOrder: readonly string[], routeFirst: Readonly<Record<string, string>> = {}): readonly string[] {
+  const first = firstRouteOf(model, routeFirst);
+  if (first === undefined || !routeOrder.includes(first)) return routeOrder;
+  return [first, ...routeOrder.filter((name) => name !== first)];
+}

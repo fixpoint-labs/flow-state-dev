@@ -194,6 +194,23 @@ describe("the Settings screen", () => {
     expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
   });
 
+  // The two settings files can spell one model two ways, and the folder's choice stands.
+  it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { routeFirst: { "anthropic/claude-opus-5.6": "openrouter" } } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    await modelEntry("Claude Opus 5.6");
+    const first = () => screen.getByLabelText<HTMLSelectElement>("Try first for Claude Opus 5.6");
+    expect(first().value).toBe("openrouter");
+    fireEvent.change(first(), { target: { value: "vercel" } });
+    expect(first().value).toBe("vercel");
+    saveModels();
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "vercel" } }), LOAD);
+    expect(first().value).toBe("vercel");
+  });
+
   // An update must not leave a team silent with nothing said: its model may never have been on the list.
   it("says when the team's own model can't run, and allows it with one press", async () => {
     const { root } = await drawn(<SettingsScreen />, { settings: { model: "openai/gpt-5", planModel: "openai/gpt-5" } });

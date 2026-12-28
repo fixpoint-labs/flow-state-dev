@@ -253,6 +253,13 @@ describe("createModelResolver: routeOrder and backupModels", () => {
       expect(calls).toEqual(["openrouter anthropic/claude-sonnet-5.6", "openrouter anthropic/claude-sonnet-5.6", "anthropic claude-opus-5-5"]);
     });
 
+    // A folder's settings are laid over the user's, and the two can spell one model two ways.
+    it("takes the last of two spellings", async () => {
+      const { calls, options } = accounts();
+      await createModelResolver({ ...options, routeFirst: { ...first.routeFirst, [SONNET]: "vercel" } })(SONNET).generate({ messages });
+      expect(calls).toEqual(["vercel anthropic/claude-sonnet-5.6"]);
+    });
+
     it("goes on through the rest of the order when that account is spent, asking it once", async () => {
       const { calls, down, options } = accounts();
       for (const account of ["openrouter", "anthropic"]) down.set(account, { statusCode: 402 });
@@ -297,6 +304,13 @@ describe("createModelResolver: routeOrder and backupModels", () => {
   // An app turns a model off so that nothing spends on it: hiding it from a list isn't enough.
   describe("allow", () => {
     const LUNA = "openai/gpt-6-luna";
+
+    it("set alone, turns the default order on: a spent account moves on", async () => {
+      const { calls, down, options } = accounts();
+      down.set("anthropic", { statusCode: 402 });
+      await createModelResolver({ ...options, routeOrder: undefined, allow: [SONNET] })(SONNET).generate({ messages });
+      expect(calls).toEqual(["anthropic claude-sonnet-5-6", "openrouter anthropic/claude-sonnet-5.6"]);
+    });
 
     it.each([
       ["by its name", (r: ReturnType<typeof createModelResolver>) => r(LUNA)],

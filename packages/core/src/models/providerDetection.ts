@@ -1,5 +1,5 @@
 import { providerNames, type GatewayConfig } from "./types";
-import { modelKey } from "./model-list";
+import { modelKey, routesInOrder } from "./model-list";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 // ---------------------------------------------------------------------------
@@ -250,14 +250,6 @@ export interface ModelRouteOptions {
 
 /** What a call for a model the app doesn't allow is passed over with. */
 export const NOT_ALLOWED = "not allowed in this app";
-
-/** `routeOrder` as `model` walks it: its own first account, when the order has it, then the others. */
-export function routesInOrder(model: string, routeOrder: readonly string[], routeFirst: Readonly<Record<string, string>> = {}): readonly string[] {
-  const key = modelKey(model);
-  const first = Object.entries(routeFirst).find(([name]) => modelKey(name) === key)?.[1];
-  if (first === undefined || !routeOrder.includes(first)) return routeOrder;
-  return [first, ...routeOrder.filter((name) => name !== first)];
-}
 
 /**
  * Where a model string would go with no resolver configuration, from the keys

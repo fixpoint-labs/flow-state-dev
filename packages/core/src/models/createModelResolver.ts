@@ -28,11 +28,10 @@ import {
   GATEWAY_ENV_VARS,
   NOT_ALLOWED,
   PROVIDER_ENV_VARS,
-  routesInOrder,
   type ParsedModelString,
 } from "./providerDetection";
 import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
-import { modelKey } from "./model-list";
+import { modelKey, routesInOrder } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
 import { markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";

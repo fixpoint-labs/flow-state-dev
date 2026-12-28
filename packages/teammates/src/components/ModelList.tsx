@@ -5,7 +5,7 @@
  * the keys and the order saved, so a choice that can't be followed says why.
  */
 import { useState, type FormEvent } from "react";
-import { MODEL_LIST, modelKey } from "@flow-state-dev/core/helpers";
+import { firstRouteOf, MODEL_LIST, modelKey, routesInOrder } from "@flow-state-dev/core/helpers";
 import { includesModel, keyOfRoute, ROUTES } from "../../server/work-models.ts";
 import { makerOf } from "../lib/model-moves";
 import { cn } from "../lib/utils";
@@ -32,7 +32,6 @@ export interface ModelsDraft {
 }
 
 const without = (models: readonly string[], id: string) => models.filter((each) => modelKey(each) !== modelKey(id));
-const firstOf = (first: Readonly<Record<string, string>>, id: string) => Object.entries(first).find(([model]) => modelKey(model) === modelKey(id))?.[1];
 
 /** What the screen calls `route` for `model`: your own key is its maker's. */
 const accountFor = (route: string, model: string) => (route === "direct" ? `Your ${makerOf(model)} key` : (ROUTE_LABELS[route] ?? route));
@@ -73,8 +72,8 @@ export function ModelList({ models, onModels, teamModel, savedOrder: order, keys
                   key={id}
                   id={id}
                   on={!includesModel(models.off, id)}
-                  first={firstOf(models.first, id)}
-                  firstIsInherited={firstOf(models.inheritedFirst, id) !== undefined}
+                  first={firstRouteOf(id, models.first)}
+                  firstIsInherited={firstRouteOf(id, models.inheritedFirst) !== undefined}
                   team={modelKey(id) === modelKey(teamModel)}
                   order={order}
                   keysSet={keysSet}
@@ -122,8 +121,7 @@ function ModelEntry({
 }) {
   const name = modelName(id);
   const hasKey = (route: string) => keysSet?.has(keyOfRoute(route, id) ?? "") === true;
-  const walked = first !== undefined && order.includes(first) ? [first, ...order.filter((route) => route !== first)] : order;
-  const start = walked.find(hasKey);
+  const start = routesInOrder(id, order, first === undefined ? {} : { [id]: first }).find(hasKey);
   // A choice that can't be followed is kept, and says why.
   const skipped =
     first === undefined || keysSet === undefined
