@@ -472,8 +472,11 @@ async function replayOf(issue: { title: string; description: string }): Promise<
     "",
     issue.description,
   ].join("\n");
+  // The Agent SDK's own query, so Claude Code's key goes in the name its program reads; with none, its sign-in.
+  const { ANTHROPIC_API_KEY: _direct, CLAUDE_CODE_API_KEY: key, ...rest } = process.env;
+  const env = key ? { ...rest, ANTHROPIC_API_KEY: key } : rest;
   let text = "";
-  for await (const message of query({ prompt, options: { cwd, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
+  for await (const message of query({ prompt, options: { cwd, env, maxTurns: 1, allowedTools: [], disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch"] } as never })) {
     if ((message as { type?: string }).type === "result") text = String((message as { result?: unknown }).result ?? "");
   }
   const json = /\{[\s\S]*\}/.exec(text)?.[0];

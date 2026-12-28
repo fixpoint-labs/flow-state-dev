@@ -28,12 +28,13 @@ services:
       TEAMMATES_PASSWORD_HASH: ${TEAMMATES_PASSWORD_HASH:-}
       TEAMMATES_SECURE_COOKIE: ${TEAMMATES_SECURE_COOKIE:-}
       TEAMMATES_ALLOW_HTTP: ${TEAMMATES_ALLOW_HTTP:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      CLAUDE_CODE_API_KEY: ${CLAUDE_CODE_API_KEY:-}
-      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      # With no value here, a key you do not set stays unset, so it can be added in Settings.
+      OPENAI_API_KEY:
+      ANTHROPIC_API_KEY:
+      AI_GATEWAY_API_KEY:
+      OPENROUTER_API_KEY:
+      CLAUDE_CODE_API_KEY:
+      GITHUB_TOKEN:
     volumes:
       - teammates-data:/data
 

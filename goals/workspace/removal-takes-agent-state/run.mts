@@ -142,9 +142,11 @@ async function cursorTurn(cwd: string): Promise<string> {
 /** One real Claude Code turn in `cwd`, with the scratch home. */
 async function claudeTurn(cwd: string): Promise<void> {
   const env: Record<string, string | undefined> = { HOME: home, IS_SANDBOX: "1" };
-  for (const name of ["PATH", "USER", "TMPDIR", "CLAUDE_CODE_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
+  for (const name of ["PATH", "USER", "TMPDIR", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE"]) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
+  // The Agent SDK's own query, so Claude Code's key goes in the name its program reads.
+  if (process.env.CLAUDE_CODE_API_KEY) env.ANTHROPIC_API_KEY = process.env.CLAUDE_CODE_API_KEY;
   for await (const message of query({
     prompt: fixture.task,
     options: { cwd, model: fixture.claudeModel, permissionMode: "acceptEdits", allowedTools: ["Write", "Read"], env, maxTurns: 4 },
