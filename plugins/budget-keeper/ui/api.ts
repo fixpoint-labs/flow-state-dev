@@ -3,11 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { type Catalog, STALE } from "./fit";
 import { LISTED } from "./listed";
-import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
+import { apply, begin, type DayUsage, dayOf, daysThisMonth, type Edit, EMPTY, finish, type Kept, type Period, type PriceList, type Prices, pricesOf, Refused, sameModel, shown as shownOf, type Shown, type TaskSpend, triesUsage, type Usage } from "./rules";
 import { SAMPLE_ANSWERS, SAMPLE_KEPT, SAMPLE_MODELS, SAMPLE_TASKS, SAMPLE_TEAM, SAMPLE_USAGE, SAMPLE_USED } from "./sample";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
-export type Period = "month" | "week";
 export interface Teammate {
   readonly id: string;
   readonly name: string;
@@ -68,7 +67,7 @@ export interface Books {
   readonly prices: Prices;
   readonly list: PriceList;
   readonly usage: Readonly<Record<Period, readonly Usage[]>>;
-  /** What each teammate used on each day of either period. */
+  /** What each teammate used on each day of every period. */
   readonly days: readonly DayUsage[];
   readonly tasks: readonly Task[];
   readonly team: readonly Teammate[];
@@ -91,12 +90,6 @@ export interface Books {
 }
 
 const DAY = 86_400_000;
-/** When `period` began: UTC days, as Teammates counts them. */
-export const startOf = (period: Period, at: number): number => {
-  const today = Math.floor(at / DAY) * DAY;
-  return period === "month" ? today - (daysThisMonth(at) - 1) * DAY : today - 6 * DAY;
-};
-
 /** A teammate the roster doesn't know any more, by what is left of its id. */
 const formerly = (id: string): Teammate => {
   const words = id.slice(id.lastIndexOf(".") + 1).replace(/[-_]/g, " ");
@@ -199,6 +192,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
   );
 
   const { usage } = used;
+  const today = dayOf(Date.now());
   const books = useMemo((): Books | undefined => {
     if (shown === undefined || usage === undefined || roster.value === undefined || context.value === undefined || daily.value === undefined || inbox.value === undefined) return undefined;
     const team = roster.value.map(({ id, name, settings }): Teammate => ({
@@ -210,6 +204,12 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
     const teamOf = teamFrom(team);
     const teamModel = context.value.model;
     const modelOf = (worker: string) => teamOf(worker).model ?? teamModel;
+    const here = (worker: string) => team.some((one) => one.id === worker);
+    const { days } = daily.value;
+    const usedOn = (day: string): Usage[] => {
+      const tries = triesUsage(shown.spent.filter((one) => one.day === day), 1, Date.parse(day));
+      return [...days.filter((one) => one.day === day).map(({ worker, bySource }) => ({ worker, bySource, gone: !here(worker) })), ...(tries === null ? [] : [tries])];
+    };
     const setModel = async (worker: string, model: string): Done => {
       try {
         await runRoster("edit", { id: worker, settingsPatch: { model } });
@@ -224,12 +224,12 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
     return {
       sample: false,
       user: client.userId,
-      here: (worker) => team.some((one) => one.id === worker),
+      here,
       shown,
       prices,
       list,
-      usage,
-      days: daily.value.days,
+      usage: { ...usage, today: usedOn(today), yesterday: usedOn(dayOf(Date.parse(today) - DAY)) },
+      days,
       tasks: inbox.value.tasks,
       team,
       teamOf,
@@ -269,7 +269,7 @@ export function useBooks(): { readonly books: Books | undefined; readonly failed
         }
       },
     };
-  }, [shown, usage, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
+  }, [shown, usage, today, roster.value, context.value, daily.value, inbox.value, settings.value, prices, list, says, run, runRoster, client]);
   return { books, failed, refresh };
 }
 

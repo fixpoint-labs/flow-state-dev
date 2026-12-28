@@ -1,14 +1,28 @@
 /** Who costs what: the total, the budget, every teammate, the cheaper models each could run on, the costliest tasks and the prices. */
 import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
-import { type Books, type Period, startOf, type Task, type Trying } from "./api";
-import { amountOf, cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, pickedSide, sameModel, type ShownTry, type SourceCost, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
+import type { Books, Task, Trying } from "./api";
+import { amountOf, byProvider, cheaperFor, type Cheaper, comparable, type Cost, csvOf, headline, heldBack, heldUp, inForce, longNote, modelName, money, monthEnd, monthOf, overUnseen, percent, type Period, pickedSide, providerName, providerOf, sameModel, type ShownTry, type SourceCost, spanOf, type Spend, spendOf, stateOf, type Switch, taskCost, tokenCount, tokensOf, TRIES, whyNot } from "./rules";
 import type { Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
-const PERIODS: readonly { readonly id: Period; readonly label: string }[] = [
-  { id: "month", label: "This month" },
-  { id: "week", label: "7 days" },
-];
+/** Each period: its tab, how a total for it reads, how a saving does, and nothing in it. */
+const PERIODS: Readonly<Record<Period, { readonly label: string; readonly total: string; readonly saved: string; readonly none: string }>> = {
+  today: { label: "Today", total: "today", saved: "today", none: "Nothing yet today" },
+  yesterday: { label: "Yesterday", total: "yesterday", saved: "yesterday", none: "Nothing yesterday" },
+  week: { label: "7 days", total: "in the last 7 days", saved: "in 7 days", none: "Nothing in the last 7 days" },
+  month: { label: "This month", total: "this month", saved: "this month", none: "Nothing yet this month" },
+};
+const PERIOD_IDS = Object.keys(PERIODS) as Period[];
+/** For a file's name. */
+const slugOf = (period: Period) => PERIODS[period].label.toLowerCase().replace(" ", "-");
+const clock = (at: number) => new Date(at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" });
+/** Which hours a day here has, in the reader's own time, or `null` where the days agree. */
+function hoursOf(period: Period, at: number): string | null {
+  if (period !== "today" && period !== "yesterday") return null;
+  const { from, to } = spanOf(period, at);
+  if (new Date(from).getHours() === 0 && new Date(from).getMinutes() === 0) return null;
+  return `${period === "today" ? `Since ${clock(from)}` : `From ${clock(from)} to ${clock(to)}`}, your time. Teammates counts days in UTC.`;
+}
 const SHOWN_TASKS = 5;
 
 export const toolName = (id: string) =>
@@ -55,12 +69,12 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
   const moved = shown.switches.filter((one) => books.here(one.worker) && inForce(one, books.modelOf(one.worker)));
   // Every cheaper model there is lost to the one its teammate runs on.
   const judgedAway = offers.length === 0 && [...options.values()].some((found) => found.length > 0);
-  const none = period === "month" ? "Nothing yet this month" : "Nothing in the last 7 days";
+  const hours = hoursOf(period, now);
 
   const download = () =>
-    save(`team-costs-${period === "month" ? "month" : "7-days"}`, [
-      ["Teammate", "Model or tool", "Tokens read", "Tokens written", "Cost in USD"],
-      ...spend.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
+    save(`team-costs-${slugOf(period)}`, [
+      ["Teammate", "Model or tool", "Provider", "Tokens read", "Tokens written", "Cost in USD"],
+      ...spend.costs.flatMap((cost) => cost.sources.map((source) => [nameOf(cost.worker), source.id, providerName(providerOf(source)), source.silent ? null : source.input, source.silent ? null : source.output, source.usd])),
     ]);
 
   return (
@@ -68,9 +82,9 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       <header className="bk-head">
         <div className="bk-toolbar">
           <div role="group" aria-label="Period" className="bk-tabs">
-            {PERIODS.map(({ id, label }) => (
+            {PERIOD_IDS.map((id) => (
               <button key={id} type="button" aria-pressed={period === id} onClick={() => setPeriod(id)}>
-                {label}
+                {PERIODS[id].label}
               </button>
             ))}
           </div>
@@ -81,8 +95,9 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
           )}
         </div>
         <h2 ref={title} tabIndex={-1}>
-          {spend.costs.length === 0 ? none : `${spend.usd === null ? `${tokenCount(spend.tokens)} tokens` : money(spend.usd)} ${period === "month" ? "this month" : "in the last 7 days"}`}
+          {spend.costs.length === 0 ? PERIODS[period].none : `${spend.usd === null ? `${tokenCount(spend.tokens)} tokens` : money(spend.usd)} ${PERIODS[period].total}`}
         </h2>
+        {hours === null ? null : <p className="bk-dim bk-small">{hours}</p>}
         <Total spend={spend} period={period} nameOf={nameOf} />
       </header>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
@@ -134,6 +149,7 @@ export function Overview({ books, openTask, onTry, onSample, back }: { books: Bo
       )}
         </div>
         <div className="bk-side">
+          <Providers spend={spend} budget={period === "month" ? shown.budget : null} />
           <Tasks books={books} period={period} openTask={books.sample ? undefined : openTask} />
           <Judged books={books} nameOf={nameOf} onOpen={(one) => onTry({ worker: one.worker, id: one.id, period })} />
           <PriceList books={books} act={act} busy={busy} />
@@ -172,6 +188,38 @@ function Total({ spend, period, nameOf }: { spend: Spend; period: Period; nameOf
   );
 }
 
+/** What went to each provider, by the models used, and how much of a month's budget that took. */
+function Providers({ spend, budget }: { spend: Spend; budget: number | null }) {
+  if (spend.costs.length === 0) return null;
+  return (
+    <section aria-label="By provider">
+      <h3>By provider</h3>
+      <ul className="bk-costs">
+        {byProvider(spend).map((one) => (
+          <li key={one.provider ?? ""} className="bk-cost bk-provider">
+            <span className="bk-who">
+              <span>{providerName(one.provider)}</span>
+              <span className="bk-dim">{one.used.map((source) => `${sourceName(source)}${one.used.length === 1 || source.usd === null ? "" : ` ${money(source.usd)}`}`).join(", ")}</span>
+            </span>
+            <span className="bk-share bk-num">
+              <i aria-hidden>
+                <i style={{ width: `${(one.share ?? 0) * 100}%` }} />
+              </i>
+              {one.part}
+            </span>
+            <span className="bk-usd bk-num">
+              {one.usd === null ? <small>{one.partial ? `${tokenCount(tokensOf(one))} tokens, no price` : "in your plan"}</small> : money(one.usd)}
+              {one.usd !== null && one.partial ? <small className="bk-more"> or more</small> : null}
+              {one.usd === null || budget === null ? null : <small className="bk-ofbudget">{percent(one.usd / budget)} of budget</small>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="bk-dim bk-small">A provider here is the company that makes the model. If you pay through a gateway such as OpenRouter, that bill covers several of these: Teammates doesn't record which way a call went.</p>
+    </section>
+  );
+}
+
 type Offer = Cheaper & { readonly worker: string };
 /** Each teammate's cheapest option, what it would save, and what your own comparisons said. */
 function Offers({ books, offers, nameOf, period, onTry, move, busy, lead }: { books: Books; offers: readonly Offer[]; nameOf: (worker: string) => string; period: Period; onTry: (trying: Trying) => void; move: Move; busy: boolean; lead: boolean }) {
@@ -191,7 +239,7 @@ function Offers({ books, offers, nameOf, period, onTry, move, busy, lead }: { bo
                   {nameOf(one.worker)} on {modelName(one.model)}
                 </strong>
                 <span className="bk-dim">
-                  About {money(one.usd)} less {period === "month" ? "this month" : "in 7 days"} than on {modelName(from)}. {note === null ? "" : `${note} `}{cant === null || one.verdict.judged > 0 ? `${heldUp(one.verdict)}.` : cant}
+                  About {money(one.usd)} less {PERIODS[period].saved} than on {modelName(from)}. {note === null ? "" : `${note} `}{cant === null || one.verdict.judged > 0 ? `${heldUp(one.verdict)}.` : cant}
                 </span>
               </span>
               <span className="bk-actions">
@@ -355,14 +403,16 @@ export const Chevron = () => (
 );
 
 function Tasks({ books, period, openTask }: { books: Books; period: Period; openTask?: Links["openTask"] }) {
-  const since = startOf(period, Date.now());
+  const { from, to } = spanOf(period, Date.now());
+  const movedAt = (task: Task) => task.completedAt ?? task.updatedAt ?? 0;
+  const day = period === "today" || period === "yesterday";
   const rows = books.tasks
-    .filter((task) => task.spend !== null && (task.spend.inputTokens ?? 0) + (task.spend.outputTokens ?? 0) > 0 && (task.completedAt ?? task.updatedAt ?? 0) >= since)
+    .filter((task) => task.spend !== null && (task.spend.inputTokens ?? 0) + (task.spend.outputTokens ?? 0) > 0 && movedAt(task) >= from && movedAt(task) < to)
     .map((task) => ({ task, tokens: (task.spend!.inputTokens ?? 0) + (task.spend!.outputTokens ?? 0), cost: taskCost(task.spend!, task, books.days, books.prices) }))
     .sort((a, b) => (b.cost?.usd ?? -1) - (a.cost?.usd ?? -1) || b.tokens - a.tokens);
   if (rows.length === 0) return null;
   const download = () =>
-    save(`task-costs-${period === "month" ? "month" : "7-days"}`, [
+    save(`task-costs-${slugOf(period)}`, [
       ["Task", "Teammate", "Tokens", "Cost in USD, at least", "Cost in USD, at most", "Estimate"],
       ...rows.map(({ task, tokens, cost }) => [task.title, task.assignee === null ? null : books.teamOf(task.assignee).name, tokens, cost?.low ?? null, cost?.high ?? null, cost?.how ?? "no price"]),
     ]);
@@ -406,7 +456,7 @@ function Tasks({ books, period, openTask }: { books: Books; period: Period; open
           </li>
         ))}
       </ol>
-      <p className="bk-dim bk-small">Part of the total above, not on top of it. Teammates records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.{rows.some(({ cost }) => cost?.how === "between") ? " Where those had different prices, as on the day of a switch, you see the least and the most it can have cost." : ""}</p>
+      <p className="bk-dim bk-small">{day ? "Tasks that last moved in this time, each with all it cost, earlier days too." : "Part of the total above, not on top of it."} Teammates records a task's tokens but not which model used them, so each is priced at the mix of models its teammate used on those days.{rows.some(({ cost }) => cost?.how === "between") ? " Where those had different prices, as on the day of a switch, you see the least and the most it can have cost." : ""}</p>
     </section>
   );
 }

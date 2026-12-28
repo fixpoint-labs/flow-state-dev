@@ -6,20 +6,21 @@ import { EMPTY } from "./rules";
 const OPUS = "anthropic/claude-opus-5-6";
 const SONNET = "anthropic/claude-sonnet-5-6";
 const HAIKU = "anthropic/claude-haiku-5-5";
-export const SAMPLE_MODELS = [SONNET, OPUS, HAIKU] as const;
+const SOL = "openai/gpt-6.2-sol";
+export const SAMPLE_MODELS = [SONNET, OPUS, HAIKU, SOL] as const;
 
 const model = (source: string, inputTokens: number, outputTokens: number): Source => ({ source, kind: "model", billing: null, costUsd: null, runs: 1, unreported: 0, inputTokens, outputTokens });
 const usage = (scale: number): Usage[] => [
   { worker: "writer", gone: false, bySource: [model(OPUS, 980_000 * scale, 146_000 * scale)] },
   { worker: "researcher", gone: false, bySource: [model(SONNET, 1_010_000 * scale, 62_000 * scale)] },
-  { worker: "chief", gone: false, bySource: [model(SONNET, 410_000 * scale, 30_000 * scale)] },
+  { worker: "chief", gone: false, bySource: [model(SOL, 410_000 * scale, 30_000 * scale)] },
 ];
-export const SAMPLE_USAGE = { month: usage(1), week: usage(0.3) } as const;
+export const SAMPLE_USAGE = { month: usage(1), week: usage(0.3), yesterday: usage(0.05), today: usage(0.04) } as const;
 
 export const SAMPLE_TEAM: readonly Teammate[] = [
   { id: "writer", name: "Writer", model: OPUS, suggestions: [] },
   { id: "researcher", name: "Researcher", model: null, suggestions: [] },
-  { id: "chief", name: "Chief of Staff", model: null, suggestions: [] },
+  { id: "chief", name: "Chief of Staff", model: SOL, suggestions: [] },
 ];
 
 const task = (id: string, title: string, assignee: string, ran: string, inputTokens: number, outputTokens: number): Task => ({

@@ -1,7 +1,7 @@
 /** A comparison: one job, two answers with no names on them, your pick, and then what each cost. */
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { type Books, type Period, type Trying, useKept } from "./api";
-import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, longNote, modelName, percent, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf, whyNot } from "./rules";
+import { type Books, type Trying, useKept } from "./api";
+import { cheaperFor, comparable, costAt, heldBack, heldUp, type JobPrice, jobPrices, LONGEST, longNote, modelName, percent, type Period, sameModel, type ShownTry, spendOf, stateOf, verdictLine, verdictOf, whyNot } from "./rules";
 import { SAMPLE_JOB } from "./sample";
 import { Announce, Button, Problem } from "./shared/parts";
 import { Words } from "./words";

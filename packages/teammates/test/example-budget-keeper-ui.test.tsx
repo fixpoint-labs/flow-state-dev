@@ -114,6 +114,25 @@ describe("budget-keeper screens", () => {
     expect(await screen.findByText("Writer is all of your spend.")).toBeTruthy();
   });
 
+  it("shows today and yesterday apart, says which hours those are, and what each provider took of the budget", async () => {
+    vi.stubEnv("TZ", "America/Los_Angeles");
+    const { app, show } = await open();
+    await work(app, WRITER);
+    await (await app.client().flow(SLUG).send("edit", { edit: { do: "budget", usd: 1 } } as never, { sessionId: "budget" })).result();
+    show();
+    const providers = within(await screen.findByRole("region", { name: "By provider" }, later));
+    expect(providers.getByText("OpenAI")).toBeTruthy();
+    expect(providers.getByText("under 1% of budget")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toMatch(/ today$/);
+    expect(screen.getByText(/^Since \w+day (at )?[45]:00.PM, your time\. Teammates counts days in UTC\.$/)).toBeTruthy();
+    expect(screen.queryByText(/of budget$/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Yesterday" }));
+    expect(screen.getByRole("heading", { name: "Nothing yesterday" })).toBeTruthy();
+    expect(screen.getByText(/^From \w+day .* to \w+day /)).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "By provider" })).toBeNull();
+  });
+
   it("compares models for a real teammate blind, switches it, and switches it back", async () => {
     team.models = [CHEAP, DEAR];
     const { app, show } = await open();
@@ -233,7 +252,7 @@ describe("budget-keeper screens", () => {
     const entry = await screen.findByRole("button", { name: /^Writer/ });
     expect(entry.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(entry);
-    expect(within(screen.getByRole("list", { name: "Cheaper models for Writer" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(screen.getByRole("list", { name: "Cheaper models for Writer" })).getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("says so when the numbers don't load, and tries again", async () => {

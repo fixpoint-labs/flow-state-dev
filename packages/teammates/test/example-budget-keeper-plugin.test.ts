@@ -11,8 +11,8 @@ import { readPrices } from "../../../plugins/budget-keeper/kit/prices";
 import { factsOf, fitLine, fitOf, fitsFor, leads, outsideFits, workOf } from "../../../plugins/budget-keeper/ui/fit";
 import { LISTED } from "../../../plugins/budget-keeper/ui/listed";
 import {
-  amountOf, apply, begin, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf,
-  Refused, type Shown, shown, type Source, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf, whyNot,
+  amountOf, apply, begin, byProvider, cheaperFor, csvOf, cutOff, type DayUsage, daysThisMonth, type Edit, EMPTY, finish, headline, heldBack, inForce, jobPrices, type Kept, longNote, LOST_AFTER, modelName, money, monthEnd, MOST_TRIES, overUnseen, percent, pickedSide, pricesOf, providerName, providerOf,
+  Refused, type Shown, shown, type Source, spanOf, spendOf, stateOf, taskCost, triesUsage, type Usage, verdictLine, verdictOf, whyNot,
 } from "../../../plugins/budget-keeper/ui/rules";
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
@@ -260,6 +260,35 @@ describe("which model fits a kind of work", () => {
   it("says a model leads only where another of the team's was measured too", () => {
     const facts = factsOf(readCatalog({ data: [scored("a/now", 50, 1300), scored("a/cheap", 20)] }, 0));
     expect(leads(facts, "a/now", ["a/now", "a/cheap"]).map((one) => one.id)).toEqual(["coding"]);
+  });
+});
+
+describe("days and providers", () => {
+  it("covers whole UTC days, as the records do, also over the turn of a month", () => {
+    const at = Date.parse("2027-01-01T21:43:00Z");
+    const said = (period: Parameters<typeof spanOf>[0]) => Object.values(spanOf(period, at)).map((end) => new Date(end).toISOString().slice(0, 16));
+    expect(said("today")).toEqual(["2027-01-01T00:00", "2027-01-02T00:00"]);
+    expect(said("yesterday")).toEqual(["2026-12-31T00:00", "2027-01-01T00:00"]);
+    expect(said("week")).toEqual(["2026-12-26T00:00", "2027-01-02T00:00"]);
+    expect(said("month")).toEqual(["2027-01-01T00:00", "2027-01-02T00:00"]);
+  });
+
+  it("counts a model under its maker, whatever gateway its id names, and never guesses one", () => {
+    const of = (id: string) => providerOf({ id, kind: "model" });
+    expect(["openai/gpt-6-sol", "openrouter/openai/gpt-6-sol", "vercel:openai/gpt-6-sol", "openai:gpt-6-sol"].map(of)).toEqual(["openai", "openai", "openai", "openai"]);
+    expect(["gpt-6-sol", "intent/chat"].map(of)).toEqual([null, null]);
+    expect(providerOf({ id: "claude-code", kind: "harness" })).toBe("anthropic");
+    expect(["openai", "cursor", null].map(providerName)).toEqual(["OpenAI", "Cursor", "Provider not recorded"]);
+  });
+
+  it("adds each provider up over the team, to the same total, and says where a cost isn't known", () => {
+    const spend = spendOf([by("Ann", model(DEAR, 1_000_000), model("x/mid", 1_000_000)), by("Bo", model(DEAR, 500_000), model(CHEAP, 10_000_000), model(UNKNOWN, 50)), by("Cy", tool({ billing: "subscription", inputTokens: 5 }))], prices);
+    const all = byProvider(spend);
+    expect(all.map((one) => one.provider)).toEqual(["openai", "x", "lab", "anthropic"]);
+    expect(all[0]).toMatchObject({ usd: 4, part: "80%", partial: false, used: [{ id: DEAR, usd: 3 }, { id: CHEAP, usd: 1 }] });
+    expect(all.reduce((sum, one) => sum + (one.usd ?? 0), 0)).toBeCloseTo(spend.usd!);
+    // No price is a gap; a subscription isn't.
+    expect(all.slice(2).map(({ usd, partial, part }) => [usd, partial, part])).toEqual([[null, true, ""], [null, false, ""]]);
   });
 });
 

@@ -399,6 +399,20 @@ section > .bk-toolbar {
 button.bk-cost:hover {
   background: var(--wash);
 }
+.bk-cost.bk-provider {
+  grid-template-columns: minmax(0, 1fr) 132px 96px;
+  border-radius: 0;
+  cursor: default;
+}
+.bk-costs + p {
+  padding: var(--s2) var(--s2) 0;
+}
+.bk-provider .bk-who > .bk-dim {
+  white-space: normal;
+}
+.bk-ofbudget {
+  display: block;
+}
 .bk-who {
   display: flex;
   flex-direction: column;
@@ -813,6 +827,9 @@ details[open] > summary > .bk-chevron {
   }
   .bk-cost.bk-rated {
     grid-template-columns: minmax(0, 1fr) 72px 72px 12px;
+  }
+  .bk-cost.bk-provider {
+    grid-template-columns: minmax(0, 1fr) 44px 92px;
   }
   .bk-share > i,
   .bk-wide {

@@ -9,7 +9,7 @@ Use it once a week or before a bill arrives: read the total and where the month 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/budget-keeper --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.2.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/budget-keeper-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Budget Keeper** from the left rail. If your team has worked before, you see your own numbers. If not, a sample is open.
 4. Under **Cheaper models**, press **Compare**, then **Run comparison**. Pick the better answer, or **No difference**. Then you see which model wrote which and what each cost.
 
@@ -30,7 +30,9 @@ Teammates' server reads the list when you open **Models** and the last read is o
 
 ## Where the numbers come from
 
-- **Tokens** are what Teammates recorded for each teammate, model and day, from before you added this too. Days are counted in UTC.
+- **Today** and **Yesterday** are UTC days, since that is how Teammates records usage. In California a day here begins at 4:00 PM, or 5:00 PM in summer. The screen says which hours of your own time each one covers.
+- **By provider** adds up the same costs by the company that makes each model. This month, with a budget set, it also says how much of the budget each took. Claude Code counts under Anthropic and Codex under OpenAI. Teammates doesn't record whether a call went straight to the maker or through a gateway such as OpenRouter, so a gateway's bill covers several of these.
+- **Tokens** are what Teammates recorded for each teammate, model and day, from before you added this too.
 - **Costs** are those tokens at list prices. The prices came from the AI Gateway's public list on the day shown on the screen. **Get today's prices** reads it again, and you can type a price of your own. Your bill can differ: repeated text is often cheaper to read, and some models cost more for very long prompts. The screen says so where it suggests one of those.
 - **What has no price** is shown in tokens and left out of the total, and the screen says so. A teammate that is only partly priced reads "or more". A coding tool's cost counts only when the tool reported one, and work on your subscription isn't counted.
 - **Where the month is heading** is the total so far carried on at the same pace. It appears from the fourth day.

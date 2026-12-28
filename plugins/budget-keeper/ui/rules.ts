@@ -115,6 +115,16 @@ export class Refused extends Error {}
 export const dayOf = (at: number): string => new Date(at).toISOString().slice(0, 10);
 /** The UTC month `at` falls in: "2026-12". */
 export const monthOf = (at: number): string => dayOf(at).slice(0, 7);
+const DAY = 86_400_000;
+/** What the costs can be shown for. All are whole UTC days, since Teammates records usage by them. */
+export type Period = "today" | "yesterday" | "week" | "month";
+/** The UTC days of `period`: when the first began, and when the last ended or ends. */
+export function spanOf(period: Period, at: number): { readonly from: number; readonly to: number } {
+  const today = Math.floor(at / DAY) * DAY;
+  if (period === "yesterday") return { from: today - DAY, to: today };
+  const back = { today: 0, week: 6, month: daysThisMonth(at) - 1 }[period];
+  return { from: today - back * DAY, to: today + DAY };
+}
 /** Days so far in this UTC month, today included. */
 export const daysThisMonth = (at: number): number => new Date(at).getUTCDate();
 
@@ -259,23 +269,73 @@ export function spendOf(usage: readonly Usage[], prices: Prices): Spend {
       input: sources.reduce((sum, source) => sum + source.input, 0),
       output: sources.reduce((sum, source) => sum + source.output, 0),
       usd: sumOf(sources.map((source) => source.usd)),
-      partial: sources.some((source) => source.billing !== "subscription" && (source.usd === null || source.unreported > 0)),
+      partial: sources.some(isPartial),
       sources: [...sources].sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || tokensOf(b) - tokensOf(a)),
     };
   });
   const usd = sumOf(bare.map((one) => one.usd));
   const tokens = bare.reduce((sum, one) => sum + tokensOf(one), 0);
-  const shareOf = (one: (typeof bare)[number]): number | null => (usd !== null && usd > 0 ? (one.usd === null ? null : one.usd / usd) : tokens === 0 ? null : tokensOf(one) / tokens);
-  const costs = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
-  const parts = wholes(costs.map((one) => one.share ?? 0));
   const without = (plan: boolean) => [...new Set(bare.flatMap((one) => one.sources.filter((source) => source.usd === null && (source.billing === "subscription") === plan).map((source) => source.id)))];
   return {
-    costs: costs.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at]!, one.share) })),
+    costs: withShares(bare, { usd, tokens }),
     usd,
     tokens,
     unpriced: without(false),
     inPlan: without(true),
   };
+}
+
+/** Who makes the models a coding tool runs, where it runs only theirs. */
+const TOOL_OF: Readonly<Record<string, string>> = { "claude-code": "anthropic", codex: "openai" };
+/** Who is behind a model or tool: a model's maker, whatever gateway its id names before it. `null` when the id doesn't say. */
+export function providerOf({ id, kind }: Pick<SourceCost, "id" | "kind">): string | null {
+  if (kind === "harness") return TOOL_OF[id] ?? id;
+  if (id.startsWith("intent/")) return null;
+  // "openai/x", "openrouter/openai/x", "vercel:openai/x", or "openai:x" for a maker's own account.
+  return id.split(/[/:]/).at(-2)?.toLowerCase() ?? null;
+}
+const PROVIDERS: Readonly<Record<string, string>> = {
+  openai: "OpenAI", deepseek: "DeepSeek", zai: "Z.ai", "z-ai": "Z.ai", minimax: "MiniMax", moonshotai: "Moonshot AI", xai: "xAI", "x-ai": "xAI", spacexai: "SpaceXAI", nvidia: "NVIDIA", stepfun: "StepFun",
+};
+export const providerName = (id: string | null): string =>
+  id === null ? "Provider not recorded" : (PROVIDERS[id] ?? id.split(/[-_]/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" "));
+
+/** The same spend by who is behind each model, dearest first. */
+export interface ProviderCost extends Tokens {
+  readonly provider: string | null;
+  readonly usd: number | null;
+  /** Part of it has no known cost. */
+  readonly partial: boolean;
+  readonly share: number | null;
+  readonly part: string;
+  /** What it was used through, dearest first: each model or tool, and what that cost. */
+  readonly used: readonly { readonly id: string; readonly kind: SourceCost["kind"]; readonly usd: number | null }[];
+}
+export function byProvider(spend: Spend): readonly ProviderCost[] {
+  const groups = new Map<string | null, SourceCost[]>();
+  for (const source of spend.costs.flatMap((cost) => cost.sources)) {
+    const provider = providerOf(source);
+    groups.set(provider, [...(groups.get(provider) ?? []), source]);
+  }
+  const bare = [...groups].map(([provider, sources]) => {
+    const used = sources
+      .filter((source, at) => sources.findIndex((other) => sameModel(other.id, source.id)) === at)
+      .map(({ id, kind }) => ({ id, kind, usd: sumOf(sources.filter((other) => sameModel(other.id, id)).map((other) => other.usd)) }))
+      .sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1));
+    return { provider, used, input: sources.reduce((sum, one) => sum + one.input, 0), output: sources.reduce((sum, one) => sum + one.output, 0), usd: sumOf(sources.map((one) => one.usd)), partial: sources.some(isPartial) };
+  });
+  return withShares(bare, spend);
+}
+
+/** A source whose cost isn't all known, though it costs. */
+const isPartial = (source: Pick<SourceCost, "billing" | "usd" | "unreported">): boolean => source.billing !== "subscription" && (source.usd === null || source.unreported > 0);
+
+/** Each one's part of the whole `spend`, largest first. */
+function withShares<T extends Tokens & { readonly usd: number | null }>(bare: readonly T[], { usd, tokens }: Pick<Spend, "usd" | "tokens">): (T & Pick<Cost, "share" | "part">)[] {
+  const shareOf = (one: T): number | null => (usd !== null && usd > 0 ? (one.usd === null ? null : one.usd / usd) : tokens === 0 ? null : tokensOf(one) / tokens);
+  const all = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
+  const parts = wholes(all.map((one) => one.share ?? 0));
+  return all.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at]!, one.share) }));
 }
 
 /** Shares as whole percents that come to 100, the largest remainders rounded up. */

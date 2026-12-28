@@ -371,23 +371,27 @@ function spendOf(usage, prices2) {
       input: sources.reduce((sum, source) => sum + source.input, 0),
       output: sources.reduce((sum, source) => sum + source.output, 0),
       usd: sumOf(sources.map((source) => source.usd)),
-      partial: sources.some((source) => source.billing !== "subscription" && (source.usd === null || source.unreported > 0)),
+      partial: sources.some(isPartial),
       sources: [...sources].sort((a, b) => (b.usd ?? -1) - (a.usd ?? -1) || tokensOf(b) - tokensOf(a))
     };
   });
   const usd = sumOf(bare.map((one) => one.usd));
   const tokens2 = bare.reduce((sum, one) => sum + tokensOf(one), 0);
-  const shareOf = (one) => usd !== null && usd > 0 ? one.usd === null ? null : one.usd / usd : tokens2 === 0 ? null : tokensOf(one) / tokens2;
-  const costs = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
-  const parts = wholes(costs.map((one) => one.share ?? 0));
   const without = (plan) => [...new Set(bare.flatMap((one) => one.sources.filter((source) => source.usd === null && source.billing === "subscription" === plan).map((source) => source.id)))];
   return {
-    costs: costs.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at], one.share) })),
+    costs: withShares(bare, { usd, tokens: tokens2 }),
     usd,
     tokens: tokens2,
     unpriced: without(false),
     inPlan: without(true)
   };
+}
+var isPartial = (source) => source.billing !== "subscription" && (source.usd === null || source.unreported > 0);
+function withShares(bare, { usd, tokens: tokens2 }) {
+  const shareOf = (one) => usd !== null && usd > 0 ? one.usd === null ? null : one.usd / usd : tokens2 === 0 ? null : tokensOf(one) / tokens2;
+  const all = bare.map((one) => ({ ...one, share: shareOf(one) })).sort((a, b) => (b.share ?? -1) - (a.share ?? -1) || tokensOf(b) - tokensOf(a));
+  const parts = wholes(all.map((one) => one.share ?? 0));
+  return all.map((one, at) => ({ ...one, part: one.share === null ? "" : said(parts[at], one.share) }));
 }
 function wholes(shares) {
   const down = shares.map((share) => Math.floor(share * 100));
