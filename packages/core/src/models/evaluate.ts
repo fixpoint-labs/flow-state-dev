@@ -30,7 +30,7 @@ import type {
   EvaluatorQuestions,
 } from "../types/evaluation";
 import type { GeneratorModelUsage } from "../types/model";
-import { evaluationModelGateway } from "./evaluationModelGateway";
+import { evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
 import { modelStallError, modelStallReason } from "../errors/model-stall";
 
 type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
@@ -119,7 +119,10 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
       maxRetries: 0,
       abortSignal,
     })
-  );
+  ).catch((error: unknown) => {
+    if (!options.signal?.aborted) reportEvaluationFailure(options.model, error);
+    throw error;
+  });
 
   const confidence = reportedConfidence(
     result.providerMetadata as Record<string, Record<string, unknown>> | undefined
