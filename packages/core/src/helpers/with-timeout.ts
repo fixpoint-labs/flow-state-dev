@@ -117,7 +117,8 @@ function defaultDeadlineError(message: string): Error {
  * that ignores it no longer holds the caller. The error says
  * `<label> timed out after <n>` and is never abort-like (`isAbortLike`). A person's
  * stop wins: the promise rejects at once with the stop's own reason, which keeps
- * reading as a cancel, and a stop that came first means `run` is not called. Every
+ * reading as a cancel, and with a limit set, a stop that came first means `run` is
+ * not called. With no limit, `run` is called as is with the given signal. Every
  * settle path disarms the timer and the stop listener.
  *
  * @param run The work, given the joined signal (`undefined` only with no limit and no stop).

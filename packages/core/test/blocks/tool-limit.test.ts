@@ -156,6 +156,32 @@ describe("a tool limit stops the tool", () => {
   });
 
   /** A limit on a call that answered must not stay armed: one leaked timer per tool call. */
+  it("gives the status line back when the limit fires before the scope starts the tool", async () => {
+    // A stateful tool's scope awaits its container item before it runs the
+    // work. A limit that fires during that wait must not leave "Using x…"
+    // held for the rest of the turn when the attempt starts late.
+    let openScope!: () => void;
+    const scopeReady = new Promise<void>((resolve) => (openScope = resolve));
+    const { ctx } = scopedContext();
+    const inner = ctx._withExecutionScope!;
+    ctx._withExecutionScope = async (parent, execute, signalOverride, sideChainSignalOverride) => {
+      await scopeReady;
+      return inner(parent, execute, signalOverride, sideChainSignalOverride);
+    };
+    const statuses: string[] = [];
+    ctx.emit = { ...ctx.emit, status: (text: string) => void statuses.push(text) } as BlockContext["emit"];
+    const cfg = config({ timeoutMs: 50 });
+    const tool = makeTool("slow", (_args, toolCtx) => untilAborted(toolCtx.signal!));
+    const execute = buildToolExecutor(tool, cfg, ctx);
+
+    await expect(execute({})).rejects.toThrow('tool "slow" timed out after');
+    openScope();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(cfg.statusGuard.active).toBe(0);
+    expect(statuses).not.toContain("Using slow…");
+  });
+
   it("leaves no timer armed once the tool answers", async () => {
     vi.useFakeTimers();
     const tool = makeTool("quick", async () => "done");

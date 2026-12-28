@@ -97,6 +97,22 @@ describe("fetchValidated bounds", () => {
     expect(await readBody()).toBe("<p>late</p>");
   });
 
+  it("leaves no abort listener on the caller's signal once the body is read", async () => {
+    // With no deadline the caller's long-lived signal is used as is, so a
+    // listener left per read would pile up for the whole run.
+    const run = new AbortController();
+    const { readBody } = await fetchValidated(`${base}/small`, { timeoutMs: false, signal: run.signal });
+    // Watch only the body read, which is ours: the request itself is Node's fetch.
+    const added = vi.spyOn(run.signal, "addEventListener");
+    const removed = vi.spyOn(run.signal, "removeEventListener");
+    await readBody();
+
+    const abortAdds = added.mock.calls.filter(([type]) => type === "abort").length;
+    const abortRemoves = removed.mock.calls.filter(([type]) => type === "abort").length;
+    expect(abortAdds).toBeGreaterThan(0);
+    expect(abortRemoves).toBe(abortAdds);
+  });
+
   it("cuts off a body past the byte cap", async () => {
     const { readBody } = await fetchValidated(`${base}/big`, { maxBytes: 1024 });
 

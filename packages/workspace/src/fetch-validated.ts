@@ -212,17 +212,24 @@ async function followRedirects(
 async function readCapped(response: Response, url: string, maxBytes: number, signal: AbortSignal | undefined): Promise<Uint8Array> {
   if (response.body === null) return new Uint8Array();
   const reader = response.body.getReader();
-  signal?.addEventListener("abort", () => void reader.cancel(signal.reason).catch(() => {}), { once: true });
+  const onAbort = () => void reader.cancel(signal!.reason).catch(() => {});
+  signal?.addEventListener("abort", onAbort, { once: true });
   const chunks: Uint8Array[] = [];
   let bytes = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return Buffer.concat(chunks);
-    bytes += value.byteLength;
-    if (bytes > maxBytes) {
-      await reader.cancel();
-      throw new ResponseTooLargeError(url, maxBytes);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks);
+      bytes += value.byteLength;
+      if (bytes > maxBytes) {
+        await reader.cancel();
+        throw new ResponseTooLargeError(url, maxBytes);
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    // With no deadline the signal is the caller's long-lived one, so a
+    // listener left behind here would pile up, one per page read.
+    signal?.removeEventListener("abort", onAbort);
   }
 }

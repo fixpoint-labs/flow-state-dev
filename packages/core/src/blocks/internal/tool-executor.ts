@@ -125,7 +125,12 @@ export function buildToolExecutor(
       // caller is done with the attempt, so an attempt that ignores its
       // signal and never settles can't leave the status line held.
       let release: (() => void) | undefined;
+      // Set once the caller is done with the attempt. A scope can wait before
+      // it runs the work (a stateful tool's container item), so a limit or a
+      // stop can settle first; an attempt that starts after that takes no guard.
+      let settled = false;
       const attempt = (scopedCtx: BlockContext): Promise<unknown> => {
+        if (settled) return Promise.reject(scopedCtx.signal?.reason ?? new Error(`tool "${tool.name}" was abandoned`));
         if (config.progress !== undefined) config.progress.pastFirstCall = true;
         prepare?.(scopedCtx);
         if (statusGuard.active === 0) {
@@ -152,7 +157,10 @@ export function buildToolExecutor(
       return withDeadline(
         (signal) => withScope(attemptIndex, signal, attempt),
         { signal: ctx.signal, timeoutMs, label: `tool "${tool.name}"` },
-      ).finally(() => release?.());
+      ).finally(() => {
+        settled = true;
+        release?.();
+      });
     };
 
     /** Every attempt of the call under the retry policy, which keeps the call's own signal. */
