@@ -50,8 +50,7 @@ export function useRun(flow: string) {
   );
 }
 
-/** What Teammates hands a page and a reply button to open other things with. */
+/** What Teammates hands a page to open other things with. */
 export type Links = {
   readonly openPage: (key: string, item?: string) => void;
-  readonly openTask: (task: { sessionId: string; taskId: string }) => void;
 };

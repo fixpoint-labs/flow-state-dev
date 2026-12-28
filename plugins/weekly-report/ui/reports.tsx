@@ -1,12 +1,11 @@
-/** The report: one week at a time, a sample when there is nothing yet. */
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Links } from "./shared/page";
+/** The report: one week at a time, a sample and one question when there is nothing yet. */
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import { type OnRecord, type Shelf, useHold, usePageReport, useRecord, useShelf, useStoredReport } from "./api";
+import { useAsk, useOwnRepository, useReport, useShelf } from "./api";
 import { Document } from "./document";
-import { before, type Fact, factsOf, forDraft, type Kept, shift, stretchOf, WEEKS_BACK, weekOf, unfinished } from "./rules";
-import { sampleName, sampleWeek } from "./sample";
-import { counted, many, weekDates, weekName } from "./words";
+import { dueWeek, isMaking, type Shelf, shift, weekOf, WEEKS_BACK } from "./rules";
+import { sampleReport } from "./sample";
+import { weekDates, weekName } from "./words";
 import "./weekly-report.css";
 
 /** The time, moving on for a screen left open. */
@@ -19,60 +18,99 @@ function useNow(): number {
   return now;
 }
 
-/** The week to open on: on a Monday or Tuesday last week's report, while it is under way or was never written though the one before was. */
-function firstWeek(reports: readonly Kept[], now: number): string {
-  const current = weekOf(now);
-  const last = shift(current, -1);
-  const status = (week: string) => reports.find((one) => one.week === week)?.status ?? "none";
-  const early = [1, 2].includes(new Date(now).getDay());
-  return early && status(current) === "none" && (status(last) === "draft" || (status(last) === "none" && before(reports, last) !== undefined)) ? last : current;
-}
-
 /** `week`: the one asked for, if any. */
-export function Reports({ week: asked, onWeek, openTask }: Pick<Links, "openTask"> & { week: string | undefined; onWeek: (week: string) => void }) {
+export function Reports({ week: asked, onWeek }: { week: string | undefined; onWeek: (week: string) => void }) {
   const shelf = useShelf();
-  const record = useRecord();
   const now = useNow();
-  const [first, setFirst] = useState<string>();
   const [sample, setSample] = useState(false);
-  const reports = shelf.value?.reports.filter((one) => one.status !== "none");
+  const [choosing, setChoosing] = useState(false);
   const current = weekOf(now);
-  // Held once known: the screen must not change weeks under the user when a report is approved.
-  useEffect(() => {
-    if (reports !== undefined && first === undefined) setFirst(firstWeek(reports, Date.now()));
-  }, [reports, first]);
-  // Weeks still open to a draft, and any that has a report. The address can ask for others.
-  const weeks = useMemo(() => [...new Set([...Array.from({ length: WEEKS_BACK + 1 }, (_, back) => shift(current, -back)), ...(reports ?? []).map((one) => one.week)])].sort().reverse(), [reports, current]);
-  const chosen = asked !== undefined && weeks.includes(asked) ? asked : first;
-  const failed = shelf.failed ?? record.failed;
+  const weeks = useMemo(() => Array.from({ length: WEEKS_BACK + 1 }, (_, back) => shift(current, -back)), [current]);
+  const chosen = asked !== undefined && weeks.includes(asked) ? asked : shift(current, -1);
+  const { value } = shelf;
 
+  if (sample) {
+    return (
+      <div className="wk-root">
+        <SampleNote onRemove={() => setSample(false)}>A made-up project’s week. In your own report, every number opens its pull request.</SampleNote>
+        <Document report={sampleReport(shift(current, -1))} />
+      </div>
+    );
+  }
   return (
     <div className="wk-root">
-      {sample ? (
-        <Sample week={shift(current, -1)} onClose={() => setSample(false)} />
+      {shelf.failed === undefined ? null : <Problem onRetry={shelf.refresh}>{value === undefined ? "Your reports didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {value === undefined ? (
+        shelf.failed === undefined ? <Loading label="Loading your reports" /> : null
+      ) : value.repository === null ? (
+        <Welcome
+          title="What did last week’s pull requests change?"
+          body={<Choose label="Write last week’s report" onDone={shelf.refresh} />}
+          actions={
+            <Button look="quiet" onClick={() => setSample(true)}>
+              Show me a sample
+            </Button>
+          }
+        >
+          One short report: what you can do now, what was broken and isn’t, and what may surprise you. Every line links to its pull requests, and none is left out without saying so.
+        </Welcome>
       ) : (
         <>
-          {failed === undefined ? null : (
-            <Problem
-              onRetry={() => {
+          <Weeks weeks={weeks} week={chosen} current={current} onChoose={onWeek} />
+          <Week key={`${value.repository} ${chosen}`} repository={value.repository} week={chosen} shelf={value} now={now} refresh={shelf.refresh} />
+          {choosing ? (
+            <Choose
+              label="Use this repository"
+              now={value.repository}
+              onCancel={() => setChoosing(false)}
+              onDone={() => {
+                setChoosing(false);
                 shelf.refresh();
-                record.refresh();
               }}
-            >
-              {shelf.value === undefined ? "Your reports didn’t load." : "This may be out of date. Teammates isn’t answering."}
-            </Problem>
-          )}
-          {shelf.value === undefined || chosen === undefined ? (
-            failed === undefined ? <Loading label="Loading your reports" /> : null
+            />
           ) : (
-            <>
-              <Weeks weeks={weeks} week={chosen} current={current} onChoose={onWeek} />
-              <Week key={chosen} week={chosen} shelf={shelf.value} record={record} now={now} openTask={openTask} onWeek={onWeek} fresh={reports!.length === 0} onSample={() => setSample(true)} />
-            </>
+            <p className="wk-meta">
+              Reads {value.repository} on GitHub. Each week’s report is made once the week is over.{" "}
+              <button type="button" className="wk-link" onClick={() => setChoosing(true)}>
+                Change repository
+              </button>
+            </p>
           )}
         </>
       )}
     </div>
+  );
+}
+
+/** Which repository to read: the one the team works in, unless the user says another. */
+function Choose({ label, now, onDone, onCancel }: { label: string; now?: string; onDone: () => void; onCancel?: () => void }) {
+  const own = useOwnRepository();
+  const [typed, setTyped] = useState<string>();
+  const { ask, busy, problem } = useAsk();
+  const value = typed ?? now ?? own ?? "";
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    void ask("choose", { repository: value }).then((ok) => ok && onDone());
+  };
+  return (
+    <form className="wk-choose" onSubmit={send}>
+      <label>
+        GitHub repository
+        <input className="wk-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
+      </label>
+      <p className="wk-meta">Read with the GitHub sign-in this Teammates already has. Nothing is written to GitHub.</p>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <div className="wk-buttons">
+        <Button type="submit" look="primary" disabled={busy || value.trim() === ""}>
+          {busy ? "Looking…" : label}
+        </Button>
+        {onCancel === undefined ? null : (
+          <Button look="quiet" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -91,136 +129,58 @@ function Weeks({ weeks, week, current, onChoose }: { weeks: readonly string[]; w
         {weekName(week, current)}
         <small>{weekDates(week)}</small>
       </h2>
-      {weeks.length < 6 ? null : (
-        <select className="wk-field" aria-label="Go to a week" value={week} onChange={(event) => onChoose(event.target.value)}>
-          {weeks.map((one) => (
-            <option key={one} value={one}>
-              {weekDates(one)}
-            </option>
-          ))}
-        </select>
-      )}
       {go(at + 1, "Earlier week", "M7.5 3 4.5 6l3 3")}
       {go(at - 1, "Later week", "M4.5 3l3 3-3 3")}
     </nav>
   );
 }
 
-function Week({ week, shelf, record, now, openTask, onWeek, fresh, onSample }: { onWeek: (week: string) => void; week: string; shelf: Shelf; record: OnRecord; now: number; fresh: boolean; onSample: () => void } & Pick<Links, "openTask">) {
-  const held = useStoredReport(week);
-  const hold = useHold();
-  const made = useRef(false);
-  const { report } = held;
-  const { history } = record;
-  const kept = useMemo(() => shelf.reports.filter((one) => one.status !== "none"), [shelf.reports]);
-  const stretch = stretchOf(kept, week, now);
-  const from = report?.status === "draft" ? report.from : stretch.from;
-  const { until } = stretch;
-  const facts = useMemo((): readonly Fact[] => {
-    if (history === undefined) return [];
-    return [...shelf.held.filter((one) => one.week === null || one.week === week).map((one) => one.fact), ...factsOf(history, from, until)];
-  }, [history, shelf.held, week, from, until]);
-  const unread = record.unread === 0 ? null : <Problem onRetry={record.refresh}>{many(record.unread, "conversation")} couldn’t be read, so something may be missing here.</Problem>;
+function Week({ repository, week, shelf, now, refresh }: { repository: string; week: string; shelf: Shelf; now: number; refresh: () => void }) {
+  const { value: report, failed, refresh: reread } = useReport(repository, week);
+  const { ask, busy, problem } = useAsk();
+  const started = useRef(false);
+  const making = busy || (isMaking(shelf, now) && shelf.making!.week === week);
+  const make = (which: string | null) =>
+    void ask("make", { week: which }).then(() => {
+      reread();
+      refresh();
+    });
+  // Last week's report is there when the page is opened, also when the hourly run hasn't come round to it.
+  const due = dueWeek(shelf, now) === week && shelf.trouble?.week !== week && !isMaking(shelf, now);
+  useEffect(() => {
+    if (!due || started.current) return;
+    started.current = true;
+    make(null);
+  });
 
-  if (report === undefined) return held.failed === undefined ? <Loading label="Loading the report" /> : <Problem onRetry={held.refresh}>This report didn’t load.</Problem>;
+  const said = problem ?? (shelf.trouble?.week === week ? shelf.trouble.said : undefined);
+  const trouble = said === undefined || making ? null : <Problem onRetry={() => make(week)}>{said}</Problem>;
+  if (report === undefined) return failed === undefined ? <Loading label="Loading the report" /> : <Problem onRetry={reread}>This report didn’t load.</Problem>;
   if (report !== null) {
     return (
       <>
-        {report.status === "draft" ? unread : null}
-        <Document name={week} now={now} arrived={made.current} followed={kept.some((one) => one.week > week)} report={report} held={held} facts={facts} until={until} history={history} nameOf={record.nameOf} openTask={openTask} onForget={(fact) => void hold(week, fact, false).catch(() => undefined)} />
+        {trouble}
+        <Document report={report} again={{ busy: making, run: () => make(week) }} />
       </>
     );
   }
-  const problem = held.problem === undefined ? null : <Problem>{held.problem}</Problem>;
-  if (held.drafting) {
+  if (making || due) {
     return (
       <div className="wk-start" role="status">
-        <p>Writing up {counted(facts) || "your promises"}.</p>
-        <Loading label="Writing the draft" />
+        <p>Reading the pull requests merged into {repository}, and writing up what they changed. This can take a minute.</p>
+        <Loading label="Writing the report" />
       </div>
     );
   }
-  if (history === undefined) {
-    if (record.failed !== undefined) return problem;
-    return (
-      <>
-        <Loading label="Reading what your team did" />
-        {record.progress === undefined || record.progress.of < 2 ? null : (
-          <p className="wk-meta">
-            Reading conversation {Math.min(record.progress.done + 1, record.progress.of)} of {record.progress.of}
-          </p>
-        )}
-      </>
-    );
-  }
-  if (kept.some((one) => one.status === "approved" && one.week > week)) return <p className="wk-meta">There is no report for this week, and a later one is already approved.</p>;
-  const last = before(kept, week);
-  const other = unfinished(kept, week);
-  if (other !== undefined) {
-    return (
-      <div className="wk-start">
-        <p>The report for {weekDates(other.week)} is still a draft. Approve or discard it first, so its promises are followed up.</p>
-        <div className="wk-buttons">
-          <Button look="primary" onClick={() => onWeek(other.week)}>
-            Open that draft
-          </Button>
-        </div>
-      </div>
-    );
-  }
-  const start = () => {
-    made.current = true;
-    void held.draft({ from, until, facts: forDraft(facts) });
-  };
-  const found = counted(facts);
-  const action = (
-    <Button look={found === "" && fresh ? "quiet" : "primary"} onClick={start}>
-      {found === "" && last === undefined ? "Start a blank report" : "Draft the report"}
-    </Button>
-  );
-  if (fresh) {
-    return (
-      <>
-        {unread}
-        {problem}
-        <Welcome
-          title="The weekly report that remembers what you promised"
-          body={<p className="wk-found">{found === "" ? (unread === null ? "Nothing is on record for this week yet." : "Nothing was found for this week.") : `Ready to draft: ${found}.`}</p>}
-          actions={
-            <>
-              {found === "" ? null : action}
-              <Button look={found === "" ? "primary" : "quiet"} onClick={onSample}>
-                Show me a sample
-              </Button>
-              {found === "" ? action : null}
-            </>
-          }
-        >
-          Your team’s finished work, problems and open questions, drafted into a report you can edit and send. The next one starts with what became of your promises.
-        </Welcome>
-      </>
-    );
-  }
+  if (trouble !== null) return trouble;
   return (
     <div className="wk-start">
-      {unread}
-      {problem}
-      <p>{found === "" ? (unread === null ? "Nothing finished, failed or needs an answer in this time." : "Nothing was found for this week.") : `On record: ${found}.`}</p>
-      {last === undefined ? null : <p className="wk-meta">It starts from what you said in the report of {weekDates(last.week)}.</p>}
-      <div className="wk-buttons">{action}</div>
+      <p>There is no report for this week yet.</p>
+      <div className="wk-buttons">
+        <Button look="primary" onClick={() => make(week)}>
+          Write it
+        </Button>
+      </div>
     </div>
-  );
-}
-
-function Sample({ week, onClose }: { week: string; onClose: () => void }) {
-  const sample = useMemo(() => sampleWeek(week), [week]);
-  const held = usePageReport(() => sample.report, sample.now);
-  const report = held.report!;
-  const facts = useMemo(() => factsOf(sample.history, sample.report.from, sample.now), [sample]);
-  return (
-    <>
-      <SampleNote onRemove={onClose}>A made-up Friday, with last week’s promises followed up. Try it: nothing is saved.</SampleNote>
-      {report.status === "none" ? <p className="wk-meta">You discarded the sample’s draft.</p> : <Document name="sample" now={sample.now} report={report} held={held} facts={facts} until={sample.now} history={sample.history} nameOf={sampleName} openTask={undefined} />}
-    </>
   );
 }

@@ -1,39 +1,43 @@
 # Weekly Report
 
-Drafts your weekly status report from what your team really did, and starts each one with what became of the things you promised in the last.
+What last week's merged pull requests changed, on one page you can read in two minutes.
 
-![A drafted report: what was promised last week with an outcome for each, then finished work, each line with the task it comes from](screenshot.png)
+![A week's report: what you can do now, what was broken and isn't now, and what may surprise you, each line with links to its pull requests](screenshot.png)
 
 ## What it's for
 
-- **The update you owe someone every Friday.** Press **Draft the report**. Finished work, failures, your decisions and open questions are already there, at most ten lines.
-- **"Didn't you say that would be done by now?"** What you put under **Next** comes back at the top of the next report as done, not yet or dropped. A promise tied to a task is answered by its record. You answer the others before you can approve. What isn't done yet is carried over by itself, with the reason if you give one, and it says how long ago you first promised it.
-- **"Where does that come from?"** Every line says when it happened and quotes the task it rests on. Press it for the task, its result and the date.
+- **A week with more pull requests than you can read.** The report says what you can do now, what was broken and isn't, and what may surprise you.
+- **"Is that true?"** Every line links to the pull requests it rests on.
+- **"What isn't it telling me?"** Pull requests that no line mentions are listed under the report, by type. Nothing is left out without saying so.
+- **"What is stuck?"** It ends with how many pull requests are open, how many are drafts, and the ones nobody touched for a week.
 
-You edit it like a document, approve it, and press **Copy**. It pastes with its headings into mail or a document, and **Copy Markdown** is there for everything else. Nothing is sent anywhere.
+Last week's report is there when you open the page. Press **Copy** if someone else needs it: it pastes with its headings and links. Nothing is sent anywhere, and nothing is written to GitHub.
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-1.1.0.fsd-plugin`, approve it and restart.
-3. Press **Weekly Report** on the left rail, then **Show me a sample**. Press **Approve**: it stops, because one promise has no answer yet. Answer it, and approve again.
-4. **Remove sample**. If a teammate has finished anything this week, press **Draft the report** for your own. If not, start a blank one.
-5. In any conversation, press **Add to weekly report** under a reply worth passing on.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.0.0.fsd-plugin`, approve it and restart.
+3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
+4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
+5. Press a number behind a line. It opens the pull request.
 
-## How the draft is made
+It needs a GitHub sign-in that can read the repository: `gh auth login`, or `GITHUB_TOKEN` in **Settings**.
 
-- **What happened comes from the record, not from a model.** Your conversations keep each task's steps with their times. Finished means the task finished in this report's time. A failure that was redone and finished isn't listed.
-- **A model only shortens the words.** It gets the records and no tools. Its wording is kept only if the words it quotes and every number and amount in it are in the record. Otherwise the line is the task's own title. Without a model key you get the titles, and the report says so. It uses the model your team runs on, chosen in **Settings**, with one call for each draft.
-- **It says when "finished" may not mean done.** If a result says something like "I have no access to that", the line is marked **Check this**. A model decides that, so read the results that matter to you.
-- **Nothing is dropped in silence.** What didn't make the ten lines is under **Left out**, with a button to add it.
-- **A skipped week isn't lost.** A report covers the time since the last one you approved, up to two weeks before its own. After a longer gap it covers its own week, and you can draft the two before it first.
-- **One draft at a time.** A new one has to wait until the last is approved or discarded, or its promises would be followed up by nobody.
-- **It never writes over you.** Once a report is drafted, only you change it. If a save fails, your words stay on the page until it works. A line whose task has moved on since says so.
+## How a report is made
+
+- **What counts.** Pull requests merged from Monday to Sunday, in your computer's time, that are now in the default branch. One merged into another branch counts once that branch is in. If it isn't yet, it is listed apart.
+- **A model groups them and writes the lines.** It gets the titles and the start of each description, and no tools. It uses the model your team runs on, chosen in **Settings**, with one call for each report. For private repositories this means that these texts go to that model.
+- **What it writes is checked.** A line is dropped if it names a pull request that isn't there, or a figure that its pull requests don't have. Its pull requests stay in the list below. The check can't tell whether a sentence without figures is right: that is what the links are for.
+- **Plans, tests and documentation aren't read by the model.** A merged plan would look like a feature. They are told by their titles, such as `spec:`, `test:` or `docs:`, and are in the list below.
+- **Without a model you get the titles**, by type, and the report says so.
+- **When.** Once a week is over, Teammates makes its report within the hour, or when you next start it. You can also make one for this week so far, or for any of the 12 weeks before.
 
 ## What it can't see
 
-Work that never became a task: add those lines yourself, or keep the reply. A deleted conversation takes its part of the record with it, but reports you made keep their copy.
+- Work that never became a pull request, and what a description doesn't say.
+- More than 300 pull requests in a week: the newest 300 are listed and the full count is shown.
+- A repository that isn't on github.com. It reads one repository at a time; **Change repository** is under the report.
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Your work and conversations aren't touched. The reports stay in the app's own store, and nothing shows them, so copy the ones you want to keep first.
+**Settings**, **Plugins**, **Remove**. Nothing keeps running. The reports stay in the app's own store, and nothing shows them, so copy the ones you want to keep first.

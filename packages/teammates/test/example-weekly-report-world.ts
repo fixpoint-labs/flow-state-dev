@@ -1,0 +1,110 @@
+/** What the Weekly Report tests stand in for: GitHub's API, and a model that writes a week up. */
+import { vi } from "vitest";
+import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
+import { endOf, shift, startOf, weekOf } from "../../../plugins/weekly-report/ui/rules";
+
+export const LAST = shift(weekOf(Date.now()), -1);
+/** A moment in last week, `hours` after it began. */
+export const inLast = (hours: number) => startOf(LAST) + hours * 3_600_000;
+
+export interface FakePull {
+  readonly number: number;
+  readonly title: string;
+  readonly body?: string;
+  readonly merged?: number;
+  readonly base?: string;
+  /** Merged into another branch: how it got into main since, if it did. */
+  readonly reached?: "merge" | "squash";
+  readonly draft?: boolean;
+  readonly updated?: number;
+}
+/** GitHub with these pull requests in `acme/shop`. Change `pulls` or `fail` between calls. */
+export function fakeGitHub(pulls: FakePull[]) {
+  const world = { pulls, fail: undefined as { status: number; headers?: Record<string, string> } | undefined, asked: [] as { path: string; authorization: string | null }[], hold: undefined as Promise<void> | undefined };
+  vi.stubEnv("GITHUB_TOKEN", "a-made-up-token");
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.origin !== "https://api.github.com") throw new Error(`A test asked ${url.origin}.`);
+    world.asked.push({ path: decodeURIComponent(url.pathname + url.search), authorization: new Headers(init?.headers).get("authorization") });
+    await world.hold;
+    if (world.fail !== undefined) return new Response("{}", world.fail);
+    if (url.pathname.toLowerCase() === "/repos/acme/shop") return Response.json({ full_name: "Acme/shop", default_branch: "main" });
+    const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)$/.exec(url.pathname);
+    if (one !== null) {
+      const pull = world.pulls.find((each) => each.number === Number(one[1]))!;
+      return Response.json({ base: { ref: pull.base ?? "main" }, merge_commit_sha: `c${pull.number}`, merged_at: new Date(pull.merged!).toISOString() });
+    }
+    const commit = /^\/repos\/Acme\/shop\/compare\/main\.\.\.c(\d+)$/.exec(url.pathname);
+    if (commit !== null) return Response.json({ status: world.pulls.find((each) => each.number === Number(commit[1]))!.reached === "merge" ? "behind" : "diverged" });
+    if (url.pathname === "/repos/Acme/shop/pulls") {
+      const carried = world.pulls.filter((each) => each.reached === "squash" && url.searchParams.get("head") === `Acme:${each.base}`);
+      return Response.json(carried.map((each) => ({ base: { ref: "main" }, merged_at: new Date(each.merged! + 1_000).toISOString() })));
+    }
+    if (url.pathname !== "/search/issues") return new Response("{}", { status: 404 });
+    const query = url.searchParams.get("q")!;
+    const [, from, to] = /merged:(\S+Z)\.\.(\S+Z)/.exec(query) ?? [];
+    const before = /updated:<(\S+)/.exec(query)?.[1];
+    const found = world.pulls.filter(
+      (pull) =>
+        query.includes("is:merged") === (pull.merged !== undefined) &&
+        (from === undefined || (pull.merged! >= Date.parse(from) && pull.merged! <= Date.parse(to!))) &&
+        (!query.includes(' base:"main"') || (pull.base ?? "main") === "main") &&
+        (!query.includes('-base:"main"') || (pull.base ?? "main") !== "main") &&
+        (!query.includes("draft:true") || pull.draft === true) &&
+        (!query.includes("draft:false") || pull.draft !== true) &&
+        (before === undefined || (pull.updated ?? 0) < Date.parse(before)),
+    );
+    const size = Number(url.searchParams.get("per_page"));
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const items = found.slice((page - 1) * size, page * size).map((pull) => ({
+      number: pull.number,
+      title: pull.title,
+      body: pull.body ?? null,
+      updated_at: new Date(pull.updated ?? pull.merged ?? Date.now()).toISOString(),
+      closed_at: pull.merged === undefined ? null : new Date(pull.merged).toISOString(),
+    }));
+    return Response.json({ total_count: found.length, incomplete_results: false, items });
+  });
+  return world;
+}
+
+type Lines = { text: string; pulls: number[] }[];
+export type Written = { can?: Lines; fixed?: Lines; careful?: Lines };
+/** Answers the report's own call with what `write` gives for the pull requests in it; "fail" fails the call. */
+export function writingModel(write: (prompt: string) => Written | "fail") {
+  const prompts: string[] = [];
+  const tools: number[] = [];
+  /** The models asked for by name. */
+  const asked: string[] = [];
+  const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+    const said = options.messages.map((one: { content?: unknown }) => (typeof one.content === "string" ? one.content : JSON.stringify(one.content))).join("\n");
+    if (!said.includes("weekly report of a software project")) return { text: '{"items":[]}', finishReason: "stop" } as GeneratorModelResult;
+    prompts.push(said);
+    tools.push((options.tools ?? []).length);
+    const written = write(said);
+    if (written === "fail") throw new Error("The model is out.");
+    return { text: JSON.stringify({ can: [], fixed: [], careful: [], ...written }), finishReason: "stop" } as GeneratorModelResult;
+  };
+  const model: GeneratorModel = { modelId: "scripted/weekly-report", generate: step, generateStep: step };
+  return { resolver: Object.assign((id: string) => (asked.push(id), model), { resolveId: (id: string) => id }) as ModelResolver, prompts, tools, asked };
+}
+
+/** A week with a bit of everything. */
+export const WEEK: FakePull[] = [
+  { number: 12, title: "feat(cart): save a cart for later", body: "A shopper can keep up to 20 carts.", merged: inLast(100) },
+  { number: 11, title: "fix(mail): one receipt for each order", body: "Some shoppers got 3 receipts.", merged: inLast(90) },
+  { number: 10, title: "Remove the old checkout", body: "The page `/checkout-old` is gone.", merged: inLast(80) },
+  { number: 9, title: "spec: gift cards", body: "A shopper can buy a gift card.", merged: inLast(70) },
+  { number: 8, title: "test(cart): an empty cart", merged: inLast(60) },
+  { number: 7, title: "feat(cart): half of something", merged: inLast(50), base: "gift-cards" },
+  { number: 6, title: "feat: the week before", merged: inLast(-2) },
+  { number: 5, title: "feat: this week", merged: endOf(LAST) + 1_000 },
+  { number: 4, title: "Pay by invoice", updated: Date.now() - 20 * 86_400_000 },
+  { number: 3, title: "A new logo", updated: Date.now() - 3_600_000 },
+  { number: 2, title: "Try another database", draft: true, updated: Date.now() - 40 * 86_400_000 },
+];
+export const WRITTEN: Written = {
+  can: [{ text: "Keep up to 20 carts for later", pulls: [12] }],
+  fixed: [{ text: "Some shoppers got 3 receipts for one order", pulls: [11] }],
+  careful: [{ text: "The old checkout page is gone", pulls: [10] }],
+};

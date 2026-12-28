@@ -1,8 +1,8 @@
 {
   "name": "weekly-report",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "A weekly status update drafted from what your team really did, that says what became of last week's promises.",
+  "description": "What last week's merged pull requests changed, in one short report. Every line links to its pull requests.",
   "files": ["kit", "ui", "README.md", "icon.svg"],
   "peerDependencies": {
     "@flow-state-dev/core": ">=0.0.0"
