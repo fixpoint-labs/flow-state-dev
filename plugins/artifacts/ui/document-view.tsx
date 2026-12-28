@@ -59,6 +59,9 @@ const drawn = (one: Inline, at: number): ReactNode => {
 /** One line of Markdown, without blocks. */
 export const Words = ({ children }: { children: string }) => <>{useMemo(() => inline(children), [children]).map(drawn)}</>;
 
+/** Markdown inside something else, such as what a teammate said. */
+export const Markdown = ({ children }: { children: string }) => <div className="af-document"><Blocks blocks={useMemo(() => parse(children), [children])} /></div>;
+
 function Blocks({ blocks, tight = false }: { blocks: readonly Block[]; tight?: boolean }) {
   return blocks.map((block, at): ReactNode => {
     switch (block.t) {

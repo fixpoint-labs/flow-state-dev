@@ -155,7 +155,7 @@ function rulesOf(style: string): Rule[] {
   return read(sheet.cssRules, "");
 }
 
-const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+export const quoted = (text: string) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 /** Every screen on one page, to send to someone who only has a browser. */
 export function boardPage(content: string, title: string): string {
   const design = readDesign(content);

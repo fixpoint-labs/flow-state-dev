@@ -64,6 +64,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
       {order === undefined ? null : (
         <Progress
           order={order}
+          saved={made !== undefined}
           onForget={forget}
           onStop={stop}
           onAgain={(text) => {

@@ -207,6 +207,29 @@ describe("artifacts screens", () => {
     expect(await screen.findByText("1 changed. The same: Home")).toBeTruthy();
   });
 
+  it("folds a long reply to a line above what was made, and shows one that asks in full", async () => {
+    const long = "I added a search. It ranks the pages.\n\n- **Search:** at the top\n- **Not tested:** the picker";
+    const steps = [callTool("saveArtifact", { artifact: "", newest: 1, kind: "document", title: "", note: "", content: "# Two" }), say(long), say(`Which one?\n\n- The first\n- The second`)];
+    const { resolver } = scriptedModel(steps);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);
+    const { id } = await saved(app, { content: "# One" });
+    steps[0] = callTool("saveArtifact", { artifact: id, newest: 1, kind: "document", title: "", note: "", content: "# Two" });
+    render(over(app, <Page item={id} />));
+    fireEvent.change(await screen.findByRole("textbox", { name: "Ask for a change" }), { target: { value: "Add a search" } });
+    await press("Send to Maker");
+    await screen.findByRole("button", { name: "See what changed" }, { timeout: 10_000 });
+    expect(screen.getByText("I added a search.", { exact: false }).textContent).toBe("Maker: I added a search.");
+    expect(screen.queryByRole("group", { name: "Maker’s reply" })).toBeNull();
+    await press("Read all");
+    expect(within(screen.getByRole("group", { name: "Maker’s reply" })).getAllByRole("listitem").map((one) => one.textContent)).toEqual(["Search: at the top", "Not tested: the picker"]);
+    await press("Show less");
+    expect(screen.queryByRole("group", { name: "Maker’s reply" })).toBeNull();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Ask for a change" }), { target: { value: "Drop one" } });
+    await press("Send to Maker");
+    expect(within(await screen.findByRole("group", { name: "Maker’s reply" }, { timeout: 10_000 })).getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("answers Maker's question in the conversation it was asked in", async () => {
     const { resolver, calls } = scriptedModel([say("Which week do you mean?"), say("Then nothing changes.")]);
     const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadPage()]);

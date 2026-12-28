@@ -1,7 +1,8 @@
 /** Asking Maker, and how it is going. */
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Order } from "./api";
-import { Words } from "./document-view";
+import { Markdown, Words } from "./document-view";
+import { gist } from "./markdown";
 import { errorText } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
@@ -82,9 +83,14 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   );
 }
 
-/** What Maker is doing, or said when it was done. */
-export function Progress({ order, onForget, onStop, onAgain, children }: { order: Order; onForget: () => void; onStop: () => Promise<void>; onAgain: (text: string) => void; children?: ReactNode }) {
+/** What Maker is doing, or said when it was done. With something `saved`, that is what matters and a long reply starts folded; without, the reply is all there is. */
+export function Progress({ order, saved, onForget, onStop, onAgain, children }: { order: Order; saved: boolean; onForget: () => void; onStop: () => Promise<void>; onAgain: (text: string) => void; children?: ReactNode }) {
   const [stopping, setStopping] = useState<string>();
+  /** The reply the user folded or unfolded, and which of the two. */
+  const [turned, setTurned] = useState<{ requestId: string; open: boolean }>();
+  const said = order.said ?? "";
+  const { line, more } = useMemo(() => gist(said), [said]);
+  const open = more && (turned?.requestId === order.requestId ? turned.open : !saved);
   if (order.state === "failed")
     return (
       <Problem
@@ -117,12 +123,22 @@ export function Progress({ order, onForget, onStop, onAgain, children }: { order
       ) : (
         <>
           <span>
-            <strong>Maker:</strong> {order.said === "" || order.said === undefined ? "Done." : <Words>{order.said}</Words>}
+            {open ? <strong>Maker’s reply</strong> : <><strong>Maker:</strong> {more ? line : line === "" ? "Done." : <Words>{said}</Words>}</>}
           </span>
+          {more ? (
+            <Button look="quiet" aria-expanded={open} onClick={() => setTurned({ requestId: order.requestId, open: !open })}>
+              {open ? "Show less" : "Read all"}
+            </Button>
+          ) : null}
           {children}
           <Button look="quiet" onClick={onForget}>
             Dismiss
           </Button>
+          {open ? (
+            <div className="af-said" tabIndex={0} role="group" aria-label="Maker’s reply">
+              <Markdown>{said}</Markdown>
+            </div>
+          ) : null}
         </>
       )}
     </div>

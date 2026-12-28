@@ -8,7 +8,8 @@ import { CompareView, type Pair } from "./compare-view";
 import { boardPage } from "./design";
 import { svgFile } from "./drawing-view";
 import { dropDraft, Edit, readDraft, type Draft } from "./edit";
-import { copyFormatted, copyText, download, downloadPng, print } from "./export";
+import { copyFormatted, copyText, download, downloadPng, htmlOf, printDesign, printDocument, printDrawing } from "./export";
+import { standalone, webPage, wordFile } from "./files";
 import { Drawn, useKinds } from "./kinds";
 import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
@@ -155,22 +156,42 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const drawn = () => body.current?.querySelector("[data-document]") ?? undefined;
   const name = (extension: string) => fileName(artifact.title, version.n, extension);
   const ways = (text: string): Choice[] => {
-    const extension = kind?.extension ?? "txt";
-    const file: Choice = { label: `Download .${extension}`, run: () => download(name(extension), artifact.kind === "drawing" ? svgFile(text) : text, kind?.mime ?? "text/plain") };
-    if (artifact.kind === "design")
-      return [{ label: "Download all screens on a page", run: () => download(name("html"), boardPage(text, artifact.title), "text/html") }, { ...file, label: "Download source" }, { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") }];
-    if (artifact.kind === "document")
-      return [
-        { label: "Copy with formatting", run: () => void run(() => copyFormatted(drawn()!, text), "Copied. Paste it into a document or a mail.") },
-        { label: "Copy as Markdown", run: () => void run(() => copyText(text), "Copied.") },
-        file,
-        { label: "Print or save as PDF", run: () => print(drawn()!, artifact.title) },
-      ];
-    return [
-      { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") },
-      file,
-      ...(artifact.kind === "drawing" ? [{ label: "Download .png", run: () => void run(() => downloadPng(name("png"), text)) }] : []),
-    ];
+    const save = (extension: string, content: () => BlobPart, mime: string) => () => {
+      download(name(extension), content(), mime);
+      setSaid({ text: `Downloaded ${name(extension)}.` });
+    };
+    const source = (label: string, hint: string): Choice => ({ label, hint, run: save(kind?.extension ?? "txt", () => text, kind?.mime ?? "text/plain") });
+    const copy: Choice = { label: "Copy source", run: () => void run(() => copyText(text), "Copied.") };
+    const pdf = (work: () => Promise<void>, hint = ""): Choice => ({ label: "PDF", hint: `${hint}Choose “Save as PDF” in the print window.`, run: () => void run(work) });
+    switch (artifact.kind) {
+      case "document":
+        return [
+          pdf(() => printDocument(drawn()!, artifact.title)),
+          { label: "Word", hint: "A .docx to go on writing in.", run: save("docx", () => wordFile(text), "application/vnd.openxmlformats-officedocument.wordprocessingml.document") },
+          { label: "Web page", hint: "One .html file for any browser.", run: save("html", () => webPage(htmlOf(drawn()!), artifact.title), "text/html") },
+          source("Markdown", "The .md it is written in."),
+          { label: "Copy with formatting", run: () => void run(() => copyFormatted(drawn()!, text), "Copied. Paste it into a document or a mail.") },
+          { label: "Copy as Markdown", run: copy.run },
+        ];
+      case "app":
+        return [{ label: "Runnable app", hint: "One .html file. Open it in any browser.", run: save("html", () => standalone(text, artifact.title), "text/html") }, copy];
+      case "design":
+        return [
+          pdf(() => printDesign(text, artifact.title), "A page for each screen. "),
+          { label: "Web page", hint: "All screens in one .html file.", run: save("html", () => boardPage(text, artifact.title), "text/html") },
+          { label: "Source", hint: "The .html it is written in, to build from.", run: () => download(name("source.html"), text, "text/html") },
+          copy,
+        ];
+      case "drawing":
+        return [
+          pdf(() => printDrawing(text, artifact.title)),
+          { label: "PNG", hint: "A picture for slides and documents.", run: () => void run(() => downloadPng(name("png"), text), `Downloaded ${name("png")}.`) },
+          { label: "SVG", hint: "To edit in a drawing tool.", run: save("svg", () => svgFile(text), "image/svg+xml") },
+          copy,
+        ];
+      default:
+        return [source(`.${kind?.extension ?? "txt"} file`, "As it is written."), copy];
+    }
   };
 
   // What Maker saved since it was asked. The user, or another teammate, may have saved something too.
@@ -280,8 +301,8 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
-      {order === undefined || artifact.sample ? null : (
-        <Progress order={order} onForget={forget} onStop={stop} onAgain={ask}>
+      {order === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
+        <Progress order={order} saved={came !== undefined} onForget={forget} onStop={stop} onAgain={ask}>
           {came === undefined ? null : (
             <Button look="primary" onClick={() => compareWith(came)}>
               See what changed
@@ -443,6 +464,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     </FullWindow>
   );
 }
+
+/** After this long, in milliseconds, a change Maker saved is no news. The list of versions still tells what it was. */
+const OLD = 24 * 60 * 60 * 1_000;
 
 const HINTS: Record<string, string> = {
   document: "Cut it to one page and make the opening plainer",

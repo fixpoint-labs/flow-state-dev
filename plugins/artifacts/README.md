@@ -10,7 +10,7 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 - **See it as what it is.** A document is typeset, with a list of its headings. An app runs, at the width of a phone or a desktop. A screen design lays its screens out side by side, at the size of a phone and of a desktop. A drawing is drawn.
 - **See what changed.** Compare any two versions word by word, or side by side. Two versions of an app run next to each other, and two of a design are compared screen by screen, with the unchanged ones left out.
 - **Ask for a change.** Say what should be different, and Maker, a teammate that comes with the plugin, saves a new version with a line on what it changed. In a document you can select a few words and press *Change this part*, and in a design you can open one screen and change that. If you saved something while Maker worked, it starts again from yours. Nothing is ever overwritten, and any older version can be made the newest again.
-- **Take it with you.** Copy a document with its formatting into a mail or an editor, print it or save it as a PDF, or download the file: Markdown, HTML, SVG or PNG.
+- **Take it with you.** *Export* gives a document as a PDF, a Word file, a web page or Markdown, or copies it with its formatting; an app as one HTML file that runs in any browser; a screen design as a PDF with a page for each screen, or a web page; and a drawing as a PDF, PNG or SVG. A PDF is saved from the print window.
 
 ## Try it in two minutes
 
