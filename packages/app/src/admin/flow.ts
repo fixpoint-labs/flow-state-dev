@@ -19,7 +19,7 @@
 // FIX-3151's conditions: (a) operator only, (b) the key-write limits, (c) restart and `changed` are
 // the host's (FIX-3181), (d) writes serialized per folder.
 import { join } from "node:path";
-import { parseEnv } from "node:util";
+import { isDeepStrictEqual, parseEnv } from "node:util";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contracts/types/suspension";
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
@@ -83,6 +83,12 @@ export interface AppAdminOptions {
   readonly operator: string | (SettingsPrincipal & { orgId: string });
   /** The app's own kit, whose settings (`settings.json` → its key, default its name) the screen edits too. */
   readonly kit?: { readonly kitName: string; readonly configSchema: z.ZodTypeAny; readonly key?: string };
+  /**
+   * The app's own settings that apply as soon as they are saved. A save that changes only `settings`
+   * asks for no restart: `apply` is handed the merged settings as saved, whole, and takes these from
+   * them. Every other setting, and an edit to the file by hand, still waits for one.
+   */
+  readonly live?: { readonly settings: readonly string[]; readonly apply: (saved: Record<string, unknown>) => void };
   /** The app's data folder, where a failed start is recorded: the settings view shows it. */
   readonly dataRoot?: string;
   /**
@@ -192,6 +198,12 @@ function setsMarked(fields: readonly SettingsField[] | null, value: unknown): bo
   return fields.some((field) => record[field.key] !== undefined && (field.trustedOnly === true || setsMarked(field.fields ?? null, record[field.key])));
 }
 
+/** Whether `next` differs from `was` in no key but `keys`. */
+function changesOnly(keys: readonly string[], was: unknown, next: Record<string, unknown>): boolean {
+  const before = (typeof was === "object" && was !== null ? was : {}) as Record<string, unknown>;
+  return Object.keys({ ...before, ...next }).every((key) => keys.includes(key) || isDeepStrictEqual(before[key], next[key]));
+}
+
 function buildFlow(options: AppAdminOptions, state: AdminState) {
   const view = <O extends z.ZodTypeAny>(name: string, description: string, outputSchema: O, read: (from: ReadFrom) => Promise<z.infer<O>>) =>
     defineView({
@@ -236,8 +248,16 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
             target = { kit: { kitName: plugin, configSchema: jsonSchemaValidator(listed.config) }, key: pluginSettingsKey(plugin), trustedOnly: setsMarked(analyzeSettingsSchema(listed.config), value) };
           }
           const settings = kitSettings(target.kit, { key: target.key });
-          await state.inTurn(from, scope, () => settings.write(from, scope, value));
-          state.saved = true;
+          await state.inTurn(from, scope, async () => {
+            const live = plugin === undefined ? options.live : undefined;
+            if (live === undefined || !changesOnly(live.settings, await settings.readScope(from, scope), value)) {
+              await settings.write(from, scope, value);
+              state.saved = true;
+              return;
+            }
+            await state.writeApplied(from, scope, () => settings.write(from, scope, value));
+            live.apply((await settings.read(from)) as Record<string, unknown>);
+          });
           // A folder's field that runs on this machine applies only once `init` confirms it there; no save grants that.
           return { ok: true as const, needsInit: scope === "folder" && target.trustedOnly };
         },
@@ -432,6 +452,8 @@ interface AdminState {
   readFrom(caller: Caller): Promise<ReadFrom>;
   /** Run `write` once every earlier write to `scope`'s folder has finished. */
   inTurn<T>(from: ReadFrom, scope: SettingsScope, write: () => Promise<T>): Promise<T>;
+  /** Run `write`, a change this server applies itself: `scope`'s settings file as written waits for no restart, unless it already did. */
+  writeApplied(from: ReadFrom, scope: SettingsScope, write: () => Promise<void>): Promise<void>;
   /** Run `change` once every earlier plugin change to this folder (a stage, an Apply, on, off, remove) has finished. */
   pluginTurn<T>(change: () => Promise<T>): Promise<T>;
   /** The host's own resolver, as the routes' bindings found it: the guarded flow's resolver reads it. */
@@ -498,6 +520,12 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       const folder = scopeFolderOf(from, scope);
       if (folder === undefined) throw new Error(`This read has no ${scope} scope.`);
       return writes.runExclusive(folder, write);
+    },
+    writeApplied: async (from, scope, write) => {
+      const file = join(scopeFolderOf(from, scope)!, SETTINGS_FILE); // `inTurn` refused a scope this read lacks.
+      const waited = startedFrom.get(file) !== fingerprint(file);
+      await write();
+      if (!waited) startedFrom.set(file, fingerprint(file));
     },
     pluginTurn: (change) => writes.runExclusive(stageSlot(options.workingRoot), change),
   };

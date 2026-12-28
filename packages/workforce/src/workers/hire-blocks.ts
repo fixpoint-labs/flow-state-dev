@@ -116,9 +116,10 @@ export interface HireChecks {
    * The models a worker may name in `settings.model`, as model strings
    * (`openai/gpt-6-luna`, `openrouter:nvidia/…`). Each must also have a key or
    * gateway in the server's environment (`describeModelRoute`): a key handed
-   * to a model resolver in code isn't seen. Omitted: any model the flow takes.
+   * to a model resolver in code isn't seen. A function is asked at each check,
+   * for a list that changes while the server runs. Omitted: any model the flow takes.
    */
-  models?: readonly string[];
+  models?: readonly string[] | (() => readonly string[]);
   /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
   routeOrder?: readonly string[];
 }
@@ -133,8 +134,9 @@ export type HireInput = z.output<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
-  if (!checks.models.includes(model)) {
-    return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
+  const models = typeof checks.models === "function" ? checks.models() : checks.models;
+  if (!models.includes(model)) {
+    return `runs on "${model}", which isn't a model this app runs workers on (${models.join(", ") || "none"})`;
   }
   const route = describeModelRoute(model, { ...process.env }, checks.routeOrder);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;

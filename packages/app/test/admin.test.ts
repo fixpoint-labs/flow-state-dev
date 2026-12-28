@@ -99,15 +99,15 @@ async function installPlugin(scopePath: string, name: string, enable = true): Pr
 }
 
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */
-const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
+const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), labels: z.array(z.string()).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
 
 /** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
 const SECRET = "the-start-secret";
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean } = {}) {
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]> } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }) });
   const state = createFlowState({
     flows: [...admin.flows],
     adapters: [admin.adapter],
@@ -339,6 +339,34 @@ describe("what the settings view says about the server", () => {
     expect((await op.plugins()).changed).toBe(false);
     await new Promise((resolve) => setTimeout(resolve, 20));
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("applies a setting the app takes live as it is saved, asking for no restart, and still asks for one for any other", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    const op = as(OPERATOR);
+    const save = (value: Record<string, unknown>) => op.send("saveSettings", { scope: "folder", value });
+
+    expect((await save({ labels: ["a"] })).status).toBe("completed");
+    expect(applied).toEqual([{ labels: ["a"] }]);
+    expect((await op.plugins()).changed).toBe(false);
+
+    // Beside another setting it isn't applied alone: the server would run on half a save.
+    await save({ labels: ["a", "b"], title: "Notes" });
+    expect(applied).toHaveLength(1);
+    expect((await op.plugins()).changed).toBe(true);
+    // A live save doesn't call off the restart the other setting waits for.
+    await save({ labels: ["c"], title: "Notes" });
+    expect(applied.at(-1)).toEqual({ labels: ["c"], title: "Notes" });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("keeps waiting for a restart after a live save when the file was edited by hand before it", async () => {
+    const { as } = await open({ live: { settings: ["labels"], apply: () => {} } });
+    const op = as(OPERATOR);
+    box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
+    await op.send("saveSettings", { scope: "folder", value: { title: "by hand", labels: ["a"] } });
     expect((await op.plugins()).changed).toBe(true);
   });
 
