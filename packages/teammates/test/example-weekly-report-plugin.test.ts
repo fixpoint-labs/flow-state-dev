@@ -8,7 +8,7 @@ import { viewRef } from "@flow-state-dev/client";
 import { dueWeek, endOf, kept, kindOf, MAKING, MOST, plainBody, plainTitle, type Report, repositoryIn, type Shelf, shift, startOf, unsaid, weekOf, WEEKS_BACK } from "../../../plugins/weekly-report/ui/rules";
 import { asHtml, asMarkdown } from "../../../plugins/weekly-report/ui/words";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
-import { fakeGitHub, inLast, LAST, WEEK, writingModel, WRITTEN } from "./example-weekly-report-world";
+import { fakeGitHub, inLast, LAST, WEEK, writingModel, type Written, WRITTEN } from "./example-weekly-report-world";
 
 const SLUG = "weekly-report";
 afterEach(async () => {
@@ -158,8 +158,8 @@ describe("the packed plugin", () => {
 
   it("shows the titles when the model fails, and keeps none of its lines that don't hold", async () => {
     fakeGitHub(WEEK);
-    let answer: Parameters<typeof writingModel>[0] = () => "fail";
-    const app = await open(writingModel((prompt) => answer(prompt)));
+    let answer: () => Written | "fail" = () => "fail";
+    const app = await open(writingModel(() => answer()));
     await run(app, "make", { week: LAST });
     expect(await reportOf(app)).toMatchObject({ wording: "titles", lines: [], total: 5 });
     answer = () => ({ can: [{ text: "Keep up to 500 carts", pulls: [12] }, { text: "Buy a gift card", pulls: [9] }] });
