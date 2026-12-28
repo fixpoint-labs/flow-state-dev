@@ -801,6 +801,8 @@ export class ResponseEmitter implements ResponseEmitterHandle {
     // so the items snapshot is the durable source of in-flight text.
     if (withId.type === "content.delta") {
       this.applyDelta(withId.itemId, withId.contentIndex, withId.delta);
+    } else if (withId.type === "content.added") {
+      this.applyContentAdded(withId.itemId, withId.contentIndex, withId.content);
     }
 
     // Persist replayable events BEFORE publishing to the wire (FIX-399).
@@ -889,6 +891,26 @@ export class ResponseEmitter implements ResponseEmitterHandle {
     } else {
       return;
     }
+    this.itemHooks?.onItemUpdate?.(item);
+    this.fanoutItemEvent(item, "updated");
+  }
+
+  /**
+   * Replaces an in-flight item's text part on `content.added`. A part's
+   * first `content.added` opens it empty, as the item already holds it; a
+   * later one re-places it, which is how a model step that starts again
+   * takes back what it streamed. Same field paths and no-ops as
+   * {@link applyDelta}, so a reload, a resume and a failed turn's stored
+   * message agree with the live view.
+   */
+  private applyContentAdded(itemId: string, contentIndex: number, content: Content): void {
+    const item = this.itemsById.get(itemId);
+    if (item === undefined) return;
+    const part =
+      item.type === "message" ? item.content?.[contentIndex] : item.type === "reasoning" ? item.summary?.[contentIndex] : undefined;
+    if (part === undefined || part.type !== content.type || !("text" in part) || !("text" in content)) return;
+    if (part.text === content.text) return;
+    part.text = content.text;
     this.itemHooks?.onItemUpdate?.(item);
     this.fanoutItemEvent(item, "updated");
   }

@@ -26,7 +26,7 @@ import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "../screenshots";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
-import { CODING_BOARD_VIEW, HARNESSES_FLOW, MODELS_VIEW } from "../coding-board-ref";
+import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
 import { harnessSchema, type Harness } from "@flow-state-dev/core/harness";
@@ -38,7 +38,6 @@ import {
   harnessReadinessView,
   type HarnessReadinessRead,
 } from "../readiness";
-import { CODE_WITH_FIELD, CODING_RUN_FIELD, codeWithField, codingRunField, harnessModelLists, instructedPick, harnessModelsView, type HarnessModelLists } from "./code-with";
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
 import { CODER_FLOW } from "../coder-flow-name";
 import { assertBranchPrefix } from "../workspace";
@@ -47,7 +46,7 @@ import { assertBranchPrefix } from "../workspace";
  * The harness kit's config: where runs work, and the coding worker flow's policy.
  *
  * No `workspace` means coding is off: the kit serves the coding board alone (every task card reads
- * it), with no coding flow, readiness context, readiness view, *Code with* field or readiness check,
+ * it), with no coding flow, readiness context, readiness view or readiness check,
  * whatever fills the `harnesses` slot. A filled slot can't mean "on": a plugin can fill it.
  */
 export type HarnessesConfig = Omit<CoderFlowOptions, "workspace"> & {
@@ -72,7 +71,6 @@ const configSchema: z.ZodType<HarnessesConfig, z.ZodTypeDef, HarnessesConfig> = 
     workspace: z.custom<WorkspaceHost>((value) => typeof value === "object" && value !== null, {
       message: "`workspace` is the host a run works in (`localWorkspaceHost(…)`)",
     }).optional(),
-    defaultHarness: z.string().min(1).optional(),
     review: z.boolean().optional(),
     pullRequests: z.boolean().optional(),
     checks: z
@@ -151,10 +149,7 @@ const readinessOf = (() => {
       const stop = new AbortController();
       read = harnessReadiness(
         Object.fromEntries(
-          Object.values(filled).map((harness) => [
-            harness.id,
-{ label: harness.label ?? harness.id, check: harness.readiness },
-          ]),
+          Object.values(filled).map((harness) => [harness.id, { label: harness.label ?? harness.id, check: harness.readiness }]),
         ),
         { signal: stop.signal },
       );
@@ -162,19 +157,6 @@ const readinessOf = (() => {
       reads.set(filled, read);
     }
     return read;
-  };
-})();
-
-/** One model-list read per filled slot, shared as {@link readinessOf}'s rows are: the `codeWith` check and the models view. */
-const modelListsOf = (() => {
-  const lists = new WeakMap<object, HarnessModelLists>();
-  return (filled: Readonly<Record<string, Harness>>): HarnessModelLists => {
-    let kept = lists.get(filled);
-    if (kept === undefined) {
-      kept = harnessModelLists(filled);
-      lists.set(filled, kept);
-    }
-    return kept;
   };
 })();
 
@@ -192,7 +174,7 @@ const harnessesFlow = (views: Record<string, unknown>) =>
  *
  * @example
  *   createFlowState({
- *     kits: [workforce({ agent: { model } }), harnesses({ workspace, defaultHarness: "cursor" })],
+ *     kits: [workforce({ agent: { model } }), harnesses({ workspace })],
  *     fill: { [harnesses.slots.harnesses]: [codexHarness(), cursorHarness()] },
  *   });
  */
@@ -204,25 +186,19 @@ export const harnesses = defineKit({
   contributes: ({ config, slots }) => {
     const { workspace } = config;
     // Coding off: the board alone, which every task card reads.
-    if (workspace === undefined) return { [workforce.slots.flows]: { [HARNESSES_FLOW]: (installation: WorkerInstallation) => [harnessesFlow({ [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness) })] } };
+    if (workspace === undefined) return { [workforce.slots.flows]: { [HARNESSES_FLOW]: (installation: WorkerInstallation) => [harnessesFlow({ [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(slots.harnesses)) })] } };
     const filled = slots.harnesses;
     const readiness = readinessOf(filled);
-    const models = modelListsOf(filled);
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow({ ...config, workspace }, filled, readiness) },
-      // The turn's pick is named by its label; a session whose filings would be refused names none.
-      [workforce.slots.uses]: [harnessReadinessMixin(readiness, config.defaultHarness, instructedPick)],
-      // The user's *Code with* pick, written by each of their turns.
-      // And a coding run's settings, which each hand-over below it carries.
-      [workforce.slots.sessionFields]: { [CODE_WITH_FIELD]: codeWithField(filled, models), [CODING_RUN_FIELD]: codingRunField() },
+      [workforce.slots.uses]: [harnessReadinessMixin(readiness)],
       // Built on workforce's installation, so the coding board
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {
         [HARNESSES_FLOW]: (installation: WorkerInstallation) => [
           harnessesFlow({
-            readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true, ...(config.defaultHarness === undefined ? {} : { defaultHarness: config.defaultHarness }) }),
-            [MODELS_VIEW]: harnessModelsView(filled, models),
-            [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), config.defaultHarness),
+            readiness: harnessReadinessView(readiness, { exposeAccount: config.exposeAccount === true }),
+            [CODING_BOARD_VIEW]: codingBoardView(installation, codingModes(config), Object.keys(filled)),
           }),
         ],
       },

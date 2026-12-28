@@ -46,7 +46,7 @@ vi.mock("@flow-state-dev/workspace", async (original) => {
 });
 
 const box = useSandbox();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 
 /** An https server on `host`, answering every request with `answer` and keeping each one's address and Host header. */
 async function serve(host: string, answer: (url: string) => { status: number; headers?: Record<string, string> }): Promise<{ server: Server; port: number; asked: { url: string; host: string }[] }> {

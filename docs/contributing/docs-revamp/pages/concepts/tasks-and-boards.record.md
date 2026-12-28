@@ -52,6 +52,8 @@ Skipped: C-21 is piloted in the sitemap, and the page was already at `tasks-and-
 
 - After the mixins rename (capabilities became mixins), page sha256 2ea172002590: exit 0. Page rules (`node scripts/check-docs-page.mjs <page>`) and the retired-terms check on this page alone both pass. Type-check: every TypeScript example on the renamed pages, at its titled path, before and after the rename, in apps/kitchen-sink/.docs-tc-fix3256 (deleted afterwards). The rename adds no error; the errors it removes are the old names that no longer exist (`defineCapability`, `ctx.cap`, `board.capability`, `createBashCapability` and the like); the rest are the partial examples' missing-import errors, identical before and after.
 
+- After the release docs pass for 2026-12-23, page sha256 3ad6900f2cdc: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 f245f9f429cd, and the 4 Reference row(s) pass 6 moved.
@@ -63,6 +65,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run on the release docs pass for 2026-12-07 (page sha256 43e89311dd82): every line the pass added or changed was checked against packages/ by a read-only code reader, about 7 claims. None untrue. No untrue claim remains open.
 
 - Re-run on the mixins rename (page sha256 2ea172002590): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 3ad6900f2cdc): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 6 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

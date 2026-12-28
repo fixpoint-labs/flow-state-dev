@@ -67,6 +67,9 @@ export function buildTeammatesPages(scratch: string, patches: readonly PagePatch
       .replace('"../../scripts/build-inputs.mjs"', JSON.stringify(join(REPO_ROOT, "scripts/build-inputs.mjs")))
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
+  // The stylesheet names the shared components it styles from the checkout's root: without them, dialogs draw with no layout.
+  const styles = join(root, "src", "styles.css");
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
   for (const patch of patches) {
     const path = join(root, patch.file);
     const before = readFileSync(path, "utf8");

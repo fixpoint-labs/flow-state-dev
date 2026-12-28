@@ -56,6 +56,8 @@ Written by `docs-writer` (sonnet), 6065 words. Scenario: none: reference page; o
 
 - After the mixin variable rename (`bashCap` to `bashMixin`, `cap.with(...)` to `mixin.with(...)` and the like), page sha256 1eb9646f763a: exit 0. Page rules and the retired-terms check on this page alone pass. Type-check of every TypeScript example before and after the edit (apps/kitchen-sink/.docs-tc-fix3256, deleted afterwards): the same errors, the partial examples' missing local modules, only shifted by the longer names.
 
+- After the release docs pass for 2026-12-23, page sha256 26ec2820f398: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 51dea3abe090, and the 19 Reference row(s) pass 6 moved.
@@ -79,6 +81,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 51d
 - Re-run on the mixins rename (page sha256 1c4d5c6c637a): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 - Re-run on the mixin variable rename (page sha256 1eb9646f763a): the earlier rename entry above was wrong for this page. It had retitled the section on `GET /api/flows/capabilities` "Flows and mixins", but that route reports server capabilities (push support), not mixins. The heading is "Flows and capabilities" again, as on main. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 26ec2820f398): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 3 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

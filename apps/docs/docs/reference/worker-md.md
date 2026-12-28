@@ -12,7 +12,7 @@ This page lists the settings, the rules for the id, and what makes a file unusab
 
 ## Where a file sits and what id it gets
 
-A worker is a folder holding `WORKER.md`, under the `workforce/` folder beside the app.
+A worker is a folder holding `WORKER.md`, under a `workforce/` folder in one of the folders the app names in `createFlowState({ folders })`.
 
 ```text title="workforce/"
 org/workers/shift-coordinator/WORKER.md
@@ -48,7 +48,7 @@ A worker a user hires while the app runs takes an id the user picks: one path se
 
 The file's frontmatter uses the same dialect as `SKILL.md`. Any other key is passed to the worker's flow, which checks it. *Hiring* is the step after the files load, when the app builds each worker on its flow. A flow that does not declare the key refuses the hire.
 
-**Which setting is required?** Only `description` is required by the file itself. A flow can require more: a task for a `coder` worker fails when nothing names a harness for it, neither the filing, the worker's `harness` line nor the kit's `defaultHarness`.
+**Which setting is required?** Only `description` is required by the file itself. A flow can require more: the app refuses to start on a `coder` worker that names no `harness`, unless the app fills exactly one.
 
 ### Every worker
 
@@ -59,6 +59,9 @@ The file's frontmatter uses the same dialect as `SKILL.md`. Any other key is pas
 | `flow` | non-empty string | `agent` | The worker flow the worker runs on. To change how a worker behaves, give it a different flow. The built-in flows are `agent`, `coordinator` and `coder`. An app that registers its own flow under `agent` replaces the built-in one for every worker on `agent`. |
 | `instructions` | string | the file body | The worker's own instructions. Write them as the body, not here: a file with both is refused. A whitespace-only body counts as none. |
 | `delegates` | list of worker ids (at most 25), or `all` | `[]` | Who the worker hands work to. A delegate must be on the same user's roster. A standard worker may name only standard workers. |
+| `delegatesExcept` | list of worker ids | none | Workers it can't hand tasks to, whatever `delegates` or a conversation's own list says. Adding one to a conversation is refused by name. With `delegates: all`, workers hired later are included unless named here. A change applies to the next filing, in open conversations too. A flow of your own with its own settings schema must accept this key, or the app refuses to start. |
+| `userSession` | `ongoing`, `as-needed`, `none` | `as-needed` | How an app offers the worker to its user by default. `none`: work reaches it by task, routine or message, and a list of workers to talk to leaves it out. It is only a default for screens. A worker whose flow takes only tasks always reads `none`, and any other value is refused. |
+| `instructionSlots` | map of slot name to a one-line title | none | Places kits and plugins add a line to this worker's instructions. See [Instruction slots](#instruction-slots). |
 | `defaults` | `false`, or an object of `date`, `skillsIndex`, `historySummary` booleans | every section on | Turns off parts of the standard text added after the worker's instructions: today's date, the list of its skills, a summary of earlier turns. `false` turns all off. An unknown section is refused. |
 
 `all` is the whole roster, the worker itself included. A worker hired mid-conversation is reachable at once. The cap of 25 bounds a written list, not `all`. A coordinator never routes to itself. A delegate named twice is refused for a coordinator.
@@ -72,7 +75,7 @@ A file with no `flow:` line runs on this flow.
 | `model` | string | the flow's `model` option, else `intent/chat` | The model a turn runs on. `intent/chat` is a placeholder your app's resolver maps to a model. |
 | `tools` | list of strings | absent | Absent: the worker gets the tools of the presets it names under `mixins` and the blocks of packages it holds. A written list is the whole grant, and `[]` is no tools. Each name is looked up in the worker's own `blocks/` folder, then its team's, then the app's catalog; the first match wins. A name nothing registers is refused at hire. |
 | `skills` | object: `active` (names), `activateTool` (boolean), `enableLlmClassifier` (boolean) | `{ active: [], enableLlmClassifier: false }` | `active` skills are always in context. A name the worker does not hold is refused on its first turn. `activateTool` gives the model the `loadSkill` tool to load a held skill mid-turn; unset, it is on for a worker that holds a skill, unless `defaults` turns `skillsIndex` off. `true` installs the tool even then, without the list of skills. `enableLlmClassifier` runs a model call per turn to match the message to skills. |
-| `mixins` | map from mixin name to list of preset names | `{}` | Presets the worker adds. A worker that names none gets each installed mixin's own default presets and none of their tools. An unknown mixin or preset is refused at hire. `hireWorkers: [tools]` gives the worker the `hire` and `fire` tools. |
+| `mixins` | map from mixin name to list of preset names | `{}` | Presets the worker adds. A worker that names none gets each installed mixin's own default presets and none of their tools. An unknown mixin or preset is refused at hire, as is a preset that carries hooks, such as memory's `capture`: your app switches that where it lists the mixin. `hireWorkers: [tools]` gives the worker the `hire` and `fire` tools. |
 | `discover` | list of `workers`, `skills`, `resources` | absent: every domain the scope carries | Narrows what the worker can look up. `[]` shows nothing. It cannot widen: a domain the app did not install shows nothing. A misspelt domain is refused at hire. |
 
 If a `tools:` name is a block in a worker's `blocks/` folder, run `fsdev gen` to register it.
@@ -93,33 +96,10 @@ These apply on every flow and narrow what the worker can reach.
 
 | Setting | Type | Default | What it does |
 | --- | --- | --- | --- |
-| `harness` | one of the harness ids the kit was given, such as `codex` | none | A fallback: the harness a task runs on when its filing carries none. A filing carries one whenever the kit sets `defaultHarness`, the conversation has a *Code with* pick, or it comes from inside a coding run, so with any of those this line is not read. To pin a worker to a harness, use `lock`. [Run settings](./kits.md#run-settings) has the order. A harness this machine is not set up for fails the task at once, saying why. It never moves to another. |
-| `review` | boolean | the kit's `review` option, `false` | `true`: a run that committed waits for the user's review before its task completes. |
-| `lock` | object with any of `harness`, `mode`, `model`, `plan` | none | Values every task for this worker runs with. See below, and [A worker's lock](./kits.md#a-workers-lock). |
+| `harness` | one of the harness ids the kit was given, such as `codex` | the only one, when the kit fills one | The coding agent this worker runs on. Required when the kit fills several. Assigning a task to a coder is how you pick the agent. A harness this machine is not set up for fails the task at once, saying why. |
+| `review` | boolean | `false` | `true`: a run that committed waits for the user's review before its task completes. When the kit's `review` is `true`, it applies to every coder whatever this line says. |
 
-A locked worker's tasks are never changed to fit: a task that would run with another value on a locked field is refused, naming the field, the worker's value and the one asked for.
-
-```md title="workforce/teams/engineering/workers/explainer/WORKER.md"
----
-description: Answers questions about the code. Never changes it.
-flow: coder
-lock:
-  mode: answer
----
-
-Read the code and answer the question. Cite the files you read.
-```
-
-That file assumes the app's harness kit registers a mode named `answer`.
-
-| `lock` key | Accepts | Refusal code when a task differs |
-| --- | --- | --- |
-| `harness` | One of the harness ids the kit was given | `harness_locked` |
-| `mode` | One of the modes the kit was given | `mode_locked` |
-| `model` | A harness model: an id, or `{ id, params }`. Compared whole, so the same id with other `params` differs | `model_locked` |
-| `plan` | boolean | `plan_locked` |
-
-Any other key under `lock:`, or a harness or mode the kit was not given, stops the app from starting. The lock is checked when a task is filed and again when it is claimed, on the values the task would run with, an inherited one included. The refusal reads `worker "<id>" always runs with <field> <value>; this task asked for <value>. File it to a worker that isn't locked, or ask the user.` A coder a user hires in the running app is locked to the harness it names.
+A task can name the model it runs on, as `input: { model }` on `createTask`: an id, or `{ id, params }`. A model the coder's agent doesn't list is refused with the ones it does. A follow-up that names none keeps the session's last model. A task can't name `harness` or `plan`.
 
 ### Settings of the `coordinator` flow
 
@@ -135,6 +115,29 @@ The `agent` settings apply as well.
 | `inferredWork` | `off`, `observe`, `auto` | `observe` | What it does with an event that no other subscription in the app heard. `off` shows the event in the conversation as a line and runs no model. `observe` runs its turn and every task it files waits on the user's yes. `auto` runs the turn as any other. |
 
 Under `best-fit` and `round-robin`, each answer goes out as it lands, never back to its author. Under `everyone` and `judgment`, the round closes first and then the answers go out together. A round closes when everyone has answered, failed or been cancelled, or at its deadline. A `WORKER.md` cannot set the deadline. It is five minutes unless the app's coordinator flow sets `roundDeadlineMs`. More rounds cost more delegate turns per message: at most delegates times (rounds + 1).
+
+## Instruction slots
+
+A worker declares the places a kit or plugin may add to its instructions. Each has a name (lowercase letters, digits and single inner hyphens) and a one-line title.
+
+```md title="workforce/teams/support/workers/lead/WORKER.md"
+---
+description: Runs the support desk.
+instructionSlots: { workers: "Workers your plugins add" }
+---
+
+Hand each request to whoever fits it best.
+```
+
+A plugin fills a slot with a file at `workforce/teams/<team>/workers/<worker>/slots/<slot>.md`, such as `slots/workers.md`. A kit fills `workforce.slots.instructionFills` with `{ worker, slot, text }`. The text is folded to one line and holds at most 250 characters.
+
+The worker reads each filled slot after its own instructions and before the user's additional ones: the title as a heading, a line saying these lines come from installed kits and plugins, then `- From <author>: <text>` for each. A slot nothing fills adds nothing.
+
+| Fill | Result |
+| --- | --- |
+| Empty, or over 250 characters | The app stops at start, naming who gave it. |
+| For a slot the worker does not declare | The app stops at start. |
+| For a worker the app does not have | Skipped, with a warning. |
 
 ## What makes a file unusable
 
@@ -156,7 +159,7 @@ What the loader refuses is listed under `errors` as `{ path, error, kind }`, and
 | A folder name that breaks the rules above | Reported under the folder's path. |
 | One of `persona`, `workerSkills`, `teamInstructions`, `workerTools`, `workerPackages`, `workerId` | `refused-declaration`, naming the first one found. The loader sets these: skills, tools and packages come from where the folders sit, and a team's instructions come from its `TEAM.md`. |
 
-The loader skips everything outside worker folders, without an error. The workforce kit loads `resources/`, `skills/` and `packages/` itself, and stops the app on any other stray file (see below), except `.DS_Store` and `Thumbs.db`.
+The loader skips everything outside worker folders, without an error. The workforce kit loads `resources/`, `skills/` and `packages/` itself, and lists any other file in the install report. The app starts.
 
 A root that is a symlink or cannot be read makes the loader throw. A root with no `org/workers/` and no `teams/` returns no workers and no errors.
 
@@ -169,7 +172,7 @@ the workforce folder did not load:
   - worker teams/support/workers/triage: WORKER.md in "triage/" must declare a non-empty description
 ```
 
-A file in the tree that is not part of the folder layout, such as a `README.md` or a `notes.txt`, stops the app too. The kit loads the folder with `readWorkforceFolder`, exported from `@flow-state-dev/workforce/loader`. It throws the message above, with one line per problem.
+A skill, package or document under a worker id that no folder or plugin declares with a `WORKER.md` stops the app too. A skill or package under a worker declared in a different folder or plugin is silently ignored. A file that is not part of the folder layout, such as a `README.md` or a `notes.txt`, does not: it is listed in the [install report](./kits.md#the-install-report).
 
 ### At hire
 

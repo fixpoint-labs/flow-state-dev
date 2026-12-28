@@ -1,7 +1,7 @@
 ---
 title: Workforce screens
 type: catalog
-description: The views and React components that put a user's workers, a conversation's tasks and a board of every task on a page.
+description: The views and React components that put a user's workers, a conversation's tasks and the tasks from all of them on a page.
 ---
 
 import Figure from "@site/src/components/Figure";
@@ -17,13 +17,14 @@ Workforce supplies the reads that answer those, and a few React components that 
 
 - **`rosterView`**, the user's hired workers and the app's standard workers, each listed once.
 - **A task list for any conversation**, from `taskListViewRef` on its own session, or from `conversationBoardViewRef` on any screen.
-- **`BoardColumns` and `BoardList`**, which draw a board of every conversation, by status or as one list.
+- **`BoardColumns` and `BoardList`**, which draw one conversation's board, by status or as one list.
+- **`inboxViewRef`**, the tasks from all of the user's conversations.
 - **`FlowNavigator`**, from `@flow-state-dev/react`, which lists sessions and marks the ones waiting on the user.
 - **`createWorkforceClient` and `useSessionFeed`**, for a chat screen of your own over one worker.
 
 Every read returns the signed-in user's rows, never another user's. If Alice at your company hires a `refund-checker`, it is in her roster and not in Bob's.
 
-<Figure svg={WhichView} caption="Which view feeds which part of the screen" description={"Four pairs, each a region of the screen on the left with an arrow labelled reads running to the stored data behind it on the right. The roster rail, useView(rosterView), reads hired workers plus the standard workers from WORKER.md files. The session list, FlowNavigator, reads the user's sessions with each latest request status. This conversation's tasks, useView(taskListViewRef(...)), reads one conversation's tasks from the tasks ledger. All tasks, a BoardColumns with boardRef tasks, reads every conversation's tasks from the same ledger. Each data box is hatched, which marks it as stored and outliving the request."} />
+<Figure svg={WhichView} caption="Which view feeds which part of the screen" description={"Four pairs, each a region of the screen on the left with an arrow labelled reads running to the stored data behind it on the right. The roster rail, useView(rosterView), reads hired workers plus the standard workers from WORKER.md files. The session list, FlowNavigator, reads the user's sessions with each latest request status. This conversation's tasks, useView(taskListViewRef(...)), reads one conversation's tasks from the tasks ledger. All tasks, useView(inboxViewRef), reads every conversation's tasks from the same ledger. Each data box is hatched, which marks it as stored and outliving the request."} />
 
 ## Install it
 
@@ -61,6 +62,8 @@ export function RosterList() {
 
 The app's standard workers, the ones defined by `WORKER.md` files in the repo, are listed for every user. A standard worker Bob has edited is listed once, as his copy, marked `standard: true` and `edited: true`. Alice sees the original.
 
+Each entry carries `userSession`, the worker's default for how a screen offers it to the user: `ongoing`, `as-needed` or `none`. A list of workers to talk to leaves out `none`, the workers reached only through tasks, routines and messages. It is only a default for your screen: the server accepts a conversation with such a worker.
+
 The list redraws when a worker is hired, edited, forked or fired, from any tab or from a worker's own turn. What `value` and `stale` hold, and what a roster entry carries, is in the [Reference](../../reference/ui-components.md).
 
 ### A conversation
@@ -89,7 +92,7 @@ export function ConversationTasks({ sessionId }: { sessionId: string }) {
 }
 ```
 
-A task waiting on a user keeps its status and gains a `holds` entry, which is where a screen finds a worker that is waiting. The list redraws whenever a task on that board changes. Task statuses, holds and `delegateAnswerOf`, which picks a delegate's answer out of the conversation's messages, are in the [Reference](../../reference/ui-components.md).
+A task's `status` is one of `queued`, `running`, `waiting`, `done`, `failed` or `cancelled`. A `waiting` task has at least one `holds` entry saying on what, and one whose `actor` is `user` is waiting on you. The list redraws whenever a task on that board changes. Task statuses, holds and `delegateAnswerOf`, which picks a delegate's answer out of the conversation's messages, are in the [Reference](../../reference/ui-components.md).
 
 That view runs on the conversation's own session, which suits a screen already showing it. A screen elsewhere, such as an inbox or a dashboard, reads the same board through `conversationBoardViewRef`, which needs only the session's id:
 
@@ -100,7 +103,7 @@ import { conversationBoardViewRef } from "@flow-state-dev/workforce/browser";
 
 export function RunningCount({ sessionId }: { sessionId: string }) {
   const { value } = useView(conversationBoardViewRef, { sessionId });
-  const running = (value ?? []).filter((task) => task.status === "in_progress");
+  const running = (value ?? []).filter((task) => task.status === "running");
   return <span>{running.length} running</span>;
 }
 ```
@@ -129,7 +132,11 @@ export async function sendWithFiles(workforce: WorkforceClient, sessionId: strin
 }
 ```
 
-`startSession` opens a new conversation beside the user's others, each time it is called. Give it `{ fields }` to write the app's [session fields](./index.md#values-your-app-keeps-on-a-conversation) as it opens; a field the server refuses rejects the call, naming it. `send` takes `{ fields }` too, for the fields a user picks again each turn, and `setSessionFields(sessionId, fields)` writes them with no line sent. Not every worker flow's message action takes turn fields, and a send with `fields` to one that takes none rejects before anything is sent ([session fields](../../reference/workforce.md#session-fields)). `upload` sends one file through the worker's flow and returns the reference `attachments` takes, so a first line can carry files before any session exists. `send` resolves to `{ requestId }` as soon as the server takes the line, before the turn ends.
+`startSession` opens a new conversation beside the user's others, each time it is called. Give it `{ fields }` to write the app's [session fields](./index.md#values-your-app-keeps-on-a-conversation) as it opens; a field the server refuses rejects the call, naming it.
+
+Give `startSession` `{ disabledTools: ["createTask", "hire"] }` to open a conversation where the model is not offered those tools and a call to one is refused. The list is set at open and cannot change, the worker's other conversations keep the tools, and your app's own actions are unaffected. The built-in `agent` and `coordinator` flows follow it. A flow of your own declares `disabledTools` in its session state and returns it from the generator's `disabledTools`.
+
+`upload` sends one file through the worker's flow and returns the reference `attachments` takes, so a first line can carry files before any session exists. `send` resolves to `{ requestId }` as soon as the server takes the line, before the turn ends.
 
 ```tsx title="src/app/chat/help-chat.tsx"
 "use client";
@@ -219,16 +226,18 @@ The list redraws on every change, including one the coordinator makes with its o
 
 ### A board
 
-`BoardColumns` groups tasks into one column per status, in the order pending, in_progress, held, completed, errored, cancelled. A status it does not know gets a column of its own, and no task is dropped. `BoardList` draws the same tasks as one list, newest first.
+`BoardColumns` groups tasks into one column per status, in the order queued, running, waiting, done, failed, cancelled. A status it does not know gets a column of its own, and no task is dropped. `BoardList` draws the same tasks as one list, newest first.
 
-```tsx title="src/app/tasks/all-tasks.tsx"
+```tsx title="src/app/tasks/conversation-board.tsx"
 "use client";
 import { BoardColumns } from "@flow-state-dev/workforce/react";
 
-export function AllTasks({ sessionId }: { sessionId: string }) {
+export function ConversationBoard({ sessionId }: { sessionId: string }) {
   return <BoardColumns sessionId={sessionId} boardRef="tasks" live />;
 }
 ```
+
+Both draw the board of the session you pass. For the tasks from all of a user's conversations, read `inboxViewRef` with `useView`, as [Delegating work](./delegating-work.md#seeing-what-came-back) shows.
 
 Both components show a loading note, and a failed read with a Retry button. A board with no tasks reads differently on each. `BoardColumns` says that boards are wired to a worker explicitly, so the likely reason is that nothing drains this one yet. `BoardList` only says "This board has no tasks."
 

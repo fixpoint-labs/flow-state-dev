@@ -1,0 +1,28 @@
+{
+  "teams": [
+    {
+      "name": "harbor",
+      "under": "teams/harbor/workers",
+      "idPrefix": "harbor.",
+      "workers": {
+        "ongoing": { "key": "skipper", "name": "Marlow", "description": "Runs the harbor's day with you.", "says": "ongoing", "flow": "agent" },
+        "as-needed": { "key": "surveyor", "name": "Ines", "description": "Answers one question at a time.", "flow": "agent" },
+        "none": { "key": "tidewatch", "name": "Tidewatch", "description": "Works out tide questions it is given as tasks, in the background.", "says": "none", "flow": "agent" },
+        "coder": { "key": "shipwright", "name": "Shipwright", "description": "Runs coding tasks.", "flow": "coder", "harness": "codex" }
+      },
+      "task": "Give {none} a task: work out how many hours there are in four days. Don't answer it yourself. I only need the task filed."
+    },
+    {
+      "name": "archive",
+      "under": "org/workers",
+      "idPrefix": "",
+      "workers": {
+        "ongoing": { "key": "keeper", "name": "Odile", "description": "Looks after the archive with you.", "says": "ongoing", "flow": "agent" },
+        "as-needed": { "key": "reader", "name": "Bram", "description": "Reads what you bring it.", "says": "as-needed", "flow": "agent" },
+        "none": { "key": "indexer", "name": "Card Index", "description": "Sorts lists it is given as tasks, in the background.", "says": "none", "flow": "agent" },
+        "coder": { "key": "binder", "name": "Binder", "description": "Runs coding tasks.", "flow": "coder", "harness": "cursor" }
+      },
+      "task": "Please file this with {none} rather than doing it yourself: put pear, apple and fig in alphabetical order. Just file it."
+    }
+  ]
+}

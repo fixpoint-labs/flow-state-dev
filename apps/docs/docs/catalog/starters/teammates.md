@@ -1,190 +1,138 @@
 ---
 title: Teammates
 type: catalog
-description: "A small team you talk to one worker at a time, whose workers message each other where you can see it."
+description: "An app you install from npm: a small team you talk to one worker at a time, which hands work around and runs coding tasks in the background."
 ---
-
-import Figure from "@site/src/components/Figure";
-import WhatItInstalls from "./figures/what-it-installs.svg";
 
 # Teammates
 
-Teammates is an app where you talk to a small team one worker at a time. A worker is a named agent with a job, briefed in a Markdown file. Each one gets a single long conversation, listed on the left of the screen.
+Teammates is an app where you talk to a small team one worker at a time. A worker is a named agent with a job, briefed in a Markdown file. The screen calls a worker you talk to a teammate. Each gets a single long conversation, listed on the left of the screen.
 
-Every worker has a conversation of its own, and when one messages another, a line appears in both. You open the line and read what the second worker did. Code changes run as background tasks that report back to the conversation you asked in.
-
-It is a starter: a folder you read and copy, not something you add to an app.
+The workers hand each other work as tasks, and code changes run in the background in their own copy of your repository. You install the `teammates` command and run it in a folder of your own. To change its source instead, [run it from the repository](../../start/run-a-starter.md).
 
 ## What you get
 
-The screen has the worker list on the left, the open conversation in the centre and the open worker's panel on the right. Each row says what that worker is doing and how many entries are new.
+The screen has the worker list on the left, the open conversation in the centre and the open worker's panel on the right, with its **Tasks**, **Pull requests** and **Routines**. On a narrow screen the panel opens as a drawer.
 
-Four workers come with it. Three you talk to, and one only runs coding tasks.
-
-| Worker | What it has that the others do not |
+| Worker | What it does |
 | --- | --- |
-| Chief of Staff | Where you start. It can hand work to every other worker, and read a teammate's conversation without starting a turn there. |
-| researcher | Web `search`, and the working folder's files. It names where each fact came from. |
-| writer | The same file tools and `fetch`, but no `search`. |
-| Coder | Off the list and never messaged. It runs every coding task, on Claude Code, Codex or Cursor. How a run is addressed and where it works are in [Harness runs](../../reference/harness-runs.md). |
+| Chief of Staff | Where you start. It hands work to the others and starts coding tasks. |
+| Researcher | Finds facts in your files and on the web, and says where each came from. |
+| Writer | Drafts and tightens copy from your files or a page it fetches. |
+| Plugin Manager | Changes Teammates itself by planning [plugins](#change-teammates-itself) with you. |
 
-The working folder is the git checkout the workers read and the coding agents change. The three you talk to keep one conversation going for weeks; how much of it each reads word for word is in the [Workforce reference](../../reference/workforce.md).
-
-Each worker is one file. This is the shortest:
-
-```md title="workforce/teams/teammates/workers/writer/WORKER.md"
----
-name: Writer
-description: Drafts and tightens copy from real material, when you or another worker asks.
-icon: tally
-color: orchid
-tools: [globProjectSource, readProjectSource, grepProjectSource, fetch, listRoutines, saveRoutine, pauseRoutine, deleteRoutine, hire, fire]
----
-
-You write and tighten copy. Write from the material, never from memory: read what the draft is about
-in the working folder's files with `globProjectSource`, `grepProjectSource` and `readProjectSource`,
-or a page with `fetch`. Keep each draft to the length asked.
-
-When another worker messages you for a draft, write it and answer them the way their message says:
-when they asked for a reply, your answer here goes back to them; when they didn't, answer with
-`sendMessage`, replying to their message. When a task is filed for you, answer it here. When the
-user asks you directly, answer them here.
-```
-
-A worker's id comes from its folder names, and the [WORKER.md reference](../../reference/worker-md.md) shows how. [Workers](../../concepts/workers.md) covers the file's settings.
+Four more run only in the background: the coders **Claude Code**, **Codex** and **Cursor**, and Plugin Builder.
 
 ## Install it
 
-There is nothing to install. Teammates is a private package in the Flow State repository, at `labs/teammates`, and no `fsdev` command scaffolds it. To run it, work from a checkout of that repository:
+You need Node 24 or later, git for coding, and a model key.
 
 ```bash title="Terminal"
-export AI_GATEWAY_API_KEY=...
-pnpm --filter @flow-state-dev/teammates dev
+npm install -g @flow-state-dev/teammates
+cd my-repo
+teammates init .              # answer y to trust the folder
+export OPENAI_API_KEY=...     # or AI_GATEWAY_API_KEY
+teammates start
 ```
 
-That builds the screen, then `fsdev dev --app` serves it at the root of the URL on the `App:` line the command prints. The model is `openai/gpt-6-luna`.
+`teammates start` serves the app at `http://localhost:4400` and opens your browser. `--port` picks another port, and Ctrl+C stops it. The default model is `openai/gpt-6-luna`.
 
-The app reads a few variables in its `fsdev.config.mts`, among them the working folder (`TEAMMATES_WORKDIR`), a search provider's key and the user it acts as. The [Environment reference](../../reference/environment.md) lists the search keys. Coding runs need a coding agent this machine is signed in to, and researcher's `search` needs a search provider's key.
+The team works in the git repository that holds the folder. `teammates init my-team` makes a new folder, and a repository in it, if you have nothing for it to work on yet. With no folder named, `init` and `start` use the current one if it is already a Teammates folder, and `~/Teammates` if not.
 
-## Watch two workers talk
+| Path in the folder | What it holds | In git |
+| --- | --- | --- |
+| `.flow-state/settings.json` | Settings, under `teammates` | Commit it |
+| `.flow-state/.env` | Keys | Ignored |
+| `.flow-state/data/teammates/` | Conversations and coding runs | Ignored |
 
-Put a launch date in the working folder's README, then tell Chief of Staff: "Ask researcher for our launch date, and help me outline the post."
+Trust matters because some settings run commands. In a folder you haven't trusted, those settings and `.flow-state/.env` go unused, so a freshly cloned repository can't run anything.
 
-In Chief of Staff's conversation a line reads **Messaged researcher**. In researcher's conversation the message reads **← Chief of Staff**. Open the line and a popup shows researcher's turn: what it read, what it did, and the reply it sent. The reply lands in Chief of Staff's conversation under researcher's name.
+`teammates doctor` says whether the folder is trusted and its settings read, whether coding is on, which coding agents are signed in and whether there is a GitHub token. A line that isn't ready says what to do.
 
-A message never interrupts the turn in progress. Type a second line to Chief of Staff before researcher has replied and its answer to you carries on. researcher's reply shows as a pending line, and Chief of Staff reads it right after that answer and uses it in its next line. The [messaging reference](../../reference/worker-messaging.md) has the rest of what a message does. Sending, replies and waiting are covered in [Messaging between workers](../workforce/messaging.md).
+## Give the team work
+
+Tell Chief of Staff: "Ask Researcher for our launch date, then help me outline the post."
+
+It files a task for Researcher, and a card appears in the conversation. The card names Researcher and carries a status note that follows what it is doing. Open it to read the work. The answer goes back to Chief of Staff, which uses it in its reply.
+
+Workers also tell each other news, which shows as a **Messaged** line and waits for no reply. [Messaging between workers](../workforce/messaging.md) has more.
 
 ## Start a coding task
 
-Tell Chief of Staff: "Fix the typo in the README's first line." It files a coding task and the run shows its steps. **Code with**, under the message box, picks the agent, and the conversation keeps the pick. Pick none and Cursor runs it. Naming an agent in words picks nothing.
+Tell Chief of Staff: "Fix the typo in the README's first line."
 
-A run works in its own git worktree under `.fsdev/teammates-runs/`, so your checkout's branch and working tree are never changed.
+The task runs in its own git worktree, so your branch and working tree stay as they are. Name an agent ("have Codex do this") and that coder gets it. Name none and it goes to the **Preferred coder** of the teammate filing the task, set in **Edit teammate**. With none set, the only coder that is ready gets it, and with several ready you are asked. A coder that isn't set up gets nothing: you're told what to run.
 
-If the agent you picked is not set up on this machine, the task fails at once with a line naming it and what to run:
+| Coder | Sign-in |
+| --- | --- |
+| Claude Code | Your `claude` login, or `ANTHROPIC_API_KEY` |
+| Codex | `codex login`, or `CODEX_API_KEY` |
+| Cursor | `CURSOR_API_KEY` |
 
-```text
-Codex isn't set up on this machine: Codex has no credential: Not logged in. Run `codex login`, or set CODEX_API_KEY. Then start the task again.
-```
+Chief of Staff can hand coding off from the start. To let another teammate do it, tick coders under **Can hand coding to** in **Edit teammate**.
 
-It does not fall back to another agent. The context strip over the conversation shows which agents are ready, and Chief of Staff starts coding tasks only on one marked ready and tells you what to run for one that isn't. [Harness runs](../../reference/harness-runs.md) has the rest.
+A run that committed something waits for your review. **Open pull request** pushes its branch, **Merge locally** merges its commits into your checked-out branch, and **Request changes** sends your words back for another run. [Harness runs](../../reference/harness-runs.md) covers reviews and pull requests.
 
-## Review what a run did
-
-A coding task that committed waits for your review. Its popup reads *Ready for review*, with the run's report and commits. The popup offers:
-
-- **Open a PR** pushes the run's branch and opens a pull request into the branch your working folder has checked out.
-- **Merge locally** merges the run's commits into that branch, in your working folder. A conflict stops the merge and leaves your checkout as it was.
-- **Ask for changes** sends your words to the same coding session for one more run.
-
-If the pull request or the merge fails, the popup shows the error with **Retry**. Which choices a review offers is in [Harness runs](../../reference/harness-runs.md#what-the-review-offers).
-
-While a task waits on an open pull request, its popup says when GitHub was [last checked](../../reference/harness-runs.md#following-a-runs-pull-requests), such as *Checked 3 min ago · every 5 min*.
-
-## Give the agents a GitHub account
-
-Without one, a run commits and comments as you. A run ignores comments from the account it posts as, so it never hears yours.
-
-Set `TEAMMATES_AGENT_GITHUB_TOKEN` (a token of the agents' account with write access to the repository), `TEAMMATES_AGENT_GIT_NAME` and `TEAMMATES_AGENT_GIT_EMAIL`. Every run then commits and pushes as that account, and the app opens each pull request and posts the run's review replies with it. Set all three or none: with only some set, the app stops at start.
-
-Then add your own GitHub login to the [trusted reviewers](../../build/webhooks/github-reviews.md), the stored list of accounts whose reviews and comments reach a run. `GITHUB_REVIEWERS`, read at start, is that list until it is first saved. After that, ask Chief of Staff to add you, and approve the request when it shows in the conversation.
-
-## What it installs
-
-The app is `createFlowState` with two kits. A kit is a feature an app installs. A slot is an opening a kit leaves for other kits to fill.
-
-```ts title="host.mts"
-import { claudeCodeHarness } from "@flow-state-dev/claude-code";
-import { codexHarness } from "@flow-state-dev/codex";
-import { cursorHarness } from "@flow-state-dev/cursor";
-import { createFlowState } from "@flow-state-dev/engine";
-import { harnesses } from "@flow-state-dev/harness-manager/kit";
-import { sqliteStores } from "@flow-state-dev/store-sqlite";
-import { fetch, search } from "@flow-state-dev/tools";
-import { projectSourceTools } from "@flow-state-dev/workforce";
-import { workforce } from "@flow-state-dev/workforce/kit";
-import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
-
-export function openTeammates(workdir: string) {
-  const workspace = localRepoWorkspaceHost({
-    root: `${workdir}/.fsdev/teammates-runs`,
-    repo: workdir,
-  });
-
-  return createFlowState({
-    kits: [
-      workforce({
-        directory: "./workforce",
-        agent: {
-          model: "openai/gpt-6-luna",
-          // The tools the workers' `tools:` lines name.
-          catalog: { ...projectSourceTools(workspace), search: search(), fetch: fetch() },
-        },
-      }),
-      harnesses({ workspace, defaultHarness: "cursor", review: true }),
-    ],
-    fill: {
-      [harnesses.slots.harnesses]: [claudeCodeHarness(), codexHarness({ access: "contained" }), cursorHarness()],
-    },
-    stores: { default: { primary: sqliteStores({ filename: ".fsdev/teammates.sqlite" }) } },
-    durable: true,
-    resolvePrincipal: () => ({ userId: "you", orgId: "teammates-lab" }),
-  });
-}
-```
-
-`workforce` reads the `workforce/` folder and serves the roster and the agent flow every conversation runs on. `harnesses` adds the `coder` flow every coding worker runs on, and opens the slot `harnesses.slots.harnesses`. The app fills that slot with one harness value per coding agent. Codex runs [`contained`](../../reference/harness-runs.md#access): it writes its worktree and the git directories its branch needs, and nothing else. [Kits and slots](../../concepts/kits-and-slots.md) explains how kits fit.
-
-Two views feed the screen. The `readiness` view of the `harnesses` flow reports which coding agents this machine is signed in to; [Harness runs](../../reference/harness-runs.md) says what it reports. A flow of the app's own, `lab-context`, serves a `context` view with the working folder, the model and the default agent.
-
-<Figure svg={WhatItInstalls} caption="What the app is made of and what it stores" description={"A large box for the app holds three boxes side by side. On the left, the workforce folder, with the four worker folders highlighted as the part you edit and a TEAM.md file below them. In the middle, the workforce and harnesses kits, and the harnesses slot filled with Claude Code, Codex and Cursor. On the right, a store of conversations per user, with three hatched boxes for you with chief-of-staff, researcher and writer. An arrow runs from the kits to the folder, and another from the kits to the store. Notes say the worker files are read once at start and the store holds none, and that conversations outlive restarts and the app serves one user."} />
+With git missing, or no repository around the folder, coding is off and the team only talks, researches and writes. The screen says why.
 
 ## Change it
 
-**Rewrite a brief.** A worker's brief is the body of its `WORKER.md`, below the second `---`. The [Workforce folder reference](../../reference/workforce-folder.md) says when an edit applies and where a brief the whole team shares goes.
+### Settings and keys
 
-Editing the file and restarting changes writer for everyone who hasn't edited it, because the folder is read once at startup.
+**Settings**, in the sidebar, edits the team's settings and sets provider keys, which it saves to `.flow-state/.env`. A saved change offers a restart button, which applies it. If the change stops Teammates from starting, it is undone and the screen says what failed.
 
-In the screen, **Edit** on a teammate's panel replaces its instructions and leaves `WORKER.md` untouched. The edit is your own copy of writer under the same id, stored as a row in your scope in the app's store. A turn already running keeps the instructions it started with, and the new ones apply from writer's next turn. A blank instructions box keeps the current ones. In an app with several users, another user in the same organization gets the file's writer.
+You can also write the same settings into the folder:
 
-**Reset to default** deletes your copy, and the file's version is read from the next turn. The conversation and its history stay as they were. The [Workforce reference](../../reference/workforce.md) covers the rest.
-
-**Add a worker.** Add a folder with a `WORKER.md` that has a `description`:
-
-```md title="workforce/teams/teammates/workers/proofreader/WORKER.md"
----
-name: proofreader
-description: Checks a draft for typos and sentences that do not parse.
----
-
-You check drafts. Return the corrected text, then a list of what you changed.
+```json title=".flow-state/settings.json"
+{
+  "teammates": {
+    "name": "Day shift",
+    "setup": "pnpm install --frozen-lockfile",
+    "checks": ["pnpm test"]
+  }
+}
 ```
 
-After a restart, `teammates.proofreader` is on the list and Chief of Staff can hand it work. The [WORKER.md reference](../../reference/worker-md.md) covers `flow:` and which worker may hand work to which. **Hire a teammate** in the screen does the same from a name, a line and instructions, with no restart.
+| Setting | What it sets |
+| --- | --- |
+| `name`, `user` | The team's name on screen, and who the app acts as (`you` by default) |
+| `model`, `models` | The model the team answers on, and the others a teammate may be given |
+| `coding`, `pluginManager` | `false` turns off coding, or takes Plugin Manager and Plugin Builder off the team |
+| `setup`, `checks` | A command each new worktree runs first, and commands a run must pass |
+| `pass`, `claudeUserSettings` | Names of keys every coding run is handed, and whether Claude Code also loads your `~/.claude` (without hooks) |
+| `runTimeoutMs` | The longest one coding run may take |
 
-**Give a worker a tool.** A worker names its tools in `tools:`, and a written list is everything it can call. To let writer search the web, add `search` to its `tools:` line. The [WORKER.md reference](../../reference/worker-md.md) lists the names this app registers, where a name is looked up, and what happens to one nothing registers.
+`coding`, `setup`, `checks`, `pass`, `claudeUserSettings` and `user` apply only in a trusted folder. An unknown key or a bad value stops the start, naming it. Every setting but `pluginManager` can be pinned by a variable set where you start Teammates, such as `TEAMMATES_MODEL` or `TEAMMATES_RUN_TIMEOUT_MS`. `TEAMMATES_CHECKS` splits on `;`.
 
-## Not wired yet
+Researcher's web search needs a [search provider's key](../../reference/environment.md).
 
-- writer has no tool that writes a file, so it answers with the draft rather than saving it.
-- There are no group chats, no new-chat button and no session list. Each worker has one conversation.
-- The app takes every request as one user, `you` unless `TEAMMATES_USER` says otherwise. Nobody signs in.
+### Workers
+
+**Edit teammate** replaces a worker's instructions with your own copy, and **Reset to default** removes it. **Hire a teammate** adds one with no restart.
+
+To keep a worker in files, add `teams/teammates/workers/<name>/WORKER.md` under `.flow-state/workforce/` in a trusted folder, or under `~/.flow-state/workforce/` for all your folders. [Make it yours](../../start/make-it-yours.md#add-a-worker) writes a proofreader this way. After a restart the worker is on the list and Chief of Staff can hand it work. Built-in names are taken, so pick a new one. A [WORKER.md](../../reference/worker-md.md) can also name the tools the worker may call.
+
+### A GitHub account for the agents
+
+By default a run commits and comments as you, and it ignores comments from the account it posts as, so it never hears yours. To give the agents their own account, set `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME` and `TEAMMATES_AGENT_GIT_EMAIL` where you start Teammates. Set all three or none. Then add your login to the [trusted reviewers](../../build/webhooks/github-reviews.md), with `GITHUB_REVIEWERS` or by asking Chief of Staff.
+
+## Change Teammates itself
+
+Ask for a change to the app, such as a teammate with a new tool or a sidebar section. The Plugin Manager worker plans it with you, the Plugin Builder worker writes a draft in the background, and a card appears in the conversation. **Show the change** opens the diff and lists what the code reaches outside Teammates. Nothing runs until you press **Approve and restart**. This needs a trusted folder.
+
+To write a [plugin](../../build/plugins.md) yourself, see the [slots Teammates opens](./teammates-plugins.md). `teammates add` installs one.
+
+## What it installs
+
+The app is the `workforce` and `harnesses` [kits](../../concepts/kits-and-slots.md) plus its own `teammates` kit, over a SQLite store. A kit is a feature an app installs. One install brings the Claude Code, Codex and Cursor SDKs and the OpenAI and Anthropic model providers.
+
+## Limits
+
+- The app serves one user. There are no group chats, and each worker has one conversation.
+- Coding tasks work in the one repository that holds the folder. A folder is refused if its git repository also contains your home directory.
+
+## Next
+
+- [Deploy Teammates on a server](../../build/deploy/teammates.md): reach it from other machines, behind a password.
+- [Plugin slots](./teammates-plugins.md): add your own screens and tabs.
+- [Workers](../../concepts/workers.md): what a worker is and what its file sets.

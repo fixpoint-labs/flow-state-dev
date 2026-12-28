@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/teammates",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "A team of AI teammates you talk to, each in one long conversation, that hand each other work and run coding tasks in the background. Install it and set up your team in your own folder.",
   "keywords": [
     "ai",
@@ -76,6 +76,7 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.126",
+    "@ai-sdk/google": "^4.0.146",
     "@ai-sdk/openai": "^4.0.142",
     "@anthropic-ai/claude-agent-sdk": "^0.3.316",
     "@cursor/sdk": "1.0.40",

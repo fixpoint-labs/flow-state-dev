@@ -41,6 +41,8 @@ Written by `docs-writer` (sonnet), 5897 words. Scenario: One made-up app: flow `
 
 - After the release docs pass for 2026-12-07, page sha256 b60842b7eef0: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 9b608c3c4fe7: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 29877834a330, and the 23 Reference row(s) pass 6 moved.
@@ -59,6 +61,8 @@ Final fact check of the page as it closed, sha256 0fb09125a70b: 2 untrue, fixed 
 - Re-run after the review edit: a code reader checked the moved lines against the code; no untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 b60842b7eef0): every line the pass added or changed was checked against packages/ by a read-only code reader, about 60 claims. None untrue. The `fsdev worktrees` section; the `merge-failed` and `missing` reasons and the `not shown` line were added (packages/fsdev/src/commands/worktrees.ts:171-243). No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 9b608c3c4fe7): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 30 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

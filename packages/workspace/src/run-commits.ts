@@ -25,6 +25,7 @@
 import { z } from "zod";
 import { checkoutGit as git, checkoutGitBytes, isolatedMergeTree, isolatedRemergePaths, pathsOf } from "./safe-git";
 import { countLines, workingChanges, workingPatch, type WorkingChange } from "./working-tree";
+import { isAncestor } from "./worktree";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 /** The most commit subjects reported for one run. */
@@ -125,10 +126,10 @@ export async function effectiveCut(cwd: string, cut: string | null, tip: string 
   try {
     // A tip that already has the run's HEAD (a run that pushed its own branch to the base) would read its work as none.
     if ((await headInBase(cwd, tip)) !== null) return cut;
-    if (await isAncestor(cwd, cut, tip)) return tip;
+    if (await isAncestor(git, cwd, cut, tip)) return tip;
     // A tip with no history in common (an unrelated or rewritten base) is no evidence of what the run didn't make.
     const met = (await git(cwd, ["merge-base", "HEAD", tip])).trim();
-    if (met === "" || (await isAncestor(cwd, met, cut))) return cut;
+    if (met === "" || (await isAncestor(git, cwd, met, cut))) return cut;
     return (await hidesWork(cwd, cut, tip, met)) ? cut : tip;
   } catch {
     return cut;
@@ -166,7 +167,7 @@ export async function headInBase(cwd: string, tip: string): Promise<string | nul
   const head = await headCommit(cwd);
   if (head === null) return null;
   try {
-    return (await isAncestor(cwd, head, tip)) ? head : null;
+    return (await isAncestor(git, cwd, head, tip)) ? head : null;
   } catch {
     return null;
   }
@@ -190,9 +191,9 @@ export async function mergedBaseOf(cwd: string, base: string, head: string, tip:
   if (tip === null) return null;
   try {
     // A tip that already has the turn's head would read its work as none (the guard `effectiveCut` keeps for a board run).
-    if (await isAncestor(cwd, head, tip)) return null;
+    if (await isAncestor(git, cwd, head, tip)) return null;
     const merged = (await git(cwd, ["merge-base", head, tip])).trim();
-    if (merged === "" || (await isAncestor(cwd, merged, base))) return null;
+    if (merged === "" || (await isAncestor(git, cwd, merged, base))) return null;
     return merged;
   } catch {
     return null;
@@ -211,23 +212,11 @@ export async function mergedBaseOf(cwd: string, base: string, head: string, tip:
 export async function turnDiffStart(cwd: string, base: string, mergedBase: string | null): Promise<string> {
   if (mergedBase === null) return base;
   try {
-    if (await isAncestor(cwd, base, mergedBase)) return mergedBase;
+    if (await isAncestor(git, cwd, base, mergedBase)) return mergedBase;
     const [tree] = (await isolatedMergeTree(cwd, base, mergedBase)).split("\n");
     return tree?.trim() || base;
   } catch {
     return base;
-  }
-}
-
-/** Whether `ancestor` is in `of`'s history (or is it). Rejects when git can't read either. */
-async function isAncestor(cwd: string, ancestor: string, of: string): Promise<boolean> {
-  try {
-    await git(cwd, ["merge-base", "--is-ancestor", ancestor, of]);
-    return true;
-  } catch (error) {
-    // Exit 1 is "no"; anything else is a read that failed.
-    if ((error as { code?: unknown }).code === 1) return false;
-    throw error;
   }
 }
 

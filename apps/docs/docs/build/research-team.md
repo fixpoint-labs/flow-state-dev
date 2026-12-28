@@ -101,7 +101,7 @@ export const board = taskBoard({
 
 `workers` maps each task's `assignee` to the block that does it. `deps` on `compare` lists the three tasks it waits on, so it starts only after all three have finished. The board's loop, the drain, starts ready tasks together. [The task board reference](../reference/task-board.md) has the readiness rule and how many tasks run at once.
 
-<Figure svg={BoardMoments} caption="The board at three moments" description={"Three boxes side by side, each listing the tasks acme, globex, initech and compare with their status. In the first, before the drain, all four are pending. In the second, while it runs, acme, globex and initech are in_progress and compare is pending; that row is highlighted as the one that cannot start yet. In the third, when the drain ends, all four are completed. Two notes below say that the drain starts the ready tasks together, so the three research tasks run at once, and that compare waits until all three are completed, then runs once."} />
+<Figure svg={BoardMoments} caption="The board at three moments" description={"Three boxes side by side, each listing the tasks acme, globex, initech and compare with their status. In the first, before the drain, all four are queued. In the second, while it runs, acme, globex and initech are running and compare is queued; that row is highlighted as the one that cannot start yet. In the third, when the drain ends, all four are done. Two notes below say that the drain starts the ready tasks together, so the three research tasks run at once, and that compare waits until all three are done, then runs once."} />
 
 ## 3 Run it and read the result
 
@@ -123,11 +123,11 @@ export const readBrief = handler({
   uses: [board.mixin],
   execute: async (_input, ctx) => {
     const compare = await ctx.fns.research.getTask("compare");
-    const errored = await ctx.fns.research.listTasks({ status: "errored" });
+    const failed = await ctx.fns.research.listTasks({ status: "failed" });
     return {
       status: compare?.status ?? "missing",
       brief: (compare?.output as { brief?: string } | undefined)?.brief ?? null,
-      failed: errored.map((task) => ({ id: task.id, error: task.error ?? null })),
+      failed: failed.map((task) => ({ id: task.id, error: task.error ?? null })),
     };
   },
 });
@@ -160,7 +160,7 @@ fsdev run research run -i '{}' --quiet
 `fsdev run` prints one JSON line for each event. The last is `flow_complete`, and its `output` is what `readBrief` returned:
 
 ```text
-{"type":"flow_complete","output":{"status":"completed","brief":"...","failed":[]},...}
+{"type":"flow_complete","output":{"status":"done","brief":"...","failed":[]},...}
 ```
 
 The drain also reports on the board as it goes. To see how it stopped, filter for the last report:
@@ -258,7 +258,7 @@ Before you run this for real users:
 
 ## 5 When one analyst fails
 
-Say `analyst-1` throws, because a model request times out. The board marks that task `errored` and keeps running whatever else is ready, so the other two analysts finish. `compare` depends on the one that failed, so it is cancelled and never runs. The run does not fail. A failed task is not retried unless it sets `maxAttempts`; [the reference](../reference/task-board.md) covers statuses and retries.
+Say `analyst-1` throws, because a model request times out. The board marks that task `failed` and keeps running whatever else is ready, so the other two analysts finish. `compare` depends on the one that failed, so it is cancelled and never runs. The run does not fail. A failed task is not retried unless it sets `maxAttempts`; [the reference](../reference/task-board.md) covers statuses and retries.
 
 `readBrief` returns what is left:
 
