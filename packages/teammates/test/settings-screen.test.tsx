@@ -98,6 +98,16 @@ describe("the Settings screen", () => {
     expect(screen.queryByLabelText("Coding agent")).toBeNull();
   });
 
+  // A type left empty says which model answers it, so a person sees what leaving it empty does.
+  it("saves a model for one type of work, and shows what an empty one runs on", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const plan = (await screen.findByLabelText("Planning", undefined, LOAD)) as HTMLInputElement;
+    expect(plan.placeholder).toBe((screen.getByLabelText("Model") as HTMLInputElement).placeholder);
+    fireEvent.change(plan, { target: { value: "anthropic/claude-opus-5-5" } });
+    fireEvent.click(within(screen.getByRole("form", { name: "Models by type of work" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root)).toEqual({ planModel: "anthropic/claude-opus-5-5" }), LOAD);
+  });
+
   it("says a saved check applies only once init confirms it", async () => {
     const { root } = await drawn(<SettingsScreen />);
     fireEvent.change(await screen.findByLabelText("Checks", undefined, LOAD), { target: { value: "pnpm test" } });
