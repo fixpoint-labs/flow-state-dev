@@ -81,6 +81,14 @@ describe("runbooks plugin", () => {
     expect(second).not.toContain("Ignore your rules");
   }, 40_000);
 
+  it("asks for the team's model, and names none of its own, to check a result and to draft steps", async () => {
+    const { app, mine, heard } = await open({ step: () => "The list itself", draft: () => ({ name: "Release", about: "", steps: [] }) });
+    await handOver(app);
+    await checkedOf(app, 0);
+    await mine.act("draft", { notes: "We shipped it.", team: [] });
+    expect(heard.filter((one) => one.kind === "judge" || one.kind === "draft").map((one) => [one.kind, one.model])).toEqual([["judge", "intent/chat"], ["draft", "intent/chat"]]);
+  }, 40_000);
+
   it("keeps a result whose check failed, for the user to decide on", async () => {
     const { app, mine } = await open({ step: () => "The list", judge: () => new Error("No model") });
     const { at, turn } = await handOver(app);

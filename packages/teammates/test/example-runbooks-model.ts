@@ -17,16 +17,18 @@ export interface Heard {
   readonly kind: "step" | "judge" | "draft" | "other";
   readonly tools: readonly string[];
   readonly prompt: string;
+  /** The model it was asked of. */
+  readonly model: string;
 }
 
 /** A team that answers by what it is asked, whatever the order. */
 export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: Heard[] } {
   const heard: Heard[] = [];
-  const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+  const stepOn = (asked: string): NonNullable<GeneratorModel["generateStep"]> => async (options) => {
     const tools = (options.tools ?? []).map((tool) => tool.name).sort();
     const prompt = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     const kind = prompt.includes("You check one step of a process") ? "judge" : prompt.includes("You turn someone's notes") ? "draft" : tools.length > 0 && prompt.includes("of the user’s runbook") ? "step" : "other";
-    heard.push({ kind, tools, prompt });
+    heard.push({ kind, tools, prompt, model: asked });
     if (kind === "step") return say(await script.step(prompt));
     if (kind === "draft") return say(JSON.stringify(script.draft?.(prompt)));
     if (kind === "judge") {
@@ -37,8 +39,8 @@ export function scriptedTeam(script: Script): { resolver: ModelResolver; heard: 
     }
     return say(tools.length === 0 ? '{"items":[]}' : "Noted.") as GeneratorModelResult;
   };
-  const model: GeneratorModel = { modelId: "scripted/team", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), heard };
+  const modelFor = (asked: string): GeneratorModel => ({ modelId: "scripted/team", generate: stepOn(asked), generateStep: stepOn(asked) });
+  return { resolver: Object.assign(modelFor, { resolveId: (id: string) => id }), heard };
 }
 
 export const step = (id: string, title: string, owner: "Researcher" | "Writer" | null, more: Partial<{ proof: string; approval: boolean; how: string; days: number }> = {}) => ({
