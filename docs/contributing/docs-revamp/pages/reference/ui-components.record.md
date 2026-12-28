@@ -45,6 +45,8 @@ Written by `docs-writer` (sonnet), 4235 words. Scenario: The `support` flow's ch
 
 - After the release docs pass for 2026-12-07, page sha256 ae76a3104e9b: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 dc1f4aff9e98: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e20c615ccc4c, and the 28 Reference row(s) pass 6 moved.
@@ -67,6 +69,8 @@ Final fact check of the page as it closed, sha256 35d776500723: 4 untrue, fixed 
 - Re-run after the owner's example review: the changed examples were type-checked and read against the APIs they use; stand-in functions from `src/lib/` are app code the page doesn't show. No untrue claim remains open.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 ae76a3104e9b): every line the pass added or changed was checked against packages/ by a read-only code reader, about 2 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 dc1f4aff9e98): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 12 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

@@ -160,7 +160,7 @@ A task filed from a message keeps its own copy of the message's files. Every run
 
 ## Where the files are kept
 
-Files are kept with the sessions: in `.fsdev/blobs/<profile>` under the working directory with SQLite or Postgres stores, in memory with memory stores. A database backup does not include them, so back that folder up too. To choose another folder, set the profile's `blobs` slot to `localBlobStores({ rootDir })` from `@flow-state-dev/engine`.
+Files are kept with the sessions: in `.flow-state/data/app/blobs/<profile>` under the working directory with SQLite or Postgres stores, in memory with memory stores. A database backup does not include them, so back that folder up too. To choose another folder, set the profile's `blobs` slot to `localBlobStores({ rootDir })` from `@flow-state-dev/engine`.
 
 On Vercel the local disk does not last between requests, so uploads are refused until the `blobs` slot names a hosted store. See [Stores](../reference/stores.md#declaring-stores).
 

@@ -593,6 +593,31 @@ describe("FIX-479 — content.delta is non-replayable", () => {
     expect(updateSnapshots).toEqual(["a", "ab", "abc"]);
   });
 
+  // FIX-3375: a model step that starts again re-places its part with
+  // content.added. The snapshot is what a reload, a resume and a failed
+  // turn's stored message read, so it must hold the new text, not both.
+  it("content.added on a part that already has text replaces it in the snapshot", async () => {
+    const requestId = "req_content_replace";
+    const emitter = createResponseEmitter({ requestId, now: () => 100 });
+    const updateSnapshots: string[] = [];
+    emitter.setItemHooks({
+      onItemUpdate: (item) => {
+        if (item.type === "message" && item.content[0]?.type === "output_text") updateSnapshots.push(item.content[0].text);
+      }
+    });
+
+    await emitter.emitItemAdded(makeMessageItem(requestId, 0, 100));
+    await emitter.emitContentAdded("msg_0", 0, { type: "output_text", text: "" });
+    await emitter.emitContentDelta("msg_0", 0, "half an");
+    await emitter.emitContentAdded("msg_0", 0, { type: "output_text", text: "" });
+    await emitter.emitContentDelta("msg_0", 0, "Final answer.");
+
+    const message = emitter.getItems().find((i) => i.id === "msg_0") as MessageItem;
+    expect(message.content[0]).toMatchObject({ type: "output_text", text: "Final answer." });
+    // The replacement is checkpointed like a delta, so a stored snapshot never keeps the half answer.
+    expect(updateSnapshots).toContain("");
+  });
+
   it("content.delta is a no-op when the item is unknown or content is missing", async () => {
     const requestId = "req_delta_safe";
     const emitter = createResponseEmitter({ requestId, now: () => 100 });

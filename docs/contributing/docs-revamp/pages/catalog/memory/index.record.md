@@ -47,6 +47,8 @@ Skipped: K-36 is kept in the sitemap, and the page was already at `index.md`.
 - After the loop (review): owner request: action entries that set only `block` are written as the bare block (`name: block`, or `{ name }` when the names match). Type-check in apps/kitchen-sink/zz-act, deleted afterwards: only the planted error, plus the partial examples' missing-import errors, identical before the edit. 1176 words. Page sha256 1e0b8c6a4619.
 - After the loop (review): Sweep after a Codex P2 on the same class: the action's `reply` generator answers the user but had no `user`, `history` or `context` slot, so the model never received the user's message (packages/core/src/blocks/generator.ts:3134-3162 builds messages only from those slots). It now declares `inputSchema: z.object({ message: z.string() })` and `user: (input) => input.message`. Type-check in apps/kitchen-sink/zz-user, deleted afterwards: only the planted error and, on generative, the reader-installed registry component path. 1191 words. Page sha256 76cf85a53846.
 
+- After the release docs pass for 2026-12-23, page sha256 509da36d1c81: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the page as it was kept, sha256 aff95c99f1a4, and the 4 Reference row(s) pass 6 moved.
@@ -60,6 +62,8 @@ Checked against the code: the page as pass 4 read it after the page as it was ke
 - Re-run after the review edit: no auto-emitted items without `itemVisibility` (packages/core/src/blocks/generator.ts:1271-1274); the development warning for an action whose block is a silent generator (packages/core/src/flow/defineFlow.ts:548-573).
 - Re-run after the review edit: an action entry is a block or `{ block, ... }` (packages/core/src/types/flow.ts:749, `TActions[K] | TActions[K]["block"]`).
 - Re-run after the review edit: messages are assembled from the `context`, `history` and `user` slots (packages/core/src/blocks/generator.ts:3134-3162); a whole prompt file supplies `user` from its `<user>` section (:2876-2880), which is why build/prompts-in-markdown needs no `user`.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 509da36d1c81): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 22 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

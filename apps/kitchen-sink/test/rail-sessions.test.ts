@@ -17,7 +17,9 @@ const entry = (id: string, flow: string): RosterEntry => ({
   teamName: null,
   forkedFrom: null,
   edited: false,
+  userSession: "as-needed",
   settings: {},
+  shownSettings: [],
 });
 
 function rail(roster: () => RosterEntry[]) {

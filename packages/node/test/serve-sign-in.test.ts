@@ -5,9 +5,12 @@
  * session cookie, and `GET /healthz` and the sign-in routes answer without
  * one. Signed in, the request reaches the router.
  */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { connect } from "node:net";
-import { afterEach, describe, expect, it } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FlowApiRouter } from "@flow-state-dev/engine/host";
 import { serve, type ServeHandle } from "../src/serve";
 import { createSignIn, hashPassword } from "../src/sign-in";
@@ -24,8 +27,11 @@ const router: FlowApiRouter = {
 };
 
 const handles: ServeHandle[] = [];
+const dirs: string[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   while (handles.length > 0) await handles.pop()!.close();
+  while (dirs.length > 0) await rm(dirs.pop()!, { recursive: true, force: true });
 });
 
 async function start(options: { trustProxy?: boolean; signIn?: boolean } = {}): Promise<string> {
@@ -135,5 +141,43 @@ describe("serve() with a sign-in", () => {
     const cookie = await signIn(origin);
     // Past the sign-in: this router has no push, so the push path answers 404.
     expect(await upgradeStatus(port, "/api/flows/users/u1/stream", cookie)).toContain("404");
+  });
+});
+
+// FIX-3245: a server install's page called as the DevTool's default user, and every request was refused.
+describe("a page served on the network, behind the sign-in", () => {
+  /** Serve one page on every interface with `devtoolConfig`, and answer it as a signed-in caller gets it. */
+  async function servedPage(devtoolConfig: { userId?: string; bearerToken?: string }): Promise<{ html: string; signedOut: string; warned: string }> {
+    const dir = await mkdtemp(join(tmpdir(), "fsd-node-signed-in-"));
+    dirs.push(dir);
+    await writeFile(join(dir, "index.html"), "<!doctype html><html><head></head><body></body></html>");
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    const handle = await serve(router, {
+      host: "0.0.0.0",
+      port: 0,
+      handleSignals: false,
+      staticDir: dir,
+      devtoolConfig,
+      signIn: createSignIn({ cookie: "app_session", name: "app", passwordHash: () => HASH }),
+    });
+    handles.push(handle);
+    const origin = `http://127.0.0.1:${handle.port}`;
+    const signedOut = await (await fetch(`${origin}/`, { headers: { accept: "text/html" } })).text();
+    const html = await (await fetch(`${origin}/`, { headers: { accept: "text/html", cookie: await signIn(origin) } })).text();
+    return { html, signedOut, warned: stderr.mock.calls.map(([line]) => String(line)).join("") };
+  }
+
+  it("names the user the app declares, once signed in, with no warning", async () => {
+    const { html, signedOut, warned } = await servedPage({ userId: "owner" });
+    expect(html).toContain('window.__FSD_DEVTOOL_CONFIG__ = {"userId":"owner"};');
+    expect(signedOut).not.toContain("owner");
+    expect(warned).not.toContain("devtoolConfig");
+  });
+
+  it("never gets the bearer token, and says it was left out", async () => {
+    const { html, warned } = await servedPage({ userId: "owner", bearerToken: "s3cret" });
+    expect(html).toContain('window.__FSD_DEVTOOL_CONFIG__ = {"userId":"owner"};');
+    expect(html).not.toContain("s3cret");
+    expect(warned).toContain('ignoring devtoolConfig.bearerToken on non-loopback host "0.0.0.0"');
   });
 });

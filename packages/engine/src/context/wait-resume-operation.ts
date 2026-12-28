@@ -11,7 +11,7 @@
  *
  * This module only finds the gate within the session; the resume itself is
  * `durability/resume-wait-gate.ts`, which the durability sweep also calls to
- * resume a wait past its deadline with `wait_timed_out`.
+ * resume a wait past its deadline.
  */
 import { isWaitGate } from "@flow-state-dev/core/internal";
 import type {

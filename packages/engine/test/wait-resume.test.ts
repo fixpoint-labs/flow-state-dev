@@ -635,128 +635,6 @@ describe("wait gate on the shipped runtime, with no router (the colocated-worker
   });
 });
 
-/**
- * Store the parked gate as one parked before FIX-2082 left it: its deadline
- * was its expiry, already past, and its data held no deadline.
- */
-async function storeAsParkedBeforeWakes(h: Harness, requestId: string): Promise<void> {
-  const gate = await h.provider.loadSuspension(requestId, GATE_ID);
-  const { deadline: _deadline, ...data } = (gate!.data ?? {}) as Record<string, unknown>;
-  await h.stores.suspensions.set({ ...gate!, data, expiresAt: Date.now() - 1 });
-}
-
-describe("wait gate parked before FIX-2082, past its expiry: the durability sweep resumes it with wait_timed_out", () => {
-  function tick(h: Harness, withContinue = true, logs: Array<[string, string, unknown]> = []) {
-    const record = (level: string) => (message: string, context: Record<string, unknown>) =>
-      logs.push([level, message, context]);
-    return runTick({
-      logger: { info: record("info"), warn: record("warn"), error: record("error") },
-      provider: h.provider,
-      stores: h.stores,
-      holder: "sweeper-test",
-      sweepIntervalMs: 600_000,
-      checkpointMaxAgeMs: 86_400_000,
-      suspensionTerminalMaxAgeMs: 604_800_000,
-      orphanCheckpointThresholdMs: 86_400_000,
-      batchLimit: 1000,
-      ...(withContinue
-        ? {
-            continueRequest: async (opts: Parameters<typeof continueRequest>[0]) => {
-              const result = await continueRequest({
-                ...opts,
-                stores: h.stores,
-                flowRegistry: h.registry,
-                runtimeConfig: h.runtimeConfig
-              });
-              h.continued.push(result.finished);
-              return result;
-            }
-          }
-        : {})
-    } as never);
-  }
-
-  it("a real sweep tick resumes the overdue turn with the timeout error, never marking the gate expired", async () => {
-    const { model, seen } = waitingModel();
-    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 5 });
-    const h = setup(flow);
-    const parked = await startTurn(h, flow);
-    const requestId = parked.requestId!;
-    await storeAsParkedBeforeWakes(h, requestId);
-
-    await tick(h);
-
-    expect(h.continued).toHaveLength(1);
-    await h.continued[0];
-    expect((await h.stores.request.get(requestId))?.status).toBe("completed");
-    expect((await h.provider.loadSuspension(requestId, GATE_ID))?.status).not.toBe("expired");
-    expect(toolResults(seen[1]!.messages).join("")).toContain("wait_timed_out");
-  });
-
-  it("a wait gate not yet past its expiry is left alone", async () => {
-    const { model } = waitingModel();
-    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 600_000 });
-    const h = setup(flow);
-    const parked = await startTurn(h, flow);
-    const gate = await h.provider.loadSuspension(parked.requestId!, GATE_ID);
-    await h.stores.suspensions.set({ ...gate!, expiresAt: Date.now() + 600_000 });
-
-    await tick(h);
-
-    expect(h.continued).toHaveLength(0);
-    expect((await h.provider.loadSuspension(parked.requestId!, GATE_ID))?.status).toBe("pending");
-  });
-
-  it("a sweep with no way to continue a request leaves an overdue wait pending rather than stranding it", async () => {
-    const { model } = waitingModel();
-    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 5 });
-    const h = setup(flow);
-    const parked = await startTurn(h, flow);
-    await storeAsParkedBeforeWakes(h, parked.requestId!);
-
-    const logs: Array<[string, string, unknown]> = [];
-    await tick(h, false, logs);
-
-    expect((await h.provider.loadSuspension(parked.requestId!, GATE_ID))?.status).toBe("pending");
-    expect((await h.stores.request.get(parked.requestId!))?.status).toBe("suspended");
-    // Said once per tick, with how many were left.
-    const skipped = logs.filter(([, m]) => m.includes("overdue wait gates left pending"));
-    expect(skipped).toEqual([["warn", expect.any(String), { count: 1 }]]);
-  });
-
-  it("an overdue gate whose turn is still parking is left pending, and a later tick resumes it once parked (FIX-2135)", async () => {
-    const { model, seen } = waitingModel();
-    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 5 });
-    const h = setup(flow);
-    const parked = await startTurn(h, flow);
-    const requestId = parked.requestId!;
-    await storeAsParkedBeforeWakes(h, requestId);
-    // The gate is written but the request is not yet recorded `suspended`:
-    // the park's request-end hooks are still running.
-    const request = await h.stores.request.get(requestId);
-    await h.stores.request.set(requestId, { ...request!, status: "in_progress" }, "any");
-
-    const logs: Array<[string, string, unknown]> = [];
-    await tick(h, true, logs);
-
-    // Not resumed, and not written off as already resolved: retried.
-    expect(h.continued).toHaveLength(0);
-    expect((await h.provider.loadSuspension(requestId, GATE_ID))?.status).toBe("pending");
-    expect(logs.filter(([, m]) => m.includes("already resolved"))).toHaveLength(0);
-    expect(logs.filter(([, m]) => m.includes("overdue wait not resumed"))).toEqual([
-      ["info", expect.any(String), expect.objectContaining({ refused: "busy" })]
-    ]);
-
-    // The park finishes; the next tick resumes the turn with its deadline outcome.
-    await h.stores.request.set(requestId, { ...request!, status: "suspended" }, "any");
-    await tick(h);
-    expect(h.continued).toHaveLength(1);
-    await h.continued[0];
-    expect((await h.stores.request.get(requestId))?.status).toBe("completed");
-    expect(toolResults(seen[1]!.messages).join("")).toContain("wait_timed_out");
-  });
-});
-
 describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
   const KEY = { sessionId: "s_asker", entry: WAIT_DEADLINE_ENTRY };
 
@@ -767,7 +645,8 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
     return h;
   }
 
-  function sweep(h: Harness) {
+  /** One tick, of a sweeper that `continues` a request or of one that only fires wakes. */
+  function sweep(h: Harness, { continues = true } = {}) {
     return runTick({
       provider: h.provider,
       stores: h.stores,
@@ -777,11 +656,15 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
       suspensionTerminalMaxAgeMs: 604_800_000,
       orphanCheckpointThresholdMs: 86_400_000,
       batchLimit: 1000,
-      continueRequest: async (opts: Parameters<typeof continueRequest>[0]) => {
-        const result = await continueRequest({ ...opts, stores: h.stores, flowRegistry: h.registry, runtimeConfig: h.runtimeConfig });
-        h.continued.push(result.finished);
-        return result;
-      }
+      ...(continues
+        ? {
+            continueRequest: async (opts: Parameters<typeof continueRequest>[0]) => {
+              const result = await continueRequest({ ...opts, stores: h.stores, flowRegistry: h.registry, runtimeConfig: h.runtimeConfig });
+              h.continued.push(result.finished);
+              return result;
+            }
+          }
+        : { fireWake: async () => {} })
     } as never);
   }
 
@@ -814,7 +697,6 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
     expect((await h.provider.loadSuspension(parked.requestId!, GATE_ID))?.status).not.toBe("expired");
     const sent = toolResults(seen[1]!.messages).join("");
     expect(sent).toContain("wait_deadline");
-    expect(sent).not.toContain("wait_timed_out");
     // Nothing else is parked in the session: the wake is cleared, or held at
     // its landBy (the parking request's lease) while that has not passed.
     const wake = await h.stores.wakes!.get(KEY);
@@ -850,6 +732,26 @@ describe("a wait's deadline is a wake on its session (FIX-2082 D1)", () => {
     await h.continued[0];
     expect((await h.stores.request.get(parked.requestId!))?.status).toBe("completed");
     expect(toolResults(seen[1]!.messages).join("")).toContain("wait_deadline");
+  });
+
+  it("a sweep past the deadline that can't continue a request leaves the wait as it is, for one that can", async () => {
+    const { model } = waitingModel();
+    const flow = waitFlow(model, { count: 0 }, { deadline: () => Date.now() + 5 });
+    const h = withWakes(flow);
+    const parked = await startTurn(h, flow);
+    await new Promise((r) => setTimeout(r, 20));
+    const wake = await h.stores.wakes!.get(KEY);
+
+    await sweep(h, { continues: false });
+
+    expect((await h.provider.loadSuspension(parked.requestId!, GATE_ID))?.status).toBe("pending");
+    expect((await h.stores.request.get(parked.requestId!))?.status).toBe("suspended");
+    expect(await h.stores.wakes!.get(KEY)).toEqual(wake);
+
+    await sweep(h);
+    expect(h.continued).toHaveLength(1);
+    await h.continued[0];
+    expect((await h.stores.request.get(parked.requestId!))?.status).toBe("completed");
   });
 
   it("a sweep before the deadline leaves the turn parked and the wake at the deadline", async () => {

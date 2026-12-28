@@ -4,9 +4,10 @@
  *
  * The default sidebar (the team) is a stack of sections, the `sections` slot: Teammates draws each
  * section's frame (`SidebarSection`: its title, fold and remembered open state), the section's body
- * under it, then its items (`sectionItems`); an item that names a sheet opens it. A plugin's own
- * sidebar, the `sidebars` slot, is a whole list panel of its own that the left rail picks
- * (`useSidebars`). Both go lowest `order` first, the unordered ones last in install order.
+ * under it, then its items (`sectionItems`); an item that names a sheet or a page opens it. A plugin's
+ * own sidebar, the `sidebars` slot, is a whole list panel of its own that the left rail picks
+ * (`rail-tabs`). A section and a sidebar are drawn with what they can open and the page that is
+ * open (`TeammatesSidebarProps`). Both go lowest `order` first, the unordered ones last in install order.
  *
  * Every body stays mounted while its sidebar is hidden, so what its rows report (needs you,
  * unread) keeps counting. An item whose section isn't listed (withheld, or never filled) is not
@@ -15,35 +16,15 @@
 import { useEffect, useMemo, type ReactNode } from "react";
 import { UiFill, useUiSlot, type UiSlotFill } from "@flow-state-dev/app/react";
 import { SidebarSection } from "./SidebarSection";
-import { DEFAULT_SIDEBAR } from "../lib/rail";
-import { inOrder, TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
+import { inOrder, TEAMMATES_KIT } from "../lib/plugin-fills";
+import { usePluginSidebars } from "./rail-tabs";
+import { cn } from "../lib/utils";
+import type { TeammatesSidebarProps } from "./fill-props";
 
 /** The kit's slots the sidebar draws, as `kit.mts` declares them. */
 const SIDEBARS = "sidebars";
 const SECTIONS = "sections";
 const ITEMS = "sectionItems";
-
-/** One sidebar the left rail picks: its key, its title, and whether it is Teammates' default one. */
-export interface RailSidebar {
-  readonly key: string;
-  readonly title: string;
-  readonly default: boolean;
-}
-
-/** The `sidebars` slot's fills, in order, but one keyed as the default sidebar: that key is Teammates' own. */
-const RESERVED_SIDEBARS = [DEFAULT_SIDEBAR];
-function usePluginSidebars(): UiSlotFill[] {
-  return usePluginFills(SIDEBARS, RESERVED_SIDEBARS, "sidebar", "the default sidebar's own key").fills;
-}
-
-/** The sidebars, in order: the default one (Team) first, then each plugin's, as the `sidebars` slot lists them. */
-export function useSidebars(): readonly RailSidebar[] {
-  const plugins = usePluginSidebars();
-  return useMemo(
-    () => [{ key: DEFAULT_SIDEBAR, title: "Team", default: true }, ...plugins.map((fill) => ({ key: fill.key, title: fill.title ?? fill.key, default: false }))],
-    [plugins],
-  );
-}
 
 /** What the sidebar adds to one section's frame: hide it for now, or note something beside its folded title. */
 export interface SectionFrame {
@@ -55,9 +36,11 @@ export interface SectionFrame {
 const sectionOf = (item: UiSlotFill) => item.key.slice(0, Math.max(0, item.key.indexOf("/")));
 
 /** The default sidebar: every section the `sections` slot lists, in order, each in its frame with its items under its body. */
-export function SidebarSections({ frames = {}, onOpenSheet }: {
+export function SidebarSections({ frames = {}, navigation, onOpenSheet }: {
   /** The sidebar's own additions to a section's frame, by section key. */
   frames?: Readonly<Record<string, SectionFrame>>;
+  /** What a section and an item open in the main area, and the page open there now. */
+  navigation: TeammatesSidebarProps;
   /** Open the sheet an item names, by its key in the `sheets` slot. */
   onOpenSheet: (sheet: string) => void;
 }) {
@@ -81,12 +64,12 @@ export function SidebarSections({ frames = {}, onOpenSheet }: {
         const inSection = items.fills.filter((item) => sectionOf(item) === section.key);
         return (
           <SidebarSection key={section.key} sectionId={section.key} title={title} testId={`sidebar-${section.key}`} folded={frame?.folded}>
-            <UiFill fill={section} where={`${TEAMMATES_KIT}.${SECTIONS}`} />
+            <UiFill fill={section} where={`${TEAMMATES_KIT}.${SECTIONS}`} props={{ ...navigation }} />
             {inSection.length === 0 ? null : (
               <ul aria-label={`${title} items`} className="mt-0.5 flex flex-col gap-0.5">
                 {inSection.map((item) => (
                   <li key={item.key} data-section-item={item.key}>
-                    <SectionItem item={item} onOpenSheet={onOpenSheet} />
+                    <SectionItem item={item} navigation={navigation} onOpenSheet={onOpenSheet} />
                   </li>
                 ))}
               </ul>
@@ -99,7 +82,7 @@ export function SidebarSections({ frames = {}, onOpenSheet }: {
 }
 
 /** Each plugin sidebar's body under its title, only the `open` one shown; the others stay mounted, hidden. */
-export function PluginSidebars({ open }: { open: string }) {
+export function PluginSidebars({ open, navigation }: { open: string; navigation: TeammatesSidebarProps }) {
   const ordered = usePluginSidebars();
   return (
     <>
@@ -108,7 +91,7 @@ export function PluginSidebars({ open }: { open: string }) {
         return (
           <section key={sidebar.key} aria-label={title} hidden={sidebar.key !== open} data-plugin-sidebar={sidebar.key} className="flex flex-col gap-1">
             <h2 className="px-2 pb-1 text-xs font-semibold tracking-wide text-text-3 uppercase">{title}</h2>
-            <UiFill fill={sidebar} where={`${TEAMMATES_KIT}.${SIDEBARS}`} />
+            <UiFill fill={sidebar} where={`${TEAMMATES_KIT}.${SIDEBARS}`} props={{ ...navigation }} />
           </section>
         );
       })}
@@ -116,16 +99,22 @@ export function PluginSidebars({ open }: { open: string }) {
   );
 }
 
-/** One item: its fill, in a button that opens its sheet when it names one. */
-function SectionItem({ item, onOpenSheet }: { item: UiSlotFill; onOpenSheet: (sheet: string) => void }) {
+/** One item: its fill, in a button that opens its page or its sheet when it names one; its page open, it is marked. */
+function SectionItem({ item, navigation, onOpenSheet }: { item: UiSlotFill; navigation: TeammatesSidebarProps; onOpenSheet: (sheet: string) => void }) {
   const fill = <UiFill fill={item} where={`${TEAMMATES_KIT}.${ITEMS}`} />;
-  const opens = item.fields?.opens;
-  if (typeof opens !== "string") return fill;
+  const { opens, page } = item.fields ?? {};
+  const open = typeof page === "string" ? () => navigation.openPage(page) : typeof opens === "string" ? () => onOpenSheet(opens) : undefined;
+  if (open === undefined) return fill;
+  const current = typeof page === "string" && navigation.page?.key === page;
   return (
     <button
       type="button"
-      onClick={() => onOpenSheet(opens)}
-      className="flex w-full items-center rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+      aria-current={current ? "page" : undefined}
+      onClick={open}
+      className={cn(
+        "flex w-full items-center rounded-md border border-transparent px-2 py-1.5 text-left text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+        current ? "border-border bg-card shadow-(--shadow-card)" : "hover:bg-accent",
+      )}
     >
       {fill}
     </button>

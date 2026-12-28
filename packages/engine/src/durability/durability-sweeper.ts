@@ -11,11 +11,7 @@
  *   2. Enforce suspension expiry: any `pending` suspension past its
  *      `expiresAt` is re-set to `expired` (expiry is enforced, not only
  *      recorded, so the resume endpoint can
- *      reject stale gates). A **wait gate** parked before gates carried a deadline, whose
- *      deadline was its expiry, is the exception: it is resumed with
- *      `wait_timed_out` instead, because an `expired` wait gate
- *      would strand its turn: nothing else may resume it. This branch goes
- *      once no such gate is left: a wait's deadline is now a
+ *      reject stale gates). A wait has no expiry: its deadline is a
  *      wake (2c).
  *   2b. Re-drive a request left `suspended` or `interrupted` behind a gate that
  *      is already resolved (a wait's answer, failure, timeout or stop, any
@@ -125,11 +121,9 @@ export type CreateDurabilitySweeperOptions = {
   holder?: string;
   logger?: RuntimeLogger;
   /**
-   * Continues a suspended request, so an overdue wait can be resumed with
-   * `wait_timed_out`, and the turn of an expired approval carries on.
-   * Absent → overdue wait gates are left pending (never marked expired, which
-   * would strand the turn), and expired approvals wait for a sweeper that has
-   * one.
+   * Continues a suspended request, so an overdue wait can be resumed, and the
+   * turn of an expired approval carries on. Absent → overdue wait gates are
+   * left pending, and expired approvals wait for a sweeper that has one.
    */
   continueRequest?: ResumeDeps["continueRequest"];
   /**
@@ -454,28 +448,14 @@ async function enforceSuspensionExpiry(
     // of them each tick is cheap. (A store-level `expiresBefore` predicate could
     // make this bounded-and-correct if pending volume ever grows.)
     const pending = await provider.listSuspended({ status: "pending" });
-    // The wait gates still pending after this step, which the next tick is
-    // scheduled from: those not yet due, and any overdue one its resume left
-    // pending (re-read, so a resumed gate does not count).
+    // The gates still pending after this step, which the next tick is
+    // scheduled from: those not yet due, and any overdue one whose request's
+    // lease is held elsewhere.
     const stillPending: SuspensionRecord[] = [];
-    let waitGatesSkipped = 0;
     for (const record of pending) {
       if (record.expiresAt == null) continue;
       if (record.expiresAt > now) {
         stillPending.push(record);
-        continue;
-      }
-      if (isWaitGate(record)) {
-        // Never `expired`: nothing else may resume a wait gate, so that would
-        // strand its turn. Without a way to continue a request, leave it
-        // pending for a sweeper that has one.
-        if (args.continueRequest === undefined) {
-          waitGatesSkipped += 1;
-          continue;
-        }
-        await resumeOverdueWait(args, record);
-        const after = await provider.loadSuspension(record.requestId, record.suspensionId);
-        if (after?.status === "pending") stillPending.push(after);
         continue;
       }
       // Fenced: the gate is re-read under its request's lease, so a resume that
@@ -484,14 +464,6 @@ async function enforceSuspensionExpiry(
       // retries it shortly rather than an interval later. Step 2b continues
       // the turn of an approval expired here (FIX-1846).
       if ((await expireUnderLease(provider, record, "durability-sweeper")) === "busy") stillPending.push(record);
-    }
-    if (waitGatesSkipped > 0) {
-      logRuntimeEvent(
-        logger,
-        "warn",
-        "[flow-state] durability sweeper: overdue wait gates left pending, no way to continue a request",
-        { count: waitGatesSkipped }
-      );
     }
     return stillPending;
   } catch (err) {
@@ -723,7 +695,6 @@ async function resumeDueWaits(args: ResolvedTickArgs, wake: WakeRecord, now: num
   for (const gate of gates) {
     if (!isWaitGate(gate)) continue;
     const data = waitGateDataOf(gate);
-    // A gate parked before FIX-2082 keeps its deadline on its expiry (step 2).
     if (data?.deadline === undefined) continue;
     if (data.deadline > now) {
       next = Math.min(next, data.deadline);
@@ -748,20 +719,15 @@ async function resumeDueWaits(args: ResolvedTickArgs, wake: WakeRecord, now: num
 // FIX-2082.
 /**
  * Resume one overdue wait gate, through the same resume every wait takes
- * (fenced on the gate still being pending, under the request's lease): with
- * the deadline outcome at a wait's deadline (step 2c), or with
- * `wait_timed_out` for a gate parked before gates carried a deadline, past its expiry (step 2,
- * which goes once no such gate is left). Per-gate failures are logged and the
- * sweep moves on, and the caller re-reads the gate: one left pending (the
- * request busy, or not yet written parked) is tried again shortly.
+ * (fenced on the gate still being pending, under the request's lease).
+ * Per-gate failures are logged and the sweep moves on, and the caller
+ * re-reads the gate: one left pending (the request busy, or not yet written
+ * parked) is tried again shortly.
  */
 async function resumeOverdueWait(
   args: ResolvedTickArgs,
   record: SuspensionRecord,
-  outcome: WaitOutcome = {
-    answered: false,
-    error: { code: "wait_timed_out", message: "The wait was still open at its deadline, so it timed out." }
-  }
+  outcome: WaitOutcome
 ): Promise<void> {
   const { provider, stores, logger, continueRequest } = args;
   if (continueRequest === undefined) return;

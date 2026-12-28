@@ -48,11 +48,10 @@ import {
   type ResolvedWorkerFlow,
   type WorkerFlowEntry
 } from "../hire";
-import { isWorkerFlowBuilder, type WorkerFlowBuilder } from "./worker-flow";
+import { isWorkerFlowBuilder, withoutRetired, type RetiredSetting, type WorkerFlowBuilder } from "./worker-flow";
 import { takesTasks } from "../worker-roles";
 import type { PackageManifest, WorkerManifest } from "../manifest";
 import { taskChainSchema } from "../conversation-board/chain";
-import { serverFieldsStamp } from "../conversation-board/held-task";
 import { settleRefusedSession } from "../conversation-board/refused-session";
 import { reportRefusedFailures } from "../error-reporter/refused-failures";
 import { payMessageDebts } from "../messages/delivery";
@@ -90,6 +89,7 @@ import { withSessionFields, type SessionFields } from "./session-fields";
 import { noteTaskInputSource, registerTaskDoor, registerTaskInputSource, type TaskInputSource } from "../task-input/checked-ledger";
 import { conversationTaskDoorOf, taskEntryNameOf } from "../worker-task-entry";
 import { declarationOfFlow } from "../task-input/declaration";
+import { userSessionProblem } from "./user-session";
 
 export { verifiedWorkerOf } from "./verified-worker";
 
@@ -124,9 +124,9 @@ export interface WorkerInstallationOptions {
   /** The packages a user's own worker may hold by name (the org's library). */
   packages?: readonly PackageManifest[];
   /**
-   * The app's session fields, a schema and a `written` each, by name ({@link SessionFields}):
+   * The app's session fields, a schema each, by name ({@link SessionFields}):
    * declared on every worker flow's session through {@link WorkerInstallation.session},
-   * written by the server only: at open, by each turn for a turn field, and at each hand-over for an open one. Omitted, none.
+   * written by the server only: at open, and at each hand-over. Omitted, none.
    */
   sessionFields?: SessionFields;
   /**
@@ -223,6 +223,8 @@ export interface RosterWorker {
    * whole roster, read when it is used.
    */
   delegates: readonly string[] | typeof ALL_DELEGATES;
+  /** The workers it can't hand work to, by id (`delegatesExcept:`), when it names any. */
+  delegatesExcept?: readonly string[];
   /** Why it can't run, when its row can't be read or names a flow kept for standard workers. */
   problem?: string;
 }
@@ -284,7 +286,7 @@ export interface WorkerInstallation extends WorkerGrants {
   /**
    * The app's session fields ({@link WorkerInstallationOptions.sessionFields}):
    * {@link session} declares them on every worker flow, and each hand-over
-   * carries the filer's open values down. Empty when the app declares none.
+   * carries the filer's values down. Empty when the app declares none.
    */
   readonly sessionFields: SessionFields;
   /** The create check a worker flow declares as `session.createCheck`. */
@@ -380,6 +382,12 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
   return Array.isArray(listed) ? listed.filter((name): name is string => typeof name === "string") : [];
 }
 
+/** A configuration's `delegatesExcept:`, as a roster entry carries it: nothing when it names no one. */
+function declaredExcept(declared: Readonly<Record<string, unknown>>): Pick<RosterWorker, "delegatesExcept"> {
+  const listed = declared.delegatesExcept;
+  return Array.isArray(listed) && listed.length > 0 ? { delegatesExcept: listed.filter((name): name is string => typeof name === "string") } : {};
+}
+
 // BP-034.
 /**
  * The settings a row hands its flow: its own settings, keyed as a `WORKER.md`
@@ -388,9 +396,8 @@ function declaredDelegates(declared: Readonly<Record<string, unknown>>): string[
  * row stores (`settingsOfCopy`). A setting its flow retired is left out, so a
  * worker stored before it was retired still runs.
  */
-function declaredOf(row: WorkerResourceState, retired: readonly string[], file?: WorkerManifest): Record<string, unknown> {
-  const declared: Record<string, unknown> = { ...settingsOfCopy(row, file), flow: row.flow };
-  for (const key of retired) delete declared[key];
+function declaredOf(row: WorkerResourceState, retired: readonly RetiredSetting[], file?: WorkerManifest): Record<string, unknown> {
+  const declared: Record<string, unknown> = { ...withoutRetired(settingsOfCopy(row, file), retired), flow: row.flow };
   delete declared.description;
   return declared;
 }
@@ -464,8 +471,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         standardOnly: entry.standardOnly,
         ...(entry.roles === undefined ? {} : { roles: entry.roles }),
         showSettings: entry.showSettings,
-        retiredSettings: entry.retiredSettings,
-        ...(entry.settingsOnSave === undefined ? {} : { settingsOnSave: entry.settingsOnSave })
+        retiredSettings: entry.retiredSettings
       };
       built.set(entry, flow);
     }
@@ -486,7 +492,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   /**
    * What a task's input is checked against, for this installation: each
    * flow's declaration, and a worker's flow and declared configuration (its
-   * row's settings, or its file's front matter, marked `fromFile`), read now. Registered, so a
+   * row's settings, or its file's front matter), read now. Registered, so a
    * raw ledger handle in one of its sessions checks what it files.
    */
   const taskInputSource: TaskInputSource = {
@@ -494,14 +500,13 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     workerOf: async (ctx, id) => {
       const found = lookupWorker(id, (await workerCollection(ctx as WorkerTurnContext, "taskInputSchema").getOptional(id))?.state);
       if (found.found === "own") return { flow: found.flow, config: declaredOf(found.row, retiredOf(found.flow), copiedFile(id, found.row)) };
-      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared, fromFile: true };
+      if (found.found === "standard") return { flow: found.flow, config: found.manifest.declared };
       return undefined;
-    },
-    serverStamp: (ctx) => serverFieldsStamp(ctx, sessionFields)
+    }
   };
   // BP-034.
   /** The settings `flow` retired, which a stored row is read without. */
-  const retiredOf = (flow: string): readonly string[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
+  const retiredOf = (flow: string): readonly RetiredSetting[] => (Object.hasOwn(workerFlows(), flow) ? workerFlows()[flow]!.retiredSettings : []);
   let resolvedFlows: Record<string, ResolvedWorkerFlow> | undefined;
   const workerFlows = (): Record<string, ResolvedWorkerFlow> => {
     if (resolvedFlows === undefined) {
@@ -565,7 +570,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
    *
    * Reusing the hire on every turn is deliberate: one path decides what a
    * worker runs with, so a save, a hire and a turn refuse the same things in
-   * the same words. It costs about 0.13 ms a turn against about 10 ms for a
+   * the same words (but `userSession`, checked only on a save and at start: no turn reads it). It costs about 0.13 ms a turn against about 10 ms for a
    * turn with no model (in-memory stores), so it isn't cached.
    */
   const mint = (
@@ -664,7 +669,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
     const built = manifestOfRow(id, row);
     if (!built.ok) return built.problems;
     const minted = mint(built.manifest);
-    return minted.ok ? [] : minted.problems;
+    const session = userSessionProblem(entry.flow, built.manifest.declared.userSession);
+    return [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])];
   };
 
   // A standard worker with `delegates: all` passes here, and reaches the
@@ -672,7 +678,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
   const standardWorkerProblems = (): string[] =>
     [...standard.values()].flatMap((manifest) => {
       const minted = mint(manifest);
-      const problems = minted.ok ? [] : minted.problems.map((problem) => `worker "${manifest.id}" — ${problem}`);
+      const session = userSessionProblem(workerFlows()[standardWorkerFlow(manifest, AGENT_FLOW)!]?.flow, manifest.declared.userSession);
+      const problems = [...(minted.ok ? [] : minted.problems), ...(session === undefined ? [] : [session])].map((problem) => `worker "${manifest.id}" — ${problem}`);
       const noTaker = noTakerProblem(manifest);
       return noTaker === undefined ? problems : [...problems, noTaker];
     });
@@ -735,7 +742,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         };
       }
     }
-    // The app's session fields: written by the server at open or by a turn, or born with a hand-over. Refused
+    // The app's session fields: written by the server at open, or born with a hand-over. Refused
     // here too, not only by `serverOwned`, which a flow that declares its own list replaces.
     for (const key of Object.keys(sessionFields)) {
       if (input.state[key] !== undefined && input.via !== "dispatch") {
@@ -946,6 +953,7 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
         name: found.row.name,
         teamName: file?.teamName ?? null,
         delegates: declaredDelegates(found.row.settings),
+        ...declaredExcept(found.row.settings),
         ...(found.standardOnly ? { problem: standardOnlyReason(found.flow, false) } : {})
       };
     }
@@ -957,7 +965,8 @@ export function createWorkerInstallation(options: WorkerInstallationOptions = {}
       description: typeof declaredDescription === "string" ? declaredDescription : null,
       name: workerDisplayName(found.manifest),
       teamName: found.manifest.teamName ?? null,
-      delegates: declaredDelegates(found.manifest.declared)
+      delegates: declaredDelegates(found.manifest.declared),
+      ...declaredExcept(found.manifest.declared)
     };
   };
 
