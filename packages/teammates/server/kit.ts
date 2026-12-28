@@ -9,11 +9,10 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
-import { ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
-import { HARNESS_SETTING_GONE } from "./config-schema.ts";
+import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
+import { HARNESS_SETTING_GONE, MODELS_SETTING_GONE } from "./config-schema.ts";
+import { enabledModels } from "./model-list.ts";
 
-/** The model a new folder answers on. */
-const DEFAULT_MODEL = "openai/gpt-6-luna";
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
 
@@ -40,7 +39,6 @@ export function openTeammatesFolder(workingRoot: string = process.cwd()) {
 const SETTING_VARIABLES = {
   name: "TEAMMATES_NAME",
   model: "TEAMMATES_MODEL",
-  models: "TEAMMATES_MODELS",
   coding: "TEAMMATES_CODING",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
@@ -94,10 +92,11 @@ class VariableError extends Error {
  * `settings` (as `kitSettings(teammates).read` answers them) with each `TEAMMATES_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
- * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS`, which is gone.
+ * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS` or `TEAMMATES_MODELS`, which are gone.
  */
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
+  if ((launchEnv.TEAMMATES_MODELS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_MODELS ${MODELS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
   const pinned: PinnedSetting[] = [];
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
@@ -116,7 +115,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   return {
     name: s.name ?? "Teammates",
     model,
-    models: [...new Set([model, ...(s.models ?? [])])],
+    models: enabledModels({ model, off: s.modelsOff, added: s.modelsAdded }),
     routeOrder: s.routeOrder ?? ROUTES,
     backupModels: s.backupModels ?? [],
     workModels: Object.fromEntries(
@@ -140,8 +139,6 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
 /** A variable's text as the value its setting takes: lists split, numbers and `true`/`false` read. */
 function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
   switch (setting) {
-    case "models":
-      return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
     case "checks":
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
     case "pass":

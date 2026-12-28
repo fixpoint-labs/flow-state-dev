@@ -14,6 +14,15 @@ export const WORK_MODELS = {
 /** The setting that chooses the model for one type of work. */
 export type WorkModelSetting = keyof typeof WORK_MODELS;
 
+/** The model a new folder answers on. */
+export const DEFAULT_MODEL = "openai/gpt-6-luna";
+
+/** A model as the server can start on it: `maker/model`, or `route:model`. An `intent/…` or a bare name is neither. */
+export const MODEL_ID = /^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/;
+export const MODEL_ID_PROBLEM = "write it as maker/model, such as openai/gpt-6.1-sol";
+/** A backup model: `maker/model` only, since the accounts are tried for it in the order set. */
+export const BACKUP_MODEL_ID = /^(?!intent\/)[\w-]+\/[^\s/]+$/;
+
 /** The model small helper calls (`intent/utility`) run on, unless the first account in the order serves only another maker's. */
 export const UTILITY_MODEL = "openai/gpt-6-luna";
 

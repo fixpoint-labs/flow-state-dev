@@ -52,6 +52,19 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
   });
 
+  // Ignored, a list someone wrote would silently stop deciding what is offered.
+  it("refuses the removed models setting and its variable, naming modelsAdded", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6-sol"] } }) });
+    await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(/models.*modelsAdded/s);
+    expect(() => resolveSettings({}, { TEAMMATES_MODELS: "openai/gpt-6-sol" })).toThrow(/TEAMMATES_MODELS.*modelsAdded/);
+  });
+
+  it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {
+    const { models } = resolveSettings({ model: "openai/gpt-6-luna", modelsOff: ["openai/gpt-6-luna", "openai/gpt-6-2-sol"], modelsAdded: ["acme/one"] }, {});
+    expect(models).toEqual(expect.arrayContaining(["openai/gpt-6-luna", "acme/one", "anthropic/claude-sonnet-5-6"]));
+    expect(models).not.toContain("openai/gpt-6.2-sol");
+  });
+
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
     const root = folder(CHECKS);
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
