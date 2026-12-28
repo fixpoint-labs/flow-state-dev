@@ -546,6 +546,11 @@ describe("its files and its setting", () => {
   const WORKERS = fileURLToPath(new URL("../workforce/teams/teammates/workers", import.meta.url));
   const MANAGER_DIR = join(WORKERS, "plugin-manager");
   const BUILDER_DIR = join(WORKERS, "plugin-builder");
+  /** The first ```markdown example under the `## <heading>` of a skill, or undefined. */
+  const exampleUnder = (skill: string, heading: string): string | undefined => {
+    const section = skill.split(/^## /m).find((part) => part.startsWith(`${heading}\n`));
+    return section === undefined ? undefined : /```markdown\n([\s\S]*?)```/.exec(section)?.[1];
+  };
   const BUILD_SKILLS = ["plugin-flow", "plugin-kit", "plugin-manifest", "plugin-review", "plugin-ui", "plugin-workers"];
   const skillText = (name: string) => readFileSync(join(name === "plugin-plan" ? MANAGER_DIR : BUILDER_DIR, "skills", name, "SKILL.md"), "utf8");
 
@@ -640,14 +645,24 @@ describe("its files and its setting", () => {
 
   // A model copies the shape it is shown: a WORKER.md whose `tools:` isn't a list fails the start after Apply.
   it("shows plugin-workers' WORKER.md with its tools as a list, as the start reads a worker", () => {
-    const skill = skillText("plugin-workers");
-    const example = /```markdown\n([\s\S]*?)```/.exec(skill)?.[1];
+    const example = exampleUnder(skillText("plugin-workers"), "WORKER.md");
     expect(example, "plugin-workers shows a WORKER.md").toBeDefined();
     // A list in either YAML form: `tools: [a, b]`, or `tools:` then `- a` lines.
     const tools = /^tools:(.*)$/m.exec(example!);
     expect(tools, "the example declares tools").not.toBeNull();
     const listed = /^\s*\[.*\]\s*$/.test(tools![1]!) || (tools![1]!.trim() === "" && /^tools:\n\s+- /m.test(example!));
     expect(listed, `tools:${tools![1]}`).toBe(true);
+  });
+
+  // A plugin's own team is a TEAM.md beside its workers: the example a model copies declares what the user reads.
+  it("shows plugin-workers' TEAM.md with a name and a description, and instructions below them", () => {
+    const example = exampleUnder(skillText("plugin-workers"), "TEAM.md");
+    expect(example, "plugin-workers shows a TEAM.md").toBeDefined();
+    const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(example!) ?? [];
+    expect(front, "the example has frontmatter").toBeDefined();
+    expect(front).toMatch(/^name: \S/m);
+    expect(front).toMatch(/^description: \S/m);
+    expect(body!.trim(), "the example has instructions").not.toBe("");
   });
 
   it("is where the team's lead routes a change to Teammates", () => {

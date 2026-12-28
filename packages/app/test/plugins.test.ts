@@ -921,7 +921,8 @@ describe("a plugin's import of a host library only the app depends on, under pla
     expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { from: "the app" } }]);
     // Unnamed, the host doesn't ship the peer the plugin declares, so the plugin isn't loaded.
     expect(JSON.parse(runInstalled().stdout)).toEqual([]);
-  });
+    // It starts node twice, which alone is about 4 s.
+  }, 20_000);
 });
 
 /** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME` and `env`. */
