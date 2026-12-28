@@ -343,6 +343,8 @@ describe("the session-mode screen", () => {
     expect(sent.every((s) => s.feed === feed && s.behavior === "smooth")).toBe(true);
     const scrolled = feeds.scrolls.length;
     await within(thread()).findByRole("region", { name: "Background result: Research Acme" }, SLOW);
+    // The reply and the turn's end are two reads: either can land first, so wait for both.
+    await within(thread()).findByText(/Acme's research is in/, undefined, SLOW);
     await waitFor(() => expect(within(thread()).queryByRole("status", OUTSIDE_COMPOSER)).toBeNull(), SLOW);
     // Everything after it arrived below: nothing scrolled.
     expect(feeds.scrolls.length).toBe(scrolled);

@@ -126,7 +126,7 @@ function refLiterals(file: string): Map<string, number>[] {
   return literals;
 }
 
-/** One ref from each backing, the resource one with a delivery so its optional members are present. */
+/** One ref from each backing. */
 async function refsFromBothBackings(): Promise<[string, TaskCollectionRef][]> {
   const state = createStateBackedTaskCollection({
     collectionId: "tasks",
@@ -135,15 +135,6 @@ async function refsFromBothBackings(): Promise<[string, TaskCollectionRef][]> {
   const resource = await createResourceBackedTaskCollection({
     collectionId: "tasks",
     collection: createFakeResourceCollection(),
-    delivery: {
-      ownSession: "s",
-      hooks: {
-        filerOf: () => "s",
-        beforeEnding: async () => {},
-        afterEnding: async () => {},
-        owePassAt: async () => {},
-      } as never,
-    },
   });
   return [
     ["state-backed", state],

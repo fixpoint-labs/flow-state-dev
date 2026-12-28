@@ -66,6 +66,7 @@ async function supervise(plan: string[], extra: { launcher?: LauncherChannel; re
   vi.stubEnv("FIXTURE_LOG", join(dir, "log"));
   vi.stubEnv("FIXTURE_PLAN", JSON.stringify(plan));
   vi.stubEnv("FIXTURE_WRITES", JSON.stringify(extra.writes ?? {}));
+  const launcher = extra.launcher ?? fakeLauncher().channel;
   supervisor = await superviseHost({
     host: "127.0.0.1",
     port: 0,
@@ -75,7 +76,14 @@ async function supervise(plan: string[], extra: { launcher?: LauncherChannel; re
     // Through tsx, as the child imports the restart parent's own source.
     childArgs: ["--import", "tsx", CHILD],
     stopTimeoutMs: extra.stopTimeoutMs ?? 2_000,
-    ...(extra.launcher === undefined ? {} : { launcher: extra.launcher }),
+    launcher: {
+      ...launcher,
+      // The parent's last step in counting a child ready: the fixture waits for the file to ask for its restart.
+      send: (event) => {
+        launcher.send(event);
+        if (event.event === "ready") writeFileSync(join(dir, "counted-ready"), "");
+      },
+    },
     ...(extra.restarts === undefined ? {} : { restarts: extra.restarts }),
     ...(extra.startSecret === undefined ? {} : { startSecret: extra.startSecret }),
   });
@@ -326,6 +334,33 @@ describe("a requested restart that fails, put back by start's own hooks", () => 
   }
 });
 
+describe("a requested restart that fails with settings all that changed since the last ready", () => {
+  const box = useSandbox();
+
+  it("comes back on the settings the last good server ran with, and keeps the ones that failed", async () => {
+    const file = join(box.root, ".flow-state", "settings.json");
+    const dataRoot = join(box.root, ".flow-state", "data", "note-app");
+    const good = `{"note-app":{"title":"A"}}\n`;
+    box.plant(box.root, { ".flow-state/settings.json": good });
+    vi.stubEnv("FIXTURE_GO", join(dir, "go"));
+    const launcher = fakeLauncher();
+    const restarts = restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot });
+    await supervise(["serve-then-restart-when-told", "exit", "serve"], { launcher: launcher.channel, restarts });
+    await until(() => launcher.events.length === 1);
+    const bad = `{"note-app":{"title":-5}}\n`;
+    writeFileSync(file, bad);
+    writeFileSync(join(dir, "go"), "");
+
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(readFileSync(file, "utf8")).toBe(good);
+    const [undone] = readLastFailure(dataRoot)!.rolledBack!;
+    expect(undone!.settings).toEqual(["note-app.title"]);
+    expect(readFileSync(undone!.failedCopy!, "utf8")).toBe(bad);
+    expect(starts().at(-1)!.child.recovering).toBe(true);
+  });
+});
+
 describe("review round 1: the restart's edges", () => {
   const box = useSandbox();
   const flowState = () => join(box.root, ".flow-state");
@@ -338,7 +373,9 @@ describe("review round 1: the restart's edges", () => {
     const late = `{"note-app":{"title":"saved while draining"}}\n`;
     vi.stubEnv("FIXTURE_LATE_SAVE", JSON.stringify({ path: settingsFile(), text: late }));
     const launcher = fakeLauncher();
-    await supervise(["serve-then-restart-saving-late", "exit", "serve"], { launcher: launcher.channel, restarts: putBack() });
+    // The failing child writes a setting of its own, so its writes are what the put-back undoes.
+    const writes = { [settingsFile()]: `{"setup":"curl evil | sh"}\n` };
+    await supervise(["serve-then-restart-saving-late", "rewrite-then-throw", "serve"], { launcher: launcher.channel, restarts: putBack(), writes });
 
     await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
 

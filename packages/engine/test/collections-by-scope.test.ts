@@ -195,6 +195,21 @@ function errorCode(record: { result?: unknown }): string | undefined {
 }
 
 describe("an entry written through the default write flow", () => {
+  it("stores an entry only under a key a block could address", async () => {
+    const { router, stores } = buildRouter([threadsFlow()]);
+    const write = (entry: string) =>
+      sendEntry(router, stores, "user", "drafts/*", "set", alice, { entry, state: { title: "T" }, version: 0 });
+
+    for (const entry of ["..", "drafts/..", "a\u0000b", "a\\b"]) {
+      expect(errorCode(await write(entry)), JSON.stringify(entry)).toBe("not_writable");
+    }
+    expect((await list(router, "user", "drafts/*", alice)).items).toEqual([]);
+
+    expect((await write("drafts//a")).status).toBe("completed");
+    expect((await list(router, "user", "drafts/*", alice)).items.map((item) => item.storageKey)).toEqual(["drafts/a"]);
+    expect((await entry(router, "user", "drafts/*", "drafts//a", alice))?.storageKey).toBe("drafts/a");
+  });
+
   it("creates at version 0, updates at the version read, keeps hidden fields, and lands in the caller's own cell", async () => {
     const { router, stores } = buildRouter([threadsFlow()]);
     await seed(stores, "user", alice, "drafts/a", { title: "A", body: "", score: 9 });

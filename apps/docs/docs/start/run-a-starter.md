@@ -17,7 +17,7 @@ The Teammates starter is a small team of AI workers: Chief of Staff, researcher 
 
 ## What you need
 
-Node.js 22 or newer with pnpm, and one model key. The repository's README has the exact versions. Coding-agent sign-ins are listed there too; you do not need them to talk to a worker.
+Node.js 24 with pnpm, and one model key. The repository's README has the exact versions. Coding-agent sign-ins are listed there too; you do not need them to talk to a worker.
 
 ## Get the starter
 
@@ -30,17 +30,21 @@ pnpm install
 pnpm build:assets   # one time: builds the DevTool, a browser inspector for runs
 ```
 
-The Teammates starter is the `labs/teammates` folder. To build your own app on it, fork the repository and work there.
+The Teammates starter is the `packages/teammates` folder. To build your own app on it, fork the repository and work there. To use it without the source, install it: [Teammates](../catalog/starters/teammates.md).
 
 ## Add your model key
 
-Put the key in a file named `.env.local` at the repository root, or set it in your shell.
+Set the key in your shell, or put it in a file named `.env.local` at the repository root. A key file in a repository is read only once you trust it, so for the file, run this once:
+
+```bash
+pnpm --filter @flow-state-dev/teammates fsdev init --trust
+```
 
 ```bash title=".env.local"
 OPENAI_API_KEY=sk-...
 ```
 
-A file named `.env` is not read. Git ignores `.env.local`, so the key stays out of your commits. A key already set in your shell wins over the file. `AI_GATEWAY_API_KEY` works too. A key for another provider is not enough on its own, because some of the starter's own calls always use an OpenAI model. The [environment reference](../reference/environment.md) lists where the key is read from. [Models](../concepts/models.md) and the [model reference](../reference/models.md) cover other providers.
+A file named `.env` at the root is not read. Git ignores `.env.local`, so the key stays out of your commits. A key already set in your shell wins over the file. `AI_GATEWAY_API_KEY` works too. A key for another provider is not enough on its own, because some of the starter's own calls always use an OpenAI model. The [environment reference](../reference/environment.md) lists where the key is read from. [Models](../concepts/models.md) and the [model reference](../reference/models.md) cover other providers.
 
 ## Run it
 
@@ -66,14 +70,14 @@ Then check the terminal for an error. If the page shows a connection screen inst
 
 ## What you are looking at
 
-<Figure svg={WhatJustStarted} caption="What just started on your machine" description={"Three columns. Your browser holds the starter's pages and a conversation. The app's server process holds the pages, the flow API at /api/flows and the workers. Your store holds your conversation with Chief of Staff, highlighted, one conversation per worker, in the file .fsdev/teammates.sqlite. The store is hatched, which marks what outlives the request. An arrow numbered 01 runs from the browser to the server: the page calls, and answers stream back. An arrow numbered 02 runs from the server to the store: the server saves each conversation, so a restart keeps it."} />
+<Figure svg={WhatJustStarted} caption="What just started on your machine" description={"Three columns. Your browser holds the starter's pages and a conversation. The app's server process holds the pages, the flow API at /api/flows and the workers. Your store holds your conversation with Chief of Staff, highlighted, one conversation per worker, in the file teammates.sqlite under .flow-state/data/teammates/. The store is hatched, which marks what outlives the request. An arrow numbered 01 runs from the browser to the server: the page calls, and answers stream back. An arrow numbered 02 runs from the server to the store: the server saves each conversation, so a restart keeps it."} />
 
-The workers are files. Each one is a folder with a `WORKER.md` in the starter's `workforce/` folder, at `labs/teammates/workforce/teams/teammates/workers/<name>/WORKER.md`. Here is researcher, shortened to its first paragraph and the tools it reads and searches with:
+The workers are files. Each one is a folder with a `WORKER.md` in the starter's `workforce/` folder, at `packages/teammates/workforce/teams/teammates/workers/<name>/WORKER.md`. Here is researcher, shortened to its first paragraph and the tools it reads and searches with:
 
 ```md title="workforce/teams/teammates/workers/researcher/WORKER.md"
 ---
-name: researcher
-description: Finds facts for the team, in the working folder's files and on the web, and replies to whoever asked.
+name: Researcher
+description: Finds facts for the team, in the working folder's files and on the web. File it a task for a fact or a lookup.
 tools: [globProjectSource, readProjectSource, grepProjectSource, search, fetch]
 ---
 
@@ -85,7 +89,7 @@ page's URL.
 
 The list shows each worker's `name`, and the Markdown below the frontmatter is its instructions ([`WORKER.md` reference](../reference/worker-md.md)). To change what researcher is told, edit that body in its `WORKER.md`. The starter does not watch files, so the change applies the next time you start it. Add a folder and the team has a new worker ([the workforce folder](../reference/workforce-folder.md)).
 
-Conversations survive a restart, and so do a turn a crash cut off (listed as interrupted) and the task it started. They are kept in a SQLite file, by default `labs/teammates/.fsdev/teammates.sqlite`, which git ignores. Each worker has one conversation per user, and the starter runs as one user, so it is yours. Stopping the server clears nothing. To start from nothing, stop the server and delete the `.fsdev/` folder in `labs/teammates` ([Stores](../reference/stores.md), [Pause, resume and replay](../reference/durable-execution.md)).
+Conversations survive a restart, and so do a turn a crash cut off (listed as interrupted) and the task it started. They are kept in a SQLite file, `.flow-state/data/teammates/teammates.sqlite` at the repository root, which git ignores. Each worker has one conversation per user, and the starter runs as one user, so it is yours. Stopping the server clears nothing. To start from nothing, stop the server and delete the `.flow-state/data/teammates/` folder ([Stores](../reference/stores.md), [Pause, resume and replay](../reference/durable-execution.md)).
 
 ## Next
 

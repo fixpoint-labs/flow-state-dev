@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — root check script, plain .mjs with no type declarations.
 import { findOffenders, issueIdsFromPr } from "../../../scripts/validate-changeset-refs.mjs";
+import { checkUpperPr } from "./stacked-pr-repo";
 
 type PrId = { id: string; from: "branch" | "title" };
 type Fragment = { status: "A" | "M"; path: string; source: string };
@@ -151,5 +152,25 @@ describe("a suffixed id in a fragment is explained, not accepted", () => {
 
   it("passes a fragment that cites the suffixed id and the bare parent", () => {
     expect(check([fragment("A slice (LAB-138a of LAB-138).")], prIds({ branch: "lab-138a" }))).toEqual([]);
+  });
+});
+
+describe("a PR stacked on another", () => {
+  const LOWER = { ".changeset/lower.md": fragment("The lower change (FIX-1).").source };
+  const title = "feat: the upper change (FIX-2)";
+
+  it("does not answer for the lower PR's fragment", () => {
+    const upper = { ".changeset/upper.md": fragment("The upper change (FIX-2).").source };
+    const { status, output } = checkUpperPr("validate-changeset-refs.mjs", { lower: LOWER, upper, title });
+    expect(output).not.toContain("lower.md");
+    expect(status).toBe(0);
+  });
+
+  it("still fails on its own fragment's wrong id", () => {
+    const upper = { ".changeset/upper.md": fragment("The upper change (FIX-3).").source };
+    const { status, output } = checkUpperPr("validate-changeset-refs.mjs", { lower: LOWER, upper, title });
+    expect(status).toBe(1);
+    expect(output).toContain("upper.md");
+    expect(output).not.toContain("lower.md");
   });
 });
