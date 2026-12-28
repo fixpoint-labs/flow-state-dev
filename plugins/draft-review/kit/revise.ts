@@ -7,7 +7,6 @@
 import { generator, handler, sequencer } from "@flow-state-dev/core";
 import { z } from "zod";
 import { type Answer, apply, type Comment, faultsOf, isWhole, landed, latest, paragraphsOf, Refused, type Review, sending, sentOf, type Span, textOf } from "../ui/rules";
-import { orFirst, revisers } from "./models";
 import { id } from "./schema";
 import { changeReview, readReview, resources } from "./store";
 import { Misfit, whyFailed } from "./why";
@@ -30,7 +29,7 @@ const answerSchema = z.object({
     }),
   ),
 });
-const job = z.object({ id: z.string(), round: z.string(), models: z.array(z.string()), material: z.string(), first: answerSchema.nullable().default(null), faults: z.array(z.string()) });
+const job = z.object({ id: z.string(), round: z.string(), material: z.string(), first: answerSchema.nullable().default(null), faults: z.array(z.string()) });
 type Job = z.infer<typeof job>;
 
 const RULES = [
@@ -87,7 +86,7 @@ const begin = handler({
   resources,
   execute: async (input, ctx) => {
     const review = await changeReview(ctx, input.id, (now) => sending(now, { round: input.round, request: ctx.request.identity.id, since: Date.now() }));
-    return { ...input, models: orFirst(revisers()), material: materialOf(review), first: null, faults: [] };
+    return { ...input, material: materialOf(review), first: null, faults: [] };
   },
 });
 
@@ -96,8 +95,8 @@ const writer = (name: string) =>
     name,
     inputSchema: job,
     outputSchema: answerSchema,
-    // Tried in order, so one key that is refused or out of credit doesn't end the round.
-    model: (input: { models: string[] }) => input.models,
+    // The model the team runs on, from Settings.
+    model: "intent/chat",
     prompt: RULES,
     user: (input: Job) =>
       input.faults.length === 0 ? input.material : `${input.material}\n\nYour last answer couldn't be used:\n${input.faults.map((one) => `- ${one}`).join("\n")}\n\nThat answer was:\n${JSON.stringify(input.first)}\n\nGive the whole answer again, put right.`,
