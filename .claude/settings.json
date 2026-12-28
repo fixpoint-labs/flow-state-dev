@@ -67,7 +67,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__graft__|mcp__trail__|Read|Grep|Glob|Skill",
+        "matcher": "^(Bash|Read|Grep|Glob|Skill)$|^mcp__.+__(graft|trail)_",
         "hooks": [
           {
             "type": "command",

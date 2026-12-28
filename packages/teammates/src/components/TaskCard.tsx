@@ -1,6 +1,6 @@
 import { memo, type HTMLAttributes, type ReactNode } from "react";
 import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
-import { attemptRunningMs, harnessOf, isActive, modelOf, taskStatus, workerOf } from "../lib/task";
+import { attemptRunningMs, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { landedLabel } from "../lib/pull-requests";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -87,6 +87,7 @@ export const TaskCard = memo(function TaskCard({
   nameOf,
   avatar,
   coding = false,
+  stale = false,
   onOpen,
 }: {
   /** The board's row, or a filed task's stand-in before its row is read. */
@@ -96,17 +97,20 @@ export const TaskCard = memo(function TaskCard({
   avatar?: ReactNode;
   /** It is a coding task: a background task, not a teammate's. */
   coding?: boolean;
+  /** The conversation's feed is behind: a lease isn't read as lapsed, as the panel's sections don't. */
+  stale?: boolean;
   onOpen: (taskId: string) => void;
 }) {
   const line = taskLine({ title: task.title, to: workerOf(task) }, coding, nameOf);
   const runs = { harness: harnessOf(task), model: modelOf(task) };
   // The tile's mark names the harness, so the line names only the model.
   const on = coding ? runs.model : undefined;
-  const state = taskPresentation(task);
+  const now = Date.now();
+  const standing = taskStanding(task, now, { stale });
+  const state = taskPresentation(task, undefined, standing);
   const status = taskStatus(task);
-  const active = isActive(task);
-  // Only an active task counts up, and not while it waits on you; an idle one says what it waits on, an ended one how it ended.
-  const running = active ? attemptRunningMs(task, Date.now()) : undefined;
+  // Only a task that runs or waits on you counts up (`taskStanding`), and not past its hold; an idle one says what it waits on, an ended one how it ended.
+  const running = standing === "running" || standing === "waiting" ? attemptRunningMs(task, now) : undefined;
   const since = running === undefined ? undefined : sinceShort(running);
   // A coding task leads with its title (the tile says it is code); a teammate's says what was asked of whom.
   const title = coding ? task.title : line;
