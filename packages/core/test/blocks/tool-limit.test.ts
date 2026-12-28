@@ -182,6 +182,25 @@ describe("a tool limit stops the tool", () => {
     expect(statuses).not.toContain("Using slow…");
   });
 
+  it("settles the attempt's scope at the limit when the tool ignores its signal", async () => {
+    // The engine records a scope's failure and closes its trace row only when
+    // the scoped work rejects, so the scope must end at the limit too.
+    const { ctx } = scopedContext();
+    const inner = ctx._withExecutionScope!;
+    const scopeEnds: string[] = [];
+    ctx._withExecutionScope = (parent, execute, signalOverride, sideChainSignalOverride) => {
+      const run = inner(parent, execute, signalOverride, sideChainSignalOverride);
+      run.then(() => scopeEnds.push("resolved"), (error: Error) => scopeEnds.push(`rejected: ${error.message}`));
+      return run;
+    };
+    const tool = makeTool("deaf", () => new Promise(() => {}));
+    const execute = buildToolExecutor(tool, config({ timeoutMs: 50 }), ctx);
+
+    await expect(execute({})).rejects.toThrow('tool "deaf" timed out after');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(scopeEnds).toEqual(['rejected: tool "deaf" timed out after 0.05s']);
+  });
+
   it("leaves no timer armed once the tool answers", async () => {
     vi.useFakeTimers();
     const tool = makeTool("quick", async () => "done");

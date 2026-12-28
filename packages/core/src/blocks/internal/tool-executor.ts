@@ -148,11 +148,16 @@ export function buildToolExecutor(
         // An evaluator tool reports its usage and model identity onto its
         // own trace row. Only inside an execution scope: without one,
         // `scopedCtx` is the generator's own ctx and there is no row.
-        return tool.kind === "evaluator" && scopedCtx !== ctx
-          ? runEvaluatorCapturingModelResult(scopedCtx, (execCtx) =>
-              Promise.resolve(asRuntime(tool).run(args, execCtx)),
-            )
-          : Promise.resolve(asRuntime(tool).run(args, scopedCtx));
+        const work =
+          tool.kind === "evaluator" && scopedCtx !== ctx
+            ? runEvaluatorCapturingModelResult(scopedCtx, (execCtx) =>
+                Promise.resolve(asRuntime(tool).run(args, execCtx)),
+              )
+            : Promise.resolve(asRuntime(tool).run(args, scopedCtx));
+        // The scope also ends when its signal aborts, so the engine records the
+        // attempt as failed and closes its trace row even when the tool ignores
+        // the signal and never settles.
+        return untilSignalEnds(work, scopedCtx.signal);
       };
       return withDeadline(
         (signal) => withScope(attemptIndex, signal, attempt),
@@ -380,5 +385,25 @@ function maybeWriteCache(
     ...(ttl !== undefined ? { ttl } : {}),
     toolName: tool.name,
     ...(sourceTask !== undefined ? { sourceTask } : {}),
+  });
+}
+
+/** `work`, or a rejection with the signal's reason once `signal` aborts, whichever comes first. */
+function untilSignalEnds<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (signal === undefined) return work;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
   });
 }
