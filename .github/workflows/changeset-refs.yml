@@ -29,4 +29,4 @@ jobs:
 
       # Reads GITHUB_HEAD_REF for the branch and GITHUB_EVENT_PATH for the title.
       - name: Changesets name their Linear issue
-        run: node scripts/validate-changeset-refs.mjs
+        run: node scripts/validate-changeset-refs.mjs HEAD^1

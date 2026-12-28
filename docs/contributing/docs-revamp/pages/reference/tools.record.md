@@ -45,6 +45,8 @@ Written by `docs-writer` (sonnet), 6604 words. Scenario: A `research` flow with 
 
 - After the mixin variable rename (`bashCap` to `bashMixin`, `cap.with(...)` to `mixin.with(...)` and the like), page sha256 d89c059a8ba1: exit 0. Page rules and the retired-terms check on this page alone pass. Type-check of every TypeScript example before and after the edit (apps/kitchen-sink/.docs-tc-fix3256, deleted afterwards): the same errors, the partial examples' missing local modules, only shifted by the longer names.
 
+- After the release docs pass for 2026-12-23, page sha256 f2fe17065a75: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 e9c05d85c536, and the 5 Reference row(s) pass 6 moved.
@@ -68,6 +70,8 @@ Final fact check of the page as it closed, sha256 5f28c3c2dee3: 4 untrue, fixed 
 - Re-run on the mixins rename (page sha256 425840f263ae): every changed line only renames the block-level unit (capability to mixin, `ctx.cap` to `ctx.fns`). Each new name on the page was found in packages/*/src (`defineMixin`, `MixinRef`, `createBashMixin`, `createMcpMixin`, `createMemoryMixin`, `createWorkforceMixin`, `board.mixin`, `mem.mixin` and the rest), links and anchors resolve in the docs build, and no changed line names a store-adapter, route or protocol capability. None untrue. No untrue claim remains open.
 
 - Re-run on the mixin variable rename (page sha256 d89c059a8ba1): the changed lines rename example variables and file names only; no claim changed. None untrue.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 f2fe17065a75): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 9 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

@@ -18,7 +18,7 @@ export {
   type CodexSdkImporter,
 } from "./codex-client";
 export { findCodexProgram, readCodexUsage, type CodexProgram, type ReadCodexUsageOptions } from "./usage";
-export { listCodexModels, type ListCodexModelsOptions } from "./model-list";
+export { listCodexModels, type CodexModelInfo, type CodexModelVariant, type ListCodexModelsOptions } from "./model-list";
 export {
   checkCodexReadiness,
   CODEX_SIGN_IN_REMEDY,
@@ -32,6 +32,7 @@ export {
   codexAgentHandleSchema,
   type CodexAgentHandle,
   type CodexClientOptions,
+  type CodexEffort,
   type CodexFileUpdateChange,
   type CodexRunUsage,
   type CodexThreadEvent,

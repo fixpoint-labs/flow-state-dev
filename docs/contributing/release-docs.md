@@ -62,8 +62,8 @@ Production skips every docs deploy while either of these is true
 - a public package's version on `main` isn't on npm (versions bumped, publish not done, failed or
   skipped). If npm can't be reached, it skips too.
 
-The rest of the time, site code and `docs-fix` merges deploy as usual. If a publish fails, rerunning
-`release.yml` publishes and deploys the docs.
+The rest of the time, site code and `docs-fix` merges deploy as usual. If a publish fails, re-run the
+`release.yml` run on the merged Version Packages PR: it publishes and deploys the docs.
 
 ## The Upgrading page
 

@@ -20,7 +20,7 @@ import { TeamPanel } from "../components/team-panel";
 
 afterEach(cleanup);
 
-const worker = (id: string): RosterEntry => ({
+const worker = (id: string, userSession: RosterEntry["userSession"] = "as-needed"): RosterEntry => ({
   id,
   flow: "support-desk",
   standard: true,
@@ -29,7 +29,9 @@ const worker = (id: string): RosterEntry => ({
   teamName: null,
   forkedFrom: null,
   edited: false,
+  userSession,
   settings: {},
+  shownSettings: [],
 });
 
 /** A workforce client whose roster watch the test drives: `show` reports a roster, `fail` a failed read. */
@@ -85,6 +87,15 @@ describe("the workers panel follows the roster", () => {
 });
 
 describe("the workers panel's Talk", () => {
+  it("is offered on every worker but one that says it isn't for talking to, which stays listed", async () => {
+    const roster = watched();
+    render(<TeamPanel workforce={roster.workforce} onTalk={async () => {}} />);
+    await roster.show([worker("coordinator", "ongoing"), worker("billing"), worker("indexer", "none")]);
+    expect(ids()).toEqual(["coordinator", "billing", "indexer"]);
+    const talkable = screen.getAllByTestId("roster-talk").map((button) => button.closest("[data-worker-id]")?.getAttribute("data-worker-id"));
+    expect(talkable).toEqual(["coordinator", "billing"]);
+  });
+
   it("opens one conversation for a double click, holds every Talk while it opens, and says why when it can't", async () => {
     const opened: string[] = [];
     let fail: ((failure: Error) => void) | undefined;

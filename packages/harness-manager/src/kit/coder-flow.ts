@@ -3,16 +3,15 @@
  * whatever app it is in. The harness kit contributes it to workforce's
  * `workerFlows` slot, built over every harness the app filled.
  *
- * A task becomes a supervised coding run through the harness its run settings
- * name: the one the server filled at filing, else the worker's `harness:`,
- * else the kit's `defaultHarness`. The first claim freezes the settings on the
- * run record, and every later attempt, steer, message and session line reads
- * them there. The task's input is declared on the `onTaskReceived` entry
- * (`./coding-task-input`); a worker's `lock:` refuses a task that differs on a
- * locked field. One `harnessManager` per harness (and one more that waits for
- * review), routed by the worker the session runs, so another coding worker is
- * one more `WORKER.md`. A harness this machine isn't set up for fails the task
- * at once, saying why.
+ * A task becomes a supervised coding run through the harness its worker's
+ * `harness:` names, else the only one filled. The first claim freezes the run
+ * settings on the run record, and every later attempt, steer, message and
+ * session line reads them there; a follow-up that names a model of its own
+ * runs on it, and the chain's next one keeps it. The task's input is declared
+ * on the `onTaskReceived` entry (`./coding-task-input`). One `harnessManager`
+ * per harness (and one more that waits for review), routed by the worker the
+ * session runs, so another coding worker is one more `WORKER.md`. A harness
+ * this machine isn't set up for fails the task at once, saying why.
  *
  * Its policy is the kit's config:
  *
@@ -72,14 +71,12 @@ import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
-import { frozenRunSettingsOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
+import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, isPlanHarness, lockedToHarness, modeProblem, noteRunSettings, taskHarness, taskLockProblem, taskPlan, trustedCodingInput, workerLockSchema } from "./coding-task-input";
+import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
-import { CODING_RUN_FIELD } from "./code-with";
-import { deepEqual } from "@flow-state-dev/core/helpers";
 
 import { CODER_FLOW } from "../coder-flow-name";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
@@ -104,12 +101,6 @@ const SCREENSHOTS_TIMEOUT_MS = 10 * 60_000;
 export interface CoderFlowOptions {
   /** Where each run works. */
   workspace: WorkspaceHost;
-  /**
-   * The harness a worker whose file names none runs on, and the one a coding
-   * task filed from outside any coding run carries. Absent: such a worker's
-   * task is refused, and such a filing carries none.
-   */
-  defaultHarness?: string;
   /** A run that committed waits for your review before its task completes, whatever the worker's `review:` line says; a worker's `review: true` turns it on alone. A run that already pushed its commits to its open pull request isn't asked about while `pullRequests` is on: the task waits for that pull request. Default false. */
   review?: boolean;
   /** A task whose run opened a pull request waits for it to merge or close. Default true. */
@@ -183,16 +174,14 @@ export interface CoderWorkerExtension {
  * and the app's own. An app setting the flow already declares is refused.
  *
  * An app setting a worker must set is optional here, so the shared copy,
- * which carries no worker's settings, can be built; {@link requireAppSettings}
+ * which carries no worker's settings, can be built; {@link requireWorkerSettings}
  * refuses a worker's copy that leaves it out. A setting that already takes
  * `undefined` (optional, or with a default) is kept as declared.
  */
-function coderSettingsSchema(ids: readonly string[], modes: readonly string[], own: z.ZodRawShape | undefined) {
+function coderSettingsSchema(ids: readonly string[], own: z.ZodRawShape | undefined) {
   const builtIn = workerConfigSchema().extend({
     harness: z.enum(ids as [string, ...string[]]).optional(),
     review: z.boolean().optional(),
-    // Values a task for this worker must run with, refused by name when it differs.
-    lock: workerLockSchema(ids, modes).optional(),
   });
   if (own === undefined) return builtIn;
   const taken = Object.keys(own).filter((key) => key in builtIn.shape);
@@ -205,24 +194,33 @@ function coderSettingsSchema(ids: readonly string[], modes: readonly string[], o
   return builtIn.extend(buildable);
 }
 
+/** Why a coding worker that names no harness can't be one here: several are filled, so nothing settles which it runs. */
+const namesNoHarness = (ids: readonly string[]) => `name the coding agent this worker runs in \`harness:\`, one of ${ids.join(", ")}`;
+
+/** Whether a stored worker's retired `lock` held its harness alone. */
+function locksOnlyHarness(lock: unknown): boolean {
+  return typeof lock === "object" && lock !== null && Object.keys(lock).every((key) => key === "harness");
+}
+
 /**
  * The flow's factory, refusing a worker's copy (one minted with a config bag)
- * that leaves out an app setting it must set, as `defineFlow` refuses any
- * other bad setting, with the setting named. The shared copy, minted with no
- * bag, is not checked.
+ * that names no harness when several are filled, or leaves out an app setting
+ * it must set, as `defineFlow` refuses any other bad setting, with the setting
+ * named. The shared copy, minted with no bag, is not checked.
  */
-function requireAppSettings<F extends (options?: { id?: string; config?: Record<string, unknown> }) => unknown>(
+function requireWorkerSettings<F extends (options?: { id?: string; config?: Record<string, unknown> }) => unknown>(
   flow: F,
   own: z.ZodRawShape | undefined,
+  ids: readonly string[],
 ): F {
-  if (own === undefined) return flow;
-  const required = z.object(own);
+  const required = z.object(own ?? {});
   const mint = (options?: { id?: string; config?: Record<string, unknown> }) => {
     const copy = flow(options);
     if (options?.config === undefined) return copy;
     const parsed = required.safeParse(options.config);
-    if (!parsed.success) {
-      const issues = parsed.error.issues.map((issue) => ({ path: issue.path, code: issue.code, message: issue.message }));
+    const issues = parsed.success ? [] : parsed.error.issues.map((issue) => ({ path: issue.path, code: issue.code as string, message: issue.message }));
+    if (harnessOfWorker(options.config, ids) === undefined) issues.push({ path: ["harness"], code: "custom", message: namesNoHarness(ids) });
+    if (issues.length > 0) {
       throw new FlowConfigRefusalError(
         `Flow "${CODER_FLOW}" instance "${options.id ?? CODER_FLOW}" has an invalid config bag: ` +
           issues.map((issue) => `"${issue.path.join(".")}": ${issue.message}`).join("; ") + ".",
@@ -324,6 +322,9 @@ export function codingModes(options: Pick<CoderFlowOptions, "checks" | "project"
 /** The task {@link frozenRunSettingsFor} reads the frozen settings of. */
 export type FrozenForTask = { readonly id: string; readonly followUpOf?: string; readonly incarnationId?: string };
 
+/** What a task's claim finds frozen: the settings, and whether this task's own claim froze them or an earlier one of its chain. */
+export type FrozenForClaim = { readonly settings: FrozenRunSettings; readonly own: boolean };
+
 /**
  * The run settings `task`'s run froze, or `undefined` for a task whose run froze none. Read
  * under any of the app's modes: a run is keyed by the mode its first claim read, which can
@@ -340,7 +341,7 @@ async function frozenRunSettingsFor(
   board: { readonly collectionId: string; readonly session: string | undefined; readonly lookup: (id: string) => Task | undefined },
   task: FrozenForTask,
   ownMode: string | undefined,
-): Promise<FrozenRunSettings | undefined> {
+): Promise<FrozenForClaim | undefined> {
   const epic = runTaskBoardSegment(board.collectionId, board.session);
   const { lookup } = board;
   // The record's segment and the chain it is taken by name one root: `followUpOf` is the root by contract.
@@ -350,7 +351,10 @@ async function frozenRunSettingsFor(
     // A chain's record is told by the chain it names, below.
     const record = await readRunRecord(ctx, runTopic(epic, taskIssueSegment(root), spec.name));
     // Another incarnation of this task id (deleted and filed again) froze nothing for this one.
-    return frozenRunSettingsOf(record, { taskId: task.id, incarnationId: task.incarnationId ?? null, ...(chained ? { chainRoot } : {}) });
+    const claimed = { taskId: task.id, incarnationId: task.incarnationId ?? null };
+    const settings = frozenRunSettingsOf(record, { ...claimed, ...(chained ? { chainRoot } : {}) });
+    // On a record another task of the chain wrote last, a model of the task's own says it was claimed before.
+    return settings === undefined ? undefined : { settings, own: !chained || keptModelOf(record, claimed) !== undefined };
   };
   for (const mode of Object.values(resolved.modes)) {
     const own = await read(mode, false);
@@ -362,8 +366,7 @@ async function frozenRunSettingsFor(
 
 /**
  * A stored coding task as a claim reads it: its input trusted as far as its
- * stamp says (`trustedCodingInput`, so an unstamped row runs the default
- * mode), and the run settings its run froze under the mode that input names.
+ * stamp says (`trustedCodingInput`, which refuses an unstamped row), and the run settings its run froze under the mode that input names.
  * The claim and the coding board both read a task through this, so the board
  * shows the harness the claim will run.
  *
@@ -376,7 +379,7 @@ export async function claimedCodingTask(
   task: FrozenForTask,
   raw: Record<string, unknown>,
   stamped: boolean,
-): Promise<{ input: Record<string, unknown>; frozen: FrozenRunSettings | undefined }> {
+): Promise<{ input: Record<string, unknown>; frozen: FrozenForClaim | undefined }> {
   const input = trustedCodingInput(raw, stamped);
   return { input, frozen: await frozenRunSettingsFor(ctx, resolved, board, task, modeOfTask(input, resolved)) };
 }
@@ -407,39 +410,25 @@ export function codingDrainBudgetMs(
  * workforce's `workerFlows` slot.
  *
  * @param harnesses Every harness the app filled, by id.
- * @param readiness The agents' readiness: `refusal` is asked before each task starts, and `read`'s rows name
- *   the ready agents in a filing's refusal when none is chosen.
- * @throws When no harness is filled, `defaultHarness` names one that isn't, the
- *   modes don't resolve (`codingModes`), or `worker` declares a setting or
- *   action the flow already has.
+ * @param readiness The agents' readiness: `refusal` is asked before each task starts.
+ * @throws When no harness is filled, the modes don't resolve (`codingModes`),
+ *   or `worker` declares a setting or action the flow already has.
  */
 export function coderWorkerFlow(
   options: CoderFlowOptions,
   harnesses: Readonly<Record<string, Harness>>,
-  readiness: Pick<HarnessReadinessRead, "read" | "refusal">,
+  readiness: Pick<HarnessReadinessRead, "refusal">,
 ) {
   const refusal = (harness: string) => readiness.refusal(harness);
   const ids = Object.keys(harnesses);
   if (ids.length === 0) throw new Error(`${CODER_FLOW}: no harness is filled; fill the harness kit's \`harnesses\` slot.`);
-  if (options.defaultHarness !== undefined && !ids.includes(options.defaultHarness)) {
-    throw new Error(`${CODER_FLOW}: the default harness "${options.defaultHarness}" is not one of ${ids.join(", ")}.`);
-  }
   const resolved = codingModes(options);
   // Which harnesses are plan harnesses, read once off each value (its own level), never its id.
   const planHarnesses = new Set(ids.filter((id) => isPlanHarness(harnesses[id])));
-  const settingsSchema = coderSettingsSchema(ids, Object.keys(resolved.modes), options.worker?.settings);
+  const settingsSchema = coderSettingsSchema(ids, options.worker?.settings);
   return workerFlow(
     (installation: WorkerInstallation) => {
-      const declaration = codingTaskInput({
-        modes: resolved,
-        ...(options.defaultHarness === undefined
-          ? {}
-          : { defaultHarness: options.defaultHarness, defaultModel: () => harnesses[options.defaultHarness!]!.defaultModel }),
-        harnesses: ids,
-        planHarnesses: [...planHarnesses],
-        ...(options.project === true ? { project: true } : {}),
-        readiness: () => readiness.read(),
-      });
+      const declaration = codingTaskInput({ modes: resolved, harnesses, ...(options.project === true ? { project: true } : {}) });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
         const filed = await filingTaskBoard(ctx);
@@ -452,7 +441,7 @@ export function coderWorkerFlow(
               runOf: async (task: Task) => {
                 const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
                 const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
-                const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.mode) ? resolved.modes[frozen.mode]!.spec : undefined;
+                const spec = frozen !== undefined && Object.hasOwn(resolved.modes, frozen.settings.mode) ? resolved.modes[frozen.settings.mode]!.spec : undefined;
                 const mode = spec !== undefined ? spec.name : own;
                 // Keyed as the manager keys it: a follow-up by its root.
                 return mode === undefined ? undefined : { issue: runIssueSegment(task, (id) => filed.tasks.get(id)), mode };
@@ -531,22 +520,21 @@ export function coderWorkerFlow(
       type Worker = Awaited<ReturnType<WorkerInstallation["resolveWorker"]>>;
       type Ctx = BlockContext;
       /**
-       * The run settings a task runs with when its run record froze none: its own (the filler's),
-       * then its worker's `harness:`, then the kit's default. The model is the task's own, then that
-       * harness's `defaultModel` (`null` when it declares none). The plan setting is always on for a
-       * plan harness, whatever the task's says, else the task's own (`taskPlan`). The review mode is the worker's, with
-       * the kit's `review` a floor: a worker can turn it on, never off, so a worker anyone can hire
-       * never settles a change no user saw.
+       * The run settings a task runs with when its run record froze none: its worker's harness
+       * (`harnessOfWorker`), and the model is the task's own, then that harness's `defaultModel`
+       * (`null` when it declares none). A run on a plan harness is a plan run. The review mode is the
+       * worker's, with the kit's `review` a floor: a worker can turn it on, never off, so a worker
+       * anyone can hire never settles a change no user saw.
        */
       const resolveSettings = (input: Record<string, unknown>, worker: Worker): FrozenRunSettings => {
-        const harness = taskHarness(input, worker, options.defaultHarness);
+        const harness = harnessOfWorker(worker.config, ids);
         if (harness === undefined) {
-          throw new Error(`worker "${worker.id}" names no \`harness:\` in its WORKER.md, and the harness kit sets no \`defaultHarness\`.`);
+          throw new Error(namesNoHarness(ids));
         }
         return {
           harness,
           model: (input.model as FrozenRunSettings["model"] | undefined) ?? harnesses[harness]?.defaultModel ?? null,
-          plan: taskPlan(input, planHarnesses.has(harness)),
+          plan: planHarnesses.has(harness),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
         };
@@ -588,16 +576,15 @@ export function coderWorkerFlow(
         if (filed !== undefined && task !== undefined) {
           const own = runModeOfTask(task.input, resolved, stampMatches(task, CODER_FLOW, declaration));
           const frozen = await frozenFor(ctx, filed.tasks.collectionId, filed.tasks.session, (id) => filed.tasks.get(id), task, own);
-          if (frozen !== undefined) return frozen;
+          if (frozen !== undefined) return frozen.settings;
           if (talks && isTerminalStatus(task.status)) throw new SessionDoorRefused("before-run-settings");
         }
         return resolveSettings({}, worker);
       };
       /**
        * Route a turn to the harness its run settings name: a task's work and steer by the settings
-       * the read step resolved (which checked the mode and the worker's lock), a line or a message
-       * by its session's. A run that starts work asks whether its harness can run here. The harness
-       * is noted for the request, so a task its coding session files carries it.
+       * the read step resolved (which checked the mode), a line or a message by its session's.
+       * A run that starts work asks whether its harness can run here.
        */
       const byHarness = (name: string, inputSchema: z.ZodTypeAny, pick: (b: Built) => BlockDefinition<any, any>, ready: boolean) =>
         router({
@@ -613,14 +600,6 @@ export function coderWorkerFlow(
               const missing = await refusal(chosen.id);
               if (missing !== undefined) throw new Error(missing);
             }
-            const run = {
-              harness: chosen.id,
-              ...(settings.model === null ? {} : { model: settings.model }),
-              ...(settings.plan === null ? {} : { plan: settings.plan }),
-            };
-            noteRunSettings(ctx.session, run);
-            // What each hand-over below this run carries.
-            if (!deepEqual(ctx.session.state[CODING_RUN_FIELD], run)) await ctx.session.patchState({ [CODING_RUN_FIELD]: run });
             return pick(chosen);
           },
         });
@@ -628,9 +607,9 @@ export function coderWorkerFlow(
        * The task as a work or steer turn runs it. Its input as stored, trusted as far as the row's
        * stamp says (`trustedCodingInput`), the row read from the board the claim names, never from
        * the input the route was handed. Then its run settings: those its run record froze, or, on
-       * its first claim, resolved now and handed to the manager, which freezes them.
-       * The mode the settings name is the one the run takes. The claim then re-checks the mode and
-       * the worker's lock against them, on the worker resolved once for the claim.
+       * its first claim, resolved now and handed to the manager, which freezes them. A follow-up takes
+       * its chain's, with the model it names in place of theirs.
+       * The mode the settings name is the one the run takes. The claim then re-checks it.
        */
       const trusted = (name: string, block: BlockDefinition<any, any>) =>
         sequencer({ name, inputSchema: taskWorkerInputSchema.passthrough() }).step(
@@ -659,25 +638,17 @@ export function coderWorkerFlow(
                     stamped,
                   );
             const worker = await installation.resolveWorker(ctx, CODER_FLOW);
-            const runSettings = frozen ?? (await checkedSettings(resolveSettings(input, worker), ctx.signal));
+            const model = input.model as FrozenRunSettings["model"] | undefined;
+            const runSettings =
+              frozen === undefined
+                ? await checkedSettings(resolveSettings(input, worker), ctx.signal)
+                : frozen.own || model === undefined
+                  ? frozen.settings
+                  : await checkedSettings({ ...frozen.settings, model }, ctx.signal);
             const runs = { ...input, mode: runSettings.mode };
             // The claim re-checks what the filing did: the app's modes or a mode's `requires` may have changed.
             const problem = modeProblem(runs, resolved);
             if (problem !== undefined) throw new Error(`${problem.code}: ${problem.text} Nothing ran.`);
-            // A plan run runs only on a plan harness: `plan` never loosens one that would write.
-            if (runSettings.plan === true && harnesses[runSettings.harness] !== undefined && !planHarnesses.has(runSettings.harness)) {
-              throw new Error(
-                `plan_unsupported: this task runs as a plan run, and harness "${runSettings.harness}" isn't a plan harness, so its run could write. ` +
-                  `File it to a worker on a plan harness, or ask the user. Nothing ran.`,
-              );
-            }
-            // And the worker's lock, read as this claim resolves the worker, against the settings the run takes.
-            const locked = taskLockProblem(
-              worker,
-              { ...runs, harness: runSettings.harness, model: runSettings.model ?? undefined, plan: runSettings.plan === true },
-              { modes: resolved, harnesses: ids, ...(options.defaultHarness === undefined ? {} : { defaultHarness: options.defaultHarness }) },
-            );
-            if (locked !== undefined) throw new Error(`${locked.code}: ${locked.text} Nothing ran.`);
             return { ...task, input: runs, runSettings };
           },
           block,
@@ -691,7 +662,7 @@ export function coderWorkerFlow(
         throw new Error(`${CODER_FLOW}: the app's \`worker.actions\` declares ${taken.map((name) => `"${name}"`).join(", ")}, which the flow already serves.`);
       }
 
-      return requireAppSettings(defineFlow({
+      return requireWorkerSettings(defineFlow({
         kind: CODER_FLOW,
         description: "The coding worker flow: a worker that codes runs each task here, in a coding harness.",
         cardinality: "collection",
@@ -758,17 +729,17 @@ export function coderWorkerFlow(
             onTaskReceived: workerTaskEntry({
               name: `${CODER_FLOW}-work`,
               block: trusted(`${CODER_FLOW}-work-read`, byHarness(`${CODER_FLOW}-by-harness`, taskWorkerInputSchema.passthrough(), (b) => b.manager, true)),
-              // What a coding task takes: its mode and issue, the run settings the server fills, and,
+              // What a coding task takes: its mode, issue and model, and,
               // with `project`, a project to work in, refused at filing when it has none.
               inputSchema: declaration,
             }),
           },
         },
-      }), options.worker?.settings);
+      }), options.worker?.settings, ids);
     },
-    // Each coding worker's `harness:` rides on its roster row, so a task line can name it. A worker
-    // hired on a harness is locked to it, and an edit moves the lock with the harness, so a task
-    // that would run elsewhere is refused by name.
-    { roles: ["contributor"], showSettings: ["harness"], settingsOnSave: lockedToHarness },
+    // Each coding worker's `harness:` rides on its roster entry, so a screen can name it. A `lock` that
+    // named only the harness said what `harness:` now does on its own, so a stored one is dropped; one
+    // that held a model or a mode is refused by name.
+    { roles: ["contributor"], showSettings: ["harness"], retiredSettings: [{ name: "lock", drops: locksOnlyHarness }] },
   );
 }

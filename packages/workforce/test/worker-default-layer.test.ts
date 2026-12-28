@@ -351,6 +351,7 @@ describe("`defaults` in a worker's config", () => {
           workerPackages: z.array(z.any()).optional(),
           workerId: z.string().optional(),
           delegates: z.array(z.string()).default([]),
+          delegatesExcept: z.array(z.string()).optional(),
         }),
       );
       let message = "";
