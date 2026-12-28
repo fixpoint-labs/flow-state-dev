@@ -602,8 +602,6 @@ function buildAiSdkRequest(
   // after the request is otherwise finalised. User-set markers from
   // `providerOptions` are never overwritten.
   applyCaching(request, options.caching, languageModel);
-  // A generator rebuilds its system prefix between tool-loop steps; ask
-  // Anthropic to drop thinking blocks that change left stale, not reject the step.
   applyThinkingBlockBinding(request, languageModel);
 
   return { request, toolNameMap };

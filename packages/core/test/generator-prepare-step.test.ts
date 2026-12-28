@@ -144,11 +144,8 @@ describe("generator prepareStep — AI SDK 7 carry-forward", () => {
   });
 
   it("a context change between steps doesn't fail the turn on a preserved-thinking Anthropic model", async () => {
-    // Stand-in for Anthropic's preserved thinking: a thinking block is signed
-    // against the system prompt it was written under, and a later step that
-    // sends it under a different system prompt is a 400 unless the request
-    // asks the API to drop the stale block. The dynamic context below changes
-    // between steps the way a skill loaded mid-turn changes it.
+    // The mock signs a thinking block with its system prompt and 400s on a
+    // mismatch unless asked to drop the block; the context changes mid-turn.
     let contextCall = 0;
     const dynamicContext = () => (contextCall++ === 0 ? "no skills loaded" : "skill: plugin-plan");
 
