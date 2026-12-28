@@ -126,8 +126,8 @@ var ELSEWHERE = "https://security-review.invalid";
 var TAG = "<sr-check>";
 var OTHER_SPELLINGS = ["//", "/\\", "/	/"].map((start) => `${start}${new URL(ELSEWHERE).host}/`);
 var OWN = /* @__PURE__ */ new Set(["localhost", "127.0.0.1", "[::1]"]);
-function appAddress(given3) {
-  const text = given3.trim();
+function appAddress(given2) {
+  const text = given2.trim();
   let url;
   try {
     url = new URL(/^\w+:\/\//.test(text) ? text : `http://${/^\d+$/.test(text) ? `localhost:${text}` : text}`);
@@ -620,16 +620,12 @@ async function sendLive(kind, app, probe2, seen) {
 }
 
 // ../../plugins/security-review/kit/models.ts
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
-var KNOWN2 = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash", "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"];
-var given = () => [process.env.TEAMMATES_MODEL, process.env.TEAMMATES_MODELS].flatMap((list) => (list ?? "").split(",")).map((one2) => one2.trim()).filter((one2) => one2 !== "");
-function readers() {
-  const own = given();
-  return [...new Set(own.length > 0 ? own : KNOWN2)].filter((model) => describeModelRoute(model).available);
-}
-function secondFor(reader) {
-  const others = readers().filter((model) => model !== reader);
-  return others.find((model) => extractProviderName(model) !== extractProviderName(reader)) ?? reader;
+import { describeModelRoute } from "@flow-state-dev/core/models";
+var READS = "intent/chat";
+var DOUBTS = "intent/reason";
+function modelsNow(ctx) {
+  const [reader, second2] = [ctx.resolveModel.resolveId(READS), ctx.resolveModel.resolveId(DOUBTS)];
+  return describeModelRoute(reader).available ? { reader, second: second2 } : null;
 }
 
 // ../../plugins/security-review/kit/readers.ts
@@ -777,10 +773,11 @@ async function look(ctx, register) {
 
 // ../../plugins/security-review/kit/flow.ts
 var refused = z2.string().optional();
+var models = z2.object({ reader: z2.string().min(1).max(200), second: z2.string().min(1).max(200) });
 var shown2 = z2.object({ register: registerSchema, seen: seenSchema, running: z2.boolean() });
 var answered = shown2.extend({ refused });
 var running = /* @__PURE__ */ new Set();
-var given2 = /* @__PURE__ */ new Map();
+var given = /* @__PURE__ */ new Map();
 var show = async (ctx, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) });
 var words = (text, most) => {
   const line = text.replace(/\s+/g, " ").trim();
@@ -825,12 +822,10 @@ var project = handler({
     skipped: z2.array(z2.object({ path: z2.string(), why: z2.string() })),
     tests: z2.number(),
     folders: z2.array(z2.string()),
-    more: z2.boolean(),
-    readers: z2.array(z2.object({ model: z2.string(), second: z2.string() }))
+    more: z2.boolean()
   }),
   resources,
   execute: async (_input, ctx) => {
-    const models = readers().map((model) => ({ model, second: secondFor(model) }));
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
@@ -851,12 +846,11 @@ var project = handler({
         skipped: skipped.slice(0, 200),
         tests,
         folders: folders.slice(0, 200),
-        more,
-        readers: models
+        more
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false, readers: models };
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
     }
   }
 });
@@ -864,7 +858,8 @@ var batch = z2.object({ run: z2.string(), files: z2.array(z2.object({ path: z2.s
 var plan = z2.object({ run: z2.string(), batches: z2.array(batch), refused });
 var reviewInput = z2.object({
   run: z2.string().min(1).max(60),
-  model: z2.string().min(1).max(200),
+  /** The models the screen named. The code goes to no others. */
+  models,
   /** Read every file again. */
   everything: z2.boolean()
 });
@@ -887,9 +882,11 @@ var begin = handler({
   inputSchema: reviewInput,
   outputSchema: plan,
   resources,
-  execute: async ({ run, model, everything }, ctx) => {
+  execute: async ({ run, models: named, everything }, ctx) => {
     const no = (why) => ({ run, batches: [], refused: why });
-    if (!readers().includes(model)) return no("That model can\u2019t be used here. Choose another.");
+    const inUse = modelsNow(ctx);
+    if (inUse === null) return no("No model here can read code yet. Add a key in Settings, then come back.");
+    if (inUse.reader !== named.reader || inUse.second !== named.second) return no("The models changed in Settings. Reload this page to see where your code would go.");
     const now = (await freshRegister(ctx)).review;
     if (running.has(run)) return no("A review is already running.");
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
@@ -900,7 +897,7 @@ var begin = handler({
       const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length, after: now?.run ?? null });
+      const { refused: why } = await change(ctx, { do: "start", run, ...inUse, files: paths.length, after: now?.run ?? null });
       if (why !== void 0) {
         running.delete(run);
         return no(why);
@@ -938,7 +935,7 @@ var load = async (root, paths) => (await Promise.all(paths.map(async (path) => s
 var find = generator({
   name: "find",
   transient: true,
-  model: (_input, ctx) => readRegister(ctx).review.reader,
+  model: READS,
   inputSchema: batch,
   outputSchema: claims,
   resources,
@@ -947,7 +944,7 @@ var find = generator({
     const root = projectFolder(ctx);
     const paths = input.files.map((file) => file.path);
     const own = await load(root, paths);
-    for (const { path, hash } of own) given2.set(`${input.run} ${path}`, hash);
+    for (const { path, hash } of own) given.set(`${input.run} ${path}`, hash);
     return finding(own, await around(root, paths, BESIDE.batch));
   }
 });
@@ -967,8 +964,8 @@ var recordFound = handler({
     let dropped = 0;
     const now = /* @__PURE__ */ new Map();
     for (const { path } of files2) {
-      const hash = given2.get(`${run} ${path}`);
-      given2.delete(`${run} ${path}`);
+      const hash = given.get(`${run} ${path}`);
+      given.delete(`${run} ${path}`);
       const source = await sourceOf(root, path).catch(() => void 0);
       if (source === void 0) continue;
       now.set(path, source);
@@ -1031,7 +1028,7 @@ var held2 = async (ctx, said) => {
 var doubt = generator({
   name: "doubt",
   transient: true,
-  model: (_input, ctx) => readRegister(ctx).review.second,
+  model: DOUBTS,
   inputSchema: one,
   outputSchema: doubted,
   resources,
@@ -1116,11 +1113,7 @@ var request = handler({
 var reread = generator({
   name: "reread",
   transient: true,
-  model: (_input, ctx) => {
-    const usable = readers();
-    const { review: last } = readRegister(ctx);
-    return usable.find((model) => model === last?.reader) ?? usable[0];
-  },
+  model: READS,
   inputSchema: trial,
   outputSchema: tried,
   resources,
@@ -1163,7 +1156,7 @@ var recordTest = handler({
 });
 var test = sequencer({ name: "test", inputSchema: testInput }).step(request).parallel({
   trial: same2("tried", trial),
-  said: sequencer({ name: "rereading", transient: true, inputSchema: trial }).forEach((input, ctx) => input.read && itemOf(ctx, input.id).by !== "" && readers().length > 0 ? [input] : [], reread.rescue([{ block: nothing("noReread") }]))
+  said: sequencer({ name: "rereading", transient: true, inputSchema: trial }).forEach((input, ctx) => input.read && itemOf(ctx, input.id).by !== "" ? [input] : [], reread.rescue([{ block: nothing("noReread") }]))
 }).step(recordTest);
 var id2 = z2.string().min(1).max(60);
 var editInput = z2.discriminatedUnion("do", [
@@ -1202,7 +1195,8 @@ var waiting = handler({
     return waitingFor(register.findings.map((item) => stand(item, seen[item.id])));
   }
 });
-var actions = { review, stop, test, edit };
+var readers = handler({ name: "readers", inputSchema: z2.object({}), outputSchema: z2.object({ models: models.nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
+var actions = { review, stop, test, edit, readers };
 var createFlow = () => defineFlow({
   kind: "security-review",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
@@ -1213,46 +1207,14 @@ var createFlow = () => defineFlow({
   }
 })({ id: "security-review" });
 
-// ../../plugins/security-review/kit/main-screen.ts
-var MAIN_SCREEN_SLOTS = {
-  pages: "teammates.pages",
-  sidebars: "teammates.sidebars",
-  sectionItems: "teammates.sectionItems",
-  sheets: "teammates.sheets"
-};
-function hasPages(input) {
-  const { hasSlot } = input;
-  return hasSlot?.(MAIN_SCREEN_SLOTS.pages) ?? false;
-}
-function mainScreen(input, screen) {
-  const { slug, title, icon, waiting: waiting2, page, sidebar, fallback } = screen;
-  if (!hasPages(input)) {
-    return {
-      [MAIN_SCREEN_SLOTS.sectionItems]: { [`workers/${slug}`]: { opens: `${slug}/main`, entry: fallback.row } },
-      [MAIN_SCREEN_SLOTS.sheets]: { [`${slug}/main`]: { title, entry: fallback.sheet } }
-    };
-  }
-  const tab = { title, ...icon === void 0 ? {} : { icon }, ...waiting2 === void 0 ? {} : { waiting: waiting2 } };
-  if (sidebar === void 0) return { [MAIN_SCREEN_SLOTS.pages]: { [slug]: { ...tab, entry: page } } };
-  return {
-    [MAIN_SCREEN_SLOTS.pages]: { [slug]: { title, ...icon === void 0 ? {} : { icon }, entry: page } },
-    [MAIN_SCREEN_SLOTS.sidebars]: { [slug]: { ...tab, opens: slug, entry: sidebar } }
-  };
-}
-
 // ../../plugins/security-review/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: MAIN_SCREEN_SLOTS };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
 var ui = (file) => join2(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "security-review",
   requires: [TEAMMATES],
-  contributes: (input) => mainScreen(input, {
-    slug: "security-review",
-    title: "Security Review",
-    icon: "shield",
-    waiting: "security-review/waiting",
-    page: ui("main-page.tsx"),
-    fallback: { sheet: ui("main-sheet.tsx"), row: ui("launch.tsx") }
+  contributes: () => ({
+    [TEAMMATES.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

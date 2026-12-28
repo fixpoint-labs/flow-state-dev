@@ -1,5 +1,5 @@
 /** A made-up project's register. It lives in the page only. */
-import type { Entry, Finding, Project, Register, Seen } from "./rules";
+import type { Entry, Finding, Models, Project, Register, Seen } from "./rules";
 
 const DAY = 86_400_000;
 const AT = Date.now() - 9 * DAY;
@@ -102,6 +102,7 @@ export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: 
   },
   running: false,
 };
+export const SAMPLE_MODELS: Models = { reader: READER, second: SECOND };
 export const SAMPLE_PROJECT: Project = {
   folder: "lantern-invoices",
   problem: "",
@@ -115,5 +116,4 @@ export const SAMPLE_PROJECT: Project = {
   tests: 11,
   folders: [],
   more: false,
-  readers: [{ model: READER, second: SECOND }],
 };

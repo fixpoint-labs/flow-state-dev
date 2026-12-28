@@ -5,7 +5,7 @@ import type { Links } from "./shared/page";
 export default function MainPage({ item, openPage, ...links }: Links & { item?: string; openPage: (key: string, item?: string) => void }) {
   return (
     <div className="sr-root sr-main">
-      <SecurityReview links={links} place={{ item, onItem: (next) => openPage("security-review", next) }} onWindow={undefined} />
+      <SecurityReview links={links} place={{ item, onItem: (next) => openPage("security-review", next) }} />
     </div>
   );
 }

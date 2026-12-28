@@ -1,24 +1,34 @@
-/** Giving a hole to Coder: who can change the project here, and a task filed for them. */
+/** Giving a hole to a coder: who can change the project here, and a task filed for them. */
 import { useMemo } from "react";
 import type { Client } from "@flow-state-dev/client";
 import type { taskFor } from "./rules";
-import { conversationWith, useLive } from "./shared/page";
+import { conversationWith, useLive, useTeam } from "./shared/page";
 
-/** Coder's tasks are started in this teammate's conversation. */
+/** Coding tasks are started in this teammate's conversation. */
 const LEAD = "teammates.chief-of-staff";
-const CODER = "teammates.coder";
 
-/** Who can change the project: Coder with a coding tool that is ready, or nobody. */
-export type Coder = { readonly ready: true; readonly harness: string; readonly label: string; readonly chosen: boolean } | { readonly ready: false };
+/** Who can change the project: a coder that can run here, or nobody. */
+export type Coder = { readonly ready: true; readonly id: string; readonly name: string } | { readonly ready: false };
+
+const idsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+
+/** The coders Chief of Staff can hand work to and whose coding agent is ready. The one it prefers goes first. */
 export function useCoder(): Coder | undefined {
   const { value: context } = useLive<{ coding: { on: boolean } }>("lab-context", "context");
   const on = context?.coding.on === true;
-  const { value: tools } = useLive<{ harness: string; label: string; ready: boolean; chosen?: boolean }[]>("harnesses", "readiness", {}, on);
+  const { value: agents } = useLive<{ harness: string; ready: boolean }[]>("harnesses", "readiness", {}, on);
+  const team = useTeam();
   return useMemo(() => {
-    if (context === undefined || (on && tools === undefined)) return undefined;
-    const tool = on ? (tools!.find((one) => one.chosen === true && one.ready) ?? tools!.find((one) => one.ready)) : undefined;
-    return tool === undefined ? { ready: false } : { ready: true, harness: tool.harness, label: tool.label, chosen: tool.chosen === true };
-  }, [context, on, tools]);
+    if (context === undefined || (on && (agents === undefined || team === undefined))) return undefined;
+    if (!on) return { ready: false };
+    const { delegates, delegatesExcept, preferredCoder } = team!.find((one) => one.id === LEAD)?.settings ?? {};
+    const able = team!.filter(
+      ({ id, flow, settings }) =>
+        flow === "coder" && (delegates === "all" || idsOf(delegates).includes(id)) && !idsOf(delegatesExcept).includes(id) && agents!.some((agent) => agent.harness === settings.harness && agent.ready),
+    );
+    const coder = able.find((one) => one.id === preferredCoder) ?? able[0];
+    return coder === undefined ? { ready: false } : { ready: true, id: coder.id, name: coder.name ?? coder.id };
+  }, [context, on, agents, team]);
 }
 
 export type Task = { readonly id: string; readonly status: string; readonly ownerSessionId: string };
@@ -28,7 +38,7 @@ export function useTasks(on: boolean): ReadonlyMap<string, Task> {
   return useMemo(() => new Map((value?.tasks ?? []).map((task) => [task.id, task])), [value]);
 }
 
-/** File `task` for Coder. Resolves with its id. */
+/** File `task` for `coder`. Resolves with its id. */
 export async function giveToCoder(client: Client, coder: Coder & { ready: true }, task: ReturnType<typeof taskFor>): Promise<string> {
   const { flow, sessionId } = await conversationWith(client, LEAD);
   const run = async (action: string, input: Record<string, unknown>) => {
@@ -36,8 +46,7 @@ export async function giveToCoder(client: Client, coder: Coder & { ready: true }
     if (done.status !== "completed") throw new Error(done.error?.message ?? "The task wasn’t taken.");
     return done.output as { ok?: boolean; taskId?: string; error?: string };
   };
-  if (!coder.chosen) await run("setSessionFields", { fields: { codeWith: { harness: coder.harness } } });
-  const filed = await run("createTask_tasks", { assignee: CODER, ...task });
+  const filed = await run("createTask_tasks", { assignee: coder.id, ...task });
   if (filed.ok !== true || filed.taskId === undefined) throw new Error(filed.error ?? "The task wasn’t taken.");
   return filed.taskId;
 }

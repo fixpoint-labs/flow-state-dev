@@ -21,10 +21,12 @@ vi.mock("../host.mts", async (original) => {
 });
 
 const SLUG = "security-review";
-const READER = "openai/gpt-6-sol";
+const TEAM = { reader: "openai/gpt-6-sol", second: "anthropic/claude-sonnet-5-6" };
+/** As the app answers when Settings name these two. */
+const resolveId = (id: string) => ({ "intent/chat": TEAM.reader, "intent/reason": TEAM.second })[id] ?? id;
 type Shown = { register: Register; seen: Record<string, Seen>; running: boolean };
 type Answered = Shown & { refused?: string };
-type Project = { files: number; changed: string[]; unread: string[]; skipped: { path: string; why: string }[]; readers: { model: string; second: string }[]; tests: number };
+type Project = { files: number; changed: string[]; unread: string[]; skipped: { path: string; why: string }[]; tests: number };
 
 const servers: (() => void)[] = [];
 const keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"] as const;
@@ -47,9 +49,10 @@ const SAFE = 'app.get("/find", (req, res) => res.json(sql`select ${req.query.q}`
 const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", line: 2, steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
 
 type Script = { find: (user: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string) => unknown; test?: (user: string) => unknown };
-/** A model that plays the three readers. Everything it was told is in `told`. */
-function readers(script: Script): { resolver: ModelResolver; told: string[] } {
+/** A model that plays the three readers. Everything it was told is in `told`, and the names it was asked for in `asked`. */
+function readers(script: Script): { resolver: ModelResolver; told: string[]; asked: string[] } {
   const told: string[] = [];
+  const asked: string[] = [];
   const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
     const text = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
     told.push(text);
@@ -61,13 +64,13 @@ function readers(script: Script): { resolver: ModelResolver; told: string[] } {
     return { text: JSON.stringify(answer), finishReason: "stop" } as GeneratorModelResult;
   };
   const model: GeneratorModel = { modelId: "scripted/readers", generate: step, generateStep: step };
-  return { resolver: Object.assign(() => model, { resolveId: (id: string) => id }), told };
+  return { resolver: Object.assign((id: string) => (asked.push(id), model), { resolveId }), told, asked };
 }
 
 async function open(script: Script) {
   process.env.OPENAI_API_KEY = "test";
   process.env.ANTHROPIC_API_KEY = "test";
-  const { resolver, told } = readers(script);
+  const { resolver, told, asked } = readers(script);
   let app = await openPlugin(SLUG, { model: resolver });
   let n = 0;
   const run = async <T>(action: string, input: Record<string, unknown>, user = "alice"): Promise<T> => {
@@ -79,8 +82,9 @@ async function open(script: Script) {
   const view = async <T>(name: string, user = "alice") => (await app.client(user).view(viewRef(SLUG, name), {} as never)).value as T;
   return {
     told,
+    asked,
     run,
-    review: (everything = false, model = READER) => run<{ refused?: string }>("review", { run: `r-${(n += 1)}`, model, everything }),
+    review: (everything = false, models = TEAM) => run<{ refused?: string }>("review", { run: `r-${(n += 1)}`, models, everything }),
     test: (id: string, url = "") => run<Answered>("test", { id, send: url !== "", url }),
     waiting: () => view<number>("waiting"),
     show: (user?: string) => view<Shown>("show", user),
@@ -254,12 +258,17 @@ describe("security-review plugin", () => {
     expect(stand(register.findings[0]!)).toMatchObject({ state: "not" });
   });
 
-  it("sends nothing the user didn't see, nothing to another computer, and runs no model it doesn't know", async () => {
+  it("sends nothing the user didn't see, nothing to another computer, and sends code to no model the user didn't see", async () => {
     const web = await serve((_req, res) => void res.writeHead(200).end("hello"));
     const it = await open({ find: () => [claim({})] });
     write("src/invoices.ts", OPEN);
-    expect((await it.review(false, "openai/gpt-6-astra")).refused).toContain("can’t be used here");
+    expect((await it.review(false, { ...TEAM, second: "openai/gpt-6-astra" })).refused).toContain("models changed in Settings");
+    expect(it.told).toEqual([]);
+    expect(await it.run("readers", {})).toEqual({ models: TEAM });
     await it.review();
+    // Asked for by type of work, so Settings decide, and on record under the names those were.
+    expect([...new Set(it.asked)].sort()).toEqual(["intent/chat", "intent/reason"]);
+    expect((await it.show()).register.findings[0]).toMatchObject({ by: TEAM.reader, second: { by: TEAM.second } });
     expect((await it.test("sr-1", `${web.origin}/api/invoices`)).refused).toContain("Say where your app answers");
     expect((await it.run<Answered>("edit", { do: "app", app: "http://example.com" })).refused).toContain("Only an app on this computer");
     await it.run("edit", { do: "app", app: web.origin });
@@ -484,7 +493,7 @@ describe("security-review plugin", () => {
     const started = new Promise<void>((done) => (reading = done));
     const it = await open({ find: () => (reading(), held.then(() => [claim({})])) });
     write("src/invoices.ts", OPEN);
-    const input = { run: "alices", model: READER, everything: false };
+    const input = { run: "alices", models: TEAM, everything: false };
     const review = it.run("review", input);
     await started;
     await it.run("stop", { run: "alices" }, "bob");
@@ -513,15 +522,13 @@ describe("security-review plugin", () => {
     expect(await it.project()).toMatchObject({ files: 3, changed: ["app/util.ts"], next: { files: 2, requests: 1 }, folders: ["dist"] });
   });
 
-  it("gives no teammate a tool, and adds a sidebar row and a sheet that build", async () => {
+  it("gives no teammate a tool, and adds a page that builds", async () => {
     const calls: ModelCall[] = [];
     const scripted = scriptedModel([callTool("nothing", {}), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: scripted.resolver });
-    for (const [slot, key] of [["sectionItems", "workers/security-review"], ["sheets", "security-review/main"]] as const) {
-      const fill = (await app.fills(slot)).find((one) => one.key === key);
-      expect(fill).toBeDefined();
-      expect(fill!.error).toBeUndefined();
-    }
+    const page = (await app.fills("pages")).find((one) => one.key === SLUG);
+    expect(page).toBeDefined();
+    expect(page!.error).toBeUndefined();
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
     const { requestId } = await workforce.send(session.id, "Hi");

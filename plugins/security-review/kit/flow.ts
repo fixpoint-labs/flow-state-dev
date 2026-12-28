@@ -13,11 +13,12 @@ import { CHECKS, checkOf, chosen, type Edit, type Finding, type Found, guardOf, 
 import { around, holdsCode, keyFiles, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
 import { KEY_ID } from "./keys";
 import { sendLive } from "./live";
-import { readers, secondFor } from "./models";
+import { DOUBTS, modelsNow, READS } from "./models";
 import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
 import { change, forgetFiles, freshRegister, GONE, HERE, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, sent, severity } from "./store";
 
 const refused = z.string().optional();
+const models = z.object({ reader: z.string().min(1).max(200), second: z.string().min(1).max(200) });
 const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
 const answered = shown.extend({ refused });
 /** The reviews this server is running. One it doesn't know was cut off by a restart. */
@@ -87,11 +88,9 @@ const project = handler({
     tests: z.number(),
     folders: z.array(z.string()),
     more: z.boolean(),
-    readers: z.array(z.object({ model: z.string(), second: z.string() })),
   }),
   resources,
   execute: async (_input, ctx) => {
-    const models = readers().map((model) => ({ model, second: secondFor(model) }));
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
@@ -113,11 +112,10 @@ const project = handler({
         tests,
         folders: folders.slice(0, 200),
         more,
-        readers: models,
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false, readers: models };
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
     }
   },
 });
@@ -127,7 +125,7 @@ const project = handler({
 const batch = z.object({ run: z.string(), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
 type Batch = z.infer<typeof batch>;
 const plan = z.object({ run: z.string(), batches: z.array(batch), refused });
-const reviewInput = z.object({ run: z.string().min(1).max(60), model: z.string().min(1).max(200), /** Read every file again. */ everything: z.boolean() });
+const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, /** Read every file again. */ everything: z.boolean() });
 
 /** Neighbours together, so a route and its helper are read side by side. */
 function batches(run: string, paths: readonly string[], sources: Due["sources"]): Batch[] {
@@ -149,9 +147,11 @@ const begin = handler({
   inputSchema: reviewInput,
   outputSchema: plan,
   resources,
-  execute: async ({ run, model, everything }, ctx) => {
+  execute: async ({ run, models: named, everything }, ctx) => {
     const no = (why: string) => ({ run, batches: [], refused: why });
-    if (!readers().includes(model)) return no("That model can’t be used here. Choose another.");
+    const inUse = modelsNow(ctx);
+    if (inUse === null) return no("No model here can read code yet. Add a key in Settings, then come back.");
+    if (inUse.reader !== named.reader || inUse.second !== named.second) return no("The models changed in Settings. Reload this page to see where your code would go.");
     const now = (await freshRegister(ctx)).review;
     // Another user's, too: a review's name is the caller's to choose, and two must never share one.
     if (running.has(run)) return no("A review is already running.");
@@ -164,7 +164,7 @@ const begin = handler({
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
       running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, reader: model, second: secondFor(model), files: paths.length, after: now?.run ?? null });
+      const { refused: why } = await change(ctx, { do: "start", run, ...inUse, files: paths.length, after: now?.run ?? null });
       if (why !== undefined) {
         running.delete(run);
         return no(why);
@@ -207,7 +207,7 @@ const load = async (root: string, paths: readonly string[]): Promise<(File & { h
 const find = generator({
   name: "find",
   transient: true,
-  model: (_input: Batch, ctx) => readRegister(ctx as never).review!.reader,
+  model: READS,
   inputSchema: batch,
   outputSchema: claims,
   resources,
@@ -307,7 +307,7 @@ const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
 const doubt = generator({
   name: "doubt",
   transient: true,
-  model: (_input: z.infer<typeof one>, ctx) => readRegister(ctx as never).review!.second,
+  model: DOUBTS,
   inputSchema: one,
   outputSchema: doubted,
   resources,
@@ -406,11 +406,7 @@ const request = handler({
 const reread = generator({
   name: "reread",
   transient: true,
-  model: (_input: z.infer<typeof trial>, ctx) => {
-    const usable = readers();
-    const { review: last } = readRegister(ctx as never);
-    return usable.find((model) => model === last?.reader) ?? usable[0]!;
-  },
+  model: READS,
   inputSchema: trial,
   outputSchema: tried,
   resources,
@@ -457,7 +453,7 @@ const test = sequencer({ name: "test", inputSchema: testInput })
   .step(request)
   .parallel({
     trial: same("tried", trial),
-    said: sequencer({ name: "rereading", transient: true, inputSchema: trial }).forEach((input, ctx) => (input.read && itemOf(ctx, input.id).by !== "" && readers().length > 0 ? [input] : []), reread.rescue([{ block: nothing("noReread") }])),
+    said: sequencer({ name: "rereading", transient: true, inputSchema: trial }).forEach((input, ctx) => (input.read && itemOf(ctx, input.id).by !== "" ? [input] : []), reread.rescue([{ block: nothing("noReread") }])),
   })
   .step(recordTest);
 
@@ -501,7 +497,9 @@ const waiting = handler({
     return waitingFor(register.findings.map((item) => stand(item, seen[item.id])));
   },
 });
-const actions = { review, stop, test, edit };
+/** Asked once by the page: a view can't tell. */
+const readers = handler({ name: "readers", inputSchema: z.object({}), outputSchema: z.object({ models: models.nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
+const actions = { review, stop, test, edit, readers };
 export const createFlow = () =>
   defineFlow({
     kind: "security-review",

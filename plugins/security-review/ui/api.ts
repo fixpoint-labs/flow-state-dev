@@ -1,7 +1,7 @@
 /** The register as the screens hold it: the stored one with edits not yet answered on top, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { errorText, newId, useLive, useRun } from "./shared/page";
-import { apply, chosen, type Edit, ELSEWHERE, NO_REGISTER, type Project, Refused, type Register, type Seen, stand, type Standing } from "./rules";
+import { apply, chosen, type Edit, ELSEWHERE, type Models, NO_REGISTER, type Project, Refused, type Register, type Seen, stand, type Standing } from "./rules";
 
 type Shown = { readonly register: Register; readonly seen: Readonly<Record<string, Seen>>; readonly running: boolean };
 type Answered = Shown & { readonly refused?: string };
@@ -10,12 +10,14 @@ type Answered = Shown & { readonly refused?: string };
 export interface Held extends Shown {
   readonly sample: boolean;
   readonly project: Project;
+  /** Who reads the code, or null when no model here can. */
+  readonly models: Models | null;
   readonly standing: ReadonlyMap<string, Standing>;
   readonly problem: string | undefined;
   readonly dismiss: () => void;
   /** Resolves with whether it was taken. */
   readonly edit: (edit: Edit) => Promise<boolean>;
-  readonly review: (model: string, everything: boolean) => void;
+  readonly review: (everything: boolean) => void;
   readonly stop: () => void;
   /** The finding being tested in this window. */
   readonly testing: string | undefined;
@@ -50,6 +52,14 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   const { value, failed, refresh } = useShown(3_000);
   const { value: project, failed: noProject, refresh: readProject } = useLive<Project>(FLOW, "project");
   useFresh(readProject, 5_000);
+  const [models, setModels] = useState<Models | null>();
+  const [noModels, setNoModels] = useState<string>();
+  // Once is enough: another choice in Settings restarts Teammates, and the page with it.
+  const readModels = useCallback(() => {
+    setNoModels(undefined);
+    run<{ models: Models | null }>("readers").then((answer) => setModels(answer.models), (error: unknown) => setNoModels(errorText(error)));
+  }, [run]);
+  useEffect(readModels, [readModels]);
 
   const starting = started !== undefined && started !== (value?.register.review?.run ?? "") && started !== answered?.register.review?.run;
   // The newer of the last read and the last answer: a read that started before a change can land after it.
@@ -107,13 +117,13 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
     [run, refresh, readProject, take],
   );
   const review = useCallback(
-    (model: string, everything: boolean) => {
-      if (starting || reviewing.current) return;
+    (everything: boolean) => {
+      if (!models || starting || reviewing.current) return;
       const id = newId("review");
       setStarted(id);
       setProblem(undefined);
       setTimeout(refresh, 400);
-      run<{ refused?: string }>("review", { run: id, model, everything })
+      run<{ refused?: string }>("review", { run: id, models, everything })
         .then(({ refused }) => refused !== undefined && setProblem(refused))
         .catch((error: unknown) => setProblem(`The review stopped. ${errorText(error)}`))
         .finally(() => {
@@ -122,7 +132,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
           readProject();
         });
     },
-    [run, refresh, readProject, starting],
+    [run, refresh, readProject, starting, models],
   );
   const act = useCallback((action: string, input: Record<string, unknown>) => run<Answered>(action, input).then(take, (error: unknown) => (setProblem(errorText(error)), refresh())), [run, refresh, take]);
   const stop = useCallback(() => {
@@ -139,12 +149,12 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   );
   const standing = useMemo(() => standings(shown), [shown]);
   const dismiss = useCallback(() => setProblem(undefined), []);
-  const held = base === undefined || project === undefined ? undefined : { ...shown, running: shown.running || starting, sample: false, project, standing, problem, dismiss, edit, review, stop, testing, test };
-  return { held, failed: failed ?? noProject, refresh: () => (refresh(), readProject()) };
+  const held = base === undefined || project === undefined || models === undefined ? undefined : { ...shown, running: shown.running || starting, sample: false, project, models, standing, problem, dismiss, edit, review, stop, testing, test };
+  return { held, failed: failed ?? noProject ?? noModels, refresh: () => (refresh(), readProject(), readModels()) };
 }
 
 /** The sample: it lives in this page only, and only the user's own decisions change it. */
-export function useSample(first: Shown, project: Project): Held & { readonly startOver: () => void } {
+export function useSample(first: Shown, project: Project, models: Models): Held & { readonly startOver: () => void } {
   const [register, setRegister] = useState(first.register);
   const [problem, setProblem] = useState<string>();
   const shown = useMemo(() => ({ ...first, register }), [first, register]);
@@ -168,6 +178,7 @@ export function useSample(first: Shown, project: Project): Held & { readonly sta
     startOver: () => (setRegister(first.register), setProblem(undefined)),
     sample: true,
     project,
+    models,
     standing,
     problem,
     dismiss: () => setProblem(undefined),
@@ -187,11 +198,4 @@ export function useSample(first: Shown, project: Project): Held & { readonly sta
     testing: undefined,
     test: send,
   };
-}
-
-/** `value`, kept in this browser under `key`. */
-export function useKept(key: string, first: string): [string, (value: string) => void] {
-  const [value, setValue] = useState(() => localStorage.getItem(key) ?? first);
-  useEffect(() => localStorage.setItem(key, value), [key, value]);
-  return [value, setValue];
 }

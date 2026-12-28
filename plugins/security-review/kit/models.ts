@@ -1,17 +1,15 @@
-/** Which models read the code: ones this plugin knows, with a key on this server. Never a name from the request alone. */
-import { describeModelRoute, extractProviderName } from "@flow-state-dev/core/models";
+/** Which models read the code: the team's own, by type of work. The user picks them in Settings; no request can name one. */
+import { describeModelRoute } from "@flow-state-dev/core/models";
+import type { BlockContext } from "@flow-state-dev/core/types";
+import type { Models } from "../ui/rules";
 
-const KNOWN = ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6", "google/gemini-3.8-flash", "openai/gpt-6-luna", "anthropic/claude-haiku-5-5"];
-/** What whoever started this server set for Teammates may be used too. */
-const given = (): string[] => [process.env.TEAMMATES_MODEL, process.env.TEAMMATES_MODELS].flatMap((list) => (list ?? "").split(",")).map((one) => one.trim()).filter((one) => one !== "");
+/** Finds, and reads again after a fix: the model the team answers on. */
+export const READS = "intent/chat";
+/** Tries to knock a finding down: the model for hard questions, or the team's when none is chosen for those. */
+export const DOUBTS = "intent/reason";
 
-/** The models that can read the code here. When the server names its own, only those: its owner chose where words may go. */
-export function readers(): string[] {
-  const own = given();
-  return [...new Set(own.length > 0 ? own : KNOWN)].filter((model) => describeModelRoute(model).available);
-}
-/** The model that checks what `reader` found: from another maker when there is one. */
-export function secondFor(reader: string): string {
-  const others = readers().filter((model) => model !== reader);
-  return others.find((model) => extractProviderName(model) !== extractProviderName(reader)) ?? reader;
+/** The models those are now, or null when this server has no key for the team's. A view can't ask: it has no models. */
+export function modelsNow(ctx: BlockContext): Models | null {
+  const [reader, second] = [ctx.resolveModel.resolveId(READS), ctx.resolveModel.resolveId(DOUBTS)];
+  return describeModelRoute(reader).available ? { reader, second } : null;
 }

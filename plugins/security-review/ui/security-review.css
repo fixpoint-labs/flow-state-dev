@@ -39,24 +39,6 @@
   color: var(--ink2);
 }
 .sr-reader {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.sr-reader label {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s1) var(--s3);
-  font-size: 13px;
-  font-weight: 500;
-}
-.sr-reader select {
-  width: auto;
-  max-width: 100%;
-  font-size: 13px;
-}
-.sr-reader p {
   color: var(--ink3);
   font-size: 13px;
 }
@@ -136,14 +118,9 @@
 }
 
 /* Tabs */
-.sr-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-}
 .sr-tabs {
   display: flex;
+  border-bottom: 1px solid var(--line);
   gap: var(--s4);
 }
 .sr-tabs button {
@@ -384,8 +361,7 @@
 .sr-pick select:hover {
   border-color: var(--line2);
 }
-.sr-pick option,
-.sr-reader option {
+.sr-pick option {
   background: var(--card);
   color: var(--ink);
 }
@@ -785,11 +761,6 @@
   grid-column: 2;
 }
 
-@media (max-width: 859px) {
-  .sr-to-window {
-    display: none;
-  }
-}
 @media (max-width: 560px) {
   .sr-item {
     grid-template-columns: minmax(0, 1fr) auto;

@@ -14,7 +14,7 @@ export function FindingPage({ held, finding, links, onBack, onOpen }: { held: He
   const check = checkOf(finding.check);
   const seen = held.seen[finding.id];
   const title = useRef<HTMLHeadingElement>(null);
-  // In the sheet the list went away with the press, so the keyboard moves here.
+  // Where there is little space the list went away with the press, so the keyboard moves here.
   useEffect(() => {
     if (onBack !== undefined) title.current?.focus();
     // Only as it opens.
@@ -433,7 +433,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       await held.edit({ do: "handed", id: finding.id, task: id });
       setLooking(false);
     } catch (error) {
-      setFailed(`Coder didn’t get it. ${errorText(error)}`);
+      setFailed(`${coder.name} didn’t get it. ${errorText(error)}`);
     }
     setSending(false);
   };
@@ -445,7 +445,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       </p>
       {task === undefined ? null : (
         <p className="sr-task">
-          {busy ? "Coder has this. " : task.status === "done" ? "Coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "Coder’s task ended without finishing. "}
+          {busy ? "A coder has this. " : task.status === "done" ? "The coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "The coder’s task ended without finishing. "}
           {links.openTask === undefined ? null : (
             <button type="button" className="sr-link" onClick={() => links.openTask!({ sessionId: task.ownerSessionId, taskId: task.id })}>
               Open the task
@@ -459,7 +459,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
         </p>
       )}
       {state === "fixed" || busy ? null : held.sample ? (
-        <p className="sr-quiet">In your own project, you can give this to Coder from here.</p>
+        <p className="sr-quiet">In your own project, you can give this to a coder from here.</p>
       ) : coder === undefined ? null : work === undefined ? (
         <p className="sr-quiet">This file’s name can’t go into instructions safely. Change it yourself, then come back and test it.</p>
       ) : !coder.ready ? (
@@ -467,12 +467,12 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
           <Copy look={main ? "primary" : undefined} text={() => work.goal}>
             Copy instructions
           </Copy>
-          <span className="sr-quiet">For your own editor or coding agent. Coding isn’t set up in Teammates.</span>
+          <span className="sr-quiet">For your own editor or coding agent. No coder is ready in Teammates.</span>
         </div>
       ) : looking ? (
         <div className="sr-give">
           <p>
-            Coder gets exactly this, and works with {coder.label}. It carries none of the code or the finding’s own words, so nothing in a file can steer the task.
+            {coder.name} gets exactly this. It carries none of the code or the finding’s own words, so nothing in a file can steer the task.
           </p>
           <blockquote>
             <strong>{work.title}</strong>
@@ -482,7 +482,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
           </blockquote>
           <div className="sr-steps">
             <Button look="primary" autoFocus disabled={sending} onClick={() => void give()}>
-              {sending ? "Giving it to Coder…" : "Start the task"}
+              {sending ? `Giving it to ${coder.name}…` : "Start the task"}
             </Button>
             <Button look="quiet" onClick={() => setLooking(false)}>
               Cancel
@@ -492,7 +492,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       ) : (
         <div className="sr-steps">
           <Button look={main ? "primary" : undefined} onClick={() => setLooking(true)}>
-            Give it to Coder
+            Give it to {coder.name}
           </Button>
           <Copy look="quiet" text={() => work.goal}>
             Copy instructions

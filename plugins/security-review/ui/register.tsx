@@ -1,17 +1,17 @@
-/** Security Review's main screen: the first screen, the findings, the coverage and the report. Drawn by the page and by the sheet. */
+/** Security Review's main screen: the first screen, the findings, the coverage and the report. */
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { type Held, useKept, useSample, useStored } from "./api";
+import { type Held, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
 import { ReportPage } from "./report-page";
-import { type Finding, GROUPS, groupOf, LOOKS_FIXED_NOTE, SEVERITIES, sorted, STATE_WORDS } from "./rules";
-import { SAMPLE, SAMPLE_PROJECT } from "./sample";
+import { type Finding, GROUPS, groupOf, LOOKS_FIXED_NOTE, type Models, SEVERITIES, sorted, STATE_WORDS } from "./rules";
+import { SAMPLE, SAMPLE_MODELS, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
 import { count, modelName, moment, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
-/** What is open: a finding's id, `coverage`, `report`, or nothing for the list. A page keeps it in the address, the sheet in its own state. */
+/** What is open: a finding's id, `coverage`, `report`, or nothing for the list. It is in the page's address. */
 export interface Place {
   readonly item: string | undefined;
   readonly onItem: (item: string | undefined) => void;
@@ -20,30 +20,25 @@ interface Shared {
   readonly held: Held;
   readonly links: Links;
   readonly place: Place;
-  /** Opens the full window, where this is drawn in something small. */
-  readonly onWindow: (() => void) | undefined;
 }
 
-/** `frame` draws the screen in something bigger. What the user is doing lives here, so it stays through the change. */
-export function SecurityReview({ links, place, onWindow, frame }: Omit<Shared, "held"> & { frame?: (screen: ReactNode) => ReactNode }) {
+export function SecurityReview({ links, place }: Omit<Shared, "held">) {
   const [sample, setSample] = useState(false);
   const stored = useStored();
-  const played = useSample(SAMPLE, SAMPLE_PROJECT);
-  const all = { links, place, onWindow };
+  const played = useSample(SAMPLE, SAMPLE_PROJECT, SAMPLE_MODELS);
+  const all = { links, place };
   const remove = () => {
     setSample(false);
     played.startOver();
     place.onItem(undefined);
   };
-  const screen = sample ? (
-    <Opened {...all} held={played} onRemove={remove} />
-  ) : (
+  if (sample) return <Opened {...all} held={played} onRemove={remove} />;
+  return (
     <>
       {stored.failed === undefined ? null : <Problem onRetry={stored.refresh}>{stored.held === undefined ? "This didn’t load." : "This may be out of date. Teammates isn’t answering."}</Problem>}
       {stored.held === undefined ? stored.failed === undefined ? <Loading /> : null : <Opened {...all} held={stored.held} onSample={() => setSample(true)} />}
     </>
   );
-  return frame === undefined ? screen : frame(screen);
 }
 
 function Opened({ onSample, ...all }: Shared & { onSample?: () => void; onRemove?: () => void }) {
@@ -52,40 +47,22 @@ function Opened({ onSample, ...all }: Shared & { onSample?: () => void; onRemove
   return <Register {...all} />;
 }
 
-/** The models that may read the code, and where it goes. */
-function Reader({ held, model, onModel }: { held: Held; model: string; onModel: (model: string) => void }) {
-  const pair = held.project.readers.find((one) => one.model === model)!;
+/** The models that read the code, and where to change them. */
+function Reader({ models: { reader, second } }: { models: Models }) {
   return (
-    <div className="sr-reader">
-      <label>
-        <span>Read by</span>
-        <select className="sr-field" value={model} onChange={(event) => onModel(event.target.value)}>
-          {held.project.readers.map((one) => (
-            <option key={one.model} value={one.model}>
-              {modelName(one.model)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <p>
-        Your code is sent to {modelName(model)}
-        {pair.second === model ? ", which also tries to knock down what it found" : `, then to ${modelName(pair.second)}, which tries to knock down what it found`}. Keys are hidden first, and .env files are never opened.
-      </p>
-    </div>
+    <p className="sr-reader">
+      Your code is sent to {modelName(reader)}
+      {second === reader ? ", which also tries to knock down what it found" : `, then to ${modelName(second)}, which tries to knock down what it found`}. Keys are hidden first, and .env files are never opened.{" "}
+      {second === reader ? "For a second opinion from another model, choose one for hard questions in Settings." : "You choose both in Settings."}
+    </p>
   );
-}
-function useReader(held: Held): [string | undefined, (model: string) => void] {
-  const [kept, setKept] = useKept("security-review.reader", "");
-  const { readers } = held.project;
-  return [readers.find((one) => one.model === kept)?.model ?? readers[0]?.model, setKept];
 }
 /** What the next review costs, never too low: neighbours of a file go along with it. */
 const costWords = ({ files, chars, requests }: Held["project"]["next"]) => `${count(files, "file")} in ${count(requests, "request")}, up to about ${(Math.max(1, Math.ceil(chars / 4_000)) * 1_000).toLocaleString("en-US")} tokens of code. Each finding takes one more request.`;
 
 function First({ held, onSample }: { held: Held; onSample: () => void }) {
-  const { project } = held;
-  const [model, setModel] = useReader(held);
-  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Teammates on your project’s folder.` : model === undefined ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
+  const { project, models } = held;
+  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Teammates on your project’s folder.` : models === null ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
   return (
     <>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
@@ -94,7 +71,7 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
         actions={
           <>
             {cant === undefined ? (
-              <Button look="primary" onClick={() => held.review(model!, false)}>
+              <Button look="primary" onClick={() => held.review(false)}>
                 Review {project.folder}
               </Button>
             ) : null}
@@ -110,7 +87,7 @@ function First({ held, onSample }: { held: Held; onSample: () => void }) {
                 <strong>{project.folder}</strong>: {costWords(project.next)}
                 {project.next.files < project.files ? ` These are the most exposed of ${project.files.toLocaleString("en-US")} files.` : ""}
               </p>
-              <Reader held={held} model={model!} onModel={setModel} />
+              <Reader models={models!} />
             </div>
           ) : (
             <p className="sr-cant">{cant}</p>
@@ -145,7 +122,7 @@ function useWide(): [(node: HTMLElement | null) => void, boolean] {
   return [ref, wide];
 }
 
-function Register({ held, links, place: { item, onItem }, onWindow, onRemove }: Shared & { onRemove?: () => void }) {
+function Register({ held, links, place: { item, onItem }, onRemove }: Shared & { onRemove?: () => void }) {
   const [body, wide] = useWide();
   const findings = sorted(held.register.findings, held.standing);
   const chosen = findings.find((finding) => finding.id === item);
@@ -204,14 +181,7 @@ function Register({ held, links, place: { item, onItem }, onWindow, onRemove }: 
       ) : (
         <>
           <Progress held={held} />
-          <div className="sr-bar">
-            <Tabs tab={tab} onTab={onTab} />
-            {onWindow === undefined ? null : (
-              <Button look="quiet" onClick={onWindow} className="sr-to-window">
-                Full window
-              </Button>
-            )}
-          </div>
+          <Tabs tab={tab} onTab={onTab} />
           <div role="tabpanel" id="sr-panel" aria-labelledby={`sr-tab-${tab}`} className="sr-panel">
             {tab === "coverage" ? (
               <Coverage held={held} />
@@ -258,8 +228,7 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 /** Where the review stands, and what is due next. */
 function Progress({ held }: { held: Held }) {
   const { review } = held.register;
-  const { project, running } = held;
-  const [model, setModel] = useReader(held);
+  const { project, running, models } = held;
   const [choosing, setChoosing] = useState(false);
   const due = project.changedCount + project.unreadCount;
   const cut = review !== null && review.ended === null && !running;
@@ -327,7 +296,7 @@ function Progress({ held }: { held: Held }) {
           >
             {stopping ? "Stopping…" : "Stop"}
           </Button>
-        ) : model === undefined ? (
+        ) : models === null ? (
           <span className="sr-quiet">No model here can read code. Add a key in Settings.</span>
         ) : (
           <>
@@ -335,18 +304,18 @@ function Progress({ held }: { held: Held }) {
               Options
             </Button>
             {due > 0 ? (
-              <Button onClick={() => held.review(model, false)}>{cut ? "Carry on" : project.changedCount > 0 ? "Review what changed" : "Read them"}</Button>
+              <Button onClick={() => held.review(false)}>{cut ? "Carry on" : project.changedCount > 0 ? "Review what changed" : "Read them"}</Button>
             ) : null}
           </>
         )}
       </div>
-      {choosing && !running && model !== undefined ? (
+      {choosing && !running && models !== null ? (
         <div className="sr-options">
-          <Reader held={held} model={model} onModel={setModel} />
+          <Reader models={models} />
           <Button
             onClick={() => {
               setChoosing(false);
-              held.review(model, true);
+              held.review(true);
             }}
           >
             Read all {count(project.files, "file")} again

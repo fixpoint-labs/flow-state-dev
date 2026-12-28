@@ -28,18 +28,25 @@ afterEach(async () => {
 });
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
+type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
+/** The page as Teammates draws it, with what is open held outside it. `opened` is each address it asked for. */
 async function draw(model?: GeneratorModel) {
-  const [app, Sheet, Launch] = await Promise.all([openPlugin(SLUG, model === undefined ? {} : { model: Object.assign(() => model, { resolveId: (id: string) => id }) }), loadScreen(SLUG, "main-sheet.tsx"), loadScreen(SLUG, "launch.tsx")]);
+  const resolver = Object.assign(() => model!, { resolveId: () => "openai/gpt-6-sol" });
+  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
   const file = join(dirname(process.env.HOME!), "repo/src/go.ts");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, 'app.get("/go", (req, res) => res.redirect(req.query.to));\n');
+  const opened: (string | undefined)[] = [];
+  function Address() {
+    const [item, setItem] = useState<string>();
+    return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), opened.push(next), setItem(next))} />;
+  }
   render(
     <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-      <Launch />
-      <Sheet />
+      <Address />
     </FlowProvider>,
   );
-  return app;
+  return { app, opened };
 }
 
 describe("security-review screens", () => {
@@ -68,20 +75,8 @@ describe("security-review screens", () => {
   });
 
   it("keeps what is open in the page's address", async () => {
-    const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
-    const opened: (string | undefined)[] = [];
-    function Address() {
-      const [item, setItem] = useState<string>();
-      return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), opened.push(next), setItem(next))} />;
-    }
-    render(
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
-        <Address />
-      </FlowProvider>,
-    );
+    const { opened } = await draw();
     fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }));
-    // The page is the main area already.
-    expect(screen.queryByRole("button", { name: "Full window" })).toBeNull();
     press(/Sign-in sends people to any address/);
     expect(screen.getByRole("article")).toBeTruthy();
     press("All findings");
@@ -101,6 +96,8 @@ describe("security-review screens", () => {
     };
     await draw({ modelId: "scripted/readers", generate: step, generateStep: step });
     await screen.findByRole("button", { name: "Show me a sample" });
+    // Where the code goes is on screen before the press.
+    expect(screen.getByText(/Your code is sent to GPT-6 Sol/)).toBeTruthy();
     // The files were written after the first read of the folder.
     fireEvent.click(await screen.findByRole("button", { name: "Review repo" }, { timeout: 9_000 }));
     fireEvent.click(await screen.findByRole("button", { name: /Links can send people anywhere/ }, { timeout: 9_000 }));
@@ -123,6 +120,7 @@ describe("security-review screens", () => {
     fireEvent.change(form, { target: { value: "Internal tool" } });
     press("Accept the risk");
     await waitFor(() => expect(within(screen.getByRole("article")).getByText("Risk accepted")).toBeTruthy());
+    press("All findings");
     await waitFor(() => expect(screen.getByText("Nothing open")).toBeTruthy(), { timeout: 12_000 });
   }, 40_000);
 });

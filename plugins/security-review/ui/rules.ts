@@ -152,8 +152,11 @@ export interface Project {
   readonly tests: number;
   readonly folders: readonly string[];
   readonly more: boolean;
-  /** The models that may read the code, each with the one that checks what it finds. */
-  readonly readers: readonly { readonly model: string; readonly second: string }[];
+}
+/** The model that reads the code, and the one that tries to knock down what it finds. */
+export interface Models {
+  readonly reader: string;
+  readonly second: string;
 }
 
 export class Refused extends Error {}
