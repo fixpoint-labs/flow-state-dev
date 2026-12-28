@@ -299,7 +299,7 @@ export function TeammatePanel({
     const words = cardWords(t, signal?.kind === "quiet" ? signal.text : undefined);
     // Under *Waiting on You* the section says it waits on you: the line is just what it asks, when it asks in words.
     // An idle one's line is only what it waits on, when the row says; never its last run's activity.
-    const doing = idle ? waitsOnLine(t) || undefined : !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t);
+    const doing = idle ? waitsOnLine(t) || undefined : !active ? undefined : (section === "waiting" && holdPrompt(t)) || nowLine(t, now, stale);
     const prs = openPullRequests.get(t.id) ?? [];
     return (
       <li key={t.id} className="relative">

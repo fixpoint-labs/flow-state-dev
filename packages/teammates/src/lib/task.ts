@@ -107,7 +107,7 @@ const pullRequestNames = (numbers: readonly (number | null)[]) =>
  * said (`filedWork`), else *Queued* before a run claims it and *Starting…*
  * after. Plain text, one line ({@link plainLine}).
  */
-export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote" | "leaseUntil" | "filedWork">): string {
+export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullRequests" | "statusNote" | "leaseUntil" | "filedWork">, now = Date.now(), stale = false): string {
   const hold = holdOf(task);
   if (hold !== undefined) {
     const kind = waitsFor(task);
@@ -119,11 +119,11 @@ export function nowLine(task: Pick<CodingBoardTask, "status" | "asks" | "pullReq
   if (waitsOnPullRequest(task)) return `Waiting on ${pullRequestNames(task.pullRequests)}`;
   const note = plainLine(task.statusNote ?? "");
   // Its own run first: a row holding a lease is the one working.
-  if (task.leaseUntil != null) return note === "" ? "Starting…" : note;
+  if (task.status !== "queued" && (stale ? task.leaseUntil != null : leaseHeld(task.leaseUntil, now))) return note === "" ? "Starting…" : note;
   // Then a run on what it filed, before the row's own queue: a steered parent is queued while its work runs on.
-  if (task.filedWork != null) return plainLine(task.filedWork.statusNote ?? "") || "Working on what it filed";
+  if (task.filedWork != null && (stale || leaseHeld(task.filedWork.leaseUntil, now))) return plainLine(task.filedWork.statusNote ?? "") || "Working on what it filed";
   if (task.status === "queued") return "Queued";
-  return note === "" ? "Starting…" : note;
+  return "Starting…";
 }
 
 /**

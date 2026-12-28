@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
-import { useConversation } from "../app";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { useAppClient } from "../app/provider";
 import { isFeedStale } from "@flow-state-dev/ui/components/connection-banner.tsx";
 
 /** Whether a conversation's feed has lost the server, so what it last said may be out of date. */
 export function useStale(sessionId: string | undefined): boolean {
-  const connection = useConversation(sessionId)?.connection;
+  const { conversations } = useAppClient();
+  const conversation = useSyncExternalStore(conversations.subscribe, () => sessionId === undefined ? undefined : conversations.read(sessionId));
+  const connection = conversation?.connection;
   return connection !== undefined && isFeedStale(connection);
 }
 
