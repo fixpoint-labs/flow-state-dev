@@ -77,8 +77,8 @@ describe("a plugin's own model call", () => {
     vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "test-key");
     const call = await openTeam({ model: "google/gemini-3-flash" });
     await call("chat");
-    await call("utility"); // the helper model needs an OpenAI key, so the team's stands in
-    expect(asked).toEqual(["gemini-3-flash", "gemini-3-flash"]);
+    await call("utility"); // the small model the same key reaches
+    expect(asked).toEqual(["gemini-3-flash", "gemini-3.1-flash-lite"]);
   }, 60_000);
 
   it("runs each type of work on the model Settings chooses for it, and the rest on the team's", async () => {
