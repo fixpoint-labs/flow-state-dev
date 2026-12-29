@@ -204,7 +204,7 @@ describe("templates", () => {
   });
 
   it("knows one model under its several spellings, and not two as one", () => {
-    expect(isSameModel("anthropic/claude-opus-5.6", "claude-opus-5-6-20261001")).toBe(true);
+    expect(isSameModel("vercel:anthropic/claude-opus-5.6", "claude-opus-5-6-20261001")).toBe(true);
     expect(isSameModel("google/gemini-helium", "gemini-helium")).toBe(true);
     expect(isSameModel("openai/gpt-6-luna", "openai/gpt-6-luna-mini")).toBe(false);
   });
