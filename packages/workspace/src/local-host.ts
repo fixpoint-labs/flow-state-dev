@@ -2649,6 +2649,8 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     if (read.branch === null || read.headRepository?.toLowerCase() !== repository.toLowerCase()) {
       throw unsupported("it is open from another repository, where this host can't push");
     }
+    // A run is told this name in the command that pushes there, and git allows ones a shell would run (`fix$(id)`).
+    if (!/^[\w.\/@+=,%#-]+$/.test(read.branch)) throw unsupported("its branch name has characters a shell could run");
     return { number, url: read.url ?? `https://${forge}/${repository}/pull/${number}`, branch: read.branch, baseRef: `${remoteName}/${read.branch}` };
   }
 

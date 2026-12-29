@@ -1706,6 +1706,16 @@ describe("a run started on an open pull request", () => {
     await expect(host().pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-unreadable" });
   });
 
+  it("refuses to start on one whose branch name a shell could run, since the run is told a push command naming it", async () => {
+    const h = host();
+    for (const branch of ["fix$(id)", "fix`id`", "fix;id", "fix|id", "fix&id", "fix>id", "fix'id"]) {
+      const answer = join(root, "answer.json");
+      writeFileSync(answer, JSON.stringify({ html_url: URL_42, state: "open", merged: false, head: { ref: branch, repo: { full_name: "acme/widgets" } }, base: { ref: "main" } }));
+      writeFileSync(gh, `#!/bin/sh\ncat '${answer}'\n`);
+      await expect(h.pullRequestStart!(repo, 42, { gh }), branch).rejects.toMatchObject({ reason: "pull-request-unsupported" });
+    }
+  });
+
   it("refuses to start on one that is merged, closed or from a fork", async () => {
     const h = host();
     ghWith({ state: "closed", merged: true });
