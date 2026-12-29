@@ -284,6 +284,47 @@ describe("where a worktree task's commits go", () => {
     expect(pushed).toEqual([]);
   }, 60_000);
 
+  it("asks first when it can't tell whether one is already open from the branch", async () => {
+    const pushed: unknown[] = [];
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run) => commit(run, "made.txt"),
+      host: {
+        ...lands(async (_target, request) => (pushed.push(request), opened as never)),
+        existingPullRequest: async () => {
+          throw new Error("GitHub is down");
+        },
+      },
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    expect((await app.task(id)).status).toBe("waiting");
+    expect(pushed).toEqual([]);
+  }, 60_000);
+
+  it("asks before a second try, once the run it was handed to opened a pull request of its own", async () => {
+    let tries = 0;
+    let runs = 0;
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => {
+        runs = n + 1;
+        commit(run, `made-${n}.txt`);
+      },
+      host: {
+        ...lands(async () => {
+          tries += 1;
+          throw new Error("the push was refused");
+        }),
+        existingPullRequest: async (target) => (runs < 2 ? null : ({ ...opened, number: 40, url: "https://github.com/acme/app/pull/40", branch: target.branch } as never)),
+      },
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    expect((await app.task(id)).status).toBe("waiting");
+    expect({ runs, tries }).toEqual({ runs: 2, tries: 1 });
+  }, 60_000);
+
   it("asks the user once a pull request can't be opened, rather than ending as if it had been", async () => {
     const app = await boot({
       destination: { workIn: "worktree", landOn: "pull-request" },

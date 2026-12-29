@@ -3294,16 +3294,17 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // **The task said, when it was filed, that its work goes on a pull request**, so it lands there with nobody
       // asked: opened from its branch, or pushed to the one it started on. One open from the branch that it neither
       // started on nor opened may be someone else's, so there, as after a landing that fails for good, the person is asked.
+      // So it is when GitHub couldn't say whether one is open: a landing would push to whichever it then finds.
       const filed =
         state.landOn === "pull-request" &&
         !askedPerson &&
-        (named === null || named.number === state.pullRequest?.number) &&
+        (state.pullRequest !== null ? named === null || named.number === state.pullRequest.number : named === null && probed.unread === null) &&
         lands.includes("pull-request");
       // The last landing that failed, shown on the review asked again, with a retry.
       let failed: { land: LandHow; message: string } | null = null;
       let attempts: Array<{ land: LandHow; message: string }> = pending?.attempts ?? [];
       let again: HarnessReviewAnswer | null =
-        pending !== null
+        pending !== null && (pending.filed !== true || filed)
           ? { verdict: "accepted", land: pending.land, ...(pending.words !== null ? { words: pending.words } : {}) }
           : onPullRequest !== null || filed
             ? { verdict: "accepted", land: "pull-request" }
