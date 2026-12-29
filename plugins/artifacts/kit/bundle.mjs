@@ -642,7 +642,7 @@ ${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}` },
 });
 
 // ../../plugins/artifacts/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", panelTabs: "teammates.panelTabs", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
@@ -653,6 +653,7 @@ var index_default = defineKit({
   contributes: (input) => ({
     [WORKFORCE.slots.uses]: [createMixin(allKinds(input.slots.kinds))],
     [TEAMMATES.slots.pages]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { artifacts: { title: "Artifacts", icon: "layers", opens: "artifacts", entry: ui("main-list.tsx") } },
     [TEAMMATES.slots.panelTabs]: { artifacts: { title: "Artifacts", icon: "layers", entry: ui("conversation-tab.tsx") } },
     [TEAMMATES.slots.replyButtons]: { "artifacts/keep": { title: "Save to Artifacts", entry: ui("keep-button.tsx") } },
     [CARDS.slots.renderers]: { "data:artifacts:saved": { entry: ui("saved-card.tsx") } }

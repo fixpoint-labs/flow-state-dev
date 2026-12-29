@@ -7,6 +7,7 @@ Your teammates write briefs, build small apps, design screens and draw diagrams,
 ## What it does
 
 - **Keep it from any reply.** Under a reply worth keeping there is *Save to Artifacts*. When the same conversation gives you a newer one, you can save it as the next version instead.
+- **Find it again.** The left sidebar lists everything by kind, newest first, and searches titles and contents. What you pick opens beside it.
 - **See it as what it is.** A document is typeset, with a list of its headings. An app runs, at the width of a phone or a desktop. A screen design lays its screens out side by side, at the size of a phone and of a desktop. A drawing is drawn.
 - **See what changed.** Compare any two versions word by word, or side by side. Two versions of an app run next to each other, and two of a design are compared screen by screen, with the unchanged ones left out.
 - **Ask for a change.** Say what should be different, and Maker, a teammate that comes with the plugin, saves a new version with a line on what it changed. In a document you can select a few words and press *Change this part*, and in a design you can open one screen and change that. If you saved something while Maker worked, it starts again from yours. Nothing is ever overwritten, and any older version can be made the newest again.
