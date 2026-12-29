@@ -1,6 +1,6 @@
 /** The report: built once as blocks, drawn on the screen and written as Markdown from the same ones. */
 import { CHECKS, checkOf, type Finding, type Project, type Register, type Seen, type Severity, SEVERITIES, sorted, type Standing, type State, STATE_WORDS } from "./rules";
-import { count, day, entryWords, modelName, SEVERITY_WORDS, SPANS } from "./words";
+import { count, day, entryWords, modelName, readersOf, SEVERITY_WORDS, SPANS } from "./words";
 
 export type Block =
   | { readonly is: "h1" | "h2" | "h3" | "p"; readonly text: string }
@@ -53,7 +53,7 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
   };
   const part = (title: string, says: string, findings: readonly Finding[]): Block[] => (findings.length === 0 ? [] : [{ is: "h2", text: title }, ...(says === "" ? [] : [{ is: "p", text: says } as const]), ...findings.flatMap(each)]);
   const tally = (findings: readonly Finding[], severity: Severity) => String(findings.filter((finding) => finding.severity === severity).length);
-  const models = register.review === null ? "" : ` Read by ${modelName(register.review.reader)}${register.review.second === register.review.reader ? "" : `, checked by ${modelName(register.review.second)}`}.`;
+  const models = register.review === null ? "" : ` Read by ${readersOf(register.review)}${register.review.compare !== null || register.review.second === register.review.reader ? "" : `, checked by ${modelName(register.review.second)}`}.`;
   return [
     { is: "h1", text: `Security review of ${project.folder}` },
     { is: "p", text: `${day(now)}. ${count(read, "file")} of ${project.files.toLocaleString("en-US")} read as they are now.${models}` },

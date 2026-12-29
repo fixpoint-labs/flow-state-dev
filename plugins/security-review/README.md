@@ -2,14 +2,14 @@
 
 Finds security holes in the project you have open, and keeps each one until you say it's closed. Use it before a release, or after a change you're unsure about.
 
-![A finding that a live request to the app has just confirmed, with its code and the fix](screenshot.png)
+![Two models compared on the sample project: what both found, what each found alone, and what the other said about it](screenshot.png)
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/security-review --out /tmp`
 2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
-4. Remove the sample and press **Review** to read your own project. The screen says how much code is sent, and to which models, before you press.
+4. Remove the sample, choose a model, and press **Review** to read your own project. The screen says how much code is sent, and to which models, before you press.
 
 ## What it does
 
@@ -21,6 +21,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 - **Checks the fix.** Fix it yourself, give it to one of your coders, or copy the instructions to your own coding agent. Then test it. A test can say *Looks fixed*; only you can say *Fixed*, because no test tries every way around a fix. If the code that closed a hole changes later, it asks for another test.
 - **Reads only what changed** next time, and the files that use it.
 - **Lists every review** in the sidebar, up to the last 50. Open one to see what it found, and what is still open now.
+- **Compares two models**, if you choose a second one. Both read the same files on their own, and each is then asked about what only the other found. You see what both found, what one found alone, and where they disagree. As you test findings, the comparison shows which model was right.
 - **Writes a report** to copy or save as Markdown, including what was not covered.
 
 ## What it can't do
@@ -35,8 +36,14 @@ A review finds some holes, never all. It doesn't check the packages you depend o
 
 ## Choosing the models
 
-In **Settings**, under *Models by type of work*. **Model** reads the code. **Hard questions** tries to knock each finding down, and a model from another maker is the better second opinion. Left empty, the team's model does both. The screen names the ones in use, and a review never sends code to any other.
+On the screen, for each review. **Model** and **Compare with** list the models enabled in Settings, and one your keys can't reach is greyed out. Your last choice is remembered in this browser.
+
+- With one model, a second one still tries to knock each finding down: the one chosen in Settings for *Hard questions*, or the team's model.
+- With two, the review costs about twice as much. When they quote different lines for one hole, it can be listed twice, as found by one model each.
+- When a backup model from Settings answers in place of the one you chose, it gets the code too, but its answer isn't used. The files stay unread.
+
+"Read the code again", after a fix, uses the model that made the finding.
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Your findings and reviews stay in Teammates' own store, and nothing shows them. To delete them, open **Options** and press **Delete all findings** first.
+**Settings**, **Plugins**, **Remove**. Your findings and reviews stay in Teammates' own store, and nothing shows them. To delete them, open **Coverage** and press **Delete all findings** first.

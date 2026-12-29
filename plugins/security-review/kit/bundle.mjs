@@ -123,6 +123,7 @@ function stand(finding3, seen) {
 var groupOf = ({ state, again }) => again !== null ? "again" : state === "fixed" ? "fixed" : state === "aside" ? "aside" : state === "not" || state === "accepted" ? "closed" : "open";
 var waitingFor = (standings) => standings.filter((one2) => ["open", "again"].includes(groupOf(one2))).length;
 var past = ({ failed, ...review3 }) => ({ ...review3, failed: failed.length });
+var foundBy = ({ mine, theirs }, id3) => mine.includes(id3) ? theirs.includes(id3) ? "both" : "mine" : theirs.includes(id3) ? "theirs" : null;
 var ELSEWHERE = "https://security-review.invalid";
 var TAG = "<sr-check>";
 var OTHER_SPELLINGS = ["//", "/\\", "/	/"].map((start) => `${start}${new URL(ELSEWHERE).host}/`);
@@ -289,32 +290,42 @@ function apply(register, work, now) {
       return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
     case "start":
       if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
-      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
+      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0, compare: work.compare ? { mine: [], theirs: [], said: [], missed: [0, 0] } : null } });
     case "found": {
       const review3 = ours(work.run);
       let { next: n } = register;
       const findings = [...register.findings];
       let added = 0;
       let full = 0;
+      const { compare } = review3;
+      const mine = new Set(compare?.mine);
+      const theirs = new Set(compare?.theirs);
+      const name = (id3, by) => void (by === "" ? void 0 : by === review3.reader ? mine.add(id3) : theirs.add(id3));
       for (const { lengthened, ...found } of work.found) {
         const at = findings.findIndex((one2) => same(one2, { ...found, lengthened }));
         if (at !== -1) {
           const known = findings[at];
+          name(known.id, found.by);
           const { state, hash } = stand(known);
           if (hash === found.hash) continue;
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
+          name(`sr-${n}`, found.by);
           findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, route: found.probe, log: [] });
           n += 1;
           added += 1;
         } else full += 1;
       }
-      return next({ findings, next: n, review: { ...review3, done: Math.min(review3.files, review3.done + work.files), failed: [...review3.failed, ...work.failed], dropped: review3.dropped + work.dropped, full: review3.full + full, found: review3.found + added } });
+      return next({ findings, next: n, review: { ...review3, done: Math.min(review3.files, review3.done + work.files), failed: [...review3.failed, ...work.failed], dropped: review3.dropped + work.dropped, full: review3.full + full, found: review3.found + added, compare: compare && { ...compare, mine: [...mine], theirs: [...theirs], missed: [compare.missed[0] + (work.missed?.[0] ?? 0), compare.missed[1] + (work.missed?.[1] ?? 0)] } } });
     }
-    case "second":
-      ours(work.run);
-      return change2(work.id, (finding3) => ({ ...finding3, second: work.second }));
+    case "second": {
+      const review3 = ours(work.run);
+      const register2 = change2(work.id, (finding3) => ({ ...finding3, second: finding3.second ?? work.second }));
+      if (review3.compare === null || foundBy(review3.compare, work.id) === "both") return register2;
+      const { by, says, why } = work.second;
+      return { ...register2, review: { ...review3, compare: { ...review3.compare, said: [...review3.compare.said.filter((one2) => one2.id !== work.id), { id: work.id, by, says, why }] } } };
+    }
     case "end":
       return next({ review: { ...ours(work.run), ended: now } });
     case "tested":
@@ -487,18 +498,18 @@ var lineOf = (text, quote2) => linesOf(text, quote2)[0] ?? null;
 function linesOf(text, quote2) {
   const wanted = quote2.replace(/\s+/g, "");
   if (wanted.length < 4) return [];
-  let bare = "";
+  let bare2 = "";
   const lines = [];
   let line = 1;
   for (const char of text) {
     if (char === "\n") line += 1;
     else if (!/\s/.test(char)) {
-      bare += char;
+      bare2 += char;
       for (let i = 0; i < char.length; i += 1) lines.push(line);
     }
   }
   const out = [];
-  for (let at = bare.indexOf(wanted); at !== -1; at = bare.indexOf(wanted, at + 1)) out.push(lines[at]);
+  for (let at = bare2.indexOf(wanted); at !== -1; at = bare2.indexOf(wanted, at + 1)) out.push(lines[at]);
   return out;
 }
 function onlyQuote(text, quote2, line) {
@@ -517,8 +528,8 @@ var holdsCode = (quote2) => quote2.split("\n").some((line) => !/^\s*(?:$|\/\/|#(
 var IMPORTS = /(?:from\s+|import\s+|require\(\s*|import\(\s*|include\s+|require_relative\s+)["']([^"'\n]+)["']|^\s*from\s+([\w.]+)\s+import/gm;
 var tail = (name) => name.replace(/^(?:\.{1,2}\/|@\/|~\/|#)+/, "").replace(/\.[cm]?[jt]sx?$/, "");
 var names = (path, wanted) => {
-  const bare = path.replace(/\.\w+$/, "").replace(/\/(?:index|__init__)$/, "");
-  return bare === wanted || bare.endsWith(`/${wanted}`);
+  const bare2 = path.replace(/\.\w+$/, "").replace(/\/(?:index|__init__)$/, "");
+  return bare2 === wanted || bare2.endsWith(`/${wanted}`);
 };
 var importsOf = (text) => [...text.matchAll(IMPORTS)].map((match) => match[1] !== void 0 ? tail(match[1]) : match[2].replace(/^\.+/, "").replaceAll(".", "/")).filter((name) => name !== "");
 async function around(root, paths, most) {
@@ -536,11 +547,11 @@ async function around(root, paths, most) {
   };
   const near = [...sources.keys()].filter((path) => !paths.includes(path)).map((path) => ({ path, rank: rank(path) })).filter((one2) => one2.rank > 0).sort((a, b) => b.rank - a.rank);
   const taken = [];
-  let size = 0;
+  let size2 = 0;
   for (const { path } of near) {
     const { text } = sources.get(path);
-    if (size + text.length > most) continue;
-    size += text.length;
+    if (size2 + text.length > most) continue;
+    size2 += text.length;
     taken.push({ path, text });
   }
   return taken;
@@ -565,7 +576,7 @@ function fetchOnce(url, origin) {
     const request2 = get(
       { host, port: url.port === "" ? 80 : Number(url.port), path: `${url.pathname}${url.search}`, agent: false, headers: { host: url.host, accept: "*/*", "user-agent": "Teammates Security Review", ...origin === null ? {} : { origin } } },
       (response) => {
-        let size = 0;
+        let size2 = 0;
         const parts = [];
         const finish2 = () => {
           clearTimeout(limit);
@@ -573,9 +584,9 @@ function fetchOnce(url, origin) {
           done({ status: response.statusCode ?? 0, type: header("content-type"), location: header("location"), allowOrigin: header("access-control-allow-origin"), allowCredentials: header("access-control-allow-credentials"), disposition: header("content-disposition"), body: Buffer.concat(parts).toString("utf8") });
         };
         response.on("data", (part) => {
-          size += part.length;
+          size2 += part.length;
           parts.push(part);
-          if (size < MOST_BYTES) return;
+          if (size2 < MOST_BYTES) return;
           finish2();
           request2.destroy();
         });
@@ -622,11 +633,22 @@ async function sendLive(kind, app, probe2, seen) {
 
 // ../../plugins/security-review/kit/models.ts
 import { describeModelRoute } from "@flow-state-dev/core/models";
-var READS = "intent/chat";
-var DOUBTS = "intent/reason";
 function modelsNow(ctx) {
-  const [reader, second2] = [ctx.resolveModel.resolveId(READS), ctx.resolveModel.resolveId(DOUBTS)];
-  return describeModelRoute(reader).available ? { reader, second: second2 } : null;
+  const [reader, second2] = [ctx.resolveModel.resolveId("intent/chat"), ctx.resolveModel.resolveId("intent/reason")];
+  return reachable(reader) ? { reader, second: reachable(second2) ? second2 : reader } : null;
+}
+var reachable = (id3) => /^[\w.-]+[/:]\S+$/.test(id3) && !id3.startsWith("intent/") && describeModelRoute(id3).available;
+var bare = (id3) => id3.split(/[/:]/).at(-1).replaceAll(".", "-").toLowerCase();
+function only(ctx, id3) {
+  const model2 = ctx.resolveModel(id3);
+  const own = async (answer) => {
+    const result = await answer;
+    const { fellBackFrom = [], actual = id3 } = result.resolvedIdentity ?? {};
+    if (fellBackFrom.length > 0 && !bare(actual).startsWith(bare(id3))) throw new Error(`${id3} didn't answer, and another model did.`);
+    return result;
+  };
+  const step2 = model2.generateStep?.bind(model2);
+  return { modelId: model2.modelId, generate: (options) => own(model2.generate(options)), ...step2 === void 0 ? {} : { generateStep: (options) => own(step2(options)) } };
 }
 
 // ../../plugins/security-review/kit/readers.ts
@@ -727,7 +749,13 @@ var review = z.object({
   failed: z.array(z.object({ path: z.string(), why: z.string() })),
   dropped: z.number(),
   full: z.number(),
-  found: z.number()
+  found: z.number(),
+  compare: z.object({
+    mine: z.array(z.string()),
+    theirs: z.array(z.string()),
+    said: z.array(z.object({ id: z.string(), by: z.string(), says: z.enum(["holds", "wrong", "unsure"]), why: z.string() })),
+    missed: z.tuple([z.number(), z.number()])
+  }).nullable().default(null)
 });
 var registerSchema = z.object({
   review: review.nullable().default(null),
@@ -776,7 +804,14 @@ async function look(ctx, register) {
 
 // ../../plugins/security-review/kit/flow.ts
 var refused = z2.string().optional();
-var models = z2.object({ reader: z2.string().min(1).max(200), second: z2.string().min(1).max(200) });
+var model = z2.string().min(1).max(200);
+var models = z2.object({
+  reader: model,
+  second: model,
+  /** Both read the code, and each checks what only the other found. */
+  compare: z2.boolean()
+});
+var size = z2.object({ files: z2.number(), chars: z2.number(), requests: z2.number() });
 var shown2 = z2.object({ register: registerSchema, seen: seenSchema, running: z2.boolean() });
 var answered = shown2.extend({ refused });
 var running = /* @__PURE__ */ new Set();
@@ -788,6 +823,7 @@ var words = (text, most) => {
 };
 var nothing = (name) => handler({ name, transient: true, inputSchema: z2.unknown(), outputSchema: z2.null(), execute: () => null });
 var same2 = (name, schema) => handler({ name, transient: true, inputSchema: schema, outputSchema: schema, execute: (input) => input });
+var BOTH = "It found this too, on its own.";
 async function due(ctx, root, fresh = false) {
   const known = readFiles(ctx);
   const { paths, tests, folders, more } = await listSource(root, fresh);
@@ -816,8 +852,9 @@ var project = handler({
     folder: z2.string(),
     problem: z2.string(),
     files: z2.number(),
-    /** The next review: its files, the most characters its first reading sends, and in how many requests. */
-    next: z2.object({ files: z2.number(), chars: z2.number(), requests: z2.number() }),
+    /** The next review, by one model: its files, the most characters its first reading sends, and in how many requests. */
+    next: size,
+    all: size,
     changed: z2.array(z2.string()),
     unread: z2.array(z2.string()),
     changedCount: z2.number(),
@@ -833,15 +870,18 @@ var project = handler({
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
       const { changed, unread, skipped, sources, tests, folders, more } = found;
-      const next = batches("", (await toRead(root, found)).paths, sources);
-      const size = (path) => sources.get(path).chars;
-      const all = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
-      const sent2 = next.map(({ files: files2 }) => files2.reduce((sum, { path }) => sum + size(path), 0)).reduce((sum, own) => sum + own + Math.min(BESIDE.batch, all - own), 0);
+      const chars = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
+      const sizeOf = async (everything) => {
+        const next = batches({ run: "", readers: [] }, (await toRead(root, found, everything)).paths, sources);
+        const each = next.map(({ files: files2 }) => files2.reduce((sum, { path }) => sum + sources.get(path).chars, 0));
+        return { files: next.reduce((sum, { files: files2 }) => sum + files2.length, 0), chars: each.reduce((sum, own) => sum + own + Math.min(BESIDE.batch, chars - own), 0), requests: next.length };
+      };
       return {
         folder: basename(root),
         problem: "",
         files: sources.size,
-        next: { files: next.reduce((sum, { files: files2 }) => sum + files2.length, 0), chars: sent2, requests: next.length },
+        next: await sizeOf(false),
+        all: await sizeOf(true),
         changed: changed.slice(0, 200),
         unread: unread.slice(0, 200),
         changedCount: changed.length,
@@ -853,11 +893,16 @@ var project = handler({
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, all: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
     }
   }
 });
-var batch = z2.object({ run: z2.string(), files: z2.array(z2.object({ path: z2.string(), hash: z2.string() })) });
+var batch = z2.object({
+  run: z2.string(),
+  /** The models that read it: one, or two to compare. */
+  readers: z2.array(z2.string()),
+  files: z2.array(z2.object({ path: z2.string(), hash: z2.string() }))
+});
 var plan = z2.object({ run: z2.string(), batches: z2.array(batch), refused });
 var reviewInput = z2.object({
   run: z2.string().min(1).max(60),
@@ -866,17 +911,17 @@ var reviewInput = z2.object({
   /** Read every file again. */
   everything: z2.boolean()
 });
-function batches(run, paths, sources) {
+function batches(of, paths, sources) {
   const out = [];
-  let size = 0;
+  let size2 = 0;
   for (const path of [...paths].sort()) {
     const { hash, chars } = sources.get(path);
-    if (out.length === 0 || size + chars > 24e3 || out.at(-1).files.length >= 6) {
-      out.push({ run, files: [] });
-      size = 0;
+    if (out.length === 0 || size2 + chars > 24e3 || out.at(-1).files.length >= 6) {
+      out.push({ ...of, files: [] });
+      size2 = 0;
     }
     out.at(-1).files.push({ path, hash });
-    size += chars;
+    size2 += chars;
   }
   return out;
 }
@@ -887,9 +932,8 @@ var begin = handler({
   resources,
   execute: async ({ run, models: named, everything }, ctx) => {
     const no = (why) => ({ run, batches: [], refused: why });
-    const inUse = modelsNow(ctx);
-    if (inUse === null) return no("No model here can read code yet. Add a key in Settings, then come back.");
-    if (inUse.reader !== named.reader || inUse.second !== named.second) return no("The models changed in Settings. Reload this page to see where your code would go.");
+    for (const id3 of [named.reader, named.second]) if (!reachable(id3)) return no(`No key here reaches ${id3}. Choose another model, or add a key in Settings.`);
+    if (named.compare && named.reader === named.second) return no("Choose two different models to compare.");
     const now = (await freshRegister(ctx)).review;
     if (running.has(run)) return no("A review is already running.");
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
@@ -900,7 +944,7 @@ var begin = handler({
       const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, ...inUse, files: paths.length, after: now?.run ?? null });
+      const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, after: now?.run ?? null });
       if (why !== void 0) {
         running.delete(run);
         return no(why);
@@ -922,7 +966,7 @@ var begin = handler({
       }));
       if (byName.length > 0) await change(ctx, { do: "found", run, found: byName, files: 0, dropped: 0, failed: [] });
       await forgetFiles(ctx, everything ? void 0 : again);
-      return { run, batches: batches(run, paths, sources) };
+      return { run, batches: batches({ run, readers: named.compare ? [named.reader, named.second] : [named.reader] }, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return no(error.message);
@@ -935,11 +979,12 @@ var claims = z2.object({
   )
 });
 var load = async (root, paths) => (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text, hash }) => ({ path, text, hash }), () => void 0)))).filter((file) => file !== void 0);
+var reading = z2.object({ run: z2.string(), model: z2.string(), files: batch.shape.files });
 var find = generator({
   name: "find",
   transient: true,
-  model: READS,
-  inputSchema: batch,
+  model: (input, ctx) => only(ctx, input.model),
+  inputSchema: reading,
   outputSchema: claims,
   resources,
   prompt: FINDING,
@@ -947,70 +992,113 @@ var find = generator({
     const root = projectFolder(ctx);
     const paths = input.files.map((file) => file.path);
     const own = await load(root, paths);
-    for (const { path, hash } of own) given.set(`${input.run} ${path}`, hash);
+    for (const { path, hash } of own) given.set(`${input.run} ${input.model} ${path}`, hash);
     return finding(own, await around(root, paths, BESIDE.batch));
   }
 });
-var one = z2.object({ run: z2.string(), id: z2.string() });
+var one = z2.object({ run: z2.string(), id: z2.string(), model: z2.string() });
 var recordFound = handler({
   name: "recordFound",
   transient: true,
   inputSchema: z2.object({ batch, claims: z2.array(claims.nullable()) }),
   outputSchema: z2.array(one),
   resources,
-  execute: async ({ batch: { run, files: files2 }, claims: [said] }, ctx) => {
+  execute: async ({ batch: { run, readers: readers2, files: files2 }, claims: said }, ctx) => {
     const root = projectFolder(ctx);
     const { review: review3 } = await freshRegister(ctx);
     if (review3?.run !== run) return [];
     const found = [];
     const read2 = {};
-    let dropped = 0;
     const now = /* @__PURE__ */ new Map();
     for (const { path } of files2) {
-      const hash = given.get(`${run} ${path}`);
-      given.delete(`${run} ${path}`);
+      const hashes = readers2.map((reader) => {
+        const hash = given.get(`${run} ${reader} ${path}`);
+        given.delete(`${run} ${reader} ${path}`);
+        return hash;
+      });
       const source = await sourceOf(root, path).catch(() => void 0);
       if (source === void 0) continue;
       now.set(path, source);
-      if (said && source.hash === hash) read2[path] = hash;
+      if (readers2.every((_reader, at) => said[at] && hashes[at] === source.hash)) read2[path] = source.hash;
       for (const { name, line, mark } of source.keys) {
         const { quote: quote2, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1].trim(), line);
         found.push({ check: "key", title: `${name} written in the code`, ...name === KEY_ID ? { severity: "low", why: "This is only the public half of an AWS key, and opens nothing by itself. Check that the secret half isn\u2019t in the code or its history too." } : { severity: "high", why: "Anyone who can see the code, or its history, can use this key." }, steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote: quote2, lengthened, mark, hash: source.hash, by: "", probe: null });
       }
     }
-    for (const claim of said?.findings ?? []) {
-      const source = now.get(claim.path);
-      const quote2 = claim.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
-      if (source === void 0) continue;
-      if (lineOf(source.text, quote2) === null) {
-        dropped += 1;
-        continue;
+    const missed = readers2.map((_reader, at) => said[at] ? 0 : files2.length);
+    const silent = readers2.filter((_reader, at) => !said[at]);
+    const why = readers2.length === 1 ? "The model didn\u2019t answer." : silent.length === 2 ? "Neither model answered." : `${silent[0]} didn\u2019t answer.`;
+    const take = (more) => change(ctx, { do: "found", run, failed: more.files > 0 && silent.length > 0 ? files2.map(({ path }) => ({ path, why })) : [], ...more.files > 0 && readers2.length === 2 ? { missed } : {}, ...more });
+    let { register, refused: stopped } = await take({ found, files: 0, dropped: 0 });
+    const all = [...found];
+    for (const [at, reader] of readers2.entries()) {
+      const own = [];
+      let dropped = 0;
+      for (const claim of said[at]?.findings ?? []) {
+        const source = now.get(claim.path);
+        const quote2 = claim.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
+        if (source === void 0) continue;
+        if (lineOf(source.text, quote2) === null) {
+          dropped += 1;
+          continue;
+        }
+        if (claim.check === "key" && source.keys.some((key) => lineOf(source.text, quote2) === key.line)) continue;
+        const route = claim.route.trim().replace(/^GET\s+/i, "");
+        const lines = onlyQuote(source.text, quote2.slice(0, 900), claim.line);
+        own.push({
+          check: claim.check,
+          title: words(claim.title, 100),
+          severity: claim.severity,
+          why: words(claim.why, 500),
+          steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
+          fix: words(claim.fix, 500),
+          path: claim.path,
+          ...lines,
+          // Two models seldom quote one hole alike. Where their lines meet, it is the same one.
+          ...at === 0 ? {} : meets(register, source.text, claim, lines.quote),
+          mark: "",
+          hash: source.hash,
+          by: reader,
+          probe: liveFor({ check: claim.check, quote: quote2 }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null
+        });
       }
-      if (claim.check === "key" && source.keys.some((key) => lineOf(source.text, quote2) === key.line)) continue;
-      const route = claim.route.trim().replace(/^GET\s+/i, "");
-      found.push({
-        check: claim.check,
-        title: words(claim.title, 100),
-        severity: claim.severity,
-        why: words(claim.why, 500),
-        steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
-        fix: words(claim.fix, 500),
-        path: claim.path,
-        ...onlyQuote(source.text, quote2.slice(0, 900), claim.line),
-        mark: "",
-        hash: source.hash,
-        by: review3.reader,
-        probe: liveFor({ check: claim.check, quote: quote2 }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null
-      });
+      all.push(...own);
+      ({ register, refused: stopped } = await take({ found: own, files: at === readers2.length - 1 ? files2.length : 0, dropped }));
     }
-    const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files2.length, dropped, failed: said === null || said === void 0 ? files2.map(({ path }) => ({ path, why: "The model didn\u2019t answer." })) : [] });
     if (stopped !== void 0) return [];
-    for (const item of found) if (!holds(register, item)) delete read2[item.path];
+    for (const item of all) if (!holds(register, item)) delete read2[item.path];
     await markRead(ctx, read2);
     const paths = new Set(files2.map((file) => file.path));
-    return register.findings.filter((item) => item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
+    const here = register.findings.filter((item) => item.by !== "" && paths.has(item.path));
+    const { compare } = register.review;
+    if (compare === null) return here.filter((item) => item.second === null && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id, model: review3.second }));
+    const ask = [];
+    for (const item of here) {
+      const by = foundBy(compare, item.id);
+      const { state } = stand(item);
+      if (by === null || state !== "unconfirmed" && state !== "aside") continue;
+      const other = by === "both" ? readers2.find((reader) => reader !== item.by) : by === "mine" ? review3.second : review3.reader;
+      if (by === "both") {
+        if (item.second === null) await change(ctx, { do: "second", run, id: item.id, second: { by: other, says: "holds", why: BOTH, guard: null } });
+      } else if (item.second?.by === other) await change(ctx, { do: "second", run, id: item.id, second: item.second });
+      else ask.push({ run, id: item.id, model: other });
+    }
+    return ask;
   }
 });
+function meets(register, text, { check, path }, quote2) {
+  const span = (of) => {
+    const from = lineOf(text, of);
+    return from === null ? null : { from, to: from + of.split("\n").length - 1 };
+  };
+  const own = span(quote2);
+  const known = register.findings.find((item) => {
+    if (own === null || item.check !== check || item.path !== path || item.mark !== "" || item.quote === "") return false;
+    const its = span(item.quote);
+    return its !== null && its.from <= own.to && own.from <= its.to;
+  });
+  return known === void 0 ? void 0 : { quote: known.quote, lengthened: false };
+}
 var doubted = z2.object({ says: z2.enum(["holds", "wrong", "unsure"]), why: z2.string(), path: z2.string(), quote: z2.string() });
 var itemOf = (ctx, id3) => {
   const item = readRegister(ctx).findings.find((one2) => one2.id === id3);
@@ -1031,7 +1119,7 @@ var held2 = async (ctx, said) => {
 var doubt = generator({
   name: "doubt",
   transient: true,
-  model: DOUBTS,
+  model: (input, ctx) => only(ctx, input.model),
   inputSchema: one,
   outputSchema: doubted,
   resources,
@@ -1047,8 +1135,7 @@ var recordDoubt = handler({
   inputSchema: z2.object({ one, said: z2.array(doubted.nullable()) }),
   outputSchema: z2.null(),
   resources,
-  execute: async ({ one: { run, id: id3 }, said: [said] }, ctx) => {
-    const by = readRegister(ctx).review.second;
+  execute: async ({ one: { run, id: id3, model: by }, said: [said] }, ctx) => {
     const guard = said?.says === "wrong" ? await held2(ctx, said) : null;
     const says = said === null || said === void 0 || said.says === "wrong" && guard === null ? "unsure" : said.says;
     await change(ctx, { do: "second", run, id: id3, second: { by, says, why: said ? words(said.why, 400) : "It didn\u2019t answer.", guard } });
@@ -1056,7 +1143,7 @@ var recordDoubt = handler({
   }
 });
 var second = sequencer({ name: "secondReading", transient: true, inputSchema: one }).parallel({ one: same2("oneFinding", one), said: sequencer({ name: "doubted", transient: true, inputSchema: one }).forEach((input) => running.has(input.run) ? [input] : [], doubt.rescue([{ block: nothing("noDoubt") }])) }).step(recordDoubt);
-var readBatch = sequencer({ name: "readBatch", transient: true, inputSchema: batch }).parallel({ batch: same2("oneBatch", batch), claims: sequencer({ name: "claimed", transient: true, inputSchema: batch }).forEach((input) => running.has(input.run) ? [input] : [], find.rescue([{ block: nothing("noClaims") }])) }).step(recordFound).forEach((found) => found, second.rescue([{ block: nothing("noSecond") }]), { maxConcurrency: 3 });
+var readBatch = sequencer({ name: "readBatch", transient: true, inputSchema: batch }).parallel({ batch: same2("oneBatch", batch), claims: sequencer({ name: "claimed", transient: true, inputSchema: batch }).forEach(({ run, readers: readers2, files: files2 }) => running.has(run) ? readers2.map((model2) => ({ run, model: model2, files: files2 })) : [], find.rescue([{ block: nothing("noClaims") }])) }).step(recordFound).forEach((found) => found, second.rescue([{ block: nothing("noSecond") }]), { maxConcurrency: 3 });
 var finish = handler({
   name: "finish",
   inputSchema: z2.object({ plan, read: z2.unknown() }),
@@ -1116,7 +1203,11 @@ var request = handler({
 var reread = generator({
   name: "reread",
   transient: true,
-  model: READS,
+  // One that has read this file already, when it can still be reached.
+  model: (input, ctx) => {
+    const { by } = itemOf(ctx, input.id);
+    return only(ctx, reachable(by) ? by : modelsNow(ctx)?.reader ?? by);
+  },
   inputSchema: trial,
   outputSchema: tried,
   resources,
@@ -1198,7 +1289,7 @@ var waiting = handler({
     return waitingFor(register.findings.map((item) => stand(item, seen[item.id])));
   }
 });
-var readers = handler({ name: "readers", inputSchema: z2.object({}), outputSchema: z2.object({ models: models.nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
+var readers = handler({ name: "readers", inputSchema: z2.object({}), outputSchema: z2.object({ models: models.omit({ compare: true }).nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
 var actions = { review: review2, stop, test, edit, readers };
 var createFlow = () => defineFlow({
   kind: "security-review",

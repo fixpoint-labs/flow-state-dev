@@ -26,6 +26,8 @@ export function since(at: number, now: number): string {
 }
 /** How far a review got: `34 files`, or where it stopped. */
 export const readWords = ({ files, done }: Past) => (done < files ? `${done.toLocaleString("en-US")} of ${count(files, "file")}` : count(files, "file"));
+/** Who read the code in a review: `GPT-6 Sol`, or both that were compared. */
+export const readersOf = ({ reader, second, compare }: Pick<Past, "reader" | "second" | "compare">) => (compare === null ? modelName(reader) : `${modelName(reader)} and ${modelName(second)}`);
 
 const DECIDED = { real: "You confirmed it", not: "You said it isn’t a problem", accepted: "You accepted the risk", fixed: "You marked it fixed", open: "You opened it again" } as const;
 /** A line of a finding's history. */

@@ -9,7 +9,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { hideKeys } from "../../../plugins/security-review/kit/keys";
-import { type Answer, appAddress, apply, chosen, type Finding, type Found, foundIn, judgeAnswer, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
+import { type Answer, appAddress, apply, chosen, type Finding, type Found, foundBy, foundIn, judgeAnswer, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
 import { SAMPLE, SAMPLE_PROJECT } from "../../../plugins/security-review/ui/sample";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -21,7 +21,8 @@ vi.mock("../host.mts", async (original) => {
 });
 
 const SLUG = "security-review";
-const TEAM = { reader: "openai/gpt-6-sol", second: "anthropic/claude-sonnet-5-6" };
+const TEAM = { reader: "openai/gpt-6-sol", second: "anthropic/claude-sonnet-5-6", compare: false };
+const BOTH = { ...TEAM, compare: true };
 /** As the app answers when Settings name these two. */
 const resolveId = (id: string) => ({ "intent/chat": TEAM.reader, "intent/reason": TEAM.second })[id] ?? id;
 type Shown = { register: Register; seen: Record<string, Seen>; running: boolean };
@@ -48,23 +49,25 @@ const GUARDED = 'app.get("/api/invoices", async (req, res) => {\n  if (!req.user
 const SAFE = 'app.get("/find", (req, res) => res.json(sql`select ${req.query.q}`));\n';
 const claim = (over: Record<string, unknown>) => ({ check: "signin", severity: "high", title: "Anyone can list invoices", path: "src/invoices.ts", quote: "  res.json(await all());", why: "It never checks.", line: 2, steps: ["Open it."], fix: "Check it.", route: "/api/invoices", param: "", ...over });
 
-type Script = { find: (user: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string) => unknown; test?: (user: string) => unknown };
+type Script = { find: (user: string, model: string) => unknown[] | Promise<unknown[]>; doubt?: (user: string, model: string) => unknown; test?: (user: string) => unknown; /** A backup that answers in place of the one asked. */ answeredBy?: string };
 /** A model that plays the three readers. Everything it was told is in `told`, and the names it was asked for in `asked`. */
 function readers(script: Script): { resolver: ModelResolver; told: string[]; asked: string[] } {
   const told: string[] = [];
   const asked: string[] = [];
-  const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
-    const text = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
-    told.push(text);
-    const answer = text.includes("You review a project's own source")
-      ? { findings: await script.find(text) }
-      : text.includes("Try to knock this one down")
-        ? (script.doubt?.(text) ?? { says: "holds", why: "Nothing stops it.", path: "", quote: "" })
-        : (script.test?.(text) ?? { result: "unsure", says: "Can't tell.", path: "", quote: "" });
-    return { text: JSON.stringify(answer), finishReason: "stop" } as GeneratorModelResult;
+  const modelOf = (modelId: string): GeneratorModel => {
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+      const text = options.messages.map((m: { content?: unknown }) => (typeof m.content === "string" ? m.content : JSON.stringify(m.content))).join("\n");
+      told.push(text);
+      const answer = text.includes("You review a project's own source")
+        ? { findings: await script.find(text, modelId) }
+        : text.includes("Try to knock this one down")
+          ? (script.doubt?.(text, modelId) ?? { says: "holds", why: "Nothing stops it.", path: "", quote: "" })
+          : (script.test?.(text) ?? { result: "unsure", says: "Can't tell.", path: "", quote: "" });
+      return { text: JSON.stringify(answer), finishReason: "stop", ...(script.answeredBy === undefined ? {} : { resolvedIdentity: { actual: script.answeredBy, fellBackFrom: [{ model: modelId, reason: "no reply" }] } }) } as GeneratorModelResult;
+    };
+    return { modelId, generate: step, generateStep: step };
   };
-  const model: GeneratorModel = { modelId: "scripted/readers", generate: step, generateStep: step };
-  return { resolver: Object.assign((id: string) => (asked.push(id), model), { resolveId }), told, asked };
+  return { resolver: Object.assign((id: string) => (asked.push(id), modelOf(id)), { resolveId }), told, asked };
 }
 
 async function open(script: Script) {
@@ -262,12 +265,12 @@ describe("security-review plugin", () => {
     const web = await serve((_req, res) => void res.writeHead(200).end("hello"));
     const it = await open({ find: () => [claim({})] });
     write("src/invoices.ts", OPEN);
-    expect((await it.review(false, { ...TEAM, second: "openai/gpt-6-astra" })).refused).toContain("models changed in Settings");
+    expect((await it.review(false, { ...TEAM, reader: "nobody/unknown" })).refused).toContain("No key here reaches nobody/unknown");
+    expect((await it.review(false, { ...TEAM, reader: "intent/chat" })).refused).toContain("No key here reaches");
     expect(it.told).toEqual([]);
-    expect(await it.run("readers", {})).toEqual({ models: TEAM });
+    expect(await it.run("readers", {})).toEqual({ models: { reader: TEAM.reader, second: TEAM.second } });
     await it.review();
-    // Asked for by type of work, so Settings decide, and on record under the names those were.
-    expect([...new Set(it.asked)].sort()).toEqual(["intent/chat", "intent/reason"]);
+    expect([...new Set(it.asked)].sort()).toEqual([TEAM.second, TEAM.reader]);
     expect((await it.show()).register.findings[0]).toMatchObject({ by: TEAM.reader, second: { by: TEAM.second } });
     expect((await it.test("sr-1", `${web.origin}/api/invoices`)).refused).toContain("Say where your app answers");
     expect((await it.run<Answered>("edit", { do: "app", app: "http://example.com" })).refused).toContain("Only an app on this computer");
@@ -522,6 +525,73 @@ describe("security-review plugin", () => {
     expect(await it.project()).toMatchObject({ files: 3, changed: ["app/util.ts"], next: { files: 2, requests: 1 }, folders: ["dist"] });
   });
 
+  it("compares two models: what both found, what one found, and what the other says of that", async () => {
+    const other = 'app.get("/api/users", async (req, res) => {\n  res.json(await users());\n});\n';
+    const users = { path: "src/users.ts", title: "Anyone can list users", quote: "  res.json(await users());" };
+    const it = await open({
+      // The same hole, quoted by one at its first line and by the other whole; then one hole each.
+      find: (text, model) =>
+        text.split("Reference files.")[0]!.includes("FILE src/invoices.ts") ? (model === TEAM.reader ? [claim({}), claim({ ...users })] : [claim({ quote: 'app.get("/api/invoices", async (req, res) => {\n  res.json(await all());', line: 1 }), claim({ check: "crypto", title: "Weak token", path: "src/token.ts", quote: "Math.random()", line: 1 })]) : [],
+      doubt: (text, model) => (text.includes("Weak token") ? { says: "wrong", why: `${model} read it.`, path: "src/token.ts", quote: "export const colour = Math.random();" } : { says: "holds", why: `${model} read it.`, path: "", quote: "" }),
+    });
+    write("src/invoices.ts", OPEN);
+    write("src/users.ts", other);
+    write("src/token.ts", "export const colour = Math.random();\n");
+    expect((await it.review(false, { ...BOTH, second: BOTH.reader })).refused).toContain("two different models");
+    expect(await it.review(false, BOTH)).toEqual({});
+    const { register } = await it.show();
+    const named = (title: string) => register.findings.find((finding) => finding.title === title)!;
+    const [shared, first, second] = [named("Anyone can list invoices"), named("Anyone can list users"), named("Weak token")];
+    expect(register.findings).toHaveLength(3);
+    const compare = register.review!.compare!;
+    expect([shared, first, second].map(({ id }) => foundBy(compare, id))).toEqual(["both", "mine", "theirs"]);
+    // Each was asked only about what the other alone found.
+    expect(Object.fromEntries(compare.said.map(({ id, by, says }) => [id, [by, says]]))).toEqual({ [first.id]: [TEAM.second, "holds"], [second.id]: [TEAM.reader, "wrong"] });
+    expect(it.told.filter((text) => text.includes("Try to knock this one down"))).toHaveLength(2);
+    expect([shared, first, second].map((finding) => [finding.by, finding.second!.by, stand(finding).state])).toEqual([
+      [TEAM.reader, TEAM.second, "unconfirmed"],
+      [TEAM.reader, TEAM.second, "unconfirmed"],
+      [TEAM.second, TEAM.reader, "aside"],
+    ]);
+
+    // Compared again over the same files, it finds the same three, adds none, and leaves what the user said.
+    await it.run("edit", { do: "decide", id: first.id, is: "not", why: "Public.", hash: "" });
+    await it.review(true, BOTH);
+    const again = (await it.show()).register;
+    expect(again.findings).toHaveLength(3);
+    expect(foundIn(again, again.review!.run).known.map(({ id }) => id).sort()).toEqual(register.findings.map(({ id }) => id).sort());
+    expect(stand(again.findings.find(({ id }) => id === first.id)!).state).toBe("not");
+  });
+
+  it("says which of two models didn't answer, and leaves those files due", async () => {
+    const it = await open({
+      find: (_text, model) => {
+        if (model === TEAM.second) throw new Error("No answer");
+        return [claim({})];
+      },
+    });
+    write("src/invoices.ts", OPEN);
+    await it.review(false, BOTH);
+    const { register } = await it.show();
+    expect(register.review!.compare).toMatchObject({ mine: ["sr-1"], theirs: [], missed: [0, 1] });
+    expect(register.review!.failed).toHaveLength(1);
+    expect((await it.project()).unread).toEqual(["src/invoices.ts"]);
+  });
+
+  it("uses no answer that a backup model gave in place of the one on screen", async () => {
+    const it = await open({ find: () => [claim({})], answeredBy: "google/gemini-4-neon" });
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    expect((await it.show()).register).toMatchObject({ findings: [], review: { failed: [{ path: "src/invoices.ts" }] } });
+  });
+
+  it("takes the same model from another account for the one on screen", async () => {
+    const it = await open({ find: () => [claim({})], answeredBy: "gpt-6-sol-2026-11-02" });
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    expect((await it.show()).register.findings).toHaveLength(1);
+  });
+
   it("keeps each review on record, through a restart, until everything is deleted", async () => {
     const it = await open({ find: (text) => (text.split("Reference files.")[0]!.includes("FILE src/invoices.ts") ? [claim({})] : []) });
     write("src/invoices.ts", OPEN);
@@ -534,7 +604,7 @@ describe("security-review plugin", () => {
     const [last, first] = reviewsOf(register);
     expect([first, last]).toMatchObject([{ files: 1, found: 1, failed: 0 }, { files: 1, found: 0, failed: 0 }]);
     expect(foundIn(register, first!.run).fresh.map((finding) => finding.id)).toEqual(["sr-1"]);
-    expect(foundIn(register, last!.run)).toEqual({ fresh: [], back: [] });
+    expect(foundIn(register, last!.run)).toEqual({ fresh: [], back: [], known: [] });
     expect(reviewsOf((await it.run<Answered>("edit", { do: "clear" })).register)).toEqual([]);
   });
 
@@ -564,7 +634,7 @@ describe("security-review rules", () => {
   it("lists under a review what it found and what it found again, and keeps so many reviews", () => {
     const found = (path: string, hash: string): Found => ({ check: "signin", title: path, severity: "high", why: "", steps: [], fix: "", path, quote: "code", hash, mark: "", by: "m", probe: null, lengthened: false });
     const review = (register: Register, run: string, at: number, ...all: Found[]) => {
-      const started = apply(register, { do: "start", run, reader: "m", second: "m", files: 1, after: register.review?.run ?? null }, at);
+      const started = apply(register, { do: "start", run, reader: "m", second: "m", compare: false, files: 1, after: register.review?.run ?? null }, at);
       return apply(apply(started, { do: "found", run, found: all, files: 1, dropped: 0, failed: [] }, at + 1), { do: "end", run }, at + 2);
     };
     const ids = (register: Register, run: string) => Object.values(foundIn(register, run)).map((list) => list.map((finding: Finding) => finding.id));
@@ -572,8 +642,8 @@ describe("security-review rules", () => {
     register = apply(register, { do: "decide", id: "sr-1", is: "fixed", why: "", hash: "2" }, 15);
     register = review(register, "two", 20, found("a.ts", "3"), found("b.ts", "1"));
     expect(reviewsOf(register).map((one) => one.run)).toEqual(["two", "one"]);
-    expect(ids(register, "one")).toEqual([["sr-1"], []]);
-    expect(ids(register, "two")).toEqual([["sr-2"], ["sr-1"]]);
+    expect(ids(register, "one")).toEqual([["sr-1"], [], []]);
+    expect(ids(register, "two")).toEqual([["sr-2"], ["sr-1"], []]);
     // Once a review is off the record, what it found belongs to no other.
     for (let n = 0; n <= MOST.reviews; n += 1) register = review(register, `more-${n}`, 100 + n * 10);
     expect(register.reviews).toHaveLength(MOST.reviews);
@@ -681,7 +751,7 @@ describe("security-review rules", () => {
     for (const one of [closed, after]) expect(stand(one, seen)).toMatchObject({ state: "fixed", again: expect.any(String) });
     // Finding it again in that version isn't old news either.
     const { lengthened, ...found } = { ...after, hash: "c", lengthened: false };
-    const register: Register = { ...NO_REGISTER, findings: [after], review: { run: "r", at: 1, ended: null, reader: "", second: "", files: 1, done: 0, failed: [], dropped: 0, full: 0, found: 0 } };
+    const register: Register = { ...NO_REGISTER, findings: [after], review: { run: "r", at: 1, ended: null, reader: "", second: "", files: 1, done: 0, failed: [], dropped: 0, full: 0, found: 0, compare: null } };
     expect(stand(apply(register, { do: "found", run: "r", found: [{ ...found, lengthened }], files: 1, dropped: 0, failed: [] }, 3).findings[0]!)).toMatchObject({ back: true });
 
     const text = markdown(report({ ...NO_REGISTER, findings: [after] }, new Map([[after.id, stand(after, seen)]]), { [after.id]: seen }, SAMPLE_PROJECT, 0));

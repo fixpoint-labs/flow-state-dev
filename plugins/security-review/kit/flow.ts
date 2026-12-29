@@ -9,21 +9,23 @@ import { basename } from "node:path";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECKS, checkOf, chosen, type Edit, type Finding, type Found, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, stand, type Sent, waitingFor } from "../ui/rules";
+import { CHECKS, checkOf, chosen, type Edit, type Finding, type Found, foundBy, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, type Register, stand, type Sent, waitingFor } from "../ui/rules";
 import { around, holdsCode, keyFiles, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
 import { KEY_ID } from "./keys";
 import { sendLive } from "./live";
-import { DOUBTS, modelsNow, READS } from "./models";
+import { modelsNow, only, reachable } from "./models";
 import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
 import { change, forgetFiles, freshRegister, GONE, HERE, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, sent, severity } from "./store";
 
 const refused = z.string().optional();
-const models = z.object({ reader: z.string().min(1).max(200), second: z.string().min(1).max(200) });
+const model = z.string().min(1).max(200);
+const models = z.object({ reader: model, second: model, /** Both read the code, and each checks what only the other found. */ compare: z.boolean() });
+const size = z.object({ files: z.number(), chars: z.number(), requests: z.number() });
 const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
 const answered = shown.extend({ refused });
 /** The reviews this server is running. One it doesn't know was cut off by a restart. */
 const running = new Set<string>();
-/** The version of each file that went to the model, by review and path, until its batch is on record. */
+/** The version of each file that went to a model, by review, model and path, until its batch is on record. */
 const given = new Map<string, string>();
 
 const show = async (ctx: BlockContext, register = readRegister(ctx)) => ({ register, seen: await look(ctx, register), running: register.review !== null && register.review.ended === null && running.has(register.review.run) }) as never;
@@ -45,6 +47,8 @@ interface Due {
   readonly folders: readonly string[];
   readonly more: boolean;
 }
+/** Said for the second model when both found the same hole. */
+const BOTH = "It found this too, on its own.";
 /** The project's files against what the reviews so far have read. */
 async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
   const known = readFiles(ctx);
@@ -78,8 +82,9 @@ const project = handler({
     folder: z.string(),
     problem: z.string(),
     files: z.number(),
-    /** The next review: its files, the most characters its first reading sends, and in how many requests. */
-    next: z.object({ files: z.number(), chars: z.number(), requests: z.number() }),
+    /** The next review, by one model: its files, the most characters its first reading sends, and in how many requests. */
+    next: size,
+    all: size,
     changed: z.array(z.string()),
     unread: z.array(z.string()),
     changedCount: z.number(),
@@ -95,15 +100,18 @@ const project = handler({
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
       const { changed, unread, skipped, sources, tests, folders, more } = found;
-      const next = batches("", (await toRead(root, found)).paths, sources);
-      const size = (path: string) => sources.get(path)!.chars;
-      const all = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
-      const sent = next.map(({ files }) => files.reduce((sum, { path }) => sum + size(path), 0)).reduce((sum, own) => sum + own + Math.min(BESIDE.batch, all - own), 0);
+      const chars = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
+      const sizeOf = async (everything: boolean) => {
+        const next = batches({ run: "", readers: [] }, (await toRead(root, found, everything)).paths, sources);
+        const each = next.map(({ files }) => files.reduce((sum, { path }) => sum + sources.get(path)!.chars, 0));
+        return { files: next.reduce((sum, { files }) => sum + files.length, 0), chars: each.reduce((sum, own) => sum + own + Math.min(BESIDE.batch, chars - own), 0), requests: next.length };
+      };
       return {
         folder: basename(root),
         problem: "",
         files: sources.size,
-        next: { files: next.reduce((sum, { files }) => sum + files.length, 0), chars: sent, requests: next.length },
+        next: await sizeOf(false),
+        all: await sizeOf(true),
         changed: changed.slice(0, 200),
         unread: unread.slice(0, 200),
         changedCount: changed.length,
@@ -115,26 +123,26 @@ const project = handler({
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
+      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, all: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
     }
   },
 });
 
 // --- A review -------------------------------------------------------------------------------
 
-const batch = z.object({ run: z.string(), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
+const batch = z.object({ run: z.string(), /** The models that read it: one, or two to compare. */ readers: z.array(z.string()), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
 type Batch = z.infer<typeof batch>;
 const plan = z.object({ run: z.string(), batches: z.array(batch), refused });
 const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, /** Read every file again. */ everything: z.boolean() });
 
 /** Neighbours together, so a route and its helper are read side by side. */
-function batches(run: string, paths: readonly string[], sources: Due["sources"]): Batch[] {
+function batches(of: Pick<Batch, "run" | "readers">, paths: readonly string[], sources: Due["sources"]): Batch[] {
   const out: Batch[] = [];
   let size = 0;
   for (const path of [...paths].sort()) {
     const { hash, chars } = sources.get(path)!;
     if (out.length === 0 || size + chars > 24_000 || out.at(-1)!.files.length >= 6) {
-      out.push({ run, files: [] });
+      out.push({ ...of, files: [] });
       size = 0;
     }
     out.at(-1)!.files.push({ path, hash });
@@ -149,9 +157,8 @@ const begin = handler({
   resources,
   execute: async ({ run, models: named, everything }, ctx) => {
     const no = (why: string) => ({ run, batches: [], refused: why });
-    const inUse = modelsNow(ctx);
-    if (inUse === null) return no("No model here can read code yet. Add a key in Settings, then come back.");
-    if (inUse.reader !== named.reader || inUse.second !== named.second) return no("The models changed in Settings. Reload this page to see where your code would go.");
+    for (const id of [named.reader, named.second]) if (!reachable(id)) return no(`No key here reaches ${id}. Choose another model, or add a key in Settings.`);
+    if (named.compare && named.reader === named.second) return no("Choose two different models to compare.");
     const now = (await freshRegister(ctx)).review;
     // Another user's, too: a review's name is the caller's to choose, and two must never share one.
     if (running.has(run)) return no("A review is already running.");
@@ -164,7 +171,7 @@ const begin = handler({
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
       running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, ...inUse, files: paths.length, after: now?.run ?? null });
+      const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, after: now?.run ?? null });
       if (why !== undefined) {
         running.delete(run);
         return no(why);
@@ -187,7 +194,7 @@ const begin = handler({
       if (byName.length > 0) await change(ctx, { do: "found", run, found: byName, files: 0, dropped: 0, failed: [] });
       // Until this review has read a file that relies on a changed one, that file is due, whatever stops the review.
       await forgetFiles(ctx, everything ? undefined : again);
-      return { run, batches: batches(run, paths, sources) };
+      return { run, batches: batches({ run, readers: named.compare ? [named.reader, named.second] : [named.reader] }, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       return no(error.message);
@@ -204,11 +211,13 @@ const claims = z.object({
 const load = async (root: string, paths: readonly string[]): Promise<(File & { hash: string })[]> =>
   (await Promise.all(paths.map(async (path) => sourceOf(root, path).then(({ text, hash }) => ({ path, text, hash }), () => undefined)))).filter((file) => file !== undefined);
 
+const reading = z.object({ run: z.string(), model: z.string(), files: batch.shape.files });
+type Reading = z.infer<typeof reading>;
 const find = generator({
   name: "find",
   transient: true,
-  model: READS,
-  inputSchema: batch,
+  model: (input: Reading, ctx) => only(ctx as never, input.model),
+  inputSchema: reading,
   outputSchema: claims,
   resources,
   prompt: FINDING,
@@ -216,75 +225,121 @@ const find = generator({
     const root = projectFolder(ctx as never);
     const paths = input.files.map((file) => file.path);
     const own = await load(root, paths);
-    for (const { path, hash } of own) given.set(`${input.run} ${path}`, hash);
+    for (const { path, hash } of own) given.set(`${input.run} ${input.model} ${path}`, hash);
     return finding(own, await around(root, paths, BESIDE.batch));
   },
 });
 
-const one = z.object({ run: z.string(), id: z.string() });
+/** A finding, and the model that tries to knock it down. */
+const one = z.object({ run: z.string(), id: z.string(), model: z.string() });
+type One = z.infer<typeof one>;
 const recordFound = handler({
   name: "recordFound",
   transient: true,
   inputSchema: z.object({ batch, claims: z.array(claims.nullable()) }),
   outputSchema: z.array(one),
   resources,
-  execute: async ({ batch: { run, files }, claims: [said] }, ctx) => {
+  execute: async ({ batch: { run, readers, files }, claims: said }, ctx) => {
     const root = projectFolder(ctx);
     const { review } = await freshRegister(ctx);
     if (review?.run !== run) return [];
     const found: Found[] = [];
     const read: Record<string, string> = {};
-    let dropped = 0;
     const now = new Map<string, Awaited<ReturnType<typeof sourceOf>>>();
     for (const { path } of files) {
-      const hash = given.get(`${run} ${path}`);
-      given.delete(`${run} ${path}`);
+      const hashes = readers.map((reader) => {
+        const hash = given.get(`${run} ${reader} ${path}`);
+        given.delete(`${run} ${reader} ${path}`);
+        return hash;
+      });
       const source = await sourceOf(root, path).catch(() => undefined);
       if (source === undefined) continue;
       now.set(path, source);
       // One that changed since, or never reached the model, stays due.
-      if (said && source.hash === hash) read[path] = hash;
+      if (readers.every((_reader, at) => said[at] && hashes[at] === source.hash)) read[path] = source.hash;
       for (const { name, line, mark } of source.keys) {
         const { quote, lengthened } = onlyQuote(source.text, source.text.split("\n")[line - 1]!.trim(), line);
         found.push({ check: "key", title: `${name} written in the code`, ...(name === KEY_ID ? ({ severity: "low", why: "This is only the public half of an AWS key, and opens nothing by itself. Check that the secret half isn’t in the code or its history too." } as const) : ({ severity: "high", why: "Anyone who can see the code, or its history, can use this key." } as const)), steps: [`Open ${path} at line ${line}.`], fix: checkOf("key").fix, path, quote, lengthened, mark, hash: source.hash, by: "", probe: null });
       }
     }
-    for (const claim of said?.findings ?? []) {
-      const source = now.get(claim.path);
-      const quote = claim.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
-      // A reference file has its own turn.
-      if (source === undefined) continue;
-      if (lineOf(source.text, quote) === null) {
-        dropped += 1;
-        continue;
+    const missed = readers.map((_reader, at) => (said[at] ? 0 : files.length));
+    const silent = readers.filter((_reader, at) => !said[at]);
+    const why = readers.length === 1 ? "The model didn’t answer." : silent.length === 2 ? "Neither model answered." : `${silent[0]} didn’t answer.`;
+    const take = (more: { found: Found[]; files: number; dropped: number }) => change(ctx, { do: "found", run, failed: more.files > 0 && silent.length > 0 ? files.map(({ path }) => ({ path, why })) : [], ...(more.files > 0 && readers.length === 2 ? { missed: missed as [number, number] } : {}), ...more });
+    let { register, refused: stopped } = await take({ found, files: 0, dropped: 0 });
+    const all = [...found];
+    for (const [at, reader] of readers.entries()) {
+      const own: Found[] = [];
+      let dropped = 0;
+      for (const claim of said[at]?.findings ?? []) {
+        const source = now.get(claim.path);
+        const quote = claim.quote.split("\n").map((line) => line.replace(/^\s*\d+\|\s?/, "")).join("\n").trim();
+        // A reference file has its own turn.
+        if (source === undefined) continue;
+        if (lineOf(source.text, quote) === null) {
+          dropped += 1;
+          continue;
+        }
+        // The exact rule has this line already.
+        if (claim.check === "key" && source.keys.some((key) => lineOf(source.text, quote) === key.line)) continue;
+        const route = claim.route.trim().replace(/^GET\s+/i, "");
+        const lines = onlyQuote(source.text, quote.slice(0, 900), claim.line);
+        own.push({
+          check: claim.check,
+          title: words(claim.title, 100),
+          severity: claim.severity,
+          why: words(claim.why, 500),
+          steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
+          fix: words(claim.fix, 500),
+          path: claim.path,
+          ...lines,
+          // Two models seldom quote one hole alike. Where their lines meet, it is the same one.
+          ...(at === 0 ? {} : meets(register, source.text, claim, lines.quote)),
+          mark: "",
+          hash: source.hash,
+          by: reader,
+          probe: liveFor({ check: claim.check, quote }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
+        });
       }
-      // The exact rule has this line already.
-      if (claim.check === "key" && source.keys.some((key) => lineOf(source.text, quote) === key.line)) continue;
-      const route = claim.route.trim().replace(/^GET\s+/i, "");
-      found.push({
-        check: claim.check,
-        title: words(claim.title, 100),
-        severity: claim.severity,
-        why: words(claim.why, 500),
-        steps: claim.steps.slice(0, 5).map((text) => words(text, 240)).filter((text) => text !== ""),
-        fix: words(claim.fix, 500),
-        path: claim.path,
-        ...onlyQuote(source.text, quote.slice(0, 900), claim.line),
-        mark: "",
-        hash: source.hash,
-        by: review.reader,
-        probe: liveFor({ check: claim.check, quote }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null,
-      });
+      all.push(...own);
+      ({ register, refused: stopped } = await take({ found: own, files: at === readers.length - 1 ? files.length : 0, dropped }));
     }
-    const { register, refused: stopped } = await change(ctx, { do: "found", run, found, files: files.length, dropped, failed: said === null || said === undefined ? files.map(({ path }) => ({ path, why: "The model didn’t answer." })) : [] });
     if (stopped !== undefined) return [];
     // A file with a finding there was no room for stays due.
-    for (const item of found) if (!holds(register, item)) delete read[item.path];
+    for (const item of all) if (!holds(register, item)) delete read[item.path];
     await markRead(ctx, read);
     const paths = new Set(files.map((file) => file.path));
-    return register.findings.filter((item) => item.by !== "" && item.second === null && paths.has(item.path) && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id }));
+    const here = register.findings.filter((item) => item.by !== "" && paths.has(item.path));
+    const { compare } = register.review!;
+    if (compare === null) return here.filter((item) => item.second === null && stand(item).state === "unconfirmed").map((item) => ({ run, id: item.id, model: review.second }));
+    const ask: One[] = [];
+    for (const item of here) {
+      const by = foundBy(compare, item.id);
+      const { state } = stand(item);
+      if (by === null || (state !== "unconfirmed" && state !== "aside")) continue;
+      const other = by === "both" ? readers.find((reader) => reader !== item.by)! : by === "mine" ? review.second : review.reader;
+      if (by === "both") {
+        if (item.second === null) await change(ctx, { do: "second", run, id: item.id, second: { by: other, says: "holds", why: BOTH, guard: null } });
+      } else if (item.second?.by === other) await change(ctx, { do: "second", run, id: item.id, second: item.second });
+      else ask.push({ run, id: item.id, model: other });
+    }
+    return ask;
   },
 });
+/** The quote of a finding of this kind, already in the register, that shares a line with `quote`. */
+function meets(register: Register, text: string, { check, path }: { check: string; path: string }, quote: string): { quote: string; lengthened: false } | undefined {
+  const span = (of: string) => {
+    const from = lineOf(text, of);
+    return from === null ? null : { from, to: from + of.split("\n").length - 1 };
+  };
+  const own = span(quote);
+  const known = register.findings.find((item) => {
+    if (own === null || item.check !== check || item.path !== path || item.mark !== "" || item.quote === "") return false;
+    const its = span(item.quote);
+    return its !== null && its.from <= own.to && own.from <= its.to;
+  });
+  return known === undefined ? undefined : { quote: known.quote, lengthened: false };
+}
 
 const doubted = z.object({ says: z.enum(["holds", "wrong", "unsure"]), why: z.string(), path: z.string(), quote: z.string() });
 const itemOf = (ctx: unknown, id: string): Finding => {
@@ -307,7 +362,7 @@ const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
 const doubt = generator({
   name: "doubt",
   transient: true,
-  model: DOUBTS,
+  model: (input: One, ctx) => only(ctx as never, input.model),
   inputSchema: one,
   outputSchema: doubted,
   resources,
@@ -323,8 +378,7 @@ const recordDoubt = handler({
   inputSchema: z.object({ one, said: z.array(doubted.nullable()) }),
   outputSchema: z.null(),
   resources,
-  execute: async ({ one: { run, id }, said: [said] }, ctx) => {
-    const by = readRegister(ctx).review!.second;
+  execute: async ({ one: { run, id, model: by }, said: [said] }, ctx) => {
     const guard = said?.says === "wrong" ? await held(ctx, said) : null;
     // "It can't happen" counts only with the code that shows it.
     const says = said === null || said === undefined || (said.says === "wrong" && guard === null) ? "unsure" : said.says;
@@ -337,7 +391,7 @@ const second = sequencer({ name: "secondReading", transient: true, inputSchema: 
   .step(recordDoubt);
 
 const readBatch = sequencer({ name: "readBatch", transient: true, inputSchema: batch })
-  .parallel({ batch: same("oneBatch", batch), claims: sequencer({ name: "claimed", transient: true, inputSchema: batch }).forEach((input) => (running.has(input.run) ? [input] : []), find.rescue([{ block: nothing("noClaims") }])) })
+  .parallel({ batch: same("oneBatch", batch), claims: sequencer({ name: "claimed", transient: true, inputSchema: batch }).forEach(({ run, readers, files }) => (running.has(run) ? readers.map((model) => ({ run, model, files })) : []), find.rescue([{ block: nothing("noClaims") }])) })
   .step(recordFound)
   .forEach((found) => found, second.rescue([{ block: nothing("noSecond") }]), { maxConcurrency: 3 });
 
@@ -406,7 +460,11 @@ const request = handler({
 const reread = generator({
   name: "reread",
   transient: true,
-  model: READS,
+  // One that has read this file already, when it can still be reached.
+  model: (input: z.infer<typeof trial>, ctx) => {
+    const { by } = itemOf(ctx, input.id);
+    return only(ctx as never, reachable(by) ? by : (modelsNow(ctx as never)?.reader ?? by));
+  },
   inputSchema: trial,
   outputSchema: tried,
   resources,
@@ -497,8 +555,8 @@ const waiting = handler({
     return waitingFor(register.findings.map((item) => stand(item, seen[item.id])));
   },
 });
-/** Asked once by the page: a view can't tell. */
-const readers = handler({ name: "readers", inputSchema: z.object({}), outputSchema: z.object({ models: models.nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
+/** The team's own models, asked once by the page: a view can't tell. */
+const readers = handler({ name: "readers", inputSchema: z.object({}), outputSchema: z.object({ models: models.omit({ compare: true }).nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
 const actions = { review, stop, test, edit, readers };
 export const createFlow = () =>
   defineFlow({

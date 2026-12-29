@@ -148,7 +148,11 @@ describe("security-review screens", () => {
     fireEvent.click(await page.findByRole("button", { name: "Review repo" }, { timeout: 9_000 }));
     const first = await list.findByRole("button", { name: /1 file, 1 new, 1 open/ }, { timeout: 9_000 });
     writeFileSync(join(dirname(process.env.HOME!), "repo/src/two.ts"), 'app.get("/two", (req, res) => res.redirect(req.query.to));\n');
-    fireEvent.click(await page.findByRole("button", { name: "Read them" }, { timeout: 15_000 }));
+    fireEvent.click(await page.findByRole("button", { name: "New review" }, { timeout: 9_000 }));
+    expect(await page.findByText(/^1 file: changed/, {}, { timeout: 15_000 })).toBeTruthy();
+    // What is due is read unless the user asks for all.
+    expect((page.getByLabelText(/^1 file: changed/) as HTMLInputElement).checked).toBe(true);
+    press("Start review");
     expect(await list.findByRole("button", { name: /All findings.*2 open/ }, { timeout: 9_000 })).toBeTruthy();
 
     fireEvent.click(first);
@@ -163,4 +167,25 @@ describe("security-review screens", () => {
     expect(opened.at(-1)).toBe("sr-2");
     expect(list.getByRole("button", { name: /All findings/ }).getAttribute("aria-current")).toBe("page");
   }, 60_000);
+
+  it("offers the models enabled in Settings, and compares two of them", async () => {
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>
+      ({ text: JSON.stringify(JSON.stringify(options.messages).includes("You review a project's own source") ? { findings: [{ check: "redirect", severity: "medium", title: "The hole", path: "src/go.ts", quote: "res.redirect(req.query.to)", line: 1, why: "It isn't checked.", steps: [], fix: "Check it.", route: "", param: "" }] } : { says: "holds", why: "Nothing checks it.", path: "", quote: "" }), finishReason: "stop" }) as GeneratorModelResult;
+    await draw({ modelId: "scripted/readers", generate: step, generateStep: step });
+    const reader = (await screen.findByLabelText("Model")) as HTMLSelectElement;
+    const compare = screen.getByLabelText("Compare with") as HTMLSelectElement;
+    const names = (select: HTMLSelectElement) => [...select.options].filter((option) => !option.disabled).map((option) => option.value);
+    // This host's list is one model. A model isn't compared with itself.
+    expect(names(reader)).toEqual(["", "openai/gpt-6-luna"]);
+    fireEvent.change(reader, { target: { value: "openai/gpt-6-luna" } });
+    expect(names(compare)).toEqual([""]);
+    fireEvent.change(reader, { target: { value: "" } });
+    fireEvent.change(compare, { target: { value: "openai/gpt-6-luna" } });
+    expect(screen.getByText(/Your code is sent to GPT-6 Sol and to GPT-6 Luna/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Review repo" }, { timeout: 9_000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Compare the two models" }, { timeout: 9_000 }));
+    expect(screen.getByText("Both found")).toBeTruthy();
+    expect(within(screen.getByRole("row", { name: /^Found / })).getAllByRole("cell").map((cell) => cell.textContent)).toEqual(["1", "1"]);
+    expect(await within(screen.getByRole("navigation")).findByText("GPT-6 Sol and GPT-6 Luna", {}, { timeout: 9_000 })).toBeTruthy();
+  }, 40_000);
 });

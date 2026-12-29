@@ -51,6 +51,15 @@ const review = z.object({
   dropped: z.number(),
   full: z.number(),
   found: z.number(),
+  compare: z
+    .object({
+      mine: z.array(z.string()),
+      theirs: z.array(z.string()),
+      said: z.array(z.object({ id: z.string(), by: z.string(), says: z.enum(["holds", "wrong", "unsure"]), why: z.string() })),
+      missed: z.tuple([z.number(), z.number()]),
+    })
+    .nullable()
+    .default(null),
 });
 export const registerSchema = z.object({
   review: review.nullable().default(null),

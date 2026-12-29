@@ -117,6 +117,16 @@ export interface Review {
   /** Findings there was no room for. */
   readonly full: number;
   readonly found: number;
+  /** Set when two models did the same review: `reader` and `second`, each on its own. */
+  readonly compare: Compare | null;
+}
+/** What each of two models found in one review, by the findings' ids, and what each said of what only the other found. */
+export interface Compare {
+  readonly mine: readonly string[];
+  readonly theirs: readonly string[];
+  readonly said: readonly { readonly id: string; readonly by: string; readonly says: "holds" | "wrong" | "unsure"; readonly why: string }[];
+  /** How many files `reader` and `second` gave no answer for. */
+  readonly missed: readonly [number, number];
 }
 /** A review that a later one followed. Of the files it got no answer for, only how many. */
 export type Past = Omit<Review, "failed"> & { readonly failed: number };
@@ -141,13 +151,21 @@ export interface Seen {
   readonly guard: boolean | null;
 }
 
+/** A review's files, the most characters one model's first reading of them sends, and in how many requests. */
+export interface Size {
+  readonly files: number;
+  readonly chars: number;
+  readonly requests: number;
+}
 /** The project's files as they are now, and what the next review would read. */
 export interface Project {
   readonly folder: string;
   /** Why nothing can be reviewed, or empty. */
   readonly problem: string;
   readonly files: number;
-  readonly next: { readonly files: number; readonly chars: number; readonly requests: number };
+  readonly next: Size;
+  /** The same for a review that reads every file again. */
+  readonly all: Size;
   readonly changed: readonly string[];
   readonly unread: readonly string[];
   readonly changedCount: number;
@@ -157,10 +175,11 @@ export interface Project {
   readonly folders: readonly string[];
   readonly more: boolean;
 }
-/** The model that reads the code, and the one that tries to knock down what it finds. */
+/** The model that reads the code, and the one that tries to knock down what it finds. With `compare`, both read it, and each checks what only the other found. */
 export interface Models {
   readonly reader: string;
   readonly second: string;
+  readonly compare: boolean;
 }
 
 export class Refused extends Error {}
@@ -328,13 +347,18 @@ export function sorted(findings: readonly Finding[], standing: ReadonlyMap<strin
 const past = ({ failed, ...review }: Review): Past => ({ ...review, failed: failed.length });
 /** Every review on record, the newest first. */
 export const reviewsOf = ({ review, reviews }: Register): Past[] => [...reviews, ...(review === null ? [] : [past(review)])].reverse();
-/** What the review `run` found: new ones, and ones that were closed and came back. Reviews never overlap, so the time says which one it was. */
-export function foundIn(register: Register, run: string): { readonly fresh: Finding[]; readonly back: Finding[] } {
+/** What the review `run` found: new ones, ones that were closed and came back, and, when two models were compared, ones that were known already. Reviews never overlap, so the time says which one it was. */
+export function foundIn(register: Register, run: string): { readonly fresh: Finding[]; readonly back: Finding[]; readonly known: Finding[] } {
   const all = reviewsOf(register);
   const during = (at: number) => all.find((review) => review.at <= at)?.run === run;
   const fresh = register.findings.filter((finding) => during(finding.at));
-  return { fresh, back: register.findings.filter((finding) => !during(finding.at) && finding.log.some((entry) => entry.do === "again" && during(entry.at))) };
+  const back = register.findings.filter((finding) => !during(finding.at) && finding.log.some((entry) => entry.do === "again" && during(entry.at)));
+  const compared = all.find((review) => review.run === run)?.compare;
+  const named = new Set(compared ? [...compared.mine, ...compared.theirs] : []);
+  return { fresh, back, known: register.findings.filter((finding) => named.has(finding.id) && !fresh.includes(finding) && !back.includes(finding)) };
 }
+/** Who found `id` in a comparison. A key found by the exact rule is nobody's. */
+export const foundBy = ({ mine, theirs }: Compare, id: string): "both" | "mine" | "theirs" | null => (mine.includes(id) ? (theirs.includes(id) ? "both" : "mine") : theirs.includes(id) ? "theirs" : null);
 
 // --- The live request ----------------------------------------------------------------------
 
@@ -519,8 +543,8 @@ export type Edit =
   | { readonly do: "clear" };
 export type Work =
   | Edit
-  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly files: number; /** The review this one follows, so of two started together only one runs. */ readonly after: string | null }
-  | { readonly do: "found"; readonly run: string; readonly found: readonly Found[]; readonly files: number; readonly dropped: number; readonly failed: Review["failed"] }
+  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly compare: boolean; readonly files: number; /** The review this one follows, so of two started together only one runs. */ readonly after: string | null }
+  | { readonly do: "found"; readonly run: string; readonly found: readonly Found[]; readonly files: number; readonly dropped: number; readonly failed: Review["failed"]; /** In a comparison, how many files each gave no answer for. */ readonly missed?: Compare["missed"] }
   | { readonly do: "second"; readonly run: string; readonly id: string; readonly second: NonNullable<Finding["second"]> }
   | { readonly do: "end"; readonly run: string }
   | { readonly do: "tested"; readonly id: string; readonly hash: string; readonly changed: boolean; readonly sent: Sent | null; readonly read: Read | null };
@@ -573,34 +597,45 @@ export function apply(register: Register, work: Work, now: number): Register {
       return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
     case "start":
       if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
-      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
+      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0, compare: work.compare ? { mine: [], theirs: [], said: [], missed: [0, 0] } : null } });
     case "found": {
       const review = ours(work.run);
       let { next: n } = register;
       const findings = [...register.findings];
       let added = 0;
       let full = 0;
+      const { compare } = review;
+      const mine = new Set(compare?.mine);
+      const theirs = new Set(compare?.theirs);
+      const name = (id: string, by: string) => void (by === "" ? undefined : by === review.reader ? mine.add(id) : theirs.add(id));
       for (const { lengthened, ...found } of work.found) {
         const at = findings.findIndex((one) => same(one, { ...found, lengthened }));
         if (at !== -1) {
           // Known already. What the user closed stays closed; what was fixed is back.
           const known = findings[at]!;
+          name(known.id, found.by);
           const { state, hash } = stand(known);
           // The same file as when it was closed says nothing new.
           if (hash === found.hash) continue;
           if (state === "aside") findings[at] = log({ ...known, second: null }, { do: "again", at: now, hash: found.hash });
           else if (state === "fixed" || state === "looksFixed") findings[at] = log(known, { do: "again", at: now, hash: found.hash });
         } else if (findings.length < MOST.findings) {
+          name(`sr-${n}`, found.by);
           findings.push({ ...found, id: `sr-${n}`, n, at: now, second: null, route: found.probe, log: [] });
           n += 1;
           added += 1;
         } else full += 1;
       }
-      return next({ findings, next: n, review: { ...review, done: Math.min(review.files, review.done + work.files), failed: [...review.failed, ...work.failed], dropped: review.dropped + work.dropped, full: review.full + full, found: review.found + added } });
+      return next({ findings, next: n, review: { ...review, done: Math.min(review.files, review.done + work.files), failed: [...review.failed, ...work.failed], dropped: review.dropped + work.dropped, full: review.full + full, found: review.found + added, compare: compare && { ...compare, mine: [...mine], theirs: [...theirs], missed: [compare.missed[0] + (work.missed?.[0] ?? 0), compare.missed[1] + (work.missed?.[1] ?? 0)] } } });
     }
-    case "second":
-      ours(work.run);
-      return change(work.id, (finding) => ({ ...finding, second: work.second }));
+    case "second": {
+      const review = ours(work.run);
+      // What an earlier review was told stands. A comparison keeps its own answer.
+      const register = change(work.id, (finding) => ({ ...finding, second: finding.second ?? work.second }));
+      if (review.compare === null || foundBy(review.compare, work.id) === "both") return register;
+      const { by, says, why } = work.second;
+      return { ...register, review: { ...review, compare: { ...review.compare, said: [...review.compare.said.filter((one) => one.id !== work.id), { id: work.id, by, says, why }] } } };
+    }
     case "end":
       return next({ review: { ...ours(work.run), ended: now } });
     case "tested":

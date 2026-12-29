@@ -4,7 +4,7 @@ import { useShown } from "./api";
 import { type Finding, foundIn, groupOf, type Past, reviewsOf, stand } from "./rules";
 import { placeAt } from "./place";
 import { Loading, Problem } from "./shared/parts";
-import { count, readWords, since } from "./words";
+import { count, readersOf, readWords, since } from "./words";
 import "./security-review.css";
 
 const PAGE = "security-review";
@@ -20,18 +20,20 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
     return {
       open: open.size,
       reviews: reviewsOf(register).map((review) => {
-        const { fresh, back } = foundIn(register, review.run);
-        return { review, line: lineOf(review, fresh.length, back.length, left([...fresh, ...back]), running && review.run === register.review?.run) };
+        const { fresh, back, known } = foundIn(register, review.run);
+        return { review, line: lineOf(review, [fresh.length, back.length, known.length], left([...fresh, ...back, ...known]), running && review.run === register.review?.run) };
       }),
     };
   }, [value]);
   if (rows === undefined) return <div className="sr-root sr-side">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
   const here = page?.key === PAGE ? placeAt(page.item) : undefined;
   const shown = rows.reviews.find(({ review }) => review.run === here?.review)?.review.run;
-  const row = (item: string | undefined, name: string, line: string) => (
+  const row = (item: string | undefined, name: string, ...lines: string[]) => (
     <button type="button" aria-current={here !== undefined && shown === item ? "page" : undefined} onClick={() => openPage(PAGE, item)}>
       <strong>{name}</strong>
-      <small>{line}</small>
+      {lines.map((line) => (
+        <small key={line}>{line}</small>
+      ))}
     </button>
   );
   return (
@@ -44,7 +46,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
         ) : (
           <ul>
             {rows.reviews.map(({ review, line }) => (
-              <li key={review.run}>{row(review.run, since(review.at, Date.now()), line)}</li>
+              <li key={review.run}>{row(review.run, since(review.at, Date.now()), line, readersOf(review))}</li>
             ))}
           </ul>
         )}
@@ -53,8 +55,8 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   );
 }
 
-function lineOf(review: Past, fresh: number, back: number, open: number, running: boolean): string {
+function lineOf(review: Past, [fresh, back, known]: readonly [number, number, number], open: number, running: boolean): string {
   if (running) return review.done < review.files ? `Reading, ${review.done} of ${count(review.files, "file")}` : "Checking what it found";
-  const found = [fresh > 0 ? `${fresh} new` : "", back > 0 ? `${back} came back` : ""].filter(Boolean).join(", ");
+  const found = [fresh > 0 ? `${fresh} new` : "", back > 0 ? `${back} came back` : "", known > 0 ? `${known} known` : ""].filter(Boolean).join(", ");
   return `${readWords(review)}, ${found === "" ? "nothing new" : `${found}, ${open === 0 ? "none" : open} open`}`;
 }

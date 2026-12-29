@@ -1,5 +1,5 @@
 /** A made-up project's register. It lives in the page only. */
-import type { Entry, Finding, Models, Project, Register, Seen } from "./rules";
+import type { Compare, Entry, Finding, Project, Register, Seen } from "./rules";
 
 const DAY = 86_400_000;
 const AT = Date.now() - 9 * DAY;
@@ -8,6 +8,7 @@ const SECOND = "anthropic/claude-sonnet-5-6";
 const holds = (why: string) => ({ by: SECOND, says: "holds" as const, why, guard: null });
 const make = (n: number, finding: Omit<Finding, "id" | "n" | "at" | "hash" | "mark" | "by" | "route" | "log"> & { by?: string; log?: Entry[] }): Finding => ({ id: `sr-${n}`, n, at: AT, hash: "a", mark: "", by: READER, route: finding.probe, log: [], ...finding });
 
+const BOTH = "It found this too, on its own.";
 const FINDINGS: Finding[] = [
   make(1, {
     check: "signin",
@@ -18,7 +19,7 @@ const FINDINGS: Finding[] = [
     fix: "Call requireUser before the query, as api/customers.ts does, and list only that user’s invoices.",
     path: "server/api/invoices.ts",
     quote: 'app.get("/api/invoices", async (req, res) => {\n  res.json(await db.invoices.all());\n});',
-    second: holds("Every other route calls requireUser. This one doesn’t, and nothing in server.ts adds it."),
+    second: holds(BOTH),
     probe: { path: "/api/invoices", param: "" },
     log: [{ do: "tested", at: AT + 3_600_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/api/invoices, then GET http://localhost:3000/security-review-nothing-is-here", answer: "200, a list of 48 with id, customer, total, paid", result: "yes", says: "It answered 200 with content and no sign-in.", chosen: false }, read: null }, { do: "decided", at: AT + 3_660_000, is: "real", why: "", hash: "a" }],
   }),
@@ -31,7 +32,7 @@ const FINDINGS: Finding[] = [
     fix: "Escape q with escapeHtml before it goes into the heading.",
     path: "server/pages/search.ts",
     quote: "  return page(`<h1>Results for ${req.query.q}</h1>${list}`);",
-    second: holds("page() joins the text as it is. escapeHtml exists in html.ts and isn’t used here."),
+    second: holds(BOTH),
     probe: { path: "/search", param: "q" },
     log: [
       { do: "tested", at: AT + 3_700_000, hash: "a", changed: false, sent: { request: "GET http://localhost:3000/search?q=sr%3Csr-check%3E", answer: "200, text/html, 1,204 characters", result: "yes", says: "The made-up tag came back in the page as it was sent.", chosen: false }, read: null },
@@ -85,13 +86,21 @@ const FINDINGS: Finding[] = [
     fix: "Make the token with crypto.randomBytes.",
     path: "server/reset.ts",
     quote: "const token = Math.random().toString(36).slice(2);",
-    second: holds("The token is the only thing that protects the link."),
+    by: SECOND,
+    second: { ...holds("The token is the only thing that protects the link."), by: READER },
     probe: null,
     log: [{ do: "decided", at: AT + DAY, is: "accepted", why: "The page is only open to our own office network until March.", hash: "a" }],
   }),
 ];
+/** Who found which, and what the other said when asked. */
+const COMPARE: Compare = {
+  mine: ["sr-1", "sr-2", "sr-3", "sr-5"],
+  theirs: ["sr-1", "sr-2", "sr-6"],
+  said: FINDINGS.flatMap(({ id, second }) => (second === null || second.why === BOTH ? [] : [{ id, by: second.by, says: second.says, why: second.why }])),
+  missed: [0, 0],
+};
 export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: boolean } = {
-  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6 }, reviews: [], findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
+  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6, compare: COMPARE }, reviews: [], findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
   seen: {
     "sr-1": { line: 12, hash: "a", guard: null },
     "sr-2": { line: null, hash: "b", guard: true },
@@ -102,12 +111,13 @@ export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: 
   },
   running: false,
 };
-export const SAMPLE_MODELS: Models = { reader: READER, second: SECOND };
+export const SAMPLE_MODELS = { reader: READER, second: SECOND };
 export const SAMPLE_PROJECT: Project = {
   folder: "lantern-invoices",
   problem: "",
   files: 34,
   next: { files: 2, chars: 6_200, requests: 1 },
+  all: { files: 34, chars: 91_000, requests: 7 },
   changed: ["server/pages/login.ts", "server/pages/search.ts"],
   unread: [],
   changedCount: 2,

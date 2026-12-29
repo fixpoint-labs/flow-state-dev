@@ -6,18 +6,23 @@ import { apply, chosen, type Edit, ELSEWHERE, type Models, NO_REGISTER, type Pro
 type Shown = { readonly register: Register; readonly seen: Readonly<Record<string, Seen>>; readonly running: boolean };
 type Answered = Shown & { readonly refused?: string };
 
+export type Team = Pick<Models, "reader" | "second">;
+export type Enabled = { readonly id: string; readonly available: boolean; readonly reason?: string };
+
 /** Everything the screens draw and do. */
 export interface Held extends Shown {
   readonly sample: boolean;
   readonly project: Project;
-  /** Who reads the code, or null when no model here can. */
-  readonly models: Models | null;
+  /** Who reads the code when the user chose nobody, or null when the team's model can't. */
+  readonly models: Team | null;
+  /** The models enabled in Settings, and why one can't be used now. */
+  readonly enabled: readonly Enabled[];
   readonly standing: ReadonlyMap<string, Standing>;
   readonly problem: string | undefined;
   readonly dismiss: () => void;
   /** Resolves with whether it was taken. */
   readonly edit: (edit: Edit) => Promise<boolean>;
-  readonly review: (everything: boolean) => void;
+  readonly review: (everything: boolean, models: Models) => void;
   readonly stop: () => void;
   /** The finding being tested in this window. */
   readonly testing: string | undefined;
@@ -52,12 +57,14 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   const { value, failed, refresh } = useShown(3_000);
   const { value: project, failed: noProject, refresh: readProject } = useLive<Project>(FLOW, "project");
   useFresh(readProject, 5_000);
-  const [models, setModels] = useState<Models | null>();
+  const [models, setModels] = useState<Team | null>();
   const [noModels, setNoModels] = useState<string>();
+  // The app's one list, the same that Settings and a teammate's form pick from. It can change with no restart.
+  const { value: context, failed: noList } = useLive<{ models: readonly Enabled[] }>("lab-context", "context");
   // Once is enough: another choice in Settings restarts Teammates, and the page with it.
   const readModels = useCallback(() => {
     setNoModels(undefined);
-    run<{ models: Models | null }>("readers").then((answer) => setModels(answer.models), (error: unknown) => setNoModels(errorText(error)));
+    run<{ models: Team | null }>("readers").then((answer) => setModels(answer.models), (error: unknown) => setNoModels(errorText(error)));
   }, [run]);
   useEffect(readModels, [readModels]);
 
@@ -117,8 +124,8 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
     [run, refresh, readProject, take],
   );
   const review = useCallback(
-    (everything: boolean) => {
-      if (!models || starting || reviewing.current) return;
+    (everything: boolean, models: Models) => {
+      if (starting || reviewing.current) return;
       const id = newId("review");
       setStarted(id);
       setProblem(undefined);
@@ -132,7 +139,7 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
           readProject();
         });
     },
-    [run, refresh, readProject, starting, models],
+    [run, refresh, readProject, starting],
   );
   const act = useCallback((action: string, input: Record<string, unknown>) => run<Answered>(action, input).then(take, (error: unknown) => (setProblem(errorText(error)), refresh())), [run, refresh, take]);
   const stop = useCallback(() => {
@@ -149,12 +156,12 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
   );
   const standing = useMemo(() => standings(shown), [shown]);
   const dismiss = useCallback(() => setProblem(undefined), []);
-  const held = base === undefined || project === undefined || models === undefined ? undefined : { ...shown, running: shown.running || starting, sample: false, project, models, standing, problem, dismiss, edit, review, stop, testing, test };
-  return { held, failed: failed ?? noProject ?? noModels, refresh: () => (refresh(), readProject(), readModels()) };
+  const held = base === undefined || project === undefined || models === undefined || context === undefined ? undefined : { ...shown, running: shown.running || starting, sample: false, project, models, enabled: context.models, standing, problem, dismiss, edit, review, stop, testing, test };
+  return { held, failed: failed ?? noProject ?? noModels ?? noList, refresh: () => (refresh(), readProject(), readModels()) };
 }
 
 /** The sample: it lives in this page only, and only the user's own decisions change it. */
-export function useSample(first: Shown, project: Project, models: Models): Held & { readonly startOver: () => void } {
+export function useSample(first: Shown, project: Project, models: Team): Held & { readonly startOver: () => void } {
   const [register, setRegister] = useState(first.register);
   const [problem, setProblem] = useState<string>();
   const shown = useMemo(() => ({ ...first, register }), [first, register]);
@@ -179,6 +186,7 @@ export function useSample(first: Shown, project: Project, models: Models): Held 
     sample: true,
     project,
     models,
+    enabled: [],
     standing,
     problem,
     dismiss: () => setProblem(undefined),

@@ -25,10 +25,7 @@
 }
 
 /* First screen */
-.sr-first {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s4);
+.sr-welcome-body .sr-new {
   padding: var(--s4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -243,8 +240,12 @@
   overflow-wrap: anywhere;
 }
 .sr-item-note {
+  display: -webkit-box;
+  overflow: hidden;
   color: var(--ink3);
   font-size: 12px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .sr-item-where {
   overflow: hidden;
@@ -833,4 +834,71 @@
 .sr-side small {
   color: var(--ink3);
   font-weight: 400;
+}
+
+/* A new review */
+.sr-new {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  width: 100%;
+  max-width: 640px;
+  font-size: 13px;
+}
+.sr-new fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sr-new legend,
+.sr-models label {
+  padding: 0;
+  color: var(--ink2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.sr-models {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--s3);
+}
+.sr-models select {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.sr-models option {
+  background: var(--card);
+  color: var(--ink);
+}
+/* Two models side by side */
+.sr-compare {
+  width: 100%;
+  padding-top: var(--s2);
+  border-top: 1px solid var(--line);
+  color: var(--ink3);
+  font-size: 13px;
+}
+.sr-compare table {
+  width: auto;
+  max-width: 100%;
+}
+.sr-compare th,
+.sr-compare td {
+  padding: 3px var(--s5) 3px 0;
+}
+.sr-compare tr:last-child > * {
+  border-bottom: 0;
+}
+.sr-compare td {
+  color: var(--ink);
+}
+.sr-compare th[data-part] {
+  padding-left: var(--s3);
+  color: var(--ink3);
+}
+.sr-compare p {
+  margin-top: var(--s2);
 }

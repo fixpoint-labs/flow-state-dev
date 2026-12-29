@@ -4,11 +4,12 @@ import { type Held, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
 import { ReportPage } from "./report-page";
-import { type Finding, foundIn, GROUPS, groupOf, LOOKS_FIXED_NOTE, type Models, type Past, reviewsOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
+import { type Compare, type Finding, foundIn, GROUPS, groupOf, LOOKS_FIXED_NOTE, foundBy, type Past, reviewsOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
+import { canRead, NewReview } from "./new-review";
 import { SAMPLE, SAMPLE_MODELS, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, modelName, moment, readWords, SEVERITY_WORDS } from "./words";
+import { count, modelName, moment, readersOf, readWords, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
 /** What is open, as the page's address says. */
@@ -53,48 +54,22 @@ function Opened({ onSample, ...all }: Shared & { onSample?: () => void; onRemove
   return <Register {...all} />;
 }
 
-/** The models that read the code, and where to change them. */
-function Reader({ models: { reader, second } }: { models: Models }) {
-  return (
-    <p className="sr-reader">
-      Your code is sent to {modelName(reader)}
-      {second === reader ? ", which also tries to knock down what it found" : `, then to ${modelName(second)}, which tries to knock down what it found`}. Keys are hidden first, and .env files are never opened.{" "}
-      {second === reader ? "For a second opinion from another model, choose one for hard questions in Settings." : "You choose both in Settings."}
-    </p>
-  );
-}
-/** What the next review costs, never too low: neighbours of a file go along with it. */
-const costWords = ({ files, chars, requests }: Held["project"]["next"]) => `${count(files, "file")} in ${count(requests, "request")}, up to about ${(Math.max(1, Math.ceil(chars / 4_000)) * 1_000).toLocaleString("en-US")} tokens of code. Each finding takes one more request.`;
-
 function First({ held, onSample }: { held: Held; onSample: () => void }) {
-  const { project, models } = held;
-  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Teammates on your project’s folder.` : models === null ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
+  const { project } = held;
+  const cant = project.problem !== "" ? project.problem : project.files === 0 ? `There is no source code in ${project.folder}. Open Teammates on your project’s folder.` : !canRead(held) ? "No model here can read code yet. Add a key in Settings, then come back." : undefined;
   return (
     <>
       {held.problem === undefined ? null : <Problem>{held.problem}</Problem>}
       <Welcome
         title="Find the security holes in your project, and see them closed"
         actions={
-          <>
-            {cant === undefined ? (
-              <Button look="primary" onClick={() => held.review(false)}>
-                Review {project.folder}
-              </Button>
-            ) : null}
-            <Button look={cant === undefined ? "quiet" : "primary"} onClick={onSample}>
-              Show me a sample
-            </Button>
-          </>
+          <Button look={cant === undefined ? "quiet" : "primary"} onClick={onSample}>
+            Show me a sample
+          </Button>
         }
         body={
           cant === undefined ? (
-            <div className="sr-first">
-              <p>
-                <strong>{project.folder}</strong>: {costWords(project.next)}
-                {project.next.files < project.files ? ` These are the most exposed of ${project.files.toLocaleString("en-US")} files.` : ""}
-              </p>
-              <Reader models={models!} />
-            </div>
+            <NewReview held={held} first />
           ) : (
             <p className="sr-cant">{cant}</p>
           )
@@ -134,7 +109,7 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
   // A review that isn't on record any more leaves all findings.
   const review = reviewsOf(held.register).find((one) => one.run === place.review);
   const found = review === undefined ? undefined : foundIn(held.register, review.run);
-  const findings = sorted(found === undefined ? held.register.findings : [...found.fresh, ...found.back], held.standing);
+  const findings = sorted(found === undefined ? held.register.findings : [...found.fresh, ...found.back, ...found.known], held.standing);
   const inReview = (id: string | undefined) => review !== undefined && (id === undefined || findings.some((finding) => finding.id === id));
   const onItem = (next: string | undefined) => (inReview(next) ? place.onReview(review!.run, next) : place.onItem(next));
   const chosen = findings.find((finding) => finding.id === item);
@@ -147,7 +122,10 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
   }, [chosen]);
   const onTab = (next: Tab) => onItem(next === "findings" ? (wide ? last.current : undefined) : next);
   // With space beside the list, there is always one to look at.
-  const inOrder = GROUPS.flatMap((group) => findings.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id));
+  const groups = review?.compare
+    ? byModel(review, review.compare, findings)
+    : GROUPS.map((group) => ({ ...group, folded: group.id === "aside" || group.id === "closed", findings: findings.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id) }));
+  const inOrder = groups.flatMap((group) => group.findings);
   // It stays the one, whatever moves around it.
   const kept = useRef<string>(undefined);
   const beside = chosen ?? findings.find((finding) => finding.id === kept.current) ?? inOrder[0];
@@ -185,8 +163,8 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
     ) : (
       <div className="sr-split">
         <div ref={list} className="sr-list">
-          {GROUPS.map((group) => (
-            <GroupPart key={group.id} name={group.name} findings={inOrder.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id)} held={held} open={wide ? beside?.id : undefined} onOpen={open} folded={group.id === "aside" || group.id === "closed"} />
+          {groups.map((group) => (
+            <GroupPart key={group.id} name={group.name} findings={group.findings} held={held} open={wide ? beside?.id : undefined} onOpen={open} folded={group.folded} compared={review?.compare ?? undefined} />
           ))}
         </div>
         {wide && beside !== undefined ? <div className="sr-beside" ref={pane}>{one(beside)}</div> : null}
@@ -205,12 +183,12 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
         one(chosen, () => back(chosen.id))
       ) : review !== undefined ? (
         <>
-          <ReviewHead review={review} fresh={found!.fresh} back={found!.back} held={held} onAll={() => place.onItem(undefined)} />
+          <ReviewHead review={review} {...found!} held={held} onAll={() => place.onItem(undefined)} />
           <div className="sr-panel">{listed}</div>
         </>
       ) : (
         <>
-          <Progress held={held} />
+          <Progress held={held} onCompare={(run) => place.onReview(run, undefined)} />
           <Tabs tab={tab} onTab={onTab} />
           <div role="tabpanel" id="sr-panel" aria-labelledby={`sr-tab-${tab}`} className="sr-panel">
             {tab === "coverage" ? <Coverage held={held} /> : tab === "report" ? <ReportPage held={held} /> : listed}
@@ -222,9 +200,9 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
 }
 
 /** Above one review's findings: what it read and found, and what is left of that now. */
-function ReviewHead({ review, fresh, back, held, onAll }: { review: Past; fresh: readonly Finding[]; back: readonly Finding[]; held: Held; onAll: () => void }) {
+function ReviewHead({ review, fresh, back, known, held, onAll }: { review: Past; fresh: readonly Finding[]; back: readonly Finding[]; known: readonly Finding[]; held: Held; onAll: () => void }) {
   if (held.running && held.register.review?.run === review.run) return <Progress held={held} />;
-  const all = [...fresh, ...back];
+  const all = [...fresh, ...back, ...known];
   const open = all.filter((finding) => ["open", "again"].includes(groupOf(held.standing.get(finding.id)!))).length;
   return (
     <section className="sr-progress" aria-label="This review">
@@ -232,19 +210,78 @@ function ReviewHead({ review, fresh, back, held, onAll }: { review: Past; fresh:
         <strong>
           Review of {moment(review.at)}: {fresh.length === 0 ? "nothing new" : count(fresh.length, "new finding")}
           {back.length === 0 ? "" : `, ${back.length} came back`}
+          {known.length === 0 ? "" : `, ${known.length} known before`}
         </strong>
         <span>
           {review.done < review.files ? "It stopped early. " : ""}
-          {readWords(review)} read by {modelName(review.reader)}
-          {review.second === review.reader ? "" : `, checked by ${modelName(review.second)}`}.{all.length === 0 ? "" : ` ${open === 0 ? "None" : open === all.length ? "All" : open} still open now.`}
-          {review.failed > 0 ? ` The model didn’t answer for ${count(review.failed, "file")}.` : ""}
+          {readWords(review)} read by {readersOf(review)}
+          {review.compare !== null || review.second === review.reader ? "" : `, checked by ${modelName(review.second)}`}.{all.length === 0 ? "" : ` ${open === 0 ? "None" : open === all.length ? "All" : open} still open now.`}
+          {review.failed > 0 && review.compare === null ? ` The model didn’t answer for ${count(review.failed, "file")}.` : ""}
           {review.full > 0 ? ` The list was full, so ${count(review.full, "finding")} had no room.` : ""}
         </span>
       </div>
       <div className="sr-progress-actions">
         <Button onClick={onAll}>All findings</Button>
       </div>
+      {review.compare === null ? null : <Comparison review={review} compare={review.compare} findings={all} held={held} />}
     </section>
+  );
+}
+
+/** The findings of a comparison, by who found them. */
+const byModel = ({ reader, second }: Past, compare: Compare, findings: readonly Finding[]) =>
+  (
+    [
+      ["both", "Both found"],
+      ["mine", `Only ${modelName(reader)}`],
+      ["theirs", `Only ${modelName(second)}`],
+      [null, "Found by an exact rule, not a model"],
+    ] as const
+  ).map(([by, name]) => ({ id: by ?? "rule", name, folded: false, findings: findings.filter((finding) => foundBy(compare, finding.id) === by) }));
+
+/** Two models side by side. What a test or the user settled since says which of them was right. */
+function Comparison({ review, compare, findings, held }: { review: Past; compare: Compare; findings: readonly Finding[]; held: Held }) {
+  const models = [review.reader, review.second] as const;
+  const said = (id: string) => compare.said.find((one) => one.id === id)?.says;
+  const columns = (["mine", "theirs"] as const).map((side) => {
+    const own = findings.filter((finding) => compare[side].includes(finding.id));
+    const alone = own.filter((finding) => foundBy(compare, finding.id) === side);
+    const state = (...states: string[]) => own.filter((finding) => states.includes(held.standing.get(finding.id)!.state)).length;
+    return [own.length, alone.length, alone.filter((finding) => said(finding.id) === "holds").length, alone.filter((finding) => said(finding.id) === "wrong").length, state("confirmed", "looksFixed", "fixed"), state("not")];
+  });
+  const missed = models.flatMap((model, at) => (compare.missed[at]! > 0 ? [`${modelName(model)} didn’t answer for ${count(compare.missed[at]!, "file")}, so what the other found there counts as its own.`] : []));
+  return (
+    <div className="sr-compare">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">
+              <span className="sr-hidden">Result</span>
+            </th>
+            {models.map((model) => (
+              <th key={model} scope="col">
+                {modelName(model)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {["Found", "Only this one found", "The other agreed when asked", "The other said it isn’t a hole", "Confirmed since, by a test or by you", "You said it isn’t a problem"].map((name, row) => (
+            <tr key={name}>
+              <th scope="row" data-part={row === 2 || row === 3 || undefined}>
+                {name}
+              </th>
+              {columns.map((column, at) => (
+                <td key={models[at]}>{column[row]}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {missed.map((text) => (
+        <p key={text}>{text}</p>
+      ))}
+    </div>
   );
 }
 
@@ -268,9 +305,9 @@ function Tabs({ tab, onTab }: { tab: Tab; onTab: (tab: Tab) => void }) {
 }
 
 /** Where the review stands, and what is due next. */
-function Progress({ held }: { held: Held }) {
+function Progress({ held, onCompare }: { held: Held; onCompare?: (run: string) => void }) {
   const { review } = held.register;
-  const { project, running, models } = held;
+  const { project, running } = held;
   const [choosing, setChoosing] = useState(false);
   const due = project.changedCount + project.unreadCount;
   const cut = review !== null && review.ended === null && !running;
@@ -315,7 +352,7 @@ function Progress({ held }: { held: Held }) {
           {cut ? "The last review was cut off. " : ""}
           {due === 0
             ? `All ${count(project.files, "file")} read${review === null ? "" : `, ${moment(review.at)}`}.`
-            : `${[changed > 0 ? `${count(changed, "file")} changed since the last review` : "", unread > 0 ? `${count(unread, "file")} not read yet` : ""].filter(Boolean).join(", ")}. Next: ${costWords(project.next)}`}
+            : `${[changed > 0 ? `${count(changed, "file")} changed since the last review` : "", unread > 0 ? `${count(unread, "file")} not read yet` : ""].filter(Boolean).join(", ")}.`}
           {failed > 0 ? ` The model didn’t answer for ${count(failed, "file")} last time.` : ""}
           {review !== null && review.full > 0 ? ` The list is full, so ${count(review.full, "finding")} had no room.` : ""}
         </span>
@@ -338,57 +375,21 @@ function Progress({ held }: { held: Held }) {
           >
             {stopping ? "Stopping…" : "Stop"}
           </Button>
-        ) : models === null ? (
-          <span className="sr-quiet">No model here can read code. Add a key in Settings.</span>
         ) : (
-          <>
-            <Button look="quiet" aria-expanded={choosing} onClick={() => setChoosing((now) => !now)}>
-              Options
-            </Button>
-            {due > 0 ? (
-              <Button onClick={() => held.review(false)}>{cut ? "Carry on" : project.changedCount > 0 ? "Review what changed" : "Read them"}</Button>
-            ) : null}
-          </>
-        )}
-      </div>
-      {choosing && !running && models !== null ? (
-        <div className="sr-options">
-          <Reader models={models} />
-          <Button
-            onClick={() => {
-              setChoosing(false);
-              held.review(true);
-            }}
-          >
-            Read all {count(project.files, "file")} again
+          <Button aria-expanded={choosing} onClick={() => setChoosing((now) => !now)}>
+            {cut ? "Carry on" : "New review"}
           </Button>
-          <StartOver held={held} />
+        )}
+        {!running && review !== null && review.compare !== null && onCompare !== undefined ? <Button onClick={() => onCompare(review.run)}>Compare the two models</Button> : null}
+      </div>
+      {choosing && !running && !held.sample ? (
+        <div className="sr-options">
+          {canRead(held) ? <NewReview held={held} onStarted={() => setChoosing(false)} /> : <p>No model here can read code. Add a key in Settings.</p>}
         </div>
       ) : null}
     </section>
   );
 }
-function StartOver({ held }: { held: Held }) {
-  const [sure, setSure] = useState(false);
-  if (!sure)
-    return (
-      <Button look="quiet" onClick={() => setSure(true)}>
-        Delete all findings
-      </Button>
-    );
-  return (
-    <span className="sr-sure">
-      This deletes the findings, their history and the list of reviews. It can’t be undone.
-      <Button autoFocus onClick={() => setSure(false)}>
-        Keep them
-      </Button>
-      <Button look="danger" onClick={() => void held.edit({ do: "clear" })}>
-        Delete {count(held.register.findings.length, "finding")}
-      </Button>
-    </span>
-  );
-}
-
 function Empty({ held, review }: { held: Held; review: Past | undefined }) {
   if (held.running && (review === undefined || review.run === held.register.review?.run)) return <p className="sr-empty">Findings appear here as files are read.</p>;
   if (review !== undefined) return <p className="sr-empty">This review found nothing new. Holes from earlier reviews are under All findings.</p>;
@@ -402,12 +403,12 @@ function Empty({ held, review }: { held: Held; review: Past | undefined }) {
   );
 }
 
-function GroupPart({ name, findings, held, open, onOpen, folded }: { name: string; findings: readonly Finding[]; held: Held; open: string | undefined; onOpen: (id: string, byKeyboard: boolean) => void; folded: boolean }) {
+function GroupPart({ name, findings, held, open, onOpen, folded, compared }: { name: string; findings: readonly Finding[]; held: Held; open: string | undefined; onOpen: (id: string, byKeyboard: boolean) => void; folded: boolean; compared: Compare | undefined }) {
   if (findings.length === 0) return null;
   const items = (
     <ul>
       {findings.map((finding) => (
-        <Item key={finding.id} finding={finding} held={held} current={finding.id === open} short={open !== undefined} onOpen={(byKeyboard) => onOpen(finding.id, byKeyboard)} />
+        <Item key={finding.id} finding={finding} held={held} current={finding.id === open} short={open !== undefined} said={compared?.said.find((one) => one.id === finding.id)} onOpen={(byKeyboard) => onOpen(finding.id, byKeyboard)} />
       ))}
     </ul>
   );
@@ -429,7 +430,7 @@ function GroupPart({ name, findings, held, open, onOpen, folded }: { name: strin
   );
 }
 /** `short`: beside a finding, where a long path would hide its line. */
-function Item({ finding, held, current, short, onOpen }: { finding: Finding; held: Held; current: boolean; short: boolean; onOpen: (byKeyboard: boolean) => void }) {
+function Item({ finding, held, current, short, said, onOpen }: { finding: Finding; held: Held; current: boolean; short: boolean; said: Compare["said"][number] | undefined; onOpen: (byKeyboard: boolean) => void }) {
   const { state, again, back } = held.standing.get(finding.id)!;
   const line = held.seen[finding.id]?.line;
   const checking = held.running && finding.second === null && finding.by !== "" && state === "unconfirmed";
@@ -445,7 +446,11 @@ function Item({ finding, held, current, short, onOpen }: { finding: Finding; hel
             {short ? finding.path.split("/").slice(-2).join("/") : finding.path}
             {line ? `:${line}` : ""}
           </span>
-          {state === "unconfirmed" && finding.second?.says === "unsure" ? <span className="sr-item-note">The second model couldn’t tell</span> : null}
+          {said !== undefined ? (
+            <span className="sr-item-note" title={said.why}>
+              {modelName(said.by)} {{ holds: "agrees", wrong: "says it isn’t a hole", unsure: "couldn’t tell" }[said.says]}: {said.why}
+            </span>
+          ) : state === "unconfirmed" && finding.second?.says === "unsure" ? <span className="sr-item-note">The second model couldn’t tell</span> : null}
           {state === "looksFixed" && again === null ? <span className="sr-item-note">{LOOKS_FIXED_NOTE}</span> : null}
         </span>
         <span className="sr-state" data-state={state}>
