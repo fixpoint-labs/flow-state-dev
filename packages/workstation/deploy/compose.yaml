@@ -16,6 +16,10 @@
 # ignores for these) says how the password reaches it, and the log says so:
 #   WORKSTATION_SECURE_COOKIE=1   HTTPS is in front of it (Caddy, nginx, a load balancer)
 #   WORKSTATION_ALLOW_HTTP=1      plain HTTP, on a network you trust: the password crosses it unencrypted
+#
+# Moving from the older `teammates` image: put this file and the Dockerfile where the old ones were, then
+#   docker compose up -d --build --remove-orphans
+# It opens the same volume, and still reads the TEAMMATES_ names in your .env. # retired-name-refusal
 services:
   workstation:
     build: .
@@ -25,9 +29,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      WORKSTATION_PASSWORD_HASH: ${WORKSTATION_PASSWORD_HASH:-}
-      WORKSTATION_SECURE_COOKIE: ${WORKSTATION_SECURE_COOKIE:-}
-      WORKSTATION_ALLOW_HTTP: ${WORKSTATION_ALLOW_HTTP:-}
+      WORKSTATION_PASSWORD_HASH: ${WORKSTATION_PASSWORD_HASH:-${TEAMMATES_PASSWORD_HASH:-}} # retired-name-refusal
+      WORKSTATION_SECURE_COOKIE: ${WORKSTATION_SECURE_COOKIE:-${TEAMMATES_SECURE_COOKIE:-}} # retired-name-refusal
+      WORKSTATION_ALLOW_HTTP: ${WORKSTATION_ALLOW_HTTP:-${TEAMMATES_ALLOW_HTTP:-}} # retired-name-refusal
       # With no value here, a key you do not set stays unset, so it can be added in Settings.
       OPENAI_API_KEY:
       ANTHROPIC_API_KEY:
@@ -36,7 +40,8 @@ services:
       CLAUDE_CODE_API_KEY:
       GITHUB_TOKEN:
     volumes:
-      - workstation-data:/data
+      - teammates-data:/data
 
+# Named before the app was called Workstation: another name would start an empty team beside the one you have.
 volumes:
-  workstation-data:
+  teammates-data:

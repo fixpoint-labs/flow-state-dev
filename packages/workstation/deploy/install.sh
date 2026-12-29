@@ -8,7 +8,7 @@
 # folder at /var/lib/workstation/app (a git repository the team works in, trusted with `flow-state init --trust`),
 # gives the sign-in a password (printed once; only its hash is kept, in root's /etc/workstation/serve.env),
 # and runs `flow-state serve` as the `workstation` service. Run it again to upgrade: the folder, the keys and
-# the password are kept. A folder from before Workstation's .flow-state/ layout is refused by name.
+# the password are kept, those of the older `teammates` service too. A folder from before Workstation's .flow-state/ layout is refused by name.
 #
 # The service starts once /etc/workstation/serve.env (root's, outside the app folder) says how the
 # password reaches it: WORKSTATION_SECURE_COOKIE=1 (HTTPS in front) or WORKSTATION_ALLOW_HTTP=1 (plain
@@ -50,8 +50,16 @@ NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 command -v npm >/dev/null || fail "npm isn't installed (it comes with Node)."
 command -v git >/dev/null || fail "git isn't installed. Install it (apt-get install git, dnf install git), then run this again."
 
-# An install from before the app was called Workstation is its own service, folder and password: two would serve two teams.
-[ ! -e /etc/systemd/system/teammates.service ] || fail "this server already runs the older teammates service. Stop it (systemctl disable --now teammates), move its folder (mv /var/lib/teammates/app $APP_DIR), remove /etc/systemd/system/teammates.service, then run this again."
+# An install from before the app was called Workstation keeps its user and its folder, since its trust and its
+# git worktrees name them by path. Its service is replaced below, once everything is ready to take over.
+OLD_UNIT=/etc/systemd/system/teammates.service # retired-name-refusal
+OLD_ENV=/etc/teammates/serve.env # retired-name-refusal
+if [ -d /var/lib/teammates/app ]; then
+  SERVICE_USER=teammates
+  HOME_DIR=/var/lib/teammates
+  APP_DIR="$HOME_DIR/app"
+  say "Keeping the team in $APP_DIR."
+fi
 
 say "Installing Workstation …"
 NPM_FAILED="npm couldn't install Workstation (its log is above). If it shows node-gyp, this machine needs a compiler for the SQLite module: apt-get install -y build-essential python3 (or dnf install -y gcc-c++ make python3), then run this again."
@@ -83,6 +91,11 @@ if [ ! -f "$APP_DIR/.flow-state/settings.json" ]; then
   say "  Made the folder $APP_DIR"
 fi
 
+if [ ! -f "$SERVE_ENV" ] && [ -f "$OLD_ENV" ]; then
+  mkdir -p "$(dirname "$SERVE_ENV")"
+  (umask 077 && sed 's/TEAMMATES_/WORKSTATION_/g; s/teammates hash-password/flow-state hash-password/; s/restart teammates/restart workstation/' "$OLD_ENV" > "$SERVE_ENV") # retired-name-refusal
+  say "  Kept the sign-in password and settings from $OLD_ENV, now in $SERVE_ENV"
+fi
 if [ ! -f "$SERVE_ENV" ]; then
   mkdir -p "$(dirname "$SERVE_ENV")"
   (umask 077 && cat > "$SERVE_ENV" <<'ENV'
@@ -108,6 +121,12 @@ if ! grep -q '^WORKSTATION_PASSWORD_HASH=' "$SERVE_ENV"; then
   PASSWORD="$(node -e "process.stdout.write(require('node:crypto').randomBytes(18).toString('base64url'))")"
   HASH="$(printf '%s\n' "$PASSWORD" | "$BIN" hash-password)" || fail "couldn't hash the sign-in password"
   printf 'WORKSTATION_PASSWORD_HASH=%s\n' "$HASH" >> "$SERVE_ENV"
+fi
+
+if [ -e "$OLD_UNIT" ]; then
+  if [ -d /run/systemd/system ]; then systemctl disable --now teammates; fi
+  rm -f "$OLD_UNIT"
+  say "  The workstation service takes over from the teammates one."
 fi
 
 cat > "$UNIT" <<UNIT

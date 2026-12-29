@@ -177,7 +177,7 @@ This app runs as one organization, `kitchen-sink`, and one user, `devuser`. Both
 
 ### Hiring while the app runs
 
-Workers can also be hired while the app is running, which is the other half of the demonstration. The four specialists are declared in files. A worker you hire is a row in your own roster, kept in the database, and it belongs to you. Nothing is registered and nothing restarts: its first turn runs on the flow it names, on every process. Locally it is still there after `pnpm build && pnpm start`, because the default store is a SQLite file at `.flow-state/data/app/flowstate.db`. Set `STORE_TYPE=memory` for a store that starts empty each time, or point `FSD_DB_URL` at a database.
+Workers can also be hired while the app is running, which is the other half of the demonstration. The four specialists are declared in files. A worker you hire is a row in your own roster, kept in the database, and it belongs to you. Nothing is registered and nothing restarts: its first turn runs on the flow it names, on every process. Locally it is still there after `pnpm build && pnpm start`, because the default store is a SQLite file at `.flow-state/data/app/flowstate.db`. If your checkout ran the app before it was called Testbed, that file is still under the old folder. To keep your sessions, stop the app and run `mkdir -p apps/testbed/.flow-state && mv apps/kitchen-sink/.flow-state/data apps/testbed/.flow-state/` from the repository root. Set `STORE_TYPE=memory` for a store that starts empty each time, or point `FSD_DB_URL` at a database.
 
 Hiring goes through the roster flow, `workforce-roster`. Open a session on it, then run its `hire` action there:
 
