@@ -1,12 +1,12 @@
 import { FlowProvider, useInterruptKeys, useJumpToLatest, type ItemLine } from "@flow-state-dev/react";
 import { EllipsisIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue, type WorkerInstructions } from "@flow-state-dev/workforce/browser";
+import { FILED_TASK_DATA_TYPE, SENT_MESSAGE_DATA_TYPE, type FiledTaskValue, type RosterEntry, type SentMessageValue } from "@flow-state-dev/workforce/browser";
 import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, takesSetting, useWorkforce } from "../lib/roster";
+import { displayName, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -16,9 +16,8 @@ import { AnsweringLoader, useLoaderPerReply } from "./AnsweringLoader";
 import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
+import { EditTeammateDialog } from "./EditTeammateDialog";
 import { namesGateway } from "../../server/model-list.ts";
-import { EditForm, TeammateDialog } from "./TeammateForms";
-import { ResetButton } from "./TeammatePanel";
 import { ConnectionBanner, isFeedStale, STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { ConversationScrollButton } from "@flow-state-dev/ui/components/conversation.tsx";
@@ -127,7 +126,6 @@ export function Conversation({
   const running = view?.running ?? false;
   const pending = pendingFor(worker.id, talk, lines, view?.since);
   const status = useStatus(worker.id, sessionId, nameOf, isCoding, stale);
-  const workforce = useWorkforce();
   const [panel, setPanel] = useState<"fire" | "edit">();
   // The header's ⋯ menu, and its button, where focus goes back to after Keep.
   const [menu, setMenu] = useState(false);
@@ -149,21 +147,6 @@ export function Conversation({
   useEffect(() => {
     if (panel === "fire") keep.current?.focus();
   }, [panel]);
-  // The edit form's instructions, read from the server each time it opens: a file's teammate's core ones and your additions.
-  const [instructions, setInstructions] = useState<{ value?: WorkerInstructions; problem?: string }>({});
-  useEffect(() => {
-    if (panel !== "edit") return;
-    let live = true;
-    setInstructions({});
-    workforce.instructions(worker.id).then(
-      (value) => live && setInstructions({ value }),
-      (error: unknown) => live && setInstructions({ problem: errorText(error) }),
-    );
-    return () => {
-      live = false;
-    };
-  }, [panel, workforce, worker.id]);
-
   // What is on screen: a line the lab draws as nothing neither ends an answer nor fills the conversation.
   const drawn = useMemo(() => lines.filter(drawsLine), [lines]);
   const last = drawn[drawn.length - 1];
@@ -244,41 +227,14 @@ export function Conversation({
   const failed = shown === "idle" && status.tone !== PLAIN;
   return (
     <main aria-label="Conversation" className="flex h-full min-h-0 min-w-0 flex-col">
-      <TeammateDialog
+      <EditTeammateDialog
         open={panel === "edit"}
         onOpenChange={(open) => setPanel(open ? "edit" : undefined)}
-        title={`Edit ${displayName(worker)}`}
-        description={`${displayName(worker)}'s name, instructions, look and model. Changes apply from its next turn.`}
-      >
-        <EditForm
-          instructions={instructions.value}
-          instructionsProblem={instructions.problem}
-          name={displayName(worker)}
-          choices={takesSetting(worker, "model") ? { models: context?.models } : {}}
-          current={{
-            ...(takesSetting(worker, "model") ? { model } : {}),
-            ...(takesSetting(worker, "icon") && takesSetting(worker, "color") ? { icon: lookOf(worker.id).face, color: lookOf(worker.id).color } : {}),
-          }}
-          workerId={worker.id}
-          settings={worker.settings}
-          onSave={async (edit) => {
-            await workforce.edit({ id: worker.id, ...edit });
-            setPanel(undefined);
-          }}
-          onCancel={() => setPanel(undefined)}
-        >
-          {/* A reset closes the form: left open, it would hold the old name and instructions, and Save would put them back. */}
-          {worker.edited ? (
-            <ResetButton
-              name={displayName(worker)}
-              onReset={async () => {
-                await workforce.reset(worker.id);
-                setPanel(undefined);
-              }}
-            />
-          ) : null}
-        </EditForm>
-      </TeammateDialog>
+        worker={worker}
+        look={lookOf(worker.id)}
+        choices={{ models: context?.models }}
+        defaults={{ model: context?.model }}
+      />
       {/* A stopped feed comes back with the page: every conversation's feed reopens on load. */}
       <ConnectionBanner feed={{ state: connection }} onRetry={() => window.location.reload()} />
       {panel === "fire" ? (
