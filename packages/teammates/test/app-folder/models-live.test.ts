@@ -56,6 +56,13 @@ it("gives a teammate a model saved a moment ago, and refuses one taken off the l
   expect(await offered()).toEqual(["openai/team", ...shipped.slice(1)]);
   expect((await give("openai/new")).status).toBe("failed");
 
+  // A list of the install's own, in place of the shipped one, applies at once too.
+  const saved = JSON.parse(readFileSync(file, "utf8")).teammates;
+  expect((await run("app-admin-guarded", "saveSettings", { scope: "folder", value: { ...saved, models: ["openai/own"], modelsOff: [] } })).status).toBe("completed");
+  expect(await offered()).toEqual(["openai/team", "openai/own"]);
+  expect((await client.view(adminSettingsView, {} as never)).value as { changed: boolean }).toMatchObject({ changed: false });
+  await run("app-admin-guarded", "saveSettings", { scope: "folder", value: { ...saved } });
+
   // Saved through the settings flow, which asks for no start secret, it waits for a restart, which does.
   expect((await save(["openai/new"], [], "app-admin")).status).toBe("completed");
   expect(await offered()).toEqual(["openai/team", ...shipped.slice(1)]);

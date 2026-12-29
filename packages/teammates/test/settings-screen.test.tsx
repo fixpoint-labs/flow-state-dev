@@ -181,11 +181,33 @@ describe("the Settings screen", () => {
 
   // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
   it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
-    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "openai/gpt-6-2-sol", codeModel: "acme/two" } });
-    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("GPT-6.2 Sol");
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "anthropic/claude-sonnet-5-6".replace("5-6", "5.6"), codeModel: "openai/gpt-6-2-sol" } });
+    expect((await select("Planning")).value).toBe("anthropic/claude-sonnet-5-6");
     const code = await select("Writing code");
-    expect(code.value).toBe("acme/two");
-    expect(code.selectedOptions[0]!.textContent).toBe("acme/two · not an enabled model");
+    // Only Anthropic's versions have two spellings: this is not the shipped openai/gpt-6.2-sol.
+    expect(code.value).toBe("openai/gpt-6-2-sol");
+    expect(code.selectedOptions[0]!.textContent).toBe("openai/gpt-6-2-sol · not an enabled model");
+  });
+
+  // `models` is written by hand: the screen turns its models on and off without rewriting it.
+  it("starts the list from the models setting, offers the shipped ones to turn on, and leaves the setting as written", async () => {
+    const models = ["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/one"];
+    const { root } = await drawn(<SettingsScreen />, { settings: { models } });
+    const plan = await select("Planning");
+    expect(choices(plan)).toEqual(["", ...models]);
+    const tick = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    expect([tick("GPT-6.2 Sol").checked, tick("acme/one").checked, tick("Claude Opus 5.6").checked]).toEqual([true, true, false]);
+    fireEvent.click(tick("acme/one"));
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ models, modelsOff: ["acme/one"], modelsAdded: ["anthropic/claude-opus-5-6"] }), LOAD);
+    // Turned back, nothing is left of either change. The screen has read the save once nothing is left to reset.
+    const reset = within(screen.getByRole("form", { name: "Team" })).getByRole("button", { name: "Reset" }) as HTMLButtonElement;
+    await waitFor(() => expect([tick("acme/one").disabled, reset.disabled]).toEqual([false, true]), LOAD);
+    fireEvent.click(tick("acme/one"));
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ models }), LOAD);
   });
 
   it("keeps the model the team leaves on the list when we don't ship it", async () => {
@@ -383,6 +405,18 @@ describe("the Settings screen", () => {
     const limit = screen.getByLabelText("Run time limit (minutes)") as HTMLInputElement;
     expect(limit.disabled).toBe(true);
     expect(limit.value).toBe("45");
+  });
+
+  // Pinned to what the variable says, not to the list it ends in: a model turned off keeps its row, so it can be turned on again.
+  it("starts the list from TEAMMATES_MODELS as set, with what Settings turned on and off beside it", async () => {
+    const saved = { modelsOff: ["acme/one"], modelsAdded: ["anthropic/claude-opus-5-6"] };
+    const { root } = await drawn(<SettingsScreen />, { settings: saved, launch: { TEAMMATES_MODELS: "openai/gpt-6.2-sol,acme/one" } });
+    const tick = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    await screen.findByRole("checkbox", { name: "acme/one" }, LOAD);
+    expect([tick("GPT-6.2 Sol").checked, tick("acme/one").checked, tick("Claude Opus 5.6").checked]).toEqual([true, false, true]);
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: ["acme/one"] }), LOAD);
   });
 
   it("names the settings file and key file the server sends, not paths it builds itself", async () => {
