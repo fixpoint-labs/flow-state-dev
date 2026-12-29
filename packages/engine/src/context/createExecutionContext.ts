@@ -4965,7 +4965,9 @@ export async function createExecutionContext<
             requestSpendLedger.reportHarnessRun(run);
             const at = harnessSpendOfBlock.findIndex((reported) => reported.runId === run.runId);
             if (at >= 0) harnessSpendOfBlock.splice(at, 1);
-            harnessSpendOfBlock.push({ ...run });
+            // A trace is read outside the server, so no part of a key goes on it.
+            const { key: _key, ...traced } = run;
+            harnessSpendOfBlock.push(traced);
           },
           pending: () => requestSpendLedger.pending(),
           total: () => requestSpendLedger.total()

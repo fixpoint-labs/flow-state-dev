@@ -69,6 +69,8 @@ export interface TeammatesOptions {
   workModels?: Readonly<Record<string, string | readonly string[]>>;
   /** The providers called on this server's own keys, by maker. Unset: whatever core finds by its keys. */
   providers?: Readonly<Record<string, unknown>>;
+  /** The key each of `providers` was built with, by maker, so what it is used for is counted by its last four characters. */
+  providerKeys?: Readonly<Record<string, string>>;
   /** Who is asked to serve a model, in order (`createModelResolver`'s `routeOrder`). Default your own keys, OpenRouter, Vercel. */
   routeOrder?: readonly string[];
   /** A model's own first account, by model (`createModelResolver`'s `routeFirst`). */
@@ -201,7 +203,7 @@ export async function openTeammates(options: TeammatesOptions) {
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
     // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
-    models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: () => listed().map(modelKey).filter((id) => MODEL_NAME.test(id)) }), ...(options.providers === undefined ? {} : { providers: options.providers }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model].flat()])) },
+    models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: () => listed().map(modelKey).filter((id) => MODEL_NAME.test(id)) }), ...(options.providers === undefined ? {} : { providers: options.providers }), ...(options.providerKeys === undefined ? {} : { keys: { ...options.providerKeys } }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model].flat()])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),
     adapters: [ui.adapter, ...(options.adapters ?? [])],
   });

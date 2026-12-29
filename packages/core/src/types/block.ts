@@ -36,7 +36,7 @@ import type {
 } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import type { JsonObject } from "../schema/common";
-import type { GeneratorModelResult, GeneratorModelUsage, ModelIdentity } from "./model";
+import type { GeneratorModelResult, GeneratorModelUsage, ModelAccount, ModelIdentity } from "./model";
 
 /**
  * The five block kinds. `handler` runs code, `generator` asks a model to write,
@@ -310,6 +310,8 @@ export interface GeneratorModelResultPayload {
   providerMetadata?: GeneratorModelResult["providerMetadata"];
   /** Resolved identity of the model that produced this result. */
   identity?: ModelIdentity;
+  /** The account the call was paid from. Counted in the request's spend ledger, never put on a trace row. */
+  account?: ModelAccount;
   // FIX-2145.
   /**
    * Where this report counts. Absent: both on the reporting

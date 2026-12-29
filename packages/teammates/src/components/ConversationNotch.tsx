@@ -3,8 +3,8 @@
  * top edge of the conversation, over it, that the conversation scrolls under.
  * Closed, it says who you are talking to and what it is doing, on one line:
  * the sidebar's avatar in its {@link WorkingRing}, the name, a short status,
- * and, for a teammate with coders, how many of them can run here. A click (or a hover) opens it
- * to the rest: the whole status, the description, the settings line, the
+ * and, for a teammate with coders, how many of them can run here. A click opens it, never a hover: it
+ * would grow under a pointer on its way to Pin. Open, it shows the rest: the whole status, the description, the settings line, the
  * coders (or, for a teammate with none, that it can't hand coding work on), and the teammate's actions (Edit, and ⋯ for one you hired). Pin / Unpin sits on the
  * notch's own row, so pinning a teammate to the rail is one click.
  * Escape or a click outside closes it. What would make a coding task fail
@@ -41,10 +41,6 @@ const PILL: Record<BotStatus, string> = {
   idle: "text-text-2",
 };
 const DOT: Record<BotStatus, string> = { running: "bg-brand", needs: "bg-attention-foreground", done: "bg-success", queued: "border border-dashed border-current", idle: "bg-presence-idle" };
-
-/** How long the pointer rests on the notch before it opens, and leaves it before it closes: a pass across it does neither. */
-const HOVER_OPEN_MS = 180;
-const HOVER_CLOSE_MS = 240;
 
 /** Floating layers drawn outside the notch that still belong to it: a How to fix popover, the Edit dialog. A click in one keeps it open. */
 const ITS_LAYERS = "[data-radix-popper-content-wrapper], [role='dialog']";
@@ -107,24 +103,20 @@ export function ConversationNotch({
   /** The button that opens and closes it. */
   toggleRef?: Ref<HTMLButtonElement>;
 }) {
-  // Pinned by a click (it stays until Escape or a click outside); hover opens it only while the pointer is on it.
-  const [open, setOpen] = useState<false | "hover" | "pinned">(false);
+  const [expanded, setExpanded] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const coderList = useRef<HTMLDivElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const bodyId = useId();
-  const expanded = open !== false;
 
-  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (!expanded) return;
     const inside = (target: EventTarget | null) => target instanceof Element && (root.current?.contains(target) || target.closest(ITS_LAYERS) !== null);
     const onPointerDown = (event: PointerEvent) => {
-      if (!inside(event.target)) setOpen(false);
+      if (!inside(event.target)) setExpanded(false);
     };
     // A How to fix popover or the Edit dialog closes on its own Escape; the notch closes on one from anywhere else.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !(event.target instanceof Element && event.target.closest(ITS_LAYERS))) setOpen(false);
+      if (event.key === "Escape" && !(event.target instanceof Element && event.target.closest(ITS_LAYERS))) setExpanded(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -133,12 +125,6 @@ export function ConversationNotch({
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [expanded]);
-
-  const hover = (enter: boolean) => {
-    clearTimeout(timer.current);
-    if (enter && open === false) timer.current = setTimeout(() => setOpen("hover"), HOVER_OPEN_MS);
-    if (!enter && open === "hover") timer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_MS);
-  };
 
   // Its coders, from the list a filing is checked against: "none" and "not read yet" are different things to say.
   const none = delegates !== undefined && !delegates.some(takesTasks);
@@ -162,10 +148,6 @@ export function ConversationNotch({
           data-notch
           data-expanded={expanded}
           style={{ borderRadius: 22 }}
-          onMouseEnter={() => hover(true)}
-          onMouseLeave={() => hover(false)}
-          // Working inside it keeps it open: a hover-opened notch would otherwise close under a How to fix popover.
-          onPointerDownCapture={() => open === "hover" && setOpen("pinned")}
           className={cn(
             "pointer-events-auto flex max-w-full min-w-0 flex-col overflow-hidden border border-border bg-card/95 shadow-(--shadow-card) backdrop-blur",
             expanded && "w-[min(36rem,100%)]",
@@ -179,10 +161,7 @@ export function ConversationNotch({
               aria-expanded={expanded}
               aria-controls={bodyId}
               aria-label={`Details for ${name}`}
-              onClick={() => {
-                clearTimeout(timer.current);
-                setOpen((was) => (was === "pinned" ? false : "pinned"));
-              }}
+              onClick={() => setExpanded((was) => !was)}
               className="absolute inset-0 z-10 rounded-[22px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             />
             <WorkingRing working={state === "running"}>

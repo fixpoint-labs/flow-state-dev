@@ -225,6 +225,7 @@ export type {
   GeneratorModelUsage,
   GeneratorSearchConfig,
   GeneratorStepResult,
+  ModelAccount,
   ModelIdentity,
   ModelResolver,
   PrepareStepFn,
