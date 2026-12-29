@@ -43,7 +43,7 @@ describe("the coding state", () => {
   it("is pinned off by TEAMMATES_CODING over the folder's setting, naming the variable as the way back", async () => {
     const root = folder(true);
     const settings = resolveSettings({ coding: true }, { TEAMMATES_CODING: "false" });
-    expect(settings.pinned).toContainEqual({ setting: "coding", variable: "TEAMMATES_CODING" });
+    expect(settings.pinned).toContainEqual({ setting: "coding", variable: "TEAMMATES_CODING", value: false });
     const state = await codingState(root, settings);
     expect(state.on === false && state.remedy).toMatch(/TEAMMATES_CODING/);
     expect(resolveSettings({}, { TEAMMATES_CODING: "true" }).coding).toBe(true);

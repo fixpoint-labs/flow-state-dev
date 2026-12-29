@@ -319,7 +319,7 @@ function applyPush(
  * untouched basis into a different object, and then:
  *
  *  - the driver no longer sees a deep-equal no-op, so it persists the rewritten
- *    row and bumps the version — and only afterwards does `runDeltaWrite` throw
+ *    row and bumps the version — and only afterwards does `stateVerbs` throw
  *    the refusal. The call reports "refused" while the stored value moved.
  *  - or the parse REJECTS the cached row and throws from inside the mutator,
  *    which `runResourceCAS` calls unguarded — terminal before any conflict is
@@ -1190,6 +1190,56 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
   };
 
   /**
+   * The state-writing verbs of a handle, a single resource's or a collection
+   * item's. Each write waits its turn for the key, persists, and notifies only
+   * after its turn is over (see each handle's `notify`).
+   *
+   * The CAS driver hands `mutate` a clone of the state it is writing against,
+   * refreshed on every retry. So an in-place mutation neither changes
+   * `previousState`, the basis the write actually landed on, nor defeats the
+   * driver's no-op comparison. The delta verbs also throw the refusal
+   * {@link createDeltaMutator} holds back until that basis is confirmed.
+   */
+  const stateVerbs = (
+    storageKey: string,
+    readState: () => JsonObject,
+    persist: (
+      mutate: ResourceWriteMutator,
+      seed: JsonObject,
+      deferWriteError?: (error: FlowError) => void
+    ) => Promise<{ committed: boolean; previousState: JsonObject }>,
+    notify: (prev: JsonObject, post: JsonObject) => Promise<void>
+  ): Pick<ResourceRef<JsonObject>, "incState" | "pushState" | "patchState" | "setState" | "updateState"> => {
+    const write = async (
+      mutate: ResourceWriteMutator,
+      delta?: ReturnType<typeof createDeltaMutator>
+    ): Promise<void> => {
+      const { committed, previousState, post } = await serializeResourceWrite(storageKey, async () => ({
+        ...(await persist(mutate, readState(), delta?.deferWriteError)),
+        post: readState()
+      }));
+      const refused = delta?.refusal();
+      if (refused !== undefined) throw refused;
+      if (committed) await notify(previousState, post);
+    };
+    const writeDelta = (apply: (current: JsonObject) => DeltaOutcome): Promise<void> => {
+      const delta = createDeltaMutator(apply);
+      return write(delta.mutator, delta);
+    };
+    return {
+      incState: (increments) =>
+        writeDelta((current) =>
+          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
+        ),
+      pushState: (field, value) =>
+        writeDelta((current) => applyPush(current, storageKey, field, value as JsonValue)),
+      patchState: (updates) => write((current) => updateObjectState(current, updates)),
+      setState: (nextState) => write(() => nextState),
+      updateState: (updater) => write((current) => updater(current))
+    };
+  };
+
+  /**
    * Create a ResourceRef for a collection instance at a given storage key.
    */
   function createNamespaceInstanceRef(
@@ -1222,39 +1272,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       );
     };
 
-    /**
-     * The write wrapper for the delta verbs: same serialize → persist → notify
-     * shape as the three mutators below, plus the confirmed-basis refusal that
-     * {@link createDeltaMutator} defers to here.
-     *
-     * Deliberately not applied to `patchState` / `setState` / `updateState`:
-     * routing the new verbs through one helper is what keeps this factory from
-     * growing two more copies of the wrapper, and rewriting three working
-     * mutators is a change no behaviour here needs.
-     */
-    const runDeltaWrite = async (
-      apply: (current: JsonObject) => DeltaOutcome
-    ): Promise<void> => {
-      const { mutator, refusal, deferWriteError } = createDeltaMutator(apply);
-      let prev!: JsonObject;
-      let post!: JsonObject;
-      let committed = false;
-      await serializeResourceWrite(storageKey, async () => {
-        const seed = readState();
-        ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-          storageKey,
-          nsConfig,
-          mutator,
-          seed,
-          deferWriteError
-        ));
-        post = readState();
-      });
-      const refused = refusal();
-      if (refused !== undefined) throw refused;
-      if (committed) await notifyInstanceChange(prev, post);
-    };
-
     const ref: ResourceRef<JsonObject> = {
       path: storageKey,
       scope: options.scope,
@@ -1263,70 +1280,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       get state() {
         return readState();
       },
-      async incState(increments): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
-        );
-      },
-      async pushState(field, value): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyPush(current, storageKey, field, value as JsonValue)
-        );
-      },
-      async patchState(updates: Partial<JsonObject>): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            (current) => updateObjectState(current, updates),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
-      async setState(nextState: JsonObject): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            () => nextState,
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
-      async updateState(
-        updater: (state: JsonObject) => JsonObject | Promise<JsonObject>
-      ): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          // The driver hands the updater a clone of the state it is writing
-          // against — refreshed on every retry — so an in-place mutation can
-          // neither alias `prev` nor defeat the driver's no-op comparison, and
-          // `prev` comes back as the basis the write actually landed on.
-          ({ committed, previousState: prev } = await persistNamespaceInstanceState(
-            storageKey,
-            nsConfig,
-            (current) => updater(current),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifyInstanceChange(prev, post);
-      },
+      ...stateVerbs(
+        storageKey,
+        readState,
+        (mutate, seed, deferWriteError) =>
+          persistNamespaceInstanceState(storageKey, nsConfig, mutate, seed, deferWriteError),
+        notifyInstanceChange
+      ),
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, ref, key, compute);
       },
@@ -2190,34 +2150,6 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       );
     };
 
-    /**
-     * The write wrapper for the delta verbs — the single-resource twin of the
-     * collection-instance `runDeltaWrite`. Same reason for not applying it to
-     * the three existing mutators.
-     */
-    const runDeltaWrite = async (
-      apply: (current: JsonObject) => DeltaOutcome
-    ): Promise<void> => {
-      const { mutator, refusal, deferWriteError } = createDeltaMutator(apply);
-      let prev!: JsonObject;
-      let post!: JsonObject;
-      let committed = false;
-      await serializeResourceWrite(storageKey, async () => {
-        const seed = readState();
-        ({ committed, previousState: prev } = await persistResourceState(
-          storageKey,
-          config,
-          mutator,
-          seed,
-          deferWriteError
-        ));
-        post = readState();
-      });
-      const refused = refusal();
-      if (refused !== undefined) throw refused;
-      if (committed) await notifySingleChange(prev, post);
-    };
-
     handles[resourceName] = {
       path: storageKey,
       scope: options.scope,
@@ -2226,72 +2158,13 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
       get state() {
         return readState();
       },
-      async incState(increments): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyIncrements(current, storageKey, increments as Record<string, number | undefined>)
-        );
-      },
-      async pushState(field, value): Promise<void> {
-        await runDeltaWrite((current) =>
-          applyPush(current, storageKey, field, value as JsonValue)
-        );
-      },
-      async patchState(updates: Partial<JsonObject>): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            (current) => updateObjectState(current, updates),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
-      async setState(nextState: JsonObject): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            () => nextState,
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
-      async updateState(
-        updater: (
-          state: JsonObject
-        ) => JsonObject | Promise<JsonObject>
-      ): Promise<void> {
-        let prev!: JsonObject;
-        let post!: JsonObject;
-        let committed = false;
-        await serializeResourceWrite(storageKey, async () => {
-          const seed = readState();
-          // The driver hands the updater a clone of the state it is writing
-          // against — refreshed on every retry — so an in-place mutation can
-          // neither alias `prev` nor defeat the driver's no-op comparison, and
-          // `prev` comes back as the basis the write actually landed on.
-          ({ committed, previousState: prev } = await persistResourceState(
-            storageKey,
-            config,
-            (current) => updater(current),
-            seed
-          ));
-          post = readState();
-        });
-        if (committed) await notifySingleChange(prev, post);
-      },
+      ...stateVerbs(
+        storageKey,
+        readState,
+        (mutate, seed, deferWriteError) =>
+          persistResourceState(storageKey, config, mutate, seed, deferWriteError),
+        notifySingleChange
+      ),
       getOrPatchState(key: string, compute: () => JsonValue | Promise<JsonValue>): Promise<JsonValue> {
         return singleFlightGetOrPatch(storageKey, readState, handles[resourceName] as ResourceRef<JsonObject>, key, compute);
       },

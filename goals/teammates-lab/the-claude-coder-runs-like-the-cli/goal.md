@@ -29,7 +29,7 @@ that reads it. The feed is read in its drawn order, and a line that is not one l
 first answer and step counts as missing.
 
 **Model:** real — Claude Code's own default model, on an Anthropic key (`MY_ANTHROPIC_API_KEY`,
-handed to the run as `ANTHROPIC_API_KEY`).
+handed to the run as `CLAUDE_CODE_API_KEY`).
 
 **Shared:** the lab's boot is `goals/teammates-lab/lab.mts`.
 

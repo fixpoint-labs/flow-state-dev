@@ -45,17 +45,27 @@ export type QueryValue = string | number | boolean | undefined;
  * or `0` when the client refused before sending anything (a missing id, a
  * request with no session to continue, a `wait` that timed out). `body` is
  * the server's parsed answer, or `{ error }` for a status-0 refusal.
+ *
+ * `message` is the server's own words when its answer has any: its `message`,
+ * else its `error`. A screen can show it as it is.
  */
 export class ClientHttpError extends Error {
   readonly status: number;
   readonly body: unknown;
 
-  constructor(message: string, options: { status: number; body: unknown }) {
-    super(message);
+  /** @param fallback What the error says when `body` carries no words of the server's. */
+  constructor(fallback: string, options: { status: number; body: unknown }) {
+    super(serverWords(options.body) ?? fallback);
     this.name = "ClientHttpError";
     this.status = options.status;
     this.body = options.body;
   }
+}
+
+/** What the server said in a refusal's `body`. Where it holds both, `error` is a code and `message` the words. */
+function serverWords(body: unknown): string | undefined {
+  const { message, error } = (body ?? {}) as { message?: unknown; error?: unknown };
+  return [message, error].find((text): text is string => typeof text === "string" && text !== "");
 }
 
 /**

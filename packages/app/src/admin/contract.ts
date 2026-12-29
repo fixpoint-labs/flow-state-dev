@@ -20,13 +20,14 @@ export const APP_ADMIN_SETTINGS_VIEW = "settings";
 export const APP_ADMIN_KEYS_VIEW = "keys";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
- * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key.
+ * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
+ * saved through the guarded one, a change to only the app's live settings applies with no restart.
  */
 export const APP_ADMIN_SAVE = "saveSettings";
 /** The action that forgets the last failed start once it has been read. */
 export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
 /**
- * The app kit's guarded admin flow: restart and every plugin change. Each of its actions, and
+ * The app kit's guarded admin flow: restart, a save that applies at once, and every plugin change. Each of its actions, and
  * the upload and export routes, needs the operator *and* the secret made at this start, sent as
  * {@link APP_START_SECRET_HEADER}; a host on the development-default resolver, which trusts the
  * body's `userId`, refuses them all.
@@ -214,10 +215,12 @@ export const settingsAnswer = z.object({
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
 export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean() });
 
-/** One key as the keys view lists it: set or not, and where from. Never its value. */
+/** One key as the keys view lists it: set or not, where from, and its last four characters. Never the rest of its value. */
 export const listedKey = z.object({
   name: z.string(),
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
+  /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
+  ending: z.string().nullable(),
 });
 
 /** The keys view's answer. */

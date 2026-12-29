@@ -11,6 +11,9 @@
  * - exactly one provider call: the SDK's transient retry is off
  *   (`maxRetries: 0`) and nothing here retries or falls back;
  * - the request's abort signal reaches the provider call;
+ * - with `stepMs`, the call fails after that long with the named stall error
+ *   (`timeout.stepMs`), and the provider call is aborted. The SDK's `decide`
+ *   takes no `timeout`, so the clock runs here;
  * - an answer carries `confidence` only when the model reported one, read
  *   from Jev's `providerMetadata.typesafe.confidence[questionId]`. No number
  *   is ever defaulted, and a boolean's `probability` is never copied into it;
@@ -19,6 +22,7 @@
  */
 import { experimental_decide, type Experimental_DecisionModel } from "ai";
 import type { ModelIdentity } from "@flow-state-dev/contracts";
+import type { ModelAccount } from "../types/model";
 import type {
   EvaluationInput,
   EvaluationModel,
@@ -27,7 +31,9 @@ import type {
   EvaluatorQuestions,
 } from "../types/evaluation";
 import type { GeneratorModelUsage } from "../types/model";
-import { evaluationModelGateway } from "./evaluationModelGateway";
+import { evaluationModelAccount, evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
+import { modelStallError, modelStallReason } from "../errors/model-stall";
+import { withDeadline } from "../helpers/with-timeout";
 
 type SdkEvaluationModel = Exclude<Experimental_DecisionModel, string>;
 
@@ -37,6 +43,12 @@ export interface RunEvaluationOptions {
   state: EvaluationInput;
   questions: EvaluatorQuestions;
   signal?: AbortSignal;
+  /**
+   * The longest the call may take, in milliseconds. Omitted, this call has no
+   * limit; the `evaluator()` block passes its 4-minute default unless the
+   * block sets `timeout: false`.
+   */
+  stepMs?: number;
   /**
    * The model the author asked for: the block's model string, or
    * `provider/modelId` for an instance. Recorded as `requested` on the
@@ -52,6 +64,8 @@ export interface EvaluationCallResult {
   usage?: GeneratorModelUsage;
   /** The model that actually answered. */
   identity: ModelIdentity;
+  /** The account the call was paid from, when the model resolver recorded it. */
+  account?: ModelAccount;
 }
 
 /**
@@ -101,12 +115,29 @@ function toFsdAnswer(raw: Record<string, unknown>, confidence: unknown): Evaluat
  * partial answer set.
  */
 export async function runEvaluation(options: RunEvaluationOptions): Promise<EvaluationCallResult> {
-  const result = await experimental_decide({
-    model: options.model as unknown as SdkEvaluationModel,
-    state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
-    questions: options.questions,
-    maxRetries: 0,
-    abortSignal: options.signal,
+  // At `stepMs` the provider's signal aborts and the call fails with the named
+  // stall, whether or not the provider heeds the abort. A person's stop ends the
+  // call at once with the stop's reason and is never read as a stall.
+  const stepMs = options.stepMs;
+  const result = await withDeadline(
+    (abortSignal) =>
+      experimental_decide({
+        model: options.model as unknown as SdkEvaluationModel,
+        state: Array.isArray(options.state) ? [{ type: "json", value: options.state }] : options.state,
+        questions: options.questions,
+        maxRetries: 0,
+        abortSignal,
+      }),
+    {
+      signal: options.signal,
+      timeoutMs: stepMs,
+      label: "evaluation",
+      onTimeout: () =>
+        modelStallError({ limit: "stepMs", ms: stepMs! }, modelStallReason("stepMs", stepMs!), "ModelCallError"),
+    }
+  ).catch((error: unknown) => {
+    if (!options.signal?.aborted) reportEvaluationFailure(options.model, error);
+    throw error;
   });
 
   const confidence = reportedConfidence(
@@ -144,5 +175,5 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
   const gateway = evaluationModelGateway(options.model);
   if (gateway !== undefined) identity.gateway = gateway;
 
-  return { answers, usage, identity };
+  return { answers, usage, identity, account: evaluationModelAccount(options.model) };
 }

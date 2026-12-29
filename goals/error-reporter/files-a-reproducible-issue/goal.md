@@ -13,7 +13,7 @@ Most planted failures go to Sandbox's project coordinator. Its routing is `judgm
 - **Leg 2.** The same failure 10 more times gives one report with count 11 and no second Inbox card.
 - **Leg 3.** In a fresh Lab, 30 different failures give 1 to 5 reports and one storm report, each failure in exactly one.
 - **Leg 4.** A task that fails once and passes on retry gives no report.
-- **Leg 5.** No report row, report-session record or tracker call holds the Lab's secret, the tracker key or `ANTHROPIC_API_KEY`.
+- **Leg 5.** No report row, report-session record or tracker call holds the Lab's secret, the tracker key or `CLAUDE_CODE_API_KEY`.
 - **Leg 6.** The reporter's own harness fails, so its report stays owed or drafting and the reporter files no report about itself. After a restart with the plant gone, the report is retried and reaches Inbox. Leg 2's count is still 11.
 - **Leg 7.** A task that ends errored with no thrown failure gives exactly one report.
 - **Leg H.** The bug planted in a worker's harness run gives one report in Inbox, and its link opens the task.
@@ -30,7 +30,7 @@ Most planted failures go to Sandbox's project coordinator. Its routing is `judgm
 - Drafts in leg 1, H, M and the leg 6 retry come from real Claude Code. Only the clean replay Lab, leg 3 and the draft-free controls use a drafting stub, and none of them grades a draft.
 
 **Model:** real. The reporter's harness is Claude Code (Agent SDK, `errorReporterHarness`: Read/Grep/Glob, no writes or shell). The replay is a second Claude Code run. The reporter's conversation turn (leg M) runs its WORKER.md model, `openai/gpt-5.4-mini`, through the AI Gateway. The coordinators' models are the planted ones. In leg C, the researcher's turn on the `[post-bug]` post is planted to throw; leg C drafts with the stub.
-**Run:** `pnpm tsx goals/error-reporter/files-a-reproducible-issue/run.mts` (needs `ANTHROPIC_API_KEY` or `MY_ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, git)
+**Run:** `pnpm tsx goals/error-reporter/files-a-reproducible-issue/run.mts` (needs `CLAUDE_CODE_API_KEY` or `MY_ANTHROPIC_API_KEY`, `AI_GATEWAY_API_KEY`, git)
 **Controls:** `GOAL_CONTROL=<name>` on the same command, and `--list` to print them. Each control patches the product as it loads and runs only the legs it breaks. Each leg is a tag (`1`, `Q`, `R`, …): a control holds, printing `CONTROL HELD`, when its leg goes red and no other leg does.
 - `via-coordinator`: the intake runs on the coordinator's flow. It must FAIL leg 1 on *one report in Inbox*.
 - `stack-only`: the issue holds the error alone. It must FAIL leg 1 on *the replay trips the same fingerprint*.

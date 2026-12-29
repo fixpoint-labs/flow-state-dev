@@ -389,8 +389,9 @@ await goal("task-tools › five task tools, one rule per field, and no reach pas
         listed === undefined || filerSession === undefined
           ? undefined
           : ((await alice.act("agent", filerSession, "getTask_tasks", { id: listed.id })) as { task?: Record<string, any> }).task;
-      if (step?.output !== checkpoint || step?.checkpoint !== true || step?.statusNote !== "Halfway") {
-        fail(`a:the step checkpoints its own row`, `wanted the step's row to read output ${show(checkpoint)}, checkpoint, note "Halfway"; read ${show(step)}; step turn's calls ${show(results("a-step"))}`);
+      // Finished, so its run's note ("Halfway") went with the run; the checkpoint stays.
+      if (step?.output !== checkpoint || step?.checkpoint !== true || step?.statusNote !== undefined) {
+        fail(`a:the step checkpoints its own row`, `wanted the finished step's row to read output ${show(checkpoint)}, checkpoint, and no run note; read ${show(step)}; step turn's calls ${show(results("a-step"))}`);
       }
       const top = await get(filed.taskId);
       if (top?.status !== "done" || !String(show(top?.output)).includes("FINAL") || top?.checkpoint === true) {
