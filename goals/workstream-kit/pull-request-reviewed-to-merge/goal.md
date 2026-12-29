@@ -29,3 +29,4 @@
 | 2026-12-23 | feat/FIX-3353 at 72ccee7aed | n/a | PASS | Legs a, b and c, with the review posted by Workforce from a judge. Leg a: 4 steers, none from the workstream. Leg b: 6 of 20, 2 from the workstream |
 | 2026-12-23 | feat/FIX-3353 at 72ccee7aed | n/a | control `no-workstream`: held | `a:review-on-the-pushed-head` and `a:one-workstream` red |
 | 2026-12-29 | feat/FIX-3353 at 0e3cf2b749 | n/a | PASS | Legs a, b and c, with the workstream taking a list of reviewers. Leg a: 4 steers, none from the workstream. Leg b: 6 of 20, 2 from the workstream |
+| 2026-12-29 | feat/FIX-3353 at ea135529cb | n/a | PASS | Legs a, b and c, with a priority on each finding. Leg a: 4 steers, none from the workstream. Leg b: 6 of 20, 2 from the workstream |
