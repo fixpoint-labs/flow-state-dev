@@ -1,8 +1,5 @@
 ---
-"@flow-state-dev/engine": patch
+"@flow-state-dev/engine": minor
 ---
 
-Two kinds of old stored record that some routes still let through are now refused (FIX-3400).
-
-- **A session stored with no organization.** In an app where nothing authenticates, the state, manifest, children and resource routes still read it, and the resource routes still wrote to it. They now answer `409 migration-required`, as the other session routes do.
-- **A request stored with no `source`.** The in-memory and filesystem stores read it as `http`, so it could be retried, continued or resumed. They now return it as stored, as the SQLite and Postgres stores do, and those routes answer `404`.
+Stored records from old builds are now refused on every route (FIX-3400). A session with no organization answers `409 migration-required` on the state, manifest, children and resource routes, also in an app where nothing authenticates. A request with no `source` can no longer be retried, continued or resumed on the in-memory and filesystem stores: those routes answer `404`.
