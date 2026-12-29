@@ -245,7 +245,7 @@ The orchestrator then runs for the person whose task or session it was. Anything
 * **Why a webhook can’t check it:** those records are kept per person, and a webhook from GitHub runs as the service, with no person behind it. So it makes the item and leaves it waiting. It never looks through everyone’s branches, or takes a person’s name from what GitHub sent. A pull request that no task recorded waits until that person’s polling finds it, or someone starts it.
 * **What has to change (piece 6):** GitHub’s report to us doesn’t carry the branch, whether it’s a draft, or the moment it’s marked ready or turned back into a draft. All of those need adding.
 
-**Proposed, the item is what follows the pull request:** today that follow is tied to the coding task, so it ends when the task fails or is cancelled. Here it lasts until the pull request is merged, or the item is cancelled.
+**Proposed, the item is what follows the pull request:** today that follow belongs to the coding task. When the task fails or is cancelled, it hears only the merge or the close, and nothing about checks or reviews. Here the item has its own, and it lasts until the pull request is merged, or the item is cancelled.
 
 1. A review, a check, a push or the close reaches the work item flow, whoever caused it. That includes a review from another task or a person.
 2. If an orchestrator holds the item, the flow passes the event on.
@@ -258,7 +258,7 @@ An event only says “look again”, and the checks read GitHub each time. So a 
 * **Only a closed one can come back.** A merged pull request can’t be reopened, so “merged” is final.
 * **The same item opens again.** Its outcome is cleared, its history stays, and it goes back to its first milestone. The checks read GitHub again, so a review that still counts isn’t repeated. If it’s for someone, the orchestrator starts again for them.
 * **Items that wait on it are told, both times.** Each orchestrator looks at how things stand when its turn comes, so a quick close and reopen changes nothing. If it has already made a new plan, it decides which plan to keep. Nothing is undone by itself.
-* **What has to change:** polling a whole repository reports what opened and closed, but not what reopened. Following also ends at the close today. The item has to keep listening.
+* **What has to change:** polling a whole repository reports what opened and closed, but not what reopened. Following also ends at the close today. The item has to keep listening. In phase 1, it only looks again when you open the panel ([The set](SPEC.md#the-set)).
 
 **What would change my mind:** wanting milestones on a pull request before it exists, such as “split agreed”. The item would then need an id of its own and a step that joins it to the real one.
 
@@ -332,7 +332,7 @@ Comparing with the last version a person wrote means several small changes can�
 4. **If the block fails,** you’re asked.
 5. **The item’s own criteria can’t use “move on”,** because that would close the item with its criteria unmet. Changing the criteria ([Decision 9](#d9)) is the way out there.
 
-**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. The reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) also needs one more field, the goal going in, which this set adds as an optional one. Each finding it returns now has a priority, P0 to P3, in its spec and its build.
+**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. What a reviewer is given also gets one more field, the goal. Each finding it returns has a priority, P0 to P3, as Jake asked. Pull Request brings both ([Decision 14](#d14)).
 
 **What would change my mind:** most types needing their own block. The two words would then be the wrong defaults.
 
@@ -345,14 +345,14 @@ Comparing with the last version a person wrote means several small changes can�
 | Kit | What it holds | What it needs |
 | -- | -- | -- |
 | Work items | Types, the shared record, the flow, the orchestrator and its board. Issue now, and Feature, Initiative and Product later | Workforce, to file tasks to hired workers |
-| GitHub | The Pull Request type, GitHub’s events and polling, review replies and trusted reviewers | Work items and Workforce |
+| GitHub | The Pull Request type and its reviewer slot, posting reviews, GitHub’s events and polling, review replies and trusted reviewers | Work items and Workforce |
 | Harnesses | The coding harnesses, as today | Workforce, as today |
 
 * **How a type is added:** the work-items kit has a slot for types, and the GitHub kit fills it. An app without GitHub installs only the first kit, and gets no GitHub code.
-* **What Workforce has to let go of first (proposed):** Workforce uses that folder itself, and the new kit needs Workforce, so moving the files alone would make the two packages need each other. It installs GitHub’s service flow, and it asks whether a subscription uses the trusted reviewers screen. The GitHub kit hands it both through slots instead. It also ends a task’s workstreams when the task fails or is cancelled. The kit does that itself, at a hook point Workforce already has, until piece 6 deletes it.
+* **What Workforce has to let go of first (proposed):** Workforce uses that folder itself, and the new kit needs Workforce, so moving the files alone would make the two packages need each other. It installs GitHub’s service flow, and it asks whether a subscription uses the trusted reviewers screen. The GitHub kit hands it both through slots instead. It also ends a task’s workstreams when the task fails or is cancelled. Piece 5 deletes that call, because the old Pull Request workstream doesn’t move.
 * **What has to come after it:** Issue sends its work through Workforce, so the work-items package needs Workforce too. That only works once Workforce’s GitHub code, which needs the workstreams package, has moved out. So piece 5 comes before piece 4.
 * **What an app has to change:** the `github` setting on the Workforce kit goes away, and so do the GitHub exports of its package. An app that still uses the setting is refused at startup, with a message that names the new kit.
-* **What moves in this set:** the GitHub folder in Workforce, 11 files and about 2,700 lines. The general part that lets any service send us events stays in Workforce. The kit uses only a short, named list of Workforce’s shared helpers, through the internal entry that Workforce already has.
+* **What moves in this set:** the GitHub folder in Workforce, 11 files and about 2,700 lines, less the old Pull Request workstream. The general part that lets any service send us events stays in Workforce. The kit uses only a short, named list of Workforce’s shared helpers, through the internal entry that Workforce already has.
 * **What stays in** `harness-manager` **for now:** a coding task waiting on its pull request, landing work as one, and reading the review text. That’s three files of about 750 lines, plus parts of `manager.ts`. It already hands “follow this pull request” and “post these replies” to the app through two options, and the GitHub kit takes those over. The rest moves in the next set ([choice D](SPEC.md#choice-d)).
 
 **What would change my mind:** the folder needing so many of Workforce’s private helpers that most of them would have to become public.
@@ -386,7 +386,7 @@ const issue = defineWorkItemType({
 * **Done:** once every milestone is met and nothing is left open, the model judges the work against the criteria, and only if something changed since its last answer ([Decision 6](#d6)). “Not yet” sends the reason back to planning, for up to three rounds. After that you’re asked.
 * **What the judge reads:** a type can say what its finished work is, with one optional block. For a pull request, that’s the diff and its checks. So the judge sees the code without Issue knowing what a pull request is.
 * **When something under it fails:** a pull request closed without merging, or a task that failed, goes back to the orchestrator to plan again.
-* **No roles of its own:** its work goes out as ordinary tasks, because a coding worker can’t be messaged by name ([Decision 13](#d13)). A security reviewer comes in through the reviewer plugin ([Decision 14](#d14)).
+* **No roles of its own:** its work goes out as ordinary tasks, because a coding worker can’t be messaged by name ([Decision 13](#d13)). A security reviewer comes in through Pull Request’s reviewer slot ([Decision 14](#d14)).
 * **Fields:** a priority, and a kind, which is bug, enhancement or addition ([Decision 14](#d14)).
 
 **What would change my mind:** issues that nobody splits into tasks. “Planned” would then be a step with nothing in it.
@@ -481,7 +481,7 @@ Instructions and milestones go through one new slot in the work-items kit. Workf
 
 * **Fields and tools from another kit.** Until then, a plugin that needs its own brings a type of its own.
 * **Planning blocks.** Until then, a plugin’s instructions can say what to plan for.
-* **Roles filled by a plugin’s own workers** ([Decision 13](#d13)). A security reviewer doesn’t need this, because it plugs into the reviewer plugin.
+* **Roles filled by a plugin’s own workers** ([Decision 13](#d13)). A security reviewer doesn’t need this, because Pull Request has a slot for reviewers.
 * **Milestones added to one item.** Until then, something that has to be true for one item is a criterion on it. The work can’t be made to stop for it partway.
 
 **Proposed, how an added milestone behaves:** milestones are already an ordered list that’s checked at startup, so the added ones join the list before that check.
@@ -507,7 +507,15 @@ fill: {
 * **Other moments,** such as started or cancelled, can be added the same way once a plugin needs them.
 * **One limit:** if the app stops right after the save, a plugin can miss that item. The task board avoids this by keeping a note until it’s handled, and I’d copy that when a plugin can’t afford a miss.
 
-**Decided, several reviewers on a pull request:** the reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) takes several and combines their findings into one review, so the coding task wakes once. If one reviewer fails, nothing is posted and you’re asked. The build has to follow. Each reviewer there is a block, so a security plugin can bring one of those.
+**Decided, several reviewers on a pull request:** Pull Request takes several and combines their findings into one review for each commit, so the coding task wakes once. If one reviewer fails, nothing is posted and you’re asked.
+
+**Proposed, Pull Request takes over the reviewer plugin** ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)). Its spec (6797) and build (6914) are on hold, because merging them would switch on the Workstream Kit. So piece 6 brings that work in, and neither waits for the other.
+
+* **What’s kept:** a reviewer is one block. It’s given the diff and the goal, and returns a summary and findings, each with a priority. It only judges, while our code reads the diff and posts the review as a comment, never as an approval. A coding task hears the reviews that we post, also when you use one GitHub account.
+* **What moves:** the reviewer slot goes from Teammates to the GitHub kit, so an app without Teammates can use it too. The plugin with our own reviewer stays a plugin, and fills that slot.
+* **What’s dropped:** the part of the build that connects it to the Workstream Kit.
+* **It’s Pull Request’s own slot.** It comes with piece 6, next to the three general ones above.
+* **With no reviewer installed,** the item has no `reviewed` milestone. It goes straight to its checks, and says that nobody reviewed it.
 
 **Versions, built later with Product and Feature.** **Jake:** each version is an item of its own, with a link to the version before it ([choice E](SPEC.md#choice-e)). Once a version ships, new items go under a later one. A block works out each version’s number. The one that comes with the kit just counts up, and a type can use another, such as one for semantic versions. Several versions can be planned at once, and one can’t start until every version before it is done or cancelled.
 
