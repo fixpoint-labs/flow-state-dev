@@ -31,6 +31,8 @@ import {
   resolveSessionStorageKey,
   resourceScopeIds,
   tenantMatches,
+  resolveResourceIsolation,
+  resolveResourceScopeId,
   toIsolationFlow
 } from "../stores/scope-keys";
 import { isResourceConfig } from "../routes/route-utils";
@@ -280,32 +282,34 @@ export async function getPersistedData(
 /**
  * The file one stored resource's content is, read by its key alone, or
  * `undefined` when it is text, there is none, or an entry of that key is gone.
- * Reads the address the resource's other routes read and write: the lineage's
- * for a shared session key, and each bucket a user or org key can be in, the
- * one {@link getPersistedData} answers with first.
+ * Reads the one address a run's `readFile` reads: the lineage's for a shared
+ * session key, and the resource's own isolation bucket at user and org scope.
  */
 export async function readPersistedFile(
   ctx: ResourcePersistenceContext,
   flow: ResourceOwnerFlow,
   session: SessionRecord,
-  target: { scope: ResolvedResourceScope; storageKey: string; tenantId: string | undefined; entry: boolean }
+  target: {
+    scope: ResolvedResourceScope;
+    storageKey: string;
+    tenantId: string | undefined;
+    entry: boolean;
+    flowIsolation: boolean | undefined;
+  }
 ): Promise<ResourceFile | undefined> {
   const { scope, storageKey, entry } = target;
-  const buckets: Array<{ scopeType: StorageScopeType; scopeId: string }> = [];
+  let scopeId: string;
   if (scope === "session") {
-    const scopeId = sessionKeyScopeId(session, flow.resources, storageKey, target.tenantId);
-    buckets.push({ scopeType: sessionStorageScope(session, scopeId), scopeId });
+    scopeId = sessionKeyScopeId(session, flow.resources, storageKey, target.tenantId);
   } else {
     if (!isValidOrgId(session.orgId)) return undefined;
-    const scopeIds = resourceScopeIds({ userId: session.userId, orgId: session.orgId }, toIsolationFlow(flow), scope);
-    buckets.push(...[...scopeIds].reverse().map((scopeId) => ({ scopeType: scope, scopeId })));
+    const owner = toIsolationFlow(flow);
+    const isolated = resolveResourceIsolation(target.flowIsolation, owner, scope);
+    scopeId = resolveResourceScopeId({ userId: session.userId, orgId: session.orgId }, owner, scope, isolated);
   }
-  for (const { scopeType, scopeId } of buckets) {
-    if (entry && (await ctx.stores.resourceState.get(scopeType, scopeId, storageKey)) === undefined) continue;
-    const file = await readContentFile(ctx.stores, { scopeType, scopeId, key: storageKey, incarnation: session.incarnationToken });
-    if (file !== undefined) return file;
-  }
-  return undefined;
+  const scopeType = scope === "session" ? sessionStorageScope(session, scopeId) : scope;
+  if (entry && (await ctx.stores.resourceState.get(scopeType, scopeId, storageKey)) === undefined) return undefined;
+  return readContentFile(ctx.stores, { scopeType, scopeId, key: storageKey, incarnation: session.incarnationToken });
 }
 
 /**

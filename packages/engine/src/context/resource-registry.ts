@@ -1225,11 +1225,10 @@ export function createScopeResourceRegistry<TResources extends Record<string, Re
     storageKey: string
   ): Promise<boolean> => {
     const deleted = await options.deleteResourceKey(storageKey);
-    if (!deleted) return false;
-
-    // Its content too, whether or not this run loaded it.
+    // Its content too, whether or not this run loaded it, and with no row
+    // left: an earlier delete can have failed between the two.
     await options.deleteResourceContentKey(storageKey);
-    return true;
+    return deleted;
   };
 
   /**

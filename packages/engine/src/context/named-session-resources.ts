@@ -432,8 +432,8 @@ export function createNamedSessionAt(
       deleteResourceKey: async (storageKey) => {
         await oweTurnBeforeWrite(storageKey);
         const deleted = await persisters.deleteResourceKey(storageKey);
-        // The registry deletes the entry's content next.
-        if (deleted) contentDeletesOwed.add(storageKey);
+        // The registry deletes the entry's content next, row or none.
+        contentDeletesOwed.add(storageKey);
         return deleted;
       },
       persistResourceContentKey: async (storageKey, content) => {

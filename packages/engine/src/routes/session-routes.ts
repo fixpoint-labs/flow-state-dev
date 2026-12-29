@@ -53,6 +53,7 @@ import { sessionRequestScope } from "../context/session-request-scope";
 import { toClientSession } from "./client-session";
 import { sessionBlobOwner } from "../blobs/attachments";
 import { resourceContentWriter } from "../resources/resource-content";
+import { resourceStorageKeys } from "../resources/storage-keys";
 import { publishSessionResourcesGone } from "../bus/publish-writes";
 import { latestRequestStatus } from "./session-request-status";
 import { isRequestPublicReentryAllowed } from "./public-reentry";
@@ -552,7 +553,9 @@ export async function handleDeleteSession(
   // content/state) is a leak. All keyed by the namespaced session key (FIX-682).
   // The files its resources hold go first, while its rows still name them (FIX-367).
   const entries = ctx.stores.blobs === undefined ? {} : await ctx.stores.resourceState.getAll("session", sessionKey);
-  await resourceContentWriter(ctx.stores).deleteSession(sessionKey, existing.incarnationToken, Object.keys(entries));
+  // A single resource may have no row, so the flow's own keys are named too.
+  const declared = Object.values(resourceStorageKeys(ctx.registry.get(existing.flowId ?? existing.flowKind)?.resources));
+  await resourceContentWriter(ctx.stores).deleteSession(sessionKey, existing.incarnationToken, [...Object.keys(entries), ...declared]);
   await Promise.all([
     ctx.stores.resourceState.deleteAll("session", sessionKey),
     // Its attachments go with it (FIX-824).

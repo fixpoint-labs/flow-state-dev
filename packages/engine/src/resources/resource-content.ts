@@ -10,8 +10,9 @@
  * shows a reference as text.
  *
  * A session id can be used again after a delete. The file's owner and its
- * reference both carry the session's incarnation token, so what a run of the
- * deleted session saves late is never read in the next one. Content shared with
+ * reference both carry the session's incarnation token. A run of the deleted
+ * session is refused a write or a delete, and a save already under way when the
+ * session went is never read in the next one. Content shared with
  * child sessions lives at the lineage address and carries none.
  */
 import type { ResourceFileInfo } from "@flow-state-dev/core/internal";
@@ -39,6 +40,9 @@ export type ContentAddress = {
 type FileReference = ResourceFileInfo & { blob: string; incarnation?: string };
 
 type ContentStores = Pick<StoreRegistry, "content" | "blobs">;
+
+/** What the writer needs too: the session's record, to refuse a run of a deleted one. */
+type WriterStores = ContentStores & Pick<StoreRegistry, "session">;
 
 /** What a stored reference starts with. Text in this form is refused ({@link resourceContentWriter}). */
 const REFERENCE_MARK = "fsd-file:";
@@ -190,7 +194,7 @@ export type ResourceContentWriter = {
 const DROP_BATCH = 16;
 
 /** The writer over `stores`. `hostDisk` is the host's disk state, where a host declares one. */
-export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDiskState): ResourceContentWriter {
+export function resourceContentWriter(stores: WriterStores, hostDisk?: HostDiskState): ResourceContentWriter {
   const { content, blobs } = stores;
   /** Delete the file a replaced or deleted row named, when it is this address's own. */
   const dropFile = async (address: ContentAddress, raw: string | undefined): Promise<void> => {
@@ -201,13 +205,25 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
     if (owner === own || owner?.startsWith(`${own}|`) === true) await blobs.delete(reference.blob);
   };
   /**
+   * The content stored at `address` now, read before it is replaced or deleted.
+   * Refuses a session that is deleted, or deleted and born again: what is
+   * stored there is then another session's.
+   */
+  const readPrior = async ({ scopeType, scopeId, key, incarnation }: ContentAddress): Promise<string | undefined> => {
+    if (scopeType === "session") {
+      const session = await stores.session.get(scopeId);
+      if (session === undefined || session.incarnationToken !== incarnation) {
+        throw new FlowError(`The session that held "${key}" was deleted, so its content can't be changed.`, { code: "session_not_found", retryable: false });
+      }
+    }
+    return blobs === undefined ? undefined : content.get(scopeType, scopeId, key);
+  };
+  /**
    * Store `raw`, then drop the file it replaces. With no blob store there is
    * none. The save stands when that drop fails: `delete` takes the file later.
    */
-  const replace = async (address: ContentAddress, raw: string): Promise<string> => {
-    const { scopeType, scopeId, key } = address;
-    const prior = blobs === undefined ? undefined : await content.get(scopeType, scopeId, key);
-    await content.set(scopeType, scopeId, key, raw);
+  const replace = async (address: ContentAddress, raw: string, prior: string | undefined): Promise<string> => {
+    await content.set(address.scopeType, address.scopeId, address.key, raw);
     await dropFile(address, prior).catch(() => undefined);
     return raw;
   };
@@ -220,7 +236,7 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
           retryable: false
         });
       }
-      return replace(address, text);
+      return replace(address, text, await readPrior(address));
     },
     writeFile: async (address, file, uploader) => {
       const store = requireKeptFiles(blobs, hostDisk);
@@ -248,11 +264,16 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
         send: newBlobId()
       });
       const reference: FileReference = { blob: blob!, mediaType, ...name, size, ...(incarnation !== undefined ? { incarnation } : {}) };
-      return replace(address, REFERENCE_MARK + JSON.stringify(reference));
+      // After the bytes, which can take long. A save refused here keeps none of them.
+      const prior = await readPrior(address).catch(async (error: unknown) => {
+        await store.delete(reference.blob).catch(() => undefined);
+        throw error;
+      });
+      return replace(address, REFERENCE_MARK + JSON.stringify(reference), prior);
     },
     delete: async (address) => {
       const { scopeType, scopeId, key } = address;
-      const prior = blobs === undefined ? undefined : await content.get(scopeType, scopeId, key);
+      const prior = await readPrior(address);
       // The file the content names, and any a crash or two saves at once left
       // unnamed. The content last: while it names the file, a later delete finds it.
       await dropFile(address, prior);
@@ -287,16 +308,20 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
 }
 
 /**
- * Stored content rows outside a run, for a migration or a clean-up script: read
+ * A user's or an org's stored content outside a run, for a migration or a clean-up script: read
  * one, or delete one with the files saved at it. `get` answers a file as one
  * line that names it, such as `[file shot.png, image/png, 2048 bytes]`. Use it
- * in place of `stores.content`, whose `delete` leaves a file's bytes stored.
+ * in place of `stores.content`, whose `delete` leaves a file's bytes stored. A session's
+ * content goes with its session, through the session's own delete.
  *
  * ```ts
  * await clearShadowedReferences({ references, orgId, content: resourceContentOf(stores), installedOn });
  * ```
  */
-export function resourceContentOf(stores: ContentStores): Pick<ContentStore, "get" | "delete"> {
+export function resourceContentOf(stores: WriterStores): {
+  get(scopeType: "user" | "org", scopeId: string, resourceKey: string): Promise<string | undefined>;
+  delete(scopeType: "user" | "org", scopeId: string, resourceKey: string): Promise<void>;
+} {
   const writer = resourceContentWriter(stores);
   return {
     get: async (scopeType, scopeId, key) => {

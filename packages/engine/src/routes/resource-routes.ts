@@ -320,7 +320,7 @@ export async function handleGetResourceFile(
     if (!ownerKeyAdmits(config, key, session.userId)) return noFile();
     storageKey = key;
   }
-  const file = await readPersistedFile(ctx, flow, session, { scope, storageKey, tenantId: ctx.tenantId, entry });
+  const file = await readPersistedFile(ctx, flow, session, { scope, storageKey, tenantId: ctx.tenantId, entry, flowIsolation: config.flowIsolation });
   return file === undefined ? noFile() : fileResponse(file);
 }
 

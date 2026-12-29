@@ -55,9 +55,17 @@ const act = handler({
 
 const fixed = defineResource({ scope: "session", stateSchema: state, writable: false });
 
+/** One user's badge: flow one keeps its own, flow two the shared one, under the same key. */
+const badge = (flowIsolation: boolean) => defineResource({ scope: "user", flowIsolation, stateSchema: state, client: { content: { read: true } } });
+
 const resources = { files, few, mine, team, hidden, line, cover, card, fixed };
 const flowOf = (kind: string) =>
-  defineFlow({ kind, actions: { act: { block: act } }, views: { look: defineView({ scope: "session", block: act }) }, resources })();
+  defineFlow({
+    kind,
+    actions: { act: { block: act } },
+    views: { look: defineView({ scope: "session", block: act }) },
+    resources: { ...resources, badge: badge(kind === "one") }
+  })();
 
 /** Who is asking: the `x-user` and `x-org` headers. */
 const byHeader = (context: { request?: Request }) => {
@@ -287,14 +295,38 @@ describe("one content, and what takes it away", () => {
     expect(await stored()).toBe(1);
   });
 
-  it("a file a run of a deleted session saves late is not in the next session of that id", async () => {
-    const { run, call, stored } = setup();
-    const late = await run(async (ctx) => ctx.resources.files.getOrCreate("a.png"));
-    expect((await call("DELETE", "sessions/s1")).status).toBe(204);
-    await late.writeFile(PNG);
+  it("goes with the session when a crash left a single resource's first file with no reference", async () => {
+    const { run, call, stored, stores } = setup();
+    await run((ctx) => ctx.resources.cover.writeFile(PNG));
+    await stores.content.delete("session", "s1", "cover");
     expect(await stored()).toBe(1);
-    // The id is taken again, by someone else.
+    expect((await call("DELETE", "sessions/s1")).status).toBe(204);
+    expect(await stored()).toBe(0);
+  });
+
+  it("a run of a deleted session can neither save nor delete in the next session of that id", async () => {
+    const { run, call, stored } = setup();
+    const [late, registry] = await run(async (ctx) => [await ctx.resources.files.getOrCreate("a.png"), ctx.resources]);
+    expect((await call("DELETE", "sessions/s1")).status).toBe(204);
+    // With nobody on the id yet, and once someone else has it.
+    await expect(late.writeFile(PNG)).rejects.toMatchObject({ code: "session_not_found" });
+    expect(await stored()).toBe(0);
+    await run(async (ctx) => (await ctx.resources.files.getOrCreate("a.png")).writeFile({ ...PNG, filename: "bo.png" }), { user: "bo" });
+    await expect(late.writeFile(PNG)).rejects.toMatchObject({ code: "session_not_found" });
+    await expect(late.writeContent("text")).rejects.toMatchObject({ code: "session_not_found" });
+    expect(await bytesOf(await call("GET", "sessions/s1/resources/files/a.png/file", { user: "bo" }))).toEqual(BYTES);
+    await expect(registry.files.delete("a.png")).rejects.toMatchObject({ code: "session_not_found" });
+    expect(await stored()).toBe(1);
+  });
+
+  it("a file a deleted session's run stored anyway is not in the next session of that id", async () => {
+    const { run, call, stored, stores } = setup();
+    await run(async (ctx) => (await ctx.resources.files.getOrCreate("a.png")).writeFile(PNG));
+    const raw = (await stores.content.get("session", "s1", "files/a.png"))!;
+    // As a save that passed its check just before the delete leaves it.
+    await stores.session.delete("s1");
     const met = await run(async (ctx) => {
+      await stores.content.set("session", "s1", "files/a.png", raw);
       const ref = await ctx.resources.files.getOrCreate("a.png");
       return [await ref.readContent(), await ref.readFile().catch((error: { code: string }) => error.code)];
     }, { user: "bo" });
@@ -302,6 +334,16 @@ describe("one content, and what takes it away", () => {
     expect(await stored()).toBe(0);
     expect((await call("GET", "sessions/s1/resources/files/a.png/file", { user: "bo" })).status).toBe(404);
     expect(await (await call("GET", "sessions/s1/resources/files/a.png/content", { user: "bo" })).json()).toEqual({ ref: "files", topic: "a.png", content: null });
+  });
+
+  it("a delete that failed part way can run again, so an entry made again starts with nothing", async () => {
+    const { run, stored, failNextDelete } = setup();
+    await run(async (ctx) => (await ctx.resources.mine.getOrCreate("a.png")).writeFile(PNG));
+    failNextDelete();
+    await expect(run((ctx) => ctx.resources.mine.delete("a.png"))).rejects.toThrow("the blob store is away");
+    await run((ctx) => ctx.resources.mine.delete("a.png"));
+    expect(await stored()).toBe(0);
+    expect(await run(async (ctx) => (await ctx.resources.mine.getOrCreate("a.png")).readContent())).toBeNull();
   });
 
   it("goes with its entry when a crash left no reference to it, and isn't served once the entry is gone", async () => {
@@ -364,6 +406,16 @@ describe("a browser reads it by the resource's rules", () => {
     // Another user's session, and a resource that doesn't let a browser read its content.
     expect((await call("GET", "sessions/s1/resources/team/a.png/file", { user: "bo" })).status).not.toBe(200);
     expect((await call("GET", "sessions/s1/resources/hidden/a.png/file")).status).toBe(403);
+  });
+
+  it("serves a flow's own copy of a resource only, never the shared one of the same name", async () => {
+    const { run, call } = setup();
+    await run(async () => null);
+    await run((ctx) => ctx.resources.badge.writeFile(PNG), { flow: "two", session: "s2" });
+    expect((await call("GET", "sessions/s2/resources/badge/file")).status).toBe(200);
+    expect((await call("GET", "sessions/s1/resources/badge/file")).status).toBe(404);
+    await run((ctx) => ctx.resources.badge.writeFile({ ...PNG, mediaType: "image/webp" }));
+    expect((await call("GET", "sessions/s1/resources/badge/file")).headers.get("content-type")).toBe("image/webp");
   });
 
   it("opens only a picture in the browser; an SVG or HTML file is a download, whatever its name says", async () => {
