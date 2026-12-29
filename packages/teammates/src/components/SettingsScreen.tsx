@@ -353,13 +353,14 @@ function usageOf(entry: ListedKey, accounts: readonly AccountUsage[]): { now: st
   const harness = HARNESS_OF_KEY[entry.name];
   const provider = PROVIDER_OF_KEY[entry.name];
   const mine = accounts.filter((each) => (harness === undefined ? each.harness === null && provider !== undefined && each.provider === provider : each.harness === harness));
-  const current = (each: AccountUsage) => each.key === entry.ending && (entry.from !== null || harness !== undefined);
+  /** A coding agent's runs with no key named: on its sign-in, unless it said they were billed to a key. */
+  const signedIn = (each: AccountUsage) => harness !== undefined && each.key === null && each.billing !== "api-key";
+  const current = (each: AccountUsage) => each.key === entry.ending && (entry.from === null ? signedIn(each) : !signedIn(each));
   const now = mine.filter(current);
   const named = entry.ending === null ? "" : `…${entry.ending}`;
-  const earlier = [...new Set(mine.filter((each) => !current(each)).map((each) => each.key))].map((key) => {
-    const used = usedText(mine.filter((each) => each.key === key));
-    return key !== null ? `…${key}, another key · ${used}` : harness !== undefined ? `Its sign-in · ${used}` : `Key not known · ${used}`;
-  });
+  const paidBy = (each: AccountUsage) => (each.key !== null ? `…${each.key}, another key` : signedIn(each) ? "Its sign-in" : "Key not known");
+  const others = mine.filter((each) => !current(each));
+  const earlier = [...new Set(others.map(paidBy))].map((by) => `${by} · ${usedText(others.filter((each) => paidBy(each) === by))}`);
   const counted = now.length > 0 ? usedText(now) : entry.from !== null ? "0 tokens" : "";
   return { now: [named, counted].filter(Boolean).join(" · "), earlier };
 }
@@ -415,7 +416,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
         keyEntries: (route) => entries((name) => routeOfKey(name) === route),
         keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
       })}
-      <ScreenSection title="Harnesses" description="The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API. Beside each is what you used of it in the last 30 days.">
+      <ScreenSection title="Harnesses" description={`The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API. Beside each is what you used of it in the last ${USAGE_DAYS} days.`}>
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
       </ScreenSection>
       <ScreenSection title="Other services" description="Keys that no model call uses.">

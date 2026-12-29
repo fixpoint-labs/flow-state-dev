@@ -67,7 +67,7 @@ function filesHolding(dir: string, text: string): string[] {
 const savedSettings = (root: string) => (JSON.parse(readFileSync(join(root, ".flow-state", "settings.json"), "utf8")) as { teammates?: Record<string, unknown> }).teammates ?? {};
 
 /** A trusted repository opened in process as `teammates start` opens it, and `ui` drawn over its server. */
-async function drawn(ui: React.ReactElement, { launch = {}, secret, settings }: { launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown> } = {}) {
+async function drawn(ui: React.ReactElement, { launch = {}, secret, settings, used }: { launch?: Record<string, string>; secret?: string; settings?: Record<string, unknown>; /** What the usage view answers for the accounts, in place of the empty folder's none. */ used?: object[] } = {}) {
   const root = mkdtempSync(join(tmpdir(), "teammates-screens-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   execFileSync("git", ["init", "-q", root]);
@@ -78,7 +78,12 @@ async function drawn(ui: React.ReactElement, { launch = {}, secret, settings }: 
   const state = await teammatesApp({ ...opened, launchEnv: { ...opened.launchEnv, ...launch } }, { modelResolver: scriptedModels({}) as never });
   cleanups.push(() => state.dispose().catch(() => {}));
   const loopback = createInProcessFetch(state as never) as unknown as typeof fetch;
-  const connection = { basePath: "", fetcher: ((input, init) => loopback(input, secret === undefined ? init : { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: secret } })) as typeof fetch };
+  const served = (async (input, init) => {
+    const answer = await loopback(input, init);
+    if (used === undefined || !answer.headers.get("content-type")?.includes("json")) return answer;
+    return new Response((await answer.text()).replace('"accounts":[]', `"accounts":${JSON.stringify(used)}`), { status: answer.status, headers: answer.headers });
+  }) as typeof fetch;
+  const connection = { basePath: "", fetcher: ((input, init) => served(input, secret === undefined ? init : { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: secret } })) as typeof fetch };
   const client = createClient({ userId: "you", baseUrl: "", fetcher: connection.fetcher });
   const within = (next: React.ReactElement) => (
     <AppProvider client={client} connection={connection} pollIntervalMs={100}>
@@ -507,6 +512,15 @@ describe("the Settings screen", () => {
     // Only in the key file: not the settings, the store the server keeps in the folder, or the home folder.
     expect(filesHolding(join(root, ".flow-state"), "sk-from-the-screen")).toEqual([keyFile(root)]);
     expect(filesHolding(HOME, "sk-from-the-screen")).toEqual([]);
+  });
+
+  // A run billed to a key, from before endings were kept, must not read as the sign-in's: they are paid for apart.
+  it("tells a coding agent's sign-in from runs billed to a key it can't name", async () => {
+    const run = (billing: string, tokens: number) => ({ provider: null, harness: "claude-code", key: null, billing, tokens: { input: tokens, output: 0 }, unreported: 0 });
+    await drawn(<SettingsScreen />, { used: [run("api-key", 5), run("subscription", 7)] });
+    const said = () => [...screen.getByText("CLAUDE_CODE_API_KEY").closest("li")!.querySelectorAll("[data-key-usage]")].map((line) => line.textContent);
+    await screen.findByText("CLAUDE_CODE_API_KEY", undefined, LOAD);
+    await waitFor(() => expect(said()).toEqual(["7 tokens", "Key not known · 5 tokens"]), LOAD);
   });
 
   it("offers Sign out only behind teammates serve's sign-in, posting to its route", async () => {
