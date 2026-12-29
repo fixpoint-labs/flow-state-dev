@@ -1,4 +1,5 @@
 import { handler } from "@flow-state-dev/core";
+import { withDeadline } from "@flow-state-dev/core/helpers";
 import { z } from "zod";
 import {
   searchInputSchemaFor,
@@ -11,6 +12,9 @@ import {
 } from "./types";
 import { resolveProvider } from "./resolver";
 
+/** One search's limit when the config sets none. */
+const DEFAULT_TIMEOUT_MS = 60_000;
+
 /**
  * Creates a search tool for use in generator blocks.
  * Auto-detects the best available search provider from env vars.
@@ -19,6 +23,9 @@ import { resolveProvider } from "./resolver";
  *
  * By default `tier` is a build-time setting. Pass `agentControlsTier: true` to
  * expose it as a tool parameter so the calling model picks the depth per query.
+ *
+ * Every provider is bounded by `timeoutMs` (60s by default), and a person's
+ * stop reaches the request.
  */
 export function search(config: SearchConfig = {}) {
   const defaultTier = config.tier ?? "balanced";
@@ -42,19 +49,24 @@ export function search(config: SearchConfig = {}) {
       "Search the web for information. Returns titles, URLs, and snippets from web pages matching the query.",
     inputSchema,
     outputSchema: searchOutputSchema,
-    execute: async (input: SearchInput & { tier?: SearchTier }): Promise<SearchOutput> => {
+    execute: async (input: SearchInput & { tier?: SearchTier }, ctx): Promise<SearchOutput> => {
       const tier = input.tier ?? defaultTier;
       const { adapter, apiKey } = resolveProvider({ ...config, tier });
-      return adapter.search(input.query, {
-        maxResults: input.maxResults,
-        searchDepth: config.searchDepth ?? "basic",
-        searchMode: config.searchMode,
-        tier,
-        includeDomains: config.includeDomains,
-        excludeDomains: config.excludeDomains,
-        topic: input.topic,
-        apiKey,
-      });
+      return withDeadline(
+        (signal) =>
+          adapter.search(input.query, {
+            maxResults: input.maxResults,
+            searchDepth: config.searchDepth ?? "basic",
+            searchMode: config.searchMode,
+            tier,
+            includeDomains: config.includeDomains,
+            excludeDomains: config.excludeDomains,
+            topic: input.topic,
+            apiKey,
+            signal,
+          }),
+        { signal: ctx.signal, timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: 'tool "search"' },
+      );
     },
   });
 }

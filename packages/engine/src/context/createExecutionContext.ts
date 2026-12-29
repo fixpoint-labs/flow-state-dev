@@ -1815,10 +1815,6 @@ export async function createExecutionContext<
       flow,
       requestRecord as RequestRecord
     )) as typeof requestRecord;
-  } else if (requestRecord.source === undefined) {
-    // Pre-FIX-438 records read from a store that hasn't been migrated
-    // default to the HTTP source. New writes always carry the field.
-    requestRecord = { ...requestRecord, source: "http" };
   }
 
   if (requestRecord === undefined) {
@@ -3153,6 +3149,13 @@ export async function createExecutionContext<
   if (providerOf !== undefined) {
     resolveModel.providerOf = (modelId: string) => providerOf.call(modelResolver, modelId);
   }
+  const resolveList = modelResolver.resolveList;
+  if (resolveList !== undefined) {
+    resolveModel.resolveList = (modelIds, callOptions) => {
+      resolvedModelStorage.enterWith(modelIds[0]!);
+      return resolveList.call(modelResolver, modelIds, callOptions);
+    };
+  }
   // A person's files reach the model at the call, through the one resolver,
   // for this session and this person only. The history and everything a run
   // records of it keep the references.
@@ -4405,6 +4408,7 @@ export async function createExecutionContext<
       ...(attachmentSeam !== undefined ? { [ATTACHMENT_SEAM]: attachmentSeam } : {}),
       ...(userAttachmentSeam !== undefined ? { [USER_ATTACHMENT_SEAM]: userAttachmentSeam } : {}),
       settings: options.settings ?? {},
+      _flowToolDefaults: flow.tools?.defaults,
       ...(options.dataRoot !== undefined ? { dataRoot: options.dataRoot } : {}),
       // A view's run only (FIX-2625 D1): the change it may answer for.
       ...(options.view !== undefined ? { view: options.view } : {}),
@@ -4925,7 +4929,9 @@ export async function createExecutionContext<
             requestSpendLedger.reportHarnessRun(run);
             const at = harnessSpendOfBlock.findIndex((reported) => reported.runId === run.runId);
             if (at >= 0) harnessSpendOfBlock.splice(at, 1);
-            harnessSpendOfBlock.push({ ...run });
+            // A trace is read outside the server, so no part of a key goes on it.
+            const { key: _key, ...traced } = run;
+            harnessSpendOfBlock.push(traced);
           },
           pending: () => requestSpendLedger.pending(),
           total: () => requestSpendLedger.total()

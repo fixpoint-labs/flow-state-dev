@@ -30,7 +30,7 @@ const openTask = (row: CodingBoardTask) => {
   const server = stubServer({ board: { wks_cos: [row] } });
   render(
     <TestProvider client={server.client}>
-      <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
+      <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} />
     </TestProvider>,
   );
   return { popup: screen.getByRole("dialog"), server };
@@ -94,7 +94,7 @@ describe("a task's popup before its own read answers", () => {
     const server = stubServer({ board: { wks_cos: [started] }, boardFails: true });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} />
       </TestProvider>,
     );
     const popup = screen.getByRole("dialog");
@@ -105,7 +105,7 @@ describe("a task's popup before its own read answers", () => {
     const server = stubServer({ board: { wks_cos: [started] }, detailFails: true });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} />
       </TestProvider>,
     );
     const popup = screen.getByRole("dialog");
@@ -124,7 +124,7 @@ describe("a finished coding task's result", () => {
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_c: [stop(stoppedIn)] } });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} harnesses={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={(id) => id === "coder"} onClose={() => {}} />
       </TestProvider>,
     );
     return screen.getByRole("dialog");
@@ -145,6 +145,22 @@ describe("a finished coding task's result", () => {
   });
 });
 
+describe("where a finished task's work landed", () => {
+  const landedAt = (url: string) => doneRow("Fixed the typo.", { landed: { kind: "pull-request", url, number: 7, branch: "b", base: "main", state: "merged" } });
+
+  it("links its pull request", async () => {
+    const { popup } = openTask(landedAt("https://github.com/acme/app/pull/7"));
+    expect((await within(popup).findByRole("link", { name: "pull request #7" })).getAttribute("href")).toBe("https://github.com/acme/app/pull/7");
+  });
+
+  // The run says where its work landed, and an agent can steer that.
+  it("names a pull request whose link isn't a github.com one, and links it nowhere", async () => {
+    const { popup } = openTask(landedAt("https://evil.example/acme/app/pull/7"));
+    await waitFor(() => expect(popup.querySelector("[data-landed]")?.textContent).toBe("PR #7 · merged"));
+    expect(within(popup).queryByRole("link")).toBeNull();
+  });
+});
+
 describe("a finished task's popup shows its result once, first", () => {
   // The run's last message is the answer the board stored: the Result on top shows it, so the steps leave it out.
   // Which message is left out is read by position in the task's own items, never by matching its text.
@@ -159,7 +175,7 @@ describe("a finished task's popup shows its result once, first", () => {
     const server = stubServer({ board: { wks_cos: [task] }, items: { run_r: ran(finalText) } });
     render(
       <TestProvider client={server.client}>
-        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} harnesses={[]} onClose={() => {}} />
+        <PopupView popup={{ kind: "task", sessionId: "wks_cos", taskId: "task_r" }} nameOf={(id) => id} lookOf={(id) => lookOf({ id, name: id })} isCoding={() => false} onClose={() => {}} />
       </TestProvider>,
     );
     return screen.getByRole("dialog");

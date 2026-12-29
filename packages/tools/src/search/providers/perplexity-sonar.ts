@@ -30,6 +30,7 @@ export const perplexitySonarAdapter: SearchProviderAdapter = {
       "https://api.perplexity.ai/chat/completions",
       {
         method: "POST",
+        signal: options.signal,
         headers: {
           Authorization: `Bearer ${options.apiKey}`,
           "Content-Type": "application/json",

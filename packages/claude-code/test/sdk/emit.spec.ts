@@ -75,6 +75,24 @@ describe("emitTranslatedEvent", () => {
       .map((e) => e.type);
     expect(toolEventTypes).toEqual(["item.added", "item.done"]);
   });
+
+  it("keeps a failed tool's and a failed sub-agent's content blocks readable as the item's error", async () => {
+    const { ctx, events } = fakeEmitCtx();
+    const state = createEmitState();
+    const output = [{ type: "text", text: "boom" }];
+    const emit = (event: Parameters<typeof emitTranslatedEvent>[0]) => emitTranslatedEvent(event, ctx, state, "claude-code-agent");
+
+    await emit({ kind: "tool_call", callId: "toolu_1", name: "Bash", arguments: "{}" });
+    await emit({ kind: "tool_result", callId: "toolu_1", output, isError: true });
+    await emit({ kind: "subagent_open", callId: "s1", name: "Task" });
+    await emit({ kind: "subagent_close", callId: "s1", output, isError: true });
+
+    const failed = { status: "failed", error: { message: '[{"type":"text","text":"boom"}]' } };
+    expect(events.filter((e) => e.type === "item.done").map((e) => e.item)).toMatchObject([
+      { type: "tool_output", ...failed },
+      { type: "container", ...failed },
+    ]);
+  });
 });
 
 // A run inside a task scope (a board's gated task entry, as `harnessManager`

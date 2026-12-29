@@ -113,10 +113,12 @@ export {
   onRequestEnded,
   readRequestSpend,
   readRequestTotalSpend,
+  requestSpendByAccount,
   requestSpendSources,
 } from "../types/request-end";
 export type {
   BackgroundFailure,
+  RequestAccountSpend,
   RequestEndHook,
   RequestEndHookOptions,
   RequestEndSeam,
@@ -125,9 +127,14 @@ export type {
   RequestEnding,
   RequestSpend,
   RequestSpendSeam,
+  RequestSpendAccountSource,
   RequestSpendSource,
   SessionRequestEndHook,
 } from "../types/request-end";
+
+// FIX-3430.
+/** The last four characters of a key, the only part of one ever kept. */
+export { keyEnding } from "../models/model-account";
 
 // FIX-2129.
 /** How the running request resumed: read where a resumed request is admitted. */
@@ -177,6 +184,7 @@ export { walkBlockGraph } from "../helpers/block-graph";
 export { resolveActiveStatusMessage } from "../blocks/internal/resolve-active-status-message";
 export { resolveAllowedActions } from "../errors/resolve-allowed-actions";
 export { cacheTokensOf } from "../helpers/cache-tokens";
+export { runRecordingModelResult } from "../blocks/internal/record-model-result";
 /** The in-memory tool-result cache store a task board binds for its run. */
 export { createInMemoryToolCacheStore } from "../blocks/tool-cache";
 export { firedRecordKey, isFiveFieldCron, latestScheduledTime, nextScheduledTime } from "../types/schedules";
@@ -278,3 +286,13 @@ export type { SplitHookMixins } from "../mixin/split";
  * The pattern is exported for the goal check that grades a real overflow.
  */
 export { CONTEXT_LENGTH_PATTERN, contextLengthErrorFrom } from "../errors/context-length-error";
+
+// FIX-861.
+/**
+ * The one recognizer of a model call that passed a limit on it (`timeout` on a
+ * generator): the AI SDK adapter names the limit from it, the fallback list
+ * moves past a model that sent nothing with it, and the engine's
+ * provider-error classifier gives the turn `timeout_error` through it.
+ */
+export { describeModelStall, modelStallOf } from "../errors/model-stall";
+export type { ModelStall, ModelStallLimit } from "../errors/model-stall";

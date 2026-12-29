@@ -81,7 +81,7 @@ export const handleTicket = sequencer({
 | Siblings run concurrently | Two sequencers that each queue a task finish in about the time of the slower. An inner sequencer does not block its parent on its own side chains. |
 | `.waitForSideChain()` | Drains only the calling sequencer's tasks, not siblings'. `timeoutMs` bounds the wait, not the request: the request ends only when its side-chain work has settled. |
 | Bounding a task | A per-block timeout is the only way. No setting kills a task on disconnect. A task can listen on `ctx.signal`. |
-| Work queued from `onFinished` or `onErrored` | Waited on, but those hooks run after the final event went out, so the client's stream may already be closed. Queue it from `onCompleted` when the client must see it. |
+| Work queued from `requestFinished` or `actionErrored` | Waited on, but those fills run after the request's status is settled, so the client's stream may already be closed. Queue it from the action's own block when the client must see it. |
 | A process that stops | Work in flight is gone. After a crash on a durable host, a continue replays side-chain work that had completed, injecting its output from the log, and re-runs work that was in flight. That is at-least-once, not exactly-once. Wrap a non-idempotent effect in `ctx.runOnce(key, fn)`, keyed per item for `.forEachSideChain()`. |
 | Replay needs the trace | Replay reads the block's `block_trace`. Trace observability is on in dev and test and off when `NODE_ENV=production`, unless `FSDEV_TRACE_OBSERVABILITY` is `true`, `false`, `1` or `0`. A `transient: true` block records no trace. Without a trace, finished background work re-runs on a continue. |
 
@@ -90,12 +90,11 @@ export const handleTicket = sequencer({
 | Rule | Detail |
 |---|---|
 | The request does not fail | A failure is logged, and a failed `block_trace` goes to the DevTool trace channel. Nothing reaches the user's stream. The request stays `completed`, and the failed task is not retried. |
-| End hooks hear about it | Request-end hooks (`onFinished` and the others) receive every failed background step as `backgroundFailures: [{ step, message }]`, in drain order, gathered across the action's, the end hooks' and a default `.waitForSideChain()`'s drains. The field is absent when none failed. |
-| When the list is not handed on | When the request's cancel fired, and when the request ends `suspended`. A dropped connection is not a cancel, so failures after one are handed on. |
-| `.waitForSideChain()` by default | Does not throw on a failure, and the pipeline continues. A failure it drained, and one that lands after a `timeoutMs` wait gave up, are handed to the end hooks as well. |
+| `requestFinished` is not told | Its input carries the request's `status`, not the failed background steps. Read a failure from its `block_trace` item and the server log. |
+| `.waitForSideChain()` by default | Does not throw on a failure, and the pipeline continues. |
 | `.waitForSideChain({ failOnError: true })` | Drains first, then throws the first failure, so the request fails only after the scope settles. It applies to every queued task in the scope. A request that failed this way cannot be continued on the same id; the follow-up is a fresh retry. |
 | Inside a dispatched task | A background step that throws fails the task's attempt, though the request reports `completed`. If the request was cancelled, a background failure does not fail the attempt. A dropped connection does not count as a cancel. A failure from before a suspension does not carry over: the resume reruns the step and that run is the one that counts. |
-| The request's own status | Never depends on a background failure. The runtime only hands failures on. A hook that must act on them does so itself. |
+| The request's own status | Never depends on a background failure, except through `failOnError` below. |
 
 ### How a side chain is watched
 
@@ -444,6 +443,6 @@ export function Audits({ sessionId }: { sessionId: string }) {
 
 | Part | Owner | Who sees it | Stored | How many |
 |---|---|---|---|---|
-| Side chain | The request that queued it. | The developer, in the DevTool trace. End hooks get `backgroundFailures`. Nothing in the user's stream. | Nothing of its own: a `block_trace` item on the request when trace observability is on, and a log line. | As many as the sequencer queues, on one pool per request. `forEachSideChain` runs 16 at a time by default. |
+| Side chain | The request that queued it. | The developer, in the DevTool trace and the server log. Nothing in the user's stream. | Nothing of its own: a `block_trace` item on the request when trace observability is on, and a log line. | As many as the sequencer queues, on one pool per request. `forEachSideChain` runs 16 at a time by default. |
 | Queued run | The request it carries: the same id, session and user. | The user, through the request's stream and status. The operator, through the queue (`adapter.queue`, Bull Board). | Redis holds the BullMQ queue (`fsd-flows`, prefix `fsd`), the pub/sub channels (`fsd:stream`) and concurrency places on the session's key. The request record and item log are in the shared stores. A finished job is removed after an hour or 1,000 jobs, a failed one after a day, unless `retry` says otherwise. | One job per action run. A retry is the same job and request id. With `deadLetter`, a failed one also gets a `dead-letter` job in `<queue>-dlq`. |
 | Dispatch run | The user who ran the dispatching request, in the same organization and tenant, on the flow addressed. | The owner, through the listing, `children` and every session endpoint on its id. Another principal, organization or tenant does not. | The session store, as an ordinary session with `parentSessionId`, `topic`, `coordinate` and `flowId`. Its requests, state, resources and journal belong to it. Session-scoped resources do not belong to the starting conversation unless `sharedToLineage`. | One per key per conversation. The same key from the same conversation is the existing run. `{ id }` creates none. |

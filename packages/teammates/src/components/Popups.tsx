@@ -3,8 +3,7 @@ import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
 import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
-import { followsOfTask, routinesOfView, routinesView, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
-import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
+import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
 import { PullRequestCheckLine } from "@flow-state-dev/workforce/react";
 import type { CodingBoardTask, ReviewDetail } from "@flow-state-dev/harness-manager/browser";
 import {
@@ -15,11 +14,14 @@ import {
   useTasks,
   useTaskWork,
 } from "../app";
+import { coderLabel, useDelegates } from "../lib/coders";
+import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
+import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { runPatchReader } from "../lib/run-patch";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
-import { useNow } from "../lib/use-watch";
+import { useNow, useStale } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -35,6 +37,8 @@ import { workingStatus } from "@flow-state-dev/ui/components/working-status.ts";
 import { SessionOverlay } from "@flow-state-dev/ui/components/session-overlay.tsx";
 import { UiFill, useUiSlot } from "@flow-state-dev/app/react";
 import { TEAMMATES_KIT } from "../lib/plugin-fills";
+import { useFillLinks } from "./fill-links";
+import type { TeammatesSheetProps } from "./fill-props";
 import { RunningChanges } from "./RunningChanges";
 import { useSheetAnchored, useTaskAnchored } from "./task-anchors";
 import { Steps } from "./Steps";
@@ -63,15 +67,6 @@ export type Popup =
 export function reasonLine(task: Pick<CodingBoardTask, "error">): string | undefined {
   const line = task.error?.split("\n").find((l) => l.trim() !== "")?.trim();
   return line === "" ? undefined : line;
-}
-
-/**
- * The harnesses a coding task can be re-run on: each one the lab has but the
- * one the task ran on. A task with no harness of its own (not a coding task,
- * or one filed before tasks carried theirs) has none.
- */
-function rerunTargets(task: Pick<CodingBoardTask, "harness">, harnesses: readonly HarnessReadinessChipRow[]): HarnessReadinessChipRow[] {
-  return task.harness == null ? [] : harnesses.filter((row) => row.harness !== task.harness);
 }
 
 /** The line a task waiting on its pull request offers, while nothing tells it of a merge. */
@@ -154,13 +149,14 @@ export interface FollowUp {
 const followUpText = (task: CodingBoardTask) => `Follow up on "${task.title}": `;
 
 /** The open popup, live: it reads what it shows by itself, so it stays current while the work goes on. */
-export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClose, onMissing, onOpen }: {
+export function PopupView({ popup, nameOf, lookOf, isCoding, filer, workers = [], followUp, onClose, onMissing, onOpen }: {
   popup: Popup;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
-  /** The lab's coding harnesses: a failed or cancelled coding task can be re-run on another. */
-  harnesses: readonly HarnessReadinessChipRow[];
+  /** The teammate whose conversation filed the task, when it is on the roster: a failed or cancelled coding task can be re-run on another of its coders. */
+  filer?: RosterEntry;
+  workers?: readonly RosterEntry[];
   /** For a task popup, who filed it, to ask for a follow-up once it ended; absent when its conversation isn't on the roster. */
   followUp?: FollowUp;
   onClose: () => void;
@@ -173,7 +169,7 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
   if (popup.kind === "sheet") return <SheetPopup key={JSON.stringify([popup.sheet, popup.item])} sheet={popup.sheet} item={popup.item} onClose={onClose} />;
   return popup.kind === "task" ? (
     // Keyed by conversation: a switch never judges the task against the last conversation's rows.
-    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} harnesses={harnesses} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
+    <TaskPopup key={popup.sessionId} popup={popup} nameOf={nameOf} lookOf={lookOf} isCoding={isCoding} filer={filer} workers={workers} followUp={followUp} onClose={onClose} onMissing={onMissing} onOpen={onOpen} />
   ) : (
     <MessagePopup popup={popup} nameOf={nameOf} lookOf={lookOf} onClose={onClose} />
   );
@@ -182,12 +178,13 @@ export function PopupView({ popup, nameOf, lookOf, isCoding, harnesses, followUp
 /**
  * A plugin's sheet, drawn as a task's sheet is: over the conversation, which blurs behind it, and
  * docked beside the panel while the panel shows the `SheetItem` that opened it for `item`. The
- * fill is drawn with `{ item }` (`TeammatesSheetProps`).
+ * fill is drawn with `TeammatesSheetProps`.
  */
 function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | undefined; onClose: () => void }) {
   const { settled, fills } = useUiSlot(TEAMMATES_KIT, "sheets");
   const anchored = useSheetAnchored(sheet, item);
-  const props = useMemo(() => (item === undefined ? {} : { item }), [item]);
+  const links = useFillLinks();
+  const props = useMemo(() => ({ ...links, ...(item === undefined ? {} : { item }) }) satisfies TeammatesSheetProps, [links, item]);
   const fill = fills.find((f) => f.key === sheet);
   const title = fill?.title ?? sheet;
   return (
@@ -205,22 +202,22 @@ function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | un
  * A task's run session and its result (or, done with none written, a line
  * saying so). Every action on it stays out of the scrolling body: the
  * header's menu holds **Abandon task…** while it is open, and the pinned foot
- * holds the rest, Release while held, Retry and a Re-run per other harness
- * once it failed or was cancelled. A Re-run moves the conversation's *Code
- * with* to that harness, then files the task again, so the new task and the
- * conversation's next ones run there. The board decides each; the buttons show its words.
+ * holds the rest, Release while held, Retry and a Re-run per other coder
+ * the conversation can hand work to, once it failed or was cancelled. A Re-run
+ * files the task again for that coder. The board decides each; the buttons show its words.
  *
  * Its foot holds one compose box: while the task is open it steers it; while
  * a coding run waits for your review it is the review's note, beside Request
  * changes, the ways to land the work and Done (`ReviewFooter`), and the review
  * itself leads the body (`ReviewBody`), the run's steps folded under it.
  */
-function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClose, onMissing, onOpen }: {
+function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, onClose, onMissing, onOpen }: {
   popup: Extract<Popup, { kind: "task" }>;
   nameOf: (id: string) => string;
   lookOf: (id: string) => Look;
   isCoding: (id: string) => boolean;
-  harnesses: readonly HarnessReadinessChipRow[];
+  filer: RosterEntry | undefined;
+  workers: readonly RosterEntry[];
   followUp?: FollowUp;
   onClose: () => void;
   onMissing?: () => void;
@@ -277,6 +274,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
       ? detail.stale
         ? `This task couldn't be loaded${detail.failure === undefined ? "." : `: ${detail.failure}`}`
         : "Loading…"
+      : missing
+        ? "This task isn't here any more."
       : task?.run?.sessionId !== undefined && !work.loaded
         ? "Loading…"
         : harness !== undefined && coding
@@ -284,9 +283,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
         : task?.run?.sessionId
           ? "Starting…"
           : "Not started yet.";
-  // A coding task's re-runs, one per other harness the lab has.
+  // A coding task's re-runs, one per other coder this conversation can hand work to: the board takes no other.
+  const coders = useDelegates(coding ? filer : undefined, popup.sessionId, workers).list?.filter((w) => takesTasks(w) && w.id !== to) ?? [];
   const rerun: TaskRerunOption[] =
-    task === undefined || !coding ? [] : rerunTargets(task, harnesses).map((row) => ({ label: row.label, run: () => actions.rerun(task, row.harness) }));
+    task === undefined || !coding ? [] : coders.map((w) => ({ label: coderLabel(w), run: () => actions.rerun(task, w.id) }));
   // A verdict you gave here stays in the feed, after the steps it was given over.
   // Each is kept with the task and run it was given on: Back can move this popup to another task, and a run's steps can be read again.
   const [given, setGiven] = useState<readonly Decision[]>([]);
@@ -311,11 +311,15 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
   // What waits on you is held below the feed, which opens on the latest step, so it can't scroll out of view.
   const pinned = task && waiting === "question" ? <QuestionPopup task={task} answer={actions.answer} /> : null;
   const pullRequestOpen = task !== undefined && waitsOnPullRequest(task);
-  // The task's pull requests, each with its address from its run session's record, which the board's row carries: the meta line links them.
+  // The task's pull requests, each from its run session's record, which the board's row carries: the meta line links them.
+  // The row names them by number alone, so every recorded one of that number draws, each with its own link.
   // While its run waits on one (PR open, in the status), the compose at the foot wakes it to check for a merge.
-  const prNumbers = (task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n]));
-  const prLinks = new Map((task?.recordedPullRequests ?? []).map((pr) => [pr.number, pr.url]));
-  const pullRequests = prNumbers.map((n) => ({ number: n, ...(prLinks.has(n) ? { url: prLinks.get(n)! } : {}) }));
+  const prNumbers = new Set((task?.pullRequests ?? []).flatMap((n) => (n === null ? [] : [n])));
+  const recorded = task === undefined ? [] : teammatePullRequests([task]);
+  const pullRequests = [...prNumbers].flatMap((number): { number: number; url: string | null }[] => {
+    const found = recorded.filter((pr) => pr.number === number);
+    return found.length > 0 ? found : [{ number, url: null }];
+  });
   const answer = task?.detail?.answer ?? undefined;
   // The compose box's words, kept per task: Back can move the popup to another, and a send that ends after
   // the move clears only its own task's words.
@@ -330,7 +334,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
+  const stale = useStale(popup.sessionId) || detail.stale || board.stale;
   const now = useNow(undefined, status === "running");
+  // The live line describes this run, not a descendant that may still be working.
+  const runStanding = task === undefined ? undefined : taskStanding({ ...task, filedWork: null }, now, { stale });
   const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
@@ -401,7 +408,12 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
             {/* Only a coding task's answer is a run's report; a teammate's with the same headings is its own Markdown. */}
             <CompactReport report={coding ? task.report : null} checks={coding ? recordedChecks : null} answer={answer} />
             {task.detail?.answerCut ? <p className="text-xs text-text-3">The answer is longer than this; only its first 20,000 characters show.</p> : null}
-            {task.landed == null ? null : <LandedOutcome landed={task.landed} />}
+            {task.landed == null ? null : task.landed.kind === "pull-request" && safePullRequestUrl(task.landed.url) === null ? (
+              // The shared line links whatever address it is handed, so a pull request elsewhere is named here instead.
+              <p data-landed={task.landed.kind} className="mt-1 text-xs">{landedLabel(task.landed, task.landed.state)}</p>
+            ) : (
+              <LandedOutcome landed={task.landed} />
+            )}
           </div>
         </section>
       ) : task && status === "done" ? (
@@ -454,8 +466,11 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, harnesses, followUp, onClo
         );
       })}
       {/* The live line ends the feed while it runs: until its first step, the line above says it is starting; a task waiting on you isn't working. */}
-      {task && status === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
-        <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
+      {task && task.status !== "queued" && runStanding === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
+        // The timer holds the line's end: the words change with every command, and it would jump with them.
+        <div className="[&_[data-testid=run-timer]]:ml-auto">
+          <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
+        </div>
       ) : null}
     </>
   );

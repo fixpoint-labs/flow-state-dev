@@ -57,7 +57,7 @@ thread filed, or no thread asked a question. Never under a control, and never af
 failed.
 
 **Model:** real — `openai/gpt-5.4` (the lab's default), through the AI Gateway. Claude Code needs
-`ANTHROPIC_API_KEY`.
+`CLAUDE_CODE_API_KEY`.
 
 **Run:** `pnpm tsx goals/claude-code-style-lab/threads-mode-script/run.mts`
 

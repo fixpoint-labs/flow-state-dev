@@ -166,9 +166,19 @@ export async function openHarnessToolItem(
   openTools.set(call.callId, open);
 }
 
+/** A failed tool's output as its item's error message: a string as it is, anything else as JSON, without throwing on a cycle. */
+export function harnessToolErrorText(output: unknown): string {
+  if (typeof output === "string") return output;
+  try {
+    return JSON.stringify(output) ?? String(output);
+  } catch {
+    return String(output);
+  }
+}
+
 /**
  * Settle the open `tool_output` item for `callId` when its result arrives:
- * `failed` with `error` as its message when `error` is set, else `completed`.
+ * `failed` with {@link harnessToolErrorText} as its message when `isError`, else `completed`.
  * A result with no opening call is a new item (fresh id and index, named by
  * `orphan`) and gets its `item.added` first, so a consumer tracking
  * added-then-done never meets an item it did not see. `ownedBy` is the owner
@@ -182,7 +192,7 @@ export async function settleHarnessToolItem(
     blockName: string;
     callId: string;
     output: unknown;
-    error?: string;
+    isError?: boolean;
     ownedBy?: string;
     orphan: { name: string; arguments: string };
   },
@@ -195,8 +205,9 @@ export async function settleHarnessToolItem(
     arguments: open?.arguments ?? result.orphan.arguments,
     ownedBy: open?.ownedBy ?? result.ownedBy,
   };
-  const status = result.error !== undefined ? "failed" : "completed";
-  const item = toolItem(ctx, result.provenance, result.blockName, result.callId, tool, status, result.output, result.error);
+  const status = result.isError ? "failed" : "completed";
+  const error = result.isError ? harnessToolErrorText(result.output) : undefined;
+  const item = toolItem(ctx, result.provenance, result.blockName, result.callId, tool, status, result.output, error);
   if (open === undefined) await ctx.response.emit({ type: "item.added", item });
   await ctx.response.emit({ type: "item.done", item });
   openTools.delete(result.callId);

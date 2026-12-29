@@ -283,7 +283,7 @@ function settleSlots(
     }
     if (kit.definition.contributes === undefined) continue;
     const requires = requiredBy(kit, byName);
-    const given = kit.definition.contributes({ config: kit.config, slots: own as never });
+    const given = kit.definition.contributes({ config: kit.config, slots: own as never, hasSlot: (key) => declared.has(key) });
     for (const [key, value] of Object.entries(given)) {
       const withheld = kit.withheld.filter((entry) => entry.slot === key);
       if (withheld.some((entry) => entry.key === undefined)) continue;
@@ -409,6 +409,7 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
 
   const flows: FlowInstance<any, any>[] = [];
   const started: InstalledKits["started"][number][] = [];
+  const everyFlow: NonNullable<KitInstallation["everyFlow"]>[] = [];
   /** The required hook fills no flow of their kit joined, refused together after the last install (D1). */
   const unrun: string[] = [];
   try {
@@ -424,6 +425,7 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
       );
       const installed = await kit.definition.install({ config: kit.config, slots: own as never });
       flows.push(...installed.flows);
+      if (installed.everyFlow !== undefined) everyFlow.push(installed.everyFlow);
       if (installed.onStarted !== undefined) started.push({ kitName: kit.kitName, onStarted: installed.onStarted });
       // A hook fill runs only where one of this kit's flows joined it, as each flow's resolver says.
       const joined = new Set(installed.flows.flatMap((flow) => [...(flow.joinedKitFills ?? [])]));
@@ -458,7 +460,7 @@ export async function installKits(plan: KitPlan, folders?: FolderSources): Promi
     // eslint-disable-next-line no-console
     if (printed !== undefined) console.error(printed);
   }
-  return { flows, started, report };
+  return { flows: flows.map((flow) => everyFlow.reduce((served, add) => add(served), flow)), started, report };
 }
 
 /** What {@link installKits} hands back: the kits' flows, each kit's start-up hook in install order, and the install report. */

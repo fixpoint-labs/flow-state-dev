@@ -23,7 +23,7 @@ import type {
   ResourceCollectionConfig,
   ResourceConfig
 } from "@flow-state-dev/core/types";
-import { getPatternPrefix, matchesPattern } from "@flow-state-dev/core/types";
+import { getPatternPrefix, matchesPattern, normalizeResourcePath } from "@flow-state-dev/core/types";
 import { ownerKeyAdmits } from "./owner-private";
 import { hasClientProjection } from "@flow-state-dev/core/helpers";
 import type { FlowRegistry } from "../registry/flow-registry";
@@ -372,15 +372,24 @@ export async function projectForClient(
 }
 
 /**
- * The storage key of `entry` in an addressed collection: a full storage key is
- * taken as it is, a bare topic (the key past the pattern's literal prefix, as
- * the list answers it) gets the prefix. `undefined` when neither matches the
- * pattern.
+ * The storage key `entry` names in a collection, for every route and write that
+ * takes one from a client: `entry` itself when it is a full key the pattern
+ * matches (`artifacts/my-doc`), else `entry` under the pattern's literal prefix
+ * (`my-doc`). Normalized first, as a block's keys are, so a client and a block
+ * always mean the same row. `undefined` when the pattern matches neither, or
+ * `entry` is no key at all (`..`, a control character): the collection's
+ * `client` grants cover its own keys only.
  */
 export function entryStorageKey(config: ResourceCollectionConfig, entry: string): string | undefined {
-  if (matchesPattern(config.pattern, entry)) return entry;
+  let key: string;
+  try {
+    key = normalizeResourcePath(entry);
+  } catch {
+    return undefined;
+  }
+  if (matchesPattern(config.pattern, key)) return key;
   const prefix = getPatternPrefix(config.pattern);
-  const resolved = prefix ? `${prefix}/${entry}` : entry;
+  const resolved = prefix ? `${prefix}/${key}` : key;
   return matchesPattern(config.pattern, resolved) ? resolved : undefined;
 }
 

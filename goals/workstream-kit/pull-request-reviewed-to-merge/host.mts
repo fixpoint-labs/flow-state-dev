@@ -20,7 +20,8 @@ import { gitHubAccountEnv, harnessItemProvenance, harnessRunHandleSchema, harnes
 import type { Harness, HarnessFeeds } from "@flow-state-dev/core/harness";
 import { serve } from "@flow-state-dev/node";
 import { actOutputSchema, milestoneInputSchema } from "@flow-state-dev/workstreams";
-import { openTeammates, UTILITY_MODEL } from "../../../packages/teammates/host.mts";
+import { openTeammates } from "../../../packages/teammates/host.mts";
+import { UTILITY_MODEL } from "../../../packages/teammates/server/work-models.ts";
 import { signedInUser } from "../../teammates-lab/lab.mts";
 
 const need = (key: string): string => {
@@ -145,7 +146,7 @@ const state = await openTeammates({
   model: UTILITY_MODEL,
   userId: need("GOAL_OWNER"),
   user: signedInUser,
-  harness: "goal-coder",
+  folders: { scopes: [{ path: need("GOAL_FOLDER"), scope: "folder" }], trusted: () => true },
   moreHarnesses: [coder],
   scriptedHarnessStepMs: 50,
   github: { token: OPERATOR_TOKEN, source: "GITHUB_TOKEN" },

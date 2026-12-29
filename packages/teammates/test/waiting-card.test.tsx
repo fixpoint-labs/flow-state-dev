@@ -67,7 +67,7 @@ function leadWith(kind: "question" | "review", items: unknown[] = [], prompt?: s
       [BOARD]: [
         codingTask({
           id: "t1",
-          assignee: "teammates.coder",
+          assignee: "teammates.cursor",
           harness: "cursor",
           title: "Let the lead hire a teammate",
           status: "in_progress",
@@ -195,6 +195,17 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
   });
 
+  // The review's link comes from the run, which an agent can steer: the line names the pull request and offers no way to another site.
+  it("offers no View PR for a pull request whose link isn't a github.com one", async () => {
+    const pr = { number: 6100, url: "https://evil.example/fixpoint-labs/flow-state-dev/pull/6100" };
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], checks: null, pullRequests: [pr], pullRequest: { ...pr, state: "open" } } };
+    leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.textContent).toContain("PR #6100 · open"), { timeout: 3000 });
+    expect(within(shown).queryByRole("link")).toBeNull();
+    expect(shown.textContent).not.toContain("View PR");
+  });
+
   // A run sent back for changes stops again under a new hold, and the board can show that hold before the run
   // session's read holds its stop. The line then has no review to draw: the round before's pull request and
   // checks under the new round's line would be read as this round's. Red when the card takes the task's latest stop.
@@ -229,7 +240,7 @@ describe("a task waiting on you for more than one thing", () => {
         [BOARD]: [
           codingTask({
             id: "t1",
-            assignee: "teammates.coder",
+            assignee: "teammates.cursor",
             harness: "cursor",
             title: "Let the lead hire a teammate",
             status: "in_progress",
@@ -264,7 +275,7 @@ describe("a task waiting on you for more than one thing", () => {
 describe("several reviews waiting on you", () => {
   it("stack as one line each, each opening its own review", async () => {
     const review = (id: string, title: string, run: string) =>
-      codingTask({ id, assignee: "teammates.coder", harness: "cursor", title, status: "running", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}`, requestId: `q-${id}` })] });
+      codingTask({ id, assignee: "teammates.cursor", harness: "cursor", title, status: "running", run: { sessionId: run, requestId: `q-${id}`, attempt: 1 }, asks: [hold("review", "Asked: something", { id: `hold-${id}`, requestId: `q-${id}` })] });
     const server = stubServer({ board: { [BOARD]: [review("t1", "Use one errorText", "run-1"), review("t2", "Fix the JSDoc", "run-2")] }, answer: () => ({ ok: true }) });
     window.history.replaceState(null, "", `/?worker=${LEAD}&session=${BOARD}`);
     render(

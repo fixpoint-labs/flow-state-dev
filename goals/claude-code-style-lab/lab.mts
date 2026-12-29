@@ -41,8 +41,8 @@ export async function startLab(
       GOAL_CONTROL: "",
       CLAUDE_CODE_STYLE_DATA: data,
       CLAUDE_CODE_STYLE_USER: user,
-      ...(process.env.ANTHROPIC_API_KEY === undefined && process.env.MY_ANTHROPIC_API_KEY !== undefined
-        ? { ANTHROPIC_API_KEY: process.env.MY_ANTHROPIC_API_KEY }
+      ...(process.env.CLAUDE_CODE_API_KEY === undefined && process.env.MY_ANTHROPIC_API_KEY !== undefined
+        ? { CLAUDE_CODE_API_KEY: process.env.MY_ANTHROPIC_API_KEY }
         : {}),
       ...env,
     }),

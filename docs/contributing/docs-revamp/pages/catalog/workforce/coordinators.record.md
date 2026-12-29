@@ -38,6 +38,8 @@ Written by `docs-writer` (sonnet), 1077 words. Scenario: The kitchen-sink suppor
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/catalog/workforce/coordinators.md`: "handoff" reads "delegation" twice (a word the published-docs vocabulary sweep retires, replaced at the move). `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-23, page sha256 edb79b05534f: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 80c9f70abfac, and the 13 Reference row(s) pass 6 moved.
@@ -49,6 +51,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 80c
 - Re-run after the review edit: `emitCoordinatorRoute` stores `COORDINATOR_ROUTE` through `ctx._emitDataAwaited` with `{ client: true, history: false }` (packages/workforce/src/coordinator/coordinator-route.ts:116-123); `COORDINATOR_ROUTE` is `"coordinator-route"` (packages/workforce/src/coordinator/coordinator-keys.ts:25), exported from the browser entry (packages/workforce/src/browser.ts:76); a reader matches `type === "data"` and `dataType` (packages/workforce/src/coordinator/coordinator-lines.ts:215).
 
 Cutover, 2026-11-24: "handoff" reads "delegation" twice (a word the published-docs vocabulary sweep retires, replaced at the move). No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 edb79b05534f): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 15 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

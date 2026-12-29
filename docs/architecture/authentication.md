@@ -160,8 +160,12 @@ an earlier build, is ignored on read.
   authenticates, the guard checks nothing, so each request route and listing
   refuses it itself (`unattributedRequestResponse`; retry, continue and
   resume answer one they never run again, such as a webhook's, as an unknown
-  id first: `loadReentrableRequest`). No migration is
-  built; such data is reset.
+  id first: `loadReentrableRequest`). A session stored with
+  no organization is refused the same way, whether or not anything
+  authenticates: `409 migration-required` from every route that reads or
+  writes it by its id (`refuseUnattributedRecord`, `resolveOwnerFlow`), and an
+  action or view on it fails before its block runs. Only the debug routes, a
+  diagnostic, still read one. No migration is built; such data is reset.
 
 ---
 

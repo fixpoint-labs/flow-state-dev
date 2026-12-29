@@ -2,8 +2,8 @@
 /**
  * The conversation's header is a notch: a small pill against the top of the
  * conversation that shows who you are talking to and what it is doing, and
- * opens on a click (or a hover) to the rest: its description, the working
- * folder, model and harness, the harness list, and Edit. A tall band over
+ * opens on a click, never on a hover, to the rest: its description, the working
+ * folder, model and preferred coder, its coders, and Edit. A tall band over
  * every conversation spent the screen on settings you read once.
  *
  * Its avatar is the sidebar's, wrapped in a ring that turns while the worker
@@ -12,7 +12,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/components/App";
 import { NOTCH_GAP_ABOVE_LINE } from "../src/components/Conversation";
 import { scriptedServer, ScriptedProvider } from "./scripted-server";
@@ -46,11 +46,9 @@ describe("the conversation's notch", () => {
     expect(notch().textContent).not.toContain(LEAD_ROLE);
     expect(within(notch()).queryByRole("region", { name: "Working context" })).toBeNull();
     expect(within(notch()).queryByRole("button", { name: "Edit teammate" })).toBeNull();
-    // How many harnesses can run is a glance away, without opening it.
-    await waitFor(() => expect(within(notch()).getByTestId("context-harnesses").getAttribute("title")).toMatch(/^\d of \d harnesses can run here$/));
   });
 
-  it("opens to the description, folder, model, harness, the harness list and Edit; Escape closes it", async () => {
+  it("opens to the description, folder, model, its coders and Edit; Escape closes it", async () => {
     await drawLead();
     fireEvent.click(toggle());
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
@@ -58,13 +56,30 @@ describe("the conversation's notch", () => {
     const strip = within(notch()).getByRole("region", { name: "Working context" });
     await waitFor(() => expect(within(strip).getByTestId("context-folder").textContent).toBe("Working folder work / launch-site"));
     await waitFor(() => expect(within(strip).getByTestId("context-model")).toBeTruthy());
-    expect(within(strip).getByTestId("context-harness")).toBeTruthy();
-    expect(await within(notch()).findByRole("group", { name: "Coding harnesses" })).toBeTruthy();
+    expect(await within(notch()).findByRole("group", { name: "Coders" })).toBeTruthy();
     expect(within(notch()).getByRole("button", { name: "Edit teammate" })).toBeTruthy();
 
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(toggle().getAttribute("aria-expanded")).toBe("false");
     expect(within(notch()).queryByRole("region", { name: "Working context" })).toBeNull();
+  });
+
+  // Growing under the pointer would move Pin away from it.
+  it("stays closed under a resting pointer, and Pin pins without opening it", async () => {
+    await drawLead();
+    vi.useFakeTimers();
+    try {
+      fireEvent.mouseEnter(notch().querySelector("[data-notch]")!);
+      fireEvent.mouseOver(toggle());
+      act(() => void vi.advanceTimersByTime(2_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.pointerDown(within(notch()).getByRole("button", { name: "Pin to the rail" }));
+    fireEvent.click(within(notch()).getByRole("button", { name: "Pin to the rail" }));
+    expect(within(notch()).getByRole("button", { name: "Unpin from the rail" })).toBeTruthy();
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
   });
 
   it("closes on a click outside it, and not on one inside", async () => {
@@ -99,6 +114,70 @@ describe("the conversation's notch", () => {
     const scroller = screen.getByRole("main", { name: "Conversation" }).querySelector("[data-scroller]");
     expect(scroller?.className).toMatch(/\bpt-16\b/);
     expect(NOTCH_GAP_ABOVE_LINE).toBe(64);
+  });
+});
+
+// FIX-3351 D3. The header reads the teammate's own list, never the machine: each case fails if it counts the agents signed in.
+describe("the coders in a teammate's notch", () => {
+  const LEAD = "teammates.chief-of-staff";
+  const CLAUDE = "teammates.claude-code";
+  const CODEX = "teammates.codex";
+  const CURSOR = "teammates.cursor";
+  const count = () => within(notch()).queryByTestId("context-coders");
+  const open = (name: string) => fireEvent.click(within(notch()).getByRole("button", { name: `Details for ${name}` }));
+  const group = (name: string) => within(notch()).findByRole("group", { name });
+  const coderOf = (list: HTMLElement, id: string) => list.querySelector<HTMLElement>(`[data-coder="${id}"]`);
+  /** The lab with Lead's settings changed as its Edit form changes them. */
+  async function drawWith(settingsPatch: Record<string, unknown>) {
+    const lab = scriptedServer({ speed: 0.05 });
+    await lab.client.resource({ scope: "user", pattern: "workers/*" }).send("edit", { id: LEAD, settingsPatch });
+    render(<ScriptedProvider server={lab}><App /></ScriptedProvider>);
+    await screen.findByLabelText("Message Lead", undefined, FIRST_DRAW);
+  }
+
+  it("counts how many of its coders are ready, following the list when one is taken off", async () => {
+    await drawLead();
+    await waitFor(() => expect(count()?.getAttribute("title")).toBe("2 of 3 coders ready"));
+    cleanup();
+    await drawWith({ delegatesExcept: [CURSOR] });
+    await waitFor(() => expect(count()?.getAttribute("title")).toBe("1 of 2 coders ready"));
+  });
+
+  it("lists its coders open, with the preferred one marked and named in the settings line", async () => {
+    await drawWith({ delegatesExcept: [CURSOR], preferredCoder: CLAUDE });
+    open("Lead");
+    const list = await group("Coders");
+    await waitFor(() => expect(coderOf(list, CLAUDE)?.textContent).toContain("Preferred"));
+    expect(coderOf(list, CODEX)?.textContent).not.toContain("Preferred");
+    expect(coderOf(list, CURSOR)).toBeNull();
+    expect(within(notch()).getByTestId("context-coder").textContent).toContain("Claude Code");
+  });
+
+  it("marks none when the preferred coder is off its list", async () => {
+    await drawWith({ delegatesExcept: [CLAUDE], preferredCoder: CLAUDE });
+    open("Lead");
+    const list = await group("Coders");
+    await waitFor(() => expect(coderOf(list, CODEX)).toBeTruthy());
+    expect(list.textContent).not.toContain("Preferred");
+    expect(within(notch()).queryByTestId("context-coder")).toBeNull();
+  });
+
+  it("says a preferred coder that can't run here can't, and one press shows how to fix it", async () => {
+    await drawWith({ preferredCoder: CODEX });
+    open("Lead");
+    fireEvent.click(await within(await within(notch()).findByTestId("context-coder")).findByRole("button", { name: "How to fix" }));
+    expect((await screen.findByRole("dialog", { name: "How to fix Codex" })).textContent).not.toBe("");
+  });
+
+  it("says nothing of coding for a teammate with no coders until opened, then that it can't hand work to the agents here", async () => {
+    await drawLead();
+    await waitFor(() => expect(count()).toBeTruthy());
+    await act(async () => void fireEvent.click(screen.getAllByRole("button", { name: /^Researcher/ })[0]!));
+    await screen.findByLabelText("Message Researcher");
+    open("Researcher");
+    expect((await group("Coding agents")).textContent).toContain("Cursor");
+    expect(notch().textContent).toContain("Researcher can't hand coding work to them");
+    expect(count()).toBeNull();
   });
 });
 

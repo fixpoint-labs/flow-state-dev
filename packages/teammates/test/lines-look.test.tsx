@@ -22,7 +22,7 @@ import { answered, approval, call, drawLines, filed, linesOf, message, received,
 
 afterEach(cleanup);
 
-const CODER = "teammates.coder";
+const CODER = "teammates.cursor";
 const WRITER = "teammates.writer";
 
 describe("a task's ending", () => {
@@ -42,6 +42,14 @@ describe("a task's ending", () => {
     ]), { ...linesNames((id) => id, (id) => lookOf({ id, name: id }), (id) => id === CODER), openTask: () => undefined });
     expect(screen.getByRole("button", { name: "Coding task couldn't finish: Fix it" }).closest("[data-line=result]")?.getAttribute("data-status")).toBe("failed");
     expect(screen.getByRole("button", { name: "Coding task was cancelled: Tidy" }).closest("[data-line=result]")?.getAttribute("data-status")).toBe("cancelled");
+  });
+});
+
+describe("a reply", () => {
+  it("says under it when another account answered, and why", () => {
+    const reply = message("m", "q1", "assistant", "Done.");
+    drawLines(linesOf([{ ...reply, model: { actual: "anthropic/claude-sonnet-5-6", gateway: "openrouter", fellBackFrom: [{ model: "anthropic/claude-sonnet-5-6", via: "direct", reason: "out of budget (402)" }] } }]));
+    expect(screen.getByText("Answered through OpenRouter. Your Anthropic key: out of budget (402).")).toBeTruthy();
   });
 });
 

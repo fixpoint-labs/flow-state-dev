@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 796 words. Scenario: The support desk: flow `
 
 Cutover, 2026-11-24, after the move to `apps/docs/docs/build/deploy.md`: the AWS Lambda bullet's link to `./deploy/aws-lambda.md` is dropped (the page plan cuts that recipe, B-11); the bullet's text stays. `node scripts/check-docs-page.mjs` on the page: ok. The site build, broken links included: passes.
 
+- After the release docs pass for 2026-12-23, page sha256 0a5d6b471fc4: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 49c2c98e4332, and the 5 Reference row(s) pass 6 moved.
@@ -58,6 +60,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 49c
 - Re-run after the review edit: checked against `packages/engine/src/routes/network-auth.ts:14,41-86`, `packages/vercel/src/handler.ts:67`, `packages/next/src/createNextHandler.ts:52`, `packages/node/src/aws-lambda.ts:39`, `packages/node/src/bind-guard.ts:84-90`, `packages/node/src/serve.ts:145,193-198`, `packages/fsdev/src/commands/serve.ts:115-122`, `packages/engine/src/flowstate/createFlowState.ts:1026-1040`, `packages/vercel/src/types.ts:39` and the engine's action routes `:185-191`. The auth claim was too broad and is now stated per host. No untrue claim remains open.
 
 Cutover, 2026-11-24: the AWS Lambda bullet's link to `./deploy/aws-lambda.md` is dropped (the page plan cuts that recipe, B-11); the bullet's text stays. No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 0a5d6b471fc4): the change is navigation links and short wording made after the fact check, and was not given a code read.
 
 ## 6 · Depth pass
 

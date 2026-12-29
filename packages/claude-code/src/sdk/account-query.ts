@@ -2,8 +2,7 @@
  * The account question behind `probeClaudeCodeAccount()`, asked of the
  * environment exactly as given: `queryClaudeCodeAccount()`.
  *
- * Kept apart from `./account-probe` so `./auth-preference` can ask it for
- * `prefer-login` without importing the module that applies the preference.
+ * `./account-probe` turns the host's environment into a run's first.
  */
 import type { ClaudeCodeAccountProbe, ProbeClaudeCodeAccountOptions } from "./account-probe";
 import { runIdleQuery } from "./idle-query";
@@ -30,7 +29,7 @@ export function isClaudeCodeKeySource(value: unknown): value is string {
 
 /**
  * Ask Claude Code whether it has a credential in exactly `options.env`.
- * `FSD_CLAUDE_CODE_AUTH` is not applied: that is the caller's.
+ * `./run-env` is not applied: that is the caller's.
  *
  * @param options The environment to start Claude Code with, and how long to wait.
  * @returns `account`, `none` with a reason, or `sdk-missing`. Never throws for any of those.

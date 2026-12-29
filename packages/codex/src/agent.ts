@@ -26,7 +26,7 @@
  * default except pull requests: `recordPlan` writes Codex's confirmed to-do
  * list into core's plan record.
  */
-import { assertTestedSdkVersion, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
+import { assertTestedSdkVersion, keyEnding, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { randomUUID } from "node:crypto";
 import { handler } from "@flow-state-dev/core";
 import {
@@ -77,6 +77,7 @@ import {
   codexAgentHandleSchema,
   type CodexAgentHandle,
   type CodexClientOptions,
+  type CodexEffort,
   type CodexRunUsage,
   type CodexThreadEvent,
   type CodexThreadLike,
@@ -185,6 +186,12 @@ export interface CodexAgentOptions {
    * refused when the block is built: one owner per value.
    */
   model?: string | HarnessResolver<string | null | undefined>;
+  /**
+   * How hard the run thinks: a fixed level, or a resolver called once per
+   * invocation, like `model`. A level it names wins over
+   * `thread.modelReasoningEffort`; `null` and `undefined` leave that one.
+   */
+  effort?: CodexEffort | HarnessResolver<CodexEffort | null | undefined>;
   /**
    * The SDK's thread options, forwarded verbatim (model, sandbox mode, approval
    * policy, reasoning effort, network and web-search settings, the git-repo
@@ -295,6 +302,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
     onEvent,
     access: resolveAccess,
     model,
+    effort,
     thread: threadOptions,
     client: clientOptions,
     resolveCodexClient = createDefaultResolveCodexClient(clientOptions ?? {}),
@@ -333,6 +341,8 @@ export function codexAgent(options: CodexAgentOptions = {}) {
   // token; anything else (a ChatGPT sign-in, a key the CLI finds itself) is
   // not this block's to know.
   const billing: HarnessBilling | null = clientOptions?.apiKey ? "api-key" : null;
+  // The CLI uses a key in its environment over any saved sign-in, so that key names the run too (FIX-3430).
+  const spendKey = keyEnding(clientOptions?.apiKey ?? (clientOptions?.env ?? process.env).CODEX_API_KEY);
 
   // Declares `accepts` (core's harness contract): the image types a turn may
   // carry, read by a host before it starts the turn.
@@ -389,6 +399,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
       const resumeId = resumeIdRaw === undefined || resumeIdRaw === "" ? null : resumeIdRaw;
       // The model, resolved once beside them. Unset, `thread.model` (or Codex's default) stands.
       const runModel = (typeof model === "function" ? await model(ctx) : model) || threadOptions?.model;
+      const runEffort = typeof effort === "function" ? await effort(ctx) : effort;
       const runDirectories = resolveWritableDirectories === undefined ? [] : ((await resolveWritableDirectories(ctx)) ?? []);
       const additionalDirectories = [...new Set([...(threadOptions?.additionalDirectories ?? []), ...runDirectories])];
 
@@ -413,6 +424,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
         // Named as writable directories only when nothing else names them: a level, or the host's own profile, does.
         ...(level === undefined && runOverrides === undefined && additionalDirectories.length > 0 ? { additionalDirectories } : {}),
         ...(runModel !== undefined ? { model: runModel } : {}),
+        ...(runEffort != null ? { modelReasoningEffort: runEffort } : {}),
         ...(workingDirectory !== undefined ? { workingDirectory } : {}),
       };
       const thread =
@@ -451,6 +463,7 @@ export function codexAgent(options: CodexAgentOptions = {}) {
           outputTokens: usage?.outputTokens ?? null,
           costUsd: null,
           billing,
+          key: spendKey,
         });
       reportSpend();
       // The turn's images, in a folder of the turn's own outside the checkout,

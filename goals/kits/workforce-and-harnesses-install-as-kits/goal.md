@@ -6,13 +6,13 @@
 **Signal:**
 - `a:flows`: Teammates serves `agent`, `coder`, `harnesses` and `workforce-roster`, and no `teammates-coder` or `harness-readiness`.
 - `a:roster`: the roster view, read by a user who has opened no session, lists `teammates.chief-of-staff` (Lead), and the read makes no session.
-- `a:task`: a task filed from Lead's conversation through the board's `createTask` for `teammates.coder`, with the conversation's *Code with* pick set to Codex (the app's default is Cursor), runs in a session on `coder`, through the codex entry alone (`coder-codex-reviewed`, read off the run's items), and holds a review. Read after every request has settled.
+- `a:task`: a task filed from Lead's conversation through the board's `createTask` for `teammates.codex`, whose file names Codex, runs in a session on `coder`, through the codex entry alone (`coder-codex-reviewed`, read off the run's items), and holds a review. Read after every request has settled.
 - `a:readiness`: the `harnesses` flow's readiness view has one entry per harness filled: `claude-code`, `codex`, `cursor`.
 - `b:start`: claude-code-style starts and its readiness view answers.
 - `b:stray`: with `workforce/flows/notes.mts` planted, it does not start, and the refusal names the planted folder (`kit "workforce": "flows" is not used`: nothing else under `flows/` is claimed, so the claim pass names the topmost entry no reader used). The plant is removed afterwards.
 - `b:census`: [the census](../../../specs/issues/FIX-2627/poc/claim-census/README.md) reads 0 unclaimed over a non-empty set of files.
 - `c:callers`: [the callers count](../../../specs/issues/FIX-2627/poc/claim-census/README.md) reads 0 files outside workforce.
-**Anti-game:** Assert on the flows the running labs serve, the task's run and the views' answers, never on a kit's install result or its unit tests. The harness id comes from the worker file, and the lab's default is another harness, so a routing that ignored `harness:` runs on Cursor and fails `a:task`. Every graded list is floored with `tell.over`.
+**Anti-game:** Assert on the flows the running labs serve, the task's run and the views' answers, never on a kit's install result or its unit tests. The harness id comes from the worker file, so a routing that ignored `harness:` fails `a:task`. Every graded list is floored with `tell.over`.
 **Model:** n/a (no model is called)
 **Run:** `pnpm tsx goals/kits/workforce-and-harnesses-install-as-kits/run.mts`
 **Controls:** each patches `packages/engine/src/flowstate/kits.ts` as the labs load it (`goals/lib/module-patch`), so nothing is written to the checkout's code.

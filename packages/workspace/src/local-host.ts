@@ -95,7 +95,7 @@ import {
 import { createHostPlace } from "./host-place";
 import { acquireLock, HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock } from "./lock";
 import { assertScope, createProjection, type Projection } from "./projection";
-import { existingPullRequest, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
+import { existingPullRequest, ghTokenOf, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
 import { allowedProtocols, checkRemote, checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { RepoRunSource, RunFiles, RunSource, RunSourceAnswer } from "./run-source";
 import { effectiveCut, readRunCommits } from "./run-commits";
@@ -115,7 +115,8 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
-import { pinnedDefaultBranch } from "./remote-default";
+import { readPullRequest } from "./branch-pull-requests";
+import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
 import {
@@ -718,7 +719,7 @@ export interface WorkspaceHost {
    *
    * Rejects with a `WorkspaceRefusedError` saying what happened: a checkout
    * not in a listed repository is `land-unsupported`, and the rest are
-   * `landRun`'s.
+   * `landRun`'s. A git read that failed rejects with git's own error.
    */
   land?(target: LandTarget, request: LandRequest): Promise<Landed>;
   /**
@@ -767,6 +768,30 @@ export interface WorkspaceHost {
    * Never rejects. Optional, as `remove` is.
    */
   baseTip?(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined>;
+  /**
+   * Where a run on open pull request `number` of `repo` starts: the pull
+   * request, and the `baseRef` that cuts the run's branch from its head,
+   * freshly fetched. Read from GitHub in the repository the pinned remote
+   * names. The run keeps a branch of its own, so it never collides with a
+   * checkout already on the pull request's; its work lands there with
+   * `LandTarget.pullRequest`.
+   *
+   * Rejects with a `WorkspaceRefusedError`: `pull-request-unsupported` for a
+   * repository the operator didn't list or one with no GitHub remote, or a
+   * pull request from a fork; `pull-request-gone` for one merged or closed;
+   * `pull-request-unreadable` when GitHub can't say.
+   */
+  pullRequestStart?(repo: string, number: number, options?: { readonly gh?: string }): Promise<PullRequestStart>;
+}
+
+/** An open pull request a run starts on: {@link WorkspaceHost.pullRequestStart}. */
+export interface PullRequestStart {
+  readonly number: number;
+  readonly url: string;
+  /** The branch it is open from. */
+  readonly branch: string;
+  /** That branch on the pinned remote (`origin/<branch>`): the run's `baseRef`. */
+  readonly baseRef: string;
 }
 
 /**
@@ -1349,14 +1374,15 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     const named = branchRef === undefined ? {} : { branch: branchRef.slice("refs/heads/".length) };
     // Always fetched, on purpose: the cached tracking ref can say "ahead" while upstream has moved.
     const upstream = branchRef === undefined ? undefined : await fetchUpstream(repo, base, branchRef, left);
+    const gitLeft = (cwd: string, args: string[]) => git(cwd, args, left());
     // Equal, or local ahead: the person's branch, as it always was.
-    if (upstream === undefined || (await isAncestor(git, repo, upstream.commit, local, left()))) {
+    if (upstream === undefined || (await isAncestor(gitLeft, repo, upstream.commit, local))) {
       // The commit compared, not the name: the name can move while the fetch runs.
       return { ref, commitish: local, commit: local, ...named };
     }
     // Behind: cut at the commit, never the ref's name, so the run's branch
     // doesn't come out tracking the person's upstream.
-    if (await isAncestor(git, repo, local, upstream.commit, left())) {
+    if (await isAncestor(gitLeft, repo, local, upstream.commit)) {
       return { ref, commitish: upstream.commit, commit: upstream.commit, ...named };
     }
     throw new WorkspaceRefusedError(
@@ -1579,8 +1605,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     left: () => number,
   ): Promise<{ ref: string; commitish: string; commit: string }> {
-    const remotes = [...(fetchPins.get(repo)?.remotes.keys() ?? [])];
-    const remoteName = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+    const remoteName = singleRemote(fetchPins.get(repo));
     if (remoteName !== undefined) {
       const pinned = { ref: `refs/remotes/${remoteName}/${branch}`, remoteName, remoteRef: `refs/heads/${branch}` };
       // Only what this fetch brought: the tracking ref on disk is any run's to move.
@@ -2604,6 +2629,31 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
+  /** `WorkspaceHost.pullRequestStart`. */
+  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+    const unsupported = (why: string) => new WorkspaceRefusedError("pull-request-unsupported", `A run can't start on pull request #${number}: ${why}.`);
+    const repo = localRepository(asked);
+    if (repo === undefined) throw unsupported(`${redactRemote(asked)} isn't a repository listed on this machine`);
+    const pins = fetchPins.get(repo);
+    const remoteName = singleRemote(pins);
+    const named = remoteName === undefined ? undefined : (options.pullRequestRepo ?? repoOf)(pins!.remotes.get(remoteName)!);
+    if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
+    const [forge, owner, name] = named.split("/") as [string, string, string];
+    const repository = `${owner}/${name}`;
+    // Read as the account it is pushed as, which may be the only one here that can see it.
+    const { GH_TOKEN: token } = ghTokenOf(options, named);
+    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) });
+    if (read.merged || read.state !== "open") {
+      throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
+    }
+    if (read.branch === null || read.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+      throw unsupported("it is open from another repository, where this host can't push");
+    }
+    // A run is told this name in the command that pushes there, and git allows ones a shell would run (`fix$(id)`).
+    if (!/^[\w.\/@+=,%#-]+$/.test(read.branch)) throw unsupported("its branch name has characters a shell could run");
+    return { number, url: read.url ?? `https://${forge}/${repository}/pull/${number}`, branch: read.branch, baseRef: `${remoteName}/${read.branch}` };
+  }
+
   /** Each listed repository's remote default branch, once read: stable for the host's life, so asked once. */
   const defaultBranches = new Map<string, string>();
 
@@ -2626,7 +2676,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       const pins = fetchPins.get(repo);
       let base = defaultBranches.get(repo);
       if (base === undefined && pins !== undefined) {
-        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left() });
+        base = await pinnedDefaultBranch(pins, repo, { timeoutMs: left(), pass: remotePass });
         if (base !== undefined) defaultBranches.set(repo, base);
       }
       return base === undefined ? undefined : await branchTip(repo, base, left);
@@ -2834,6 +2884,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     existingPullRequest: existing,
     pullRequestRepository: repositoryFor,
     baseTip,
+    pullRequestStart,
     async checkpoint(place, recorded) {
       const holding = place.holding;
       if (heldWork === undefined || holding === undefined || place.kind !== "repo") return null;

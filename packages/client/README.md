@@ -17,4 +17,6 @@ const sent = await support.send("reply", { text: "Hi" }, { sessionId: session.id
 const { status } = await sent.wait();
 ```
 
+`readEveryCollectionPage` follows a session collection's page cursor to the end and returns every row (options: `ReadEveryCollectionPageOptions`). It throws `CollectionReadStoppedError`, returning no rows, if the server repeats a cursor or the read passes 1,000 pages.
+
 Reference: [the `client` section of the Flow State API reference](https://flow-state.dev/docs/reference/api/client).
