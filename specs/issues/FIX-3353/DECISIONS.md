@@ -70,9 +70,13 @@ sandbox. The show-and-ask when you add one is the gate for that.
 - **The four priorities.** P0 must not merge: it loses data, opens a security hole or breaks what
   works. P1 is a real bug to fix before the merge. P2 is worth fixing and could wait. P3 is minor. The
   reviewer decides which. A judge that leaves it out has failed, like any other bad answer.
+- **A judge isn't given the work's goal yet.** Work Items
+  ([FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435)) adds it as an optional field, since only
+  it gives a pull request a goal. A judge written before then keeps working: it drops a field it doesn't
+  declare.
 - **Several reviewers, one review per head.** They get the same diff, run side by side and don't see
   each other's findings. Each one costs a model call per head. The first line names all of them, in
-  the order they were installed, and each finding names its own. Two that report the same line both
+  the order the host loads them, and each finding names its own. Two that report the same line both
   stay: merging them would take another model call, which could drop one.
 - **They share the body's space.** The summaries split the room that one has now. The most
   urgent findings come first, whoever found them. Those of one priority are taken from each reviewer
