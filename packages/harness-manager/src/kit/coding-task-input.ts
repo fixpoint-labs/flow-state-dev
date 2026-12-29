@@ -108,6 +108,13 @@ export function isPlanHarness(harness: Pick<Harness, "access"> | undefined): boo
   return harness?.access === "read-only";
 }
 
+/**
+ * What a filer is offered: `workIn` and `landOn` only where a task may choose them, so no model reads
+ * of a choice its app refuses. Sent anyway, they pass through here and are refused by name.
+ */
+const offeredSchema = (choosesDestination: boolean) =>
+  (choosesDestination ? codingTaskInputSchema : codingTaskInputSchema.omit({ workIn: true, landOn: true })) as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>;
+
 const nothingFiled = "Nothing was filed.";
 
 /**
@@ -129,11 +136,11 @@ export function trustedCodingInput(raw: TaskInputRecord, stamped: boolean): Task
 
 /**
  * The coder flow's declaration as the stamp names it, with and without a
- * required project: its fingerprint is the schema, the server-owned names and
+ * required project, and a destination to choose: its fingerprint is the schema, the server-owned names and
  * the project rule, never the app's modes or hooks.
  */
-const STAMPED_AS = (["required", "optional"] as const).map((project) =>
-  taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, { serverOwned: SERVER_OWNED, project }),
+const STAMPED_AS = (["required", "optional"] as const).flatMap((project) =>
+  [true, false].map((choosesDestination) => taskInputSchema(offeredSchema(choosesDestination), { serverOwned: SERVER_OWNED, project })),
 );
 
 /**
@@ -214,7 +221,7 @@ export interface CodingTaskInputOptions {
  */
 export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchema {
   const { modes: resolved, harnesses } = options;
-  return taskInputSchema(codingTaskInputSchema as unknown as z.ZodType<TaskInputRecord, z.ZodTypeDef, unknown>, {
+  return taskInputSchema(offeredSchema(options.destination !== undefined), {
     serverOwned: SERVER_OWNED,
     refuse: (sent) => {
       for (const [field, instead] of Object.entries(REFUSED_FIELDS)) {
