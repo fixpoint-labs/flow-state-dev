@@ -49,6 +49,8 @@ Written by `docs-writer` (sonnet), 3430 words. Scenario: A researcher worker ask
 
 - After the loop (review): the R-25/R-27 depth pass added a finished task's session to the `task_sessions_only` row. The code check found it imprecise and it now says the session is reached with `to: { task }` and refuses with `task_running` while the task or a follow-up is open (packages/workforce/src/messages/send-message.ts:107-111, message-target.ts:99-104; packages/harness-manager/src/session-door.ts:160-170). 3786 words. Page sha256 b14041b61c82.
 
+- After the release docs pass for 2026-12-23, page sha256 ad2eaa617fc9: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 fe804f07ec51, and the 20 Reference row(s) pass 6 moved.
@@ -70,6 +72,8 @@ Final fact check of the page as it closed, sha256 5d3901044a54: 5 untrue, fixed 
 - Re-run after the review edit: each finding was checked against the code by a read-only reviewer before the fix, and the fix re-read the cited lines. No untrue claim remains open.
 
 - Re-run after the review edit: a code reader checked the moved lines against the code; no untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 ad2eaa617fc9): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 90 claims. 5 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

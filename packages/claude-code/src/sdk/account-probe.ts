@@ -12,9 +12,10 @@
  * `HarnessReadiness`, with the remedy the user follows.
  */
 import type { HarnessReadiness } from "@flow-state-dev/core/harness";
+import { errorText } from "@flow-state-dev/core/helpers";
 import { sdkVersionReadiness, type InstalledSdkVersionReader } from "@flow-state-dev/core/internal";
 import { queryClaudeCodeAccount } from "./account-query";
-import { applyClaudeCodeAuthPreference, type ClaudeCodeAuthPreference } from "./auth-preference";
+import { claudeCodeRunEnv, goneAuthSetting, holdsDirectAnthropicKey } from "./run-env";
 import { readInstalledClaudeCodeSdkVersion, TESTED_CLAUDE_CODE_SDK, type ClaudeCodeSdkImporter } from "./sdk-client";
 
 /** What {@link probeClaudeCodeAccount} found. */
@@ -48,34 +49,32 @@ export interface ProbeClaudeCodeAccountOptions {
   signal?: AbortSignal;
   /** How the SDK module is loaded. A seam for tests; the default imports the installed SDK. */
   importSdk?: ClaudeCodeSdkImporter;
-  /**
-   * The host's `FSD_CLAUDE_CODE_AUTH` for when the server leaves it unset; an
-   * explicit value in the server's environment always wins. Default `api-key`.
-   */
-  defaultAuth?: ClaudeCodeAuthPreference;
 }
 
 /**
  * Ask Claude Code whether it has a credential, without a model turn.
- * `FSD_CLAUDE_CODE_AUTH` is applied to `options.env` first, so the answer is
- * the account a run would use.
+ * It is asked with the environment a run starts with (`./run-env`), so the
+ * answer is the account a run would use.
  *
  * @param options The environment to start Claude Code with, and how long to wait.
  * @returns `account` with the source(s) the SDK named, `none` with a reason,
  *   or `sdk-missing`. Never throws for any of those.
  */
 export async function probeClaudeCodeAccount(options: ProbeClaudeCodeAccountOptions): Promise<ClaudeCodeAccountProbe> {
-  const env = await applyClaudeCodeAuthPreference(options.env, {
-    ...(options.importSdk === undefined ? {} : { importSdk: options.importSdk }),
-    ...(options.defaultAuth === undefined ? {} : { defaultPreference: options.defaultAuth }),
-    // The login probe starts Claude Code too: the caller's stop ends it as well.
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
+  let env: Record<string, string>;
+  try {
+    env = claudeCodeRunEnv(options.env);
+  } catch (error) {
+    return { status: "none", reason: errorText(error) };
+  }
   return queryClaudeCodeAccount({ ...options, env });
 }
 
 /** What the user does when Claude Code has no credential. */
-export const CLAUDE_CODE_SIGN_IN_REMEDY = "Sign in with `claude`, or set ANTHROPIC_API_KEY";
+export const CLAUDE_CODE_SIGN_IN_REMEDY = "Sign in with `claude`, or set CLAUDE_CODE_API_KEY";
+
+/** Added to the reason on a server with an Anthropic key, which looks like one Claude Code could use. */
+const NOT_THE_DIRECT_KEY = ". ANTHROPIC_API_KEY is set, but it is for direct model calls only and Claude Code doesn't use it";
 
 /** Options for {@link checkClaudeCodeReadiness}: the probe's, and how the installed SDK is read. */
 export interface ClaudeCodeReadinessOptions extends ProbeClaudeCodeAccountOptions {
@@ -97,6 +96,8 @@ export interface ClaudeCodeReadinessOptions extends ProbeClaudeCodeAccountOption
 export async function checkClaudeCodeReadiness(options: ClaudeCodeReadinessOptions): Promise<HarnessReadiness> {
   const version = sdkVersionReadiness(TESTED_CLAUDE_CODE_SDK, options.readInstalledSdkVersion ?? readInstalledClaudeCodeSdkVersion);
   if (version !== null) return version;
+  const gone = goneAuthSetting();
+  if (gone !== undefined) return { ready: false, ...gone };
   let account = await probeClaudeCodeAccount(options);
   if (account.status === "none" && account.unanswered === true && options.signal?.aborted !== true) {
     account = await probeClaudeCodeAccount(options);
@@ -107,7 +108,7 @@ export async function checkClaudeCodeReadiness(options: ClaudeCodeReadinessOptio
   }
   return account.unanswered === true
     ? { ready: false, reason: `${account.reason}, so Claude Code's sign-in is unknown`, unanswered: true }
-    : { ready: false, reason: `Claude Code has no credential: ${account.reason}`, remedy: CLAUDE_CODE_SIGN_IN_REMEDY };
+    : { ready: false, reason: `Claude Code has no credential: ${account.reason}${holdsDirectAnthropicKey() ? NOT_THE_DIRECT_KEY : ""}`, remedy: CLAUDE_CODE_SIGN_IN_REMEDY };
 }
 
 /**

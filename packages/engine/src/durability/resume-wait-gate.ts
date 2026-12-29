@@ -5,8 +5,7 @@
  * Two callers decide whether a gate is theirs to resume and then come here: a
  * conversation resuming its own wait (`context/wait-resume-operation.ts`, which
  * finds the gate within the running session), and the durability sweep
- * resuming a wait past its deadline with `wait_timed_out`
- * (`durability-sweeper.ts`).
+ * resuming a wait past its deadline (`durability-sweeper.ts`).
  */
 import { isWaitGate, parseWaitOutcome } from "@flow-state-dev/core/internal";
 import type { SuspensionRecord } from "@flow-state-dev/core/types";

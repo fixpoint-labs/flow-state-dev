@@ -46,8 +46,10 @@ function after(read) {
   const on = (sub, name) => entries.get(sub)?.has(name) ?? false;
   const publicSubs = [...entries.keys()].filter((k) => !/(^|\/)internal(\/|$)/.test(k));
   const rows = MOVED.filter(([m]) => m !== "benchmark");
-  for (const [move, row] of rows) {
-    // A row a later change renamed is read under its new name (MOVED_RENAMES), and under both on the entries it left.
+  for (const [listed, row] of rows) {
+    // A row a later change removed (null in MOVED_RENAMES) is held to what an `unexport` row is.
+    const move = MOVED_RENAMES[row] === null ? "unexport" : listed;
+    // A row a later change renamed is read under its new name, and under both on the entries it left.
     const name = MOVED_RENAMES[row] ?? row;
     for (const sub of [".", "./types"]) for (const n of new Set([row, name])) if (on(sub, n)) failures.push(`moved-gone: \`${n}\` (${move}) is on ${sub === "." ? "the root" : "core/types"}`);
     if (move === "harness" && !on("./harness", name)) failures.push(`moved-gone: \`${name}\` is not on core/harness`);

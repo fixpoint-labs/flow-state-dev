@@ -28,7 +28,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A run on main finishes: a Mac runner takes hours to come, and the next merge would cancel it first.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   self-check:
@@ -45,6 +46,10 @@ jobs:
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    env:
+      # electron-builder signs nothing in a pull request unless told to, so a PR would check another
+      # app than main does (FIX-3356). The signing is ad-hoc: this workflow holds no signing secret.
+      CSC_FOR_PULL_REQUEST: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -61,12 +66,8 @@ jobs:
       - name: Let Chromium's sandbox start (Ubuntu restricts unprivileged user namespaces)
         if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # macOS gives a process 256 open files by default; signing the app opens many at once (FIX-3268).
       - name: Package the app
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then ulimit -n 65536 2>/dev/null || ulimit -n 10240; echo "open files: $(ulimit -n)"; fi
-          pnpm --filter @flow-state-dev/teammates-desktop dist
+        run: pnpm --filter @flow-state-dev/teammates-desktop dist
       - name: Install it as a person does (macOS, from the DMG)
         if: runner.os == 'macOS'
         shell: bash
@@ -100,8 +101,6 @@ jobs:
         run: |
           run="pnpm tsx goals/teammates-desktop/a-clean-machine-opens-the-app/run.mts"
           if [ "$RUNNER_OS" = Linux ]; then run="xvfb-run -a $run"; fi
-          # Each control build is packaged and signed too (FIX-3268).
-          if [ "$RUNNER_OS" = macOS ]; then ulimit -n 65536 2>/dev/null || ulimit -n 10240; fi
           pairs=$(node -e 'import("./apps/teammates-desktop/scripts/controls.mjs").then(({ CONTROL_SIGNALS }) => console.log(Object.entries(CONTROL_SIGNALS).map(([c, s]) => `${c}:${s}`).join(" ")))')
           for pair in $pairs; do
             control=${pair%%:*}; signal=${pair#*:}

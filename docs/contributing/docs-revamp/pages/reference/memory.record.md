@@ -43,6 +43,8 @@ Cutover, 2026-11-24, after the move to `apps/docs/docs/reference/memory.md`: the
 
 - After the release docs pass for 2026-12-07, page sha256 439df6a9f3a6: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 d4425f607fbd: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 42b9dd717e09, and the 51 Reference row(s) pass 6 moved.
@@ -64,6 +66,8 @@ Final fact check of the page as it closed, sha256 12e7d630757c: 1 untrue, fixed 
 Cutover, 2026-11-24: the link to the Memory concept page (not in the page plan) points at the Memory catalog page, with that link text. No claim is added; the edit changes wording or a link target only. Checked by the cutover pass against this record's earlier entries, not by a fresh `code-reader` run.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 439df6a9f3a6): every line the pass added or changed was checked against packages/ by a read-only code reader, about 11 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 d4425f607fbd): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 28 claims. None untrue. Wording edits made after the check were not given a second read.
 
 ## 6 · Depth pass
 

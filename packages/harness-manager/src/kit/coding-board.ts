@@ -9,17 +9,17 @@
  * It runs at user scope, so it reaches a conversation on any flow. The input
  * names the conversation; it selects among what the caller may read and never
  * admits. A task's harness is what its run reported, else what it froze, else
- * the server's fill, else its worker's `harness:`. With a `taskId`, that row
+ * its worker's (`harnessOfWorker`). With a `taskId`, that row
  * also carries its answer (`detail`, cut as `getTask` cuts output) and its
  * report (`runReport`); no other row does, so the board stays bounded.
  */
 import { defineView, handler } from "@flow-state-dev/core";
 import { OBSERVED_PULL_REQUESTS, observedPullRequestsCollection } from "@flow-state-dev/core/harness";
 import { requireRequestHost } from "@flow-state-dev/core/internal";
-import type { AcrossSessionsCollection } from "@flow-state-dev/core/types";
+import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
 import { inboxItems, taskView, type InboxHold } from "@flow-state-dev/orchestration/inbox";
-import { listedTaskSchema, readable, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
-import { isTerminalStatus, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
+import { listedTaskSchema, readable, TASK_PHASE_INDEX, taskListEntriesOfBoard } from "@flow-state-dev/orchestration/internal";
+import { isTerminalStatus, leaseLapsed, taskSpendSchema, type Task } from "@flow-state-dev/orchestration/tasks";
 import { answerTextOf, type WorkerInstallation } from "@flow-state-dev/workforce";
 import {
   boardTasksIn,
@@ -28,7 +28,7 @@ import {
   rosterResources,
 } from "@flow-state-dev/workforce/internal";
 import { z } from "zod";
-import { isCheckedCodingTask } from "./coding-task-input";
+import { harnessOfWorker, isCheckedCodingTask } from "./coding-task-input";
 import { claimedCodingTask } from "./coder-flow";
 import type { ResolvedModes } from "./coder-modes";
 import { RUNS, runRecordCollection } from "../run-record";
@@ -67,6 +67,16 @@ const codingTaskSchema = listedTaskSchema.extend({
    * a server from before it guards with `?? []`.
    */
   recordedPullRequests: z.array(z.custom<SessionPullRequest>((value) => typeof value === "object" && value !== null)).optional(),
+  /**
+   * Work it filed, at any depth, that a run holds now: the latest lease deadline among the filed
+   * tasks that are `running` with a lease, and the note of the one of those that started last (a
+   * start doesn't move with a heartbeat, so the note doesn't jump between runs). `null` when no
+   * filed work holds a lease: none filed, or all of it queued, held or stuck. Read for every row,
+   * whatever parks it (a `children` hold, or a steer that took that hold off while the work runs
+   * on). A screen tells whether it still runs by the board's rule (`leaseLapsed`) at its own
+   * `now`. Optional so a client reading a server from before it guards with `== null`.
+   */
+  filedWork: z.object({ leaseUntil: z.number(), statusNote: z.string().nullable() }).nullable().optional(),
   /** The flow its run's session runs on, where that run's own stream is read; `null` with no run, or once its session is gone. */
   runFlow: z.string().nullable(),
   /**
@@ -101,11 +111,11 @@ export type CodingBoardTask = z.infer<typeof codingTaskSchema>;
 /**
  * The coding board view over `installation`'s roster and the conversation
  * ledger. `modes` are the coding flow's, which a task's frozen settings are
- * read under. `defaultHarness` is what a coding worker with no `harness:`
- * setting runs through. Install it in the `harnesses` flow's `views` as
+ * read under. `filled` are the harnesses' ids, the only one of which a
+ * coding worker with no `harness:` setting runs through. Install it in the `harnesses` flow's `views` as
  * `codingBoard`.
  */
-export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, defaultHarness?: string) {
+export function codingBoardView(installation: WorkerInstallation, modes: ResolvedModes, filled: readonly string[]) {
   return defineView({
     scope: "user",
     key: (task) => task.id,
@@ -149,8 +159,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
         const roster = await readRosterEntries(ctx, installation);
         // The harness its runs reported, as the list folds the stored spend into the entry's view of it;
         // a task no run reported on yet shows the harness its run froze, read as the claim reads it (a
-        // follow-up's chain's, which it continues), then the harness the server filled on it, which its
-        // first claim runs, and only one that carries none takes its worker's setting.
+        // follow-up's chain's, which it continues), then its worker's.
         // Beside it, the model refusal its run froze, whatever reported the harness.
         const runOf = async (entry: (typeof listed)[number], task: Task): Promise<{ harness: string | null; modelRefused: string | null }> => {
           const reported = entry.spend?.harness;
@@ -161,18 +170,17 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             const board = { collectionId: BOARD, session: input.sessionId, lookup: (id: string) => full.get(id) };
             // A row its claim refuses runs on nothing frozen; the board falls back as for any other.
             const frozen = await claimedCodingTask(ctx, modes, board, task, (task.input ?? {}) as Record<string, unknown>, stamped).then(
-              (read) => read.frozen,
+              (read) => read.frozen?.settings,
               () => undefined,
             );
             if (frozen !== undefined) return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null };
           }
           if (typeof reported === "string") return { harness: reported, modelRefused: null };
-          const filled = (task.input as { harness?: unknown } | undefined)?.harness;
-          if (stamped && typeof filled === "string") return { harness: filled, modelRefused: null };
           if (worker === undefined || worker.flow !== CODER_FLOW) return { harness: null, modelRefused: null };
-          const setting = worker.settings.harness;
-          return { harness: typeof setting === "string" ? setting : (defaultHarness ?? null), modelRefused: null };
+          return { harness: harnessOfWorker(worker.settings, filled) ?? null, modelRefused: null };
         };
+        // What runs under each row, at any depth: one read of the owner's open tasks, walked up from each running one.
+        const filedWork = workingUnder(await openTasks(ctx), Date.now());
         const runs = await Promise.all(listed.map((entry) => {
           const task = full.get(entry.id);
           return task === undefined ? { harness: null, modelRefused: null } : runOf(entry, task);
@@ -199,6 +207,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             pullRequests: wait === null ? [] : wait.pullRequests.map((pullRequest) => pullRequest.number),
             recordedPullRequests: (task?.run?.sessionId === undefined ? undefined : recorded.get(task.run.sessionId)) ?? [],
             runFlow: task?.run?.sessionId === undefined ? null : (flows.get(task.run.sessionId) ?? null),
+            filedWork: filedWork.get(entry.id) ?? null,
             detail,
             report: entry.id === input.taskId ? runReport(detail?.answer) : null,
             requests: entry.id === input.taskId ? requestsOf(task) : null,
@@ -207,6 +216,53 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       },
     }),
   });
+}
+
+/**
+ * The owner's open tasks on ledger {@link BOARD}, across every session's board: one paged read of
+ * the ledger's `phase` index, as the view reads its other records. The open rows hold every run
+ * and every ancestor that waits on one: a task with open filed work can't end.
+ */
+async function openTasks(ctx: BlockContext): Promise<Task[]> {
+  const across = (ctx.resources.acrossSessions() as Record<string, AcrossSessionsCollection | undefined>)[BOARD];
+  if (across === undefined) return [];
+  const found: Task[] = [];
+  let after: string | undefined;
+  do {
+    const page = await across.list({ where: { index: TASK_PHASE_INDEX, value: "open" }, ...(after !== undefined ? { after } : {}) });
+    for (const entry of page.entries) found.push(entry.value as unknown as Task);
+    after = page.next;
+  } while (after !== undefined);
+  return found;
+}
+
+/** A filed run under a task: when its lease runs to, when it started, and its note. */
+type Working = { leaseUntil: number; startedAt: number; statusNote: string | null };
+
+/**
+ * For each task with filed work running under it, at any depth, what runs there: the latest
+ * lease among those runs, and the note of the one that started last. Walked up `parent` from
+ * each running task whose lease hasn't lapsed at `now` (the board's rule, `leaseLapsed`), through
+ * `open`; a seen set guards the walk. A run that stopped renewing is stuck, not working: it lends
+ * neither its lease nor its note.
+ */
+function workingUnder(open: readonly Task[], now: number): Map<string, { leaseUntil: number; statusNote: string | null }> {
+  const byId = new Map(open.map((task) => [task.id, task]));
+  const best = new Map<string, { leaseUntil: number; latest: Working }>();
+  for (const task of open) {
+    if (task.status !== "running" || task.leaseUntil == null || leaseLapsed(task, now)) continue;
+    const run: Working = { leaseUntil: task.leaseUntil, startedAt: task.run?.startedAt ?? task.startedAt ?? 0, statusNote: task.statusNote ?? null };
+    const seen = new Set<string>([task.id]);
+    for (let parent = task.parent; parent !== undefined && !seen.has(parent); parent = byId.get(parent)?.parent) {
+      seen.add(parent);
+      const was = best.get(parent);
+      best.set(parent, {
+        leaseUntil: Math.max(was?.leaseUntil ?? 0, run.leaseUntil),
+        latest: was === undefined || run.startedAt > was.latest.startedAt ? run : was.latest,
+      });
+    }
+  }
+  return new Map([...best].map(([id, { leaseUntil, latest }]) => [id, { leaseUntil, statusNote: latest.statusNote }]));
 }
 
 /**

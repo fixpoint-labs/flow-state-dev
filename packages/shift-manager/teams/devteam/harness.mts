@@ -24,7 +24,7 @@
  *   only its own environment pass-list (`CODEX_PASS`, `CURSOR_PASS`). Neither
  *   takes the project's MCP servers the Lab relays, nor reports usage windows.
  *
- * That one is the default coder, for every worker naming no harness.
+ * The Lab writes that one as `harness:` on its own coder and reviewer.
  * {@link RUN_MINUTES_ENV} caps how long a run may take; unset, the Lab names
  * no cap and harness-manager's idle window and default cap govern.
  *
@@ -77,7 +77,7 @@ export interface SelectedHarness {
   value: Harness;
   /** One run's cap on time; absent, the Lab names none and harness-manager's defaults apply. */
   runTimeoutMs?: number;
-  /** What a user calls it ("Claude Code"), for `openLab`'s `coderHarness`. */
+  /** What a user calls it ("Claude Code"), for the start line. */
   label: string;
 }
 
@@ -351,10 +351,10 @@ export interface StartHarnessOptions {
   log?: (line: string) => void;
 }
 
-/** A served Lab's default coder, and every harness its coder runs on. */
+/** The harness a served Lab's own coders run on, and every harness a coder may name. */
 export interface StartedHarness extends SelectedHarness {
   /**
-   * Every harness a `coder` worker may run on, the default among them, as
+   * Every harness a `coder` worker may run on, the chosen one among them, as
    * harness values (`openLab({ harnesses })`): the one list the coder runs on
    * and the harness kit checks, logs and serves as its readiness view.
    */
@@ -362,12 +362,12 @@ export interface StartedHarness extends SelectedHarness {
 }
 
 /**
- * Pick a served Lab's default coder at start: {@link selectHarness} with the
+ * Pick the harness a served Lab's own coders run on at start: {@link selectHarness} with the
  * profile's default, beside every harness the Lab runs.
  *
  * One run's cap is the same whichever harness runs it ({@link RUN_MINUTES_ENV},
  * else none, so harness-manager's idle window and default cap govern): a
- * worker may name a real harness whatever the default is.
+ * worker may name a real harness whatever the Lab started with.
  *
  * Whether a harness can run here never stops the start: the harness kit logs
  * the table of what can run, with what to run for what can't, when the checks

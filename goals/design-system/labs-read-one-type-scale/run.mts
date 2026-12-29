@@ -69,7 +69,7 @@ import { NO_MODEL } from "../../lib/task-signals.mts";
 type LabName = "shift-manager" | "teammates" | "claude-code-style";
 const LABS: Record<LabName, { name: string; dir: string }> = {
   "shift-manager": { name: "Shift Manager", dir: repoPath("packages", "shift-manager") },
-  teammates: { name: "Teammates", dir: repoPath("labs", "teammates") },
+  teammates: { name: "Teammates", dir: repoPath("packages", "teammates") },
   "claude-code-style": { name: "Claude Code-style", dir: repoPath("labs", "claude-code-style") },
 };
 
@@ -173,8 +173,10 @@ function buildLab(lab: LabName, dropped: LabName | undefined): { pages: string; 
       .replace('fileURLToPath(new URL("../..", import.meta.url))', JSON.stringify(REPO_ROOT)),
   );
   const diff: string[] = [];
+  const styles = join(root, "src", "styles.css");
+  // Teammates' stylesheet names the registry it scans for classes from the repository's root.
+  writeFileSync(styles, readFileSync(styles, "utf8").replaceAll('@source "../../../packages/', `@source "${REPO_ROOT}/packages/`));
   if (dropped === lab) {
-    const styles = join(root, "src", "styles.css");
     const css = readFileSync(styles, "utf8");
     if (css.split(TYPE_IMPORT).length !== 2) throw new Error(`setup [${lab}]: the drop-import control has no "${TYPE_IMPORT.trim()}" line to remove in src/styles.css`);
     writeFileSync(styles, css.replace(TYPE_IMPORT, ""));
@@ -515,7 +517,7 @@ async function teammates(browser: Browser, built: ReturnType<typeof buildLab>, g
     const reviewOf = (task: Task | undefined) => task?.holds?.find((h) => h.source.kind === "suspension" && h.ask.kind === "review");
     const file = async (title: string, report: string): Promise<Task> => {
       writeFileSync(final, report);
-      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.coder" }, { sessionId: session.id });
+      const sent = await fsd.flow(flow).send(taskActionName("createTask", "tasks"), { title, goal: `${title}, and commit it.`, assignee: "teammates.cursor" }, { sessionId: session.id });
       await sent.wait({ timeoutMs: 60_000 });
       for (const until = Date.now() + 120_000; Date.now() < until; await sleep(500)) {
         const held = (await tasks()).find((t) => t.title === title && reviewOf(t) !== undefined);

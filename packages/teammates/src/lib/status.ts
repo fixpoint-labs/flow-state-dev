@@ -4,11 +4,10 @@
  * for and you haven't answered, or a task of its that waits on you), counted,
  * never what they ask: the conversation's cards say that. Then it is
  * answering in its conversation (a running request), a coding task it
- * started is running (its task holds a live lease), a coding task of
+ * started is running (its task, or work it filed, holds a live lease), a coding task of
  * its waits on its pull request, a coding task of its just ended (for
- * two minutes after), it sent a message and waits for the reply (the message
- * log), or it is idle. Nothing is guessed: with no request, no running task
- * and no open message, it is idle.
+ * two minutes after), or it is idle. Nothing is guessed: with none of those,
+ * it is idle.
  */
 import { useView, type ItemLine } from "@flow-state-dev/react";
 import type { SuspensionItem, ToolOutputItem } from "@flow-state-dev/core/items";
@@ -19,7 +18,7 @@ import { useAppClient, useConversation, useTasks } from "../app";
 import { knownToolVerbs, TOOL_VERB_MAP } from "@flow-state-dev/ui/components/tool-grouping.ts";
 import { toolBaseName } from "@flow-state-dev/ui/components/tool-naming.ts";
 import { stepOf } from "@flow-state-dev/ui/components/conversation-lines.tsx";
-import { activeCoding, attemptStartedAt, elapsedText, holdOf, runsNow, taskStatus, waitsOnPullRequest, workerOf } from "./task";
+import { attemptStartedAt, elapsedText, holdOf, taskStanding, taskStatus, waitsOnPullRequest, workerOf } from "./task";
 import type { BotStatus } from "./looks";
 import { taskPresentation } from "./task-presentation";
 import { age, useNow } from "./use-watch";
@@ -57,11 +56,11 @@ const openWait = (line: ItemLine): line is Extract<ItemLine, { kind: "suspension
   line.kind === "suspension" && suspendForUserKindOf(line.item) !== undefined && line.resolution === undefined;
 
 /**
- * Whether a task waits on you: open, with a hold it asked you to answer. The
- * one rule for it: the status line, the panel's *Waiting on You* section and
- * its dots, and the notifications all read it.
+ * Whether a task waits on you: open, with a hold it asked you to answer, as
+ * `taskStanding` calls it *waiting*. What {@link needsOf} counts for the
+ * status line and the notifications.
  */
-export const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
+const waitsOnYou = (t: Pick<CodingBoardTask, "status" | "asks">): boolean => taskStatus(t) === "running" && holdOf(t) !== undefined;
 
 /** One thing a teammate needs from you: its key (one per approval or question, or per hold of a task, for the notifier), what it asks, and, for a task, the task. */
 export type Need = { key: string; text: string } & ({ kind: "approval" } | { kind: "question" } | { kind: "task"; task: CodingBoardTask });
@@ -108,7 +107,7 @@ export function freshEndings(tasks: readonly CodingBoardTask[], now: number, isC
  * finished: X", "Coding task
  * failed: X", or "Idle".
  */
-export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
+export function statusOf(inputs: StatusInputs, nameOf: (id: string) => string, isCoding: (id: string) => boolean): Status {
   const { activity, lines, tasks, now } = inputs;
   const plain = (text: string, state: BotStatus): Status => ({ text, tone: PLAIN, needsYou: false, state });
   const needs = needsOf(inputs).length;
@@ -121,8 +120,8 @@ export function statusOf(worker: string, inputs: StatusInputs, nameOf: (id: stri
     return plain(from !== undefined ? `Replying to ${nameOf(from)}` : "Replying to you", "running");
   }
   // The newest running task names the line: an old one left running must not hide the one you just started.
-  // Running only while a run holds its lease: an idle one (a pull request open) or one kept open with no run on it claims nothing.
-  const coding = activeCoding(tasks, isCoding).filter((t) => runsNow(t, now)).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
+  // Running only while something works on it (`taskStanding`: its run, or a run on work it filed): an idle one claims nothing.
+  const coding = tasks.filter((t) => taskStanding(t, now) === "running" && isCoding(workerOf(t))).sort((a, b) => (attemptStartedAt(b) ?? 0) - (attemptStartedAt(a) ?? 0));
   if (coding.length === 1) return plain(`Running coding task: ${coding[0]!.title}`, "running");
   if (coding.length > 1) return plain(`Running ${coding.length} tasks · ${coding[0]!.title}`, "running");
   const merging = tasks.find((t) => waitsOnPullRequest(t) && isCoding(workerOf(t)));
@@ -288,5 +287,5 @@ export function useStatus(worker: string, sessionId: string | undefined, nameOf:
   const activity = useActivity(worker);
   const view = useConversation(sessionId)?.view;
   const tasks = useTasks(sessionId).value ?? [];
-  return statusOf(worker, { activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
+  return statusOf({ activity, lines: view?.lines ?? [], tasks, now }, nameOf, isCoding);
 }

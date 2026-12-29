@@ -38,7 +38,7 @@ and its store before removing anything.
 
 **Model:** `cu` Cursor `composer-2.5`; `cc` Claude Code `claude-haiku-4-5`. `s` is model-free.
 
-**Run:** `CURSOR_API_KEY=… ANTHROPIC_API_KEY=… pnpm tsx goals/workspace/removal-takes-agent-state/run.mts`
+**Run:** `CURSOR_API_KEY=… CLAUDE_CODE_API_KEY=… pnpm tsx goals/workspace/removal-takes-agent-state/run.mts`
 (`GOAL_LEGS=s` for the model-free leg alone).
 
 **Controls:** each reddens exactly the legs named, and the run says so.

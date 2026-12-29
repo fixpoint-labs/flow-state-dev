@@ -1495,3 +1495,234 @@ describe("landing a run that committed on a branch of its own beside the task's"
     expect(ghCalls()).toEqual([]);
   });
 });
+
+/**
+ * `merge-base --is-ancestor` answers no by exiting 1. A timeout, or a git that
+ * can't read the repository, is no answer: read as no, it refuses a landing
+ * that is fine, for a reason that isn't so.
+ */
+describe("a git probe that fails while a landing is judged", () => {
+  const FAILED = "fatal: unable to read tree";
+
+  /** From here on, a git call whose arguments hold `args` fails as a git that can't read the repository does. */
+  function failGitAt(args: string): void {
+    const bin = tempDir("land-git");
+    const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\ncase "$*" in *"${args}"*) echo '${FAILED}' >&2; exit 128;; esac\nexec '${real}' "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    vi.stubEnv("PATH", `${bin}:${process.env.PATH}`);
+  }
+
+  /** `gh` lists pull request 5946 open from `branch` at `head`, and none from any other. */
+  function ghListing(branch: string, head: string): void {
+    const open = JSON.stringify([{ number: 5946, url: "https://github.com/acme/widgets/pull/5946", baseRefName: "main", headRefOid: head }]);
+    writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\ncase "$*" in *"--head ${branch} "*) echo '${open}';; "pr list"*) echo '[]';; *) echo '${PR_URL}';; esac\n`);
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH}`);
+  }
+
+  const requests = () => [{ kind: "pull-request", title: "t", body: "b", gh }, { kind: "merge" }] as const;
+  const refs = () => git(repo, "for-each-ref", "--format=%(refname) %(objectname)");
+
+  /** A run whose commit is on a branch it named, beside the run's own. */
+  async function runOnItsOwnBranch() {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "checkout", "-q", "-b", "its-own-name");
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "More of the run's change");
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit };
+    return { h, target, from: git(repo, "rev-parse", "refs/heads/fsd/run-1"), tip: git(place.cwd, "rev-parse", "HEAD") };
+  }
+
+  it("says git failed, not that the checkout's branch and the run's each hold commits the other lacks", async () => {
+    const { h, target } = await runOnItsOwnBranch();
+    const before = refs();
+    failGitAt("merge-base --is-ancestor");
+
+    for (const request of requests()) await expect(h.land!(target, request)).rejects.toThrow(FAILED);
+    await expect(h.existingPullRequest!(target)).rejects.toThrow(FAILED);
+    expect(await switchedBranch(target)).toBeNull();
+    expect(refs()).toBe(before);
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("says git failed, not that the branch a run renamed its own to holds none of its commits", async () => {
+    const { h, place } = await runWithCommit();
+    git(place.cwd, "branch", "-m", "fsd/run-1", "short-name");
+    const before = refs();
+    failGitAt("merge-base --is-ancestor");
+
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit };
+    for (const request of requests()) await expect(h.land!(target, request)).rejects.toThrow(FAILED);
+    expect(refs()).toBe(before);
+    expect(ghCalls()).toEqual([]);
+  });
+
+  it("opens no second pull request when it can't tell whether the run's own already holds its commits", async () => {
+    const { h, target, from, tip } = await runOnItsOwnBranch();
+    // The pull request's head holds the checkout's HEAD and one commit more.
+    const head = git(repo, "commit-tree", "-p", tip, "-m", "Pushed since", `${tip}^{tree}`);
+    ghListing("its-own-name", head);
+    failGitAt(`merge-base --is-ancestor ${tip} ${head}`);
+
+    await expect(h.land!({ ...target, ownPullRequests: [pullRequestKey({ host: "github.com", owner: "acme", name: "widgets", number: 5946 })] }, requests()[0])).rejects.toThrow(FAILED);
+    expect(ghCalls().some((call) => call.startsWith("pr create"))).toBe(false);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(from);
+  });
+
+  it("leaves out how the branch stands against its open pull request, rather than call them diverged", async () => {
+    const { h, place, commit } = await runWithCommit();
+    git(place.cwd, "commit", "-q", "--allow-empty", "-m", "made since the push");
+    ghListing("fsd/run-1", commit);
+    failGitAt("merge-base --is-ancestor");
+
+    const found = await h.existingPullRequest!({ cwd: place.cwd, branch: "fsd/run-1" });
+    expect(found).toMatchObject({ number: 5946 });
+    expect(found).not.toHaveProperty("tip");
+  });
+
+  it("undoes nothing when it can't tell whether a finished merge took, says so, and finds it on a retry", async () => {
+    const { h, target, tip } = await runOnItsOwnBranch();
+    const path = process.env.PATH;
+    // The merge fast-forwards `main` to the run's commit, so this is the check after it, and none before.
+    failGitAt(`merge-base --is-ancestor ${tip} ${tip}`);
+
+    await expect(h.land!(target, { kind: "merge" })).rejects.toMatchObject({
+      reason: "merge-failed",
+      message: expect.stringMatching(/finished merging .* couldn't be asked whether it took: fatal: unable to read tree\. Nothing was undone/),
+    });
+    expect(git(repo, "rev-parse", "HEAD")).toBe(tip);
+    expect(existsSync(join(repo, "change.txt"))).toBe(true);
+
+    vi.stubEnv("PATH", path);
+    expect(await h.land!(target, { kind: "merge" })).toMatchObject({ kind: "merge", commit: tip });
+  });
+
+  it.each(["merge-base --is-ancestor", "rev-parse HEAD"])("keeps what the person staged after a finished merge when `git %s` fails", async (probe) => {
+    await runWithCommit();
+    const real = hostGitText(() => 30_000);
+    const error = Object.assign(new Error(FAILED), { code: 128 });
+    const failing = async (cwd: string, args: string[]) => {
+      if (!args.join(" ").startsWith(probe)) return await real(cwd, args);
+      // The merge is done; the person stages an edit to a file it didn't touch before git answers.
+      writeFileSync(join(repo, "marker.txt"), "the person's staged edit\n");
+      git(repo, "add", "marker.txt");
+      throw error;
+    };
+
+    const merged = await mergeInCheckout(failing, real, repo, "fsd/run-1", { notRestored: () => new Error("not restored") });
+
+    expect(merged).toEqual({ kind: "unconfirmed", error });
+    expect(readFileSync(join(repo, "marker.txt"), "utf8")).toBe("the person's staged edit\n");
+    expect(git(repo, "status", "--porcelain")).toBe("M  marker.txt");
+  });
+});
+
+// A task that names an open pull request works on that one: its run starts from the pull request's head on a branch
+// of its own, so an earlier task's checkout already on that branch is no obstacle, and its work lands there.
+describe("a run started on an open pull request", () => {
+  const HEAD = "teammates/earlier-work";
+  const URL_42 = "https://github.com/acme/widgets/pull/42";
+
+  /** `gh` answering for #42: `api` reads it, `pr list` lists it with `open`. */
+  function ghWith({ state = "open", merged = false, from = "acme/widgets", open = true, head = "" } = {}) {
+    const read = JSON.stringify({ html_url: URL_42, state, merged, head: { ref: HEAD, repo: { full_name: from } }, base: { ref: "main" } });
+    const list = JSON.stringify(open ? [{ number: 42, url: URL_42, baseRefName: "main", isCrossRepository: false, headRefOid: head }] : []);
+    writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\nif [ "$1" = "api" ]; then echo '${read}'; else echo '${list}'; fi\n`);
+  }
+
+  /** The pull request's branch, pushed, and still checked out by the earlier task that made it. */
+  async function onPullRequest() {
+    const h = host();
+    const earlier = await h.provision({ kind: "repo", repo }, { place: ["earlier"], branch: HEAD });
+    writeFileSync(join(earlier.cwd, "earlier.txt"), "earlier\n");
+    git(earlier.cwd, "add", ".");
+    git(earlier.cwd, "commit", "-q", "-m", "Earlier work");
+    git(earlier.cwd, "push", "-q", "origin", HEAD);
+    const head = git(earlier.cwd, "rev-parse", "HEAD");
+    ghWith({ head });
+    const start = await h.pullRequestStart!(repo, 42, { gh });
+    const place = await h.provision({ kind: "repo", repo, baseRef: start.baseRef }, { place: ["run-1"], branch: "fsd/run-1" });
+    const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit, pullRequest: 42 };
+    const commit = () => {
+      writeFileSync(join(place.cwd, "more.txt"), "more\n");
+      git(place.cwd, "add", ".");
+      git(place.cwd, "commit", "-q", "-m", "More work");
+      return git(place.cwd, "rev-parse", "HEAD");
+    };
+    return { h, start, place, head, target, commit };
+  }
+
+  it("starts at the pull request's head and pushes the work onto it, opening no other", async () => {
+    const { h, start, place, head, target, commit } = await onPullRequest();
+    expect(start).toEqual({ number: 42, url: URL_42, branch: HEAD, baseRef: `origin/${HEAD}` });
+    expect(place.repo!.baseCommit).toBe(head);
+    const made = commit();
+
+    expect(await h.landWays!(target)).toEqual(["pull-request"]);
+    vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH}`);
+    expect(await h.existingPullRequest!(target)).toEqual({ url: URL_42, number: 42, branch: HEAD, tip: "ahead" });
+
+    const landed = await h.land!(target, { kind: "pull-request", title: "t", body: "b", gh });
+    expect(landed).toMatchObject({ kind: "pull-request", number: 42, branch: HEAD, base: "main", existing: true });
+    expect(upstream.rev(`refs/heads/${HEAD}`)).toBe(made);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+    expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
+  });
+
+  it("pushes nothing and opens none once the pull request closed, and never merges here", async () => {
+    const { h, head, target, commit } = await onPullRequest();
+    commit();
+    ghWith({ open: false });
+    await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({ reason: "pull-request-gone" });
+    await expect(h.land!(target, { kind: "merge" })).rejects.toMatchObject({ reason: "pull-request-run" });
+    expect(upstream.rev(`refs/heads/${HEAD}`)).toBe(head);
+    expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
+  });
+
+  it("never overwrites commits someone pushed to the pull request since", async () => {
+    const { h, target, commit } = await onPullRequest();
+    commit();
+    const other = join(tempDir("land-other"), "repo");
+    git(join(other, ".."), "clone", "-q", "--branch", HEAD, upstream.url, other);
+    git(other, "-c", "user.name=O", "-c", "user.email=o@example.com", "commit", "-q", "--allow-empty", "-m", "Theirs");
+    git(other, "push", "-q", "origin", HEAD);
+    await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({ reason: "push-failed" });
+    expect(upstream.rev(`refs/heads/${HEAD}`)).toBe(git(other, "rev-parse", "HEAD"));
+  });
+
+  it("reads it as the account it pushes as, which may be the only one that can see it", async () => {
+    vi.stubEnv("GH_TOKEN", "gh_person");
+    ghWith();
+    writeFileSync(gh, readFileSync(gh, "utf8").replace("#!/bin/sh\n", `#!/bin/sh\n[ "$GH_TOKEN" = ghp_agents ] || { echo 'HTTP 404' >&2; exit 1; }\n`));
+    const h = localWorkspaceHost({
+      root,
+      remotes: { allow: [] },
+      localRepositories: [repo],
+      source: () => ({ kind: "repo", repo }),
+      pullRequestRepo: () => GITHUB_REPO,
+      pullRequestsAs: { token: "ghp_agents" },
+    });
+    expect(await h.pullRequestStart!(repo, 42, { gh })).toMatchObject({ number: 42, branch: HEAD });
+    await expect(host().pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-unreadable" });
+  });
+
+  it("refuses to start on one whose branch name a shell could run, since the run is told a push command naming it", async () => {
+    const h = host();
+    for (const branch of ["fix$(id)", "fix`id`", "fix;id", "fix|id", "fix&id", "fix>id", "fix'id"]) {
+      const answer = join(root, "answer.json");
+      writeFileSync(answer, JSON.stringify({ html_url: URL_42, state: "open", merged: false, head: { ref: branch, repo: { full_name: "acme/widgets" } }, base: { ref: "main" } }));
+      writeFileSync(gh, `#!/bin/sh\ncat '${answer}'\n`);
+      await expect(h.pullRequestStart!(repo, 42, { gh }), branch).rejects.toMatchObject({ reason: "pull-request-unsupported" });
+    }
+  });
+
+  it("refuses to start on one that is merged, closed or from a fork", async () => {
+    const h = host();
+    ghWith({ state: "closed", merged: true });
+    await expect(h.pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-gone" });
+    ghWith({ state: "closed" });
+    await expect(h.pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-gone" });
+    ghWith({ from: "someone/widgets" });
+    await expect(h.pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-unsupported" });
+  });
+});

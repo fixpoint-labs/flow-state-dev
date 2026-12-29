@@ -118,7 +118,7 @@ The request stream carries these event types:
 | `request.in_progress` | Execution underway |
 | `item.added` | New item in the stream |
 | `item.done` | Item finalized |
-| `content.added` | Content part added to an item |
+| `content.added` | Content part added to an item; a second one at the same index replaces that part (readers reset it) |
 | `content.delta` | Text chunk appended |
 | `content.audio.delta` | Audio chunk appended (streaming TTS, live-only) |
 | `content.done` | Content part finalized |
@@ -201,7 +201,7 @@ Replayable events are persisted **before** they are flushed to the SSE wire. The
 | Boundary | Replayable on the events log | Mutates `request.items` snapshot |
 | -- | -- | -- |
 | `item.added` (message/reasoning) | yes | yes |
-| `content.added` | yes | no |
+| `content.added` | yes | yes, when the part already holds text: the new part replaces it (a model step that starts again takes its half answer back this way, FIX-3375) |
 | `content.delta` | **no** (FIX-479) | yes — accumulates text in-place |
 | `content.audio.delta` | **no** (FIX-523) | no — durable snapshot is the eventual `OutputAudioContent` |
 | `content.done` | yes | no |
@@ -339,5 +339,5 @@ This document is authoritative for the streaming model and event contracts. For 
 
 ### Generator usage metadata on `block_trace`
 
-Generator `block_trace` items may include `modelUsage` metadata with `model`, `promptTokens`, `completionTokens`, `totalTokens`, optional `providerMetadata`, and Anthropic cache convenience fields (`cacheReadTokens`, `cacheCreationTokens`). This metadata represents only that generator call. It is a record of the call, not the request's count: `ctx.request.tokenUsage` reads the request's spend ledger (see `blocks.md`), which also counts steps a generator finished before it suspended or failed, and what earlier runs of a resumed request spent. With trace observability off, a lean trace still carries these counts, without `providerMetadata`. A completed block that settled a harness run also lists it under `harnessSpend` (harness, input and output tokens, cost, billing), lean traces included, so a continuation after a crash can still hand that run's spend on.
+A generator's `block_trace` item records what its model call spent (`modelUsage`) and which model answered (`model`). Both are recorded, when the model reports them, wherever the block ran (an action's root, a sequencer step, a router branch, another generator's tool), and on a `failed` row too when the model answered before the block failed. An evaluator's row carries the same two fields. `modelUsage` has `model`, `promptTokens`, `completionTokens`, `totalTokens`, optional `providerMetadata`, and Anthropic cache convenience fields (`cacheReadTokens`, `cacheCreationTokens`). This metadata represents only that generator call. It is a record of the call, not the request's count: `ctx.request.tokenUsage` reads the request's spend ledger (see `blocks.md`), which also counts steps a generator finished before it suspended or failed, and what earlier runs of a resumed request spent. With trace observability off, a lean trace still carries these counts, without `providerMetadata`. A completed block that settled a harness run also lists it under `harnessSpend` (harness, input and output tokens, cost, billing), lean traces included, so a continuation after a crash can still hand that run's spend on.
 

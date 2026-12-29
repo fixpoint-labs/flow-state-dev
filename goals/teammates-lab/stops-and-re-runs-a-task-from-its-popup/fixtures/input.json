@@ -1,8 +1,8 @@
 {
   "filer": "teammates.chief-of-staff",
-  "coder": "teammates.coder",
+  "coder": "teammates.cursor",
   "rerunOn": {
-    "harness": "claude-code",
+    "coder": "teammates.claude-code",
     "label": "Claude Code"
   },
   "task": {

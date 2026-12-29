@@ -9,7 +9,7 @@
  * own, and only a block that declares the point may raise it.
  */
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { owedNotices, taskFiler, taskSettledValue } from "@flow-state-dev/orchestration/internal";
+import { owedNotices, taskSettledValue } from "@flow-state-dev/orchestration/internal";
 import { CONVERSATION_LEDGER_ID, conversationLedgerAt } from "../conversation-board/ledger";
 import { reportTaskFailure } from "./task-failure-fill";
 
@@ -20,7 +20,7 @@ export async function reportRefusedFailures(ctx: BlockContext): Promise<void> {
   const tasks = ledger.list();
   const session = ctx.session.identity.id;
   for (const task of tasks) {
-    for (const notice of owedNotices(task, ledger.collectionId, tasks, taskFiler)) {
+    for (const notice of owedNotices(task, ledger.collectionId, tasks)) {
       await reportTaskFailure(ctx, taskSettledValue({ notice, task, boardId: CONVERSATION_LEDGER_ID, session }), "conversation-board-refused-session");
     }
   }

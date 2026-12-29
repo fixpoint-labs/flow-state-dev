@@ -1,7 +1,7 @@
 /**
  * Goal check, FIX-2403: the Teammates lab's first run shows what it works on.
- * The page's context strip names the folder, model and default harness the
- * lab was started with; its harness chips say Codex can't run and what to
+ * The page's context strip names the folder and model the lab was
+ * started with; its harness chips say Codex can't run and what to
  * run, and read ✓ after a real login and a Re-check; and an empty
  * conversation's starter line fills the composer without sending anything.
  * See goal.md for the contract.
@@ -26,9 +26,9 @@ import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 import { sleep, startTeammates } from "../lab.mts";
 
-const fixture = loadFixture<{ lead: string; harness: { value: string; label: string }; remedy: string }>(import.meta.url);
+const fixture = loadFixture<{ lead: string; remedy: string }>(import.meta.url);
 const USER = "u_goal";
-const LAB = repoPath("labs", "teammates");
+const LAB = repoPath("packages", "teammates");
 const LEAD_ID = "teammates.chief-of-staff";
 
 type Patch = { file: string; from: string; to: string; why: string };
@@ -37,7 +37,7 @@ const CONTROLS: Record<string, Patch[]> = {
   "fixed-chips": [
     {
       file: "src/components/App.tsx",
-      from: "const harnesses = rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined);",
+      from: "const harnesses = codingOff ? [] : (rechecked ?? readiness.value ?? (readiness.stale ? [] : undefined));",
       to:
         "void rechecked; const harnesses = [\"cursor\", \"codex\", \"claude-code\"].map((harness) => ({ harness, label: harness, ready: true, reason: null, remedy: null, unanswered: false, checkedAt: Date.now() })) as HarnessReadinessChipRow[];",
       why: "the chips read a constant all-ready list, not harness-manager's readiness",
@@ -96,14 +96,14 @@ await goal("teammates-lab › its first run shows its context", { model: "n/a", 
   .setup(async ({ scratch, control, say, defer }) => {
     const codexHome = join(scratch, "codex-home");
     mkdirSync(codexHome, { recursive: true });
-    // A folder, model and harness no lab file names, so the strip can only show them by reading them.
+    // A folder and model no lab file names, so the strip can only show them by reading them.
     const workdir = join(scratch, `site-${randomInt(1000, 9999)}`);
     const model = `openai/goal-model-${randomInt(1000, 9999)}`;
     const pages = buildPages(scratch, control, say);
     const lab = await startTeammates(
       scratch,
       USER,
-      { CURSOR_API_KEY: "goal-dummy-cursor-key", CODEX_API_KEY: "", CODEX_HOME: codexHome, TEAMMATES_MODEL: model, TEAMMATES_HARNESS: fixture.harness.value },
+      { CURSOR_API_KEY: "goal-dummy-cursor-key", CODEX_API_KEY: "", CODEX_HOME: codexHome, TEAMMATES_MODEL: model },
       workdir,
       pages,
     );
@@ -117,23 +117,25 @@ await goal("teammates-lab › its first run shows its context", { model: "n/a", 
     page.on("pageerror", (e) => pageErrors.push(e.message));
     await page.goto(lab.origin);
     await page.locator(`nav[aria-label="Workers"] button[data-worker="${fixture.lead}"]`).click();
+    // The strip and the chips are in the conversation header's details, which open on a press.
+    await page.getByRole("button", { name: `Details for ${fixture.lead}` }).click();
     const strip = page.getByRole("region", { name: "Working context" });
     return { codexHome, workdir, model, fsd, page, pageErrors, strip };
   })
-  .it("the context strip shows the folder, model and harness the run set", async ({ strip, workdir, model, over, check, evidence }) => {
-    const text = async (id: string) => (await strip.getByTestId(id).textContent({ timeout: 15_000 }).catch(() => null)) ?? "";
-    const shown = { folder: await text("context-folder"), model: await text("context-model"), harness: await text("context-harness") };
+  .it("the context strip shows the folder and model the run set", async ({ strip, workdir, model, over, check, evidence }) => {
+    // The line shows each one short; its tooltip holds it whole.
+    const text = async (id: string) => (await strip.getByTestId(id).getAttribute("title", { timeout: 15_000 }).catch(() => null)) ?? "";
+    const shown = { folder: await text("context-folder"), model: await text("context-model") };
     over("strip · what it shows", [JSON.stringify(shown)]);
     const missing = [
       ...(shown.folder.includes(workdir) ? [] : [`folder ${workdir}`]),
       ...(shown.model.includes(model) ? [] : [`model ${model}`]),
-      ...(shown.harness.includes(fixture.harness.label) || shown.harness.includes(fixture.harness.value) ? [] : [`harness ${fixture.harness.label}`]),
     ];
     if (check("strip", missing.length === 0, `the context strip doesn't show ${missing.join(", ")}; it shows ${JSON.stringify(shown)}`)) evidence(`strip: ${JSON.stringify(shown)}`);
   })
-  .it("the Codex chip reads ✗ with what to run, then ✓ after a real login and Re-check", async ({ strip, codexHome, fail, evidence }) => {
-    const chips = strip.getByRole("group", { name: "Coding harnesses" });
-    const codex = chips.locator('[data-harness="codex"]');
+  .it("the Codex chip reads ✗ with what to run, then ✓ after a real login and Re-check", async ({ page, codexHome, fail, evidence }) => {
+    const chips = page.getByRole("group", { name: /^(Coders|Coding agents)$/ });
+    const codex = chips.locator('[data-harness="codex"]').first();
     const settled = async () => {
       for (const until = Date.now() + 30_000; Date.now() < until; await sleep(500)) {
         const ready = await codex.getAttribute("data-ready").catch(() => null);
@@ -156,6 +158,8 @@ await goal("teammates-lab › its first run shows its context", { model: "n/a", 
   .it("a starter line fills the composer, and nothing is sent within 3s", async ({ fsd, page, fail, evidence }) => {
     const session = await createWorkforceClient(fsd).ensureWorkerSession({ worker: LEAD_ID });
     const requestsBefore = (await fsd.sessions.requests(session.id, { limit: 50 })).length;
+    // Open, the header's details lie over the conversation: close them, as a person would.
+    await page.getByRole("button", { name: `Details for ${fixture.lead}` }).click();
     const lines = page.getByRole("list", { name: "Starter lines" });
     const first = lines.getByRole("button").first();
     const line = ((await first.textContent({ timeout: 15_000 }).catch(() => null)) ?? "").trim();

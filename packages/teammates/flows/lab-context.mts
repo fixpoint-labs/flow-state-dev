@@ -3,14 +3,14 @@
  * What the lab works on and with, as a user-scope view the page reads with no
  * session: the working folder (if any), whether coding is on and why not, and the problem a coding run's checkout of it
  * would be refused with, the setup and checks a coding worktree runs, the model, the models a teammate may reply with and
- * where each one's calls would go (`describeModelRoute`: names only, never a key), and each worker's
- * declared delegates. The page draws its context strip and first-run lines
+ * where each one's calls would go (`describeModelRoute`: names only, never a key), each worker's
+ * declared delegates, and the plugin each came with. The page draws its context strip and first-run lines
  * from it, through `appContextView` (`lab-context-ref.mts`); the host serves
  * the flow ({@link appContextFlow}). Its answer is the host's settings, the
  * same for every caller: it reads no resource, so it names no topic.
  */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { describeModelRoute, type ModelRouteOptions } from "@flow-state-dev/core/models";
 import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { APP_CONTEXT_FLOW } from "./lab-context-ref.mts";
@@ -46,7 +46,7 @@ const appContextSchema = z.object({
   githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
   model: z.string(),
-  /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
+  /** The models a teammate may reply with (`enabledModels`, and always `model`), each with where its calls would go or why they can't. */
   models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
   /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
   setup: z.string().nullable(),
@@ -54,6 +54,8 @@ const appContextSchema = z.object({
   checks: z.array(z.string()),
   /** Each worker's declared delegates, by worker id: ids, or `"all"`. A worker with none is absent. */
   delegates: z.record(z.string(), z.union([z.literal("all"), z.array(z.string())])),
+  /** The plugin each worker came with, by worker id. A worker from anywhere else is absent. */
+  plugins: z.record(z.string(), z.string()),
   /** The settings a `TEAMMATES_*` variable pins where Teammates was started, which the Settings screen can't change, each with the value it pins, as read. */
   pinned: z.array(z.object({ setting: z.string(), variable: z.string(), value: z.unknown() })).optional(),
 });
@@ -61,12 +63,12 @@ const appContextSchema = z.object({
 /** What the lab works on and with, as the view answers it. */
 export type AppContext = z.infer<typeof appContextSchema>;
 
-/** What the host hands the view: the model list as ids, which the view gives routes. */
-export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] };
+/** What the host hands the view: the model list as ids, which the view gives routes in the order calls try them. */
+export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] } & Pick<ModelRouteOptions, "routeOrder" | "routeFirst">;
 
 /** The host's answer with each model given its route from this server's keys, by name only. */
-export function withModelRoutes({ models, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
-  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env) })) };
+export function withModelRoutes({ models, routeOrder, routeFirst, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
+  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env, { routeOrder, routeFirst }) })) };
 }
 
 /** The lab's context view, answering `read()`. */
@@ -75,7 +77,7 @@ export function appContextViewOf(read: () => Promise<AppContextInput>) {
     scope: "user",
     block: handler({
       name: "lab-context",
-      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), and each worker's delegates.",
+      description: "What the lab works on and with: the working folder and its problem if any, the setup and checks a coding worktree runs, the model and the models a teammate may reply with (with their routes), each worker's delegates and the plugin it came with.",
       inputSchema: z.object({}),
       outputSchema: appContextSchema,
       execute: async () => withModelRoutes(await read()),

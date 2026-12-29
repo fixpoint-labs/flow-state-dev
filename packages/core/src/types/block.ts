@@ -13,6 +13,7 @@ import type { ScopeType } from "./scope";
 import type { ModelResolver } from "./model";
 import type { TokenCounter } from "./tokens";
 import type { RequestHost } from "./request-host";
+import type { ToolsConfig } from "./flow";
 import type { DispatchAddress, DispatchSeam } from "./dispatch";
 import { DISPATCH_SEAM } from "./dispatch";
 import type { RequestEndSeam, RequestSpendSeam } from "./request-end";
@@ -36,7 +37,7 @@ import type {
 } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import type { JsonObject } from "../schema/common";
-import type { GeneratorModelResult, GeneratorModelUsage, ModelIdentity } from "./model";
+import type { GeneratorModelResult, GeneratorModelUsage, ModelAccount, ModelIdentity } from "./model";
 
 /**
  * The five block kinds. `handler` runs code, `generator` asks a model to write,
@@ -310,14 +311,15 @@ export interface GeneratorModelResultPayload {
   providerMetadata?: GeneratorModelResult["providerMetadata"];
   /** Resolved identity of the model that produced this result. */
   identity?: ModelIdentity;
+  /** The account the call was paid from. Counted in the request's spend ledger, never put on a trace row. */
+  account?: ModelAccount;
   // FIX-2145.
   /**
    * Where this report counts. Absent: both on the reporting
    * block's trace row and in the request's spend ledger, as one model
    * call. `"ledger"`: the ledger only. A finished step of a multi-step
    * run, counted when the step ends so a run that later suspends or fails
-   * keeps it; or an evaluator called as a tool, which must not overwrite
-   * its caller's row. `"trace"`: the trace row only. A multi-step run's
+   * keeps it. `"trace"`: the trace row only. A multi-step run's
    * aggregate, whose steps the ledger already counted. A capture that
    * records the row ignores `"ledger"` reports and forwards every report.
    */
@@ -965,6 +967,9 @@ export interface InternalBlockContext extends BlockContext {
    * TypeScript said it did not have.
    */
   requestHost?: RequestHost;
+
+  /** The running flow's `tools.defaults`, for the tool calls of every generator in it. */
+  _flowToolDefaults?: ToolsConfig["defaults"];
 
   /**
    * The runtime's dispatch operation, attached under a symbol key so

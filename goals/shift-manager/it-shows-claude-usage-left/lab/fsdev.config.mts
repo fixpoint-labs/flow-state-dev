@@ -85,7 +85,7 @@ const lab = await openLab({
     "claude-code": () => {
       const { reader } = JSON.parse(readFileSync(SETUP, "utf8")) as Setup;
       return readClaudeCodeUsage({
-        env: { PATH: process.env.PATH ?? "", HOME: reader.home, ...(reader.apiKey === undefined ? {} : { ANTHROPIC_API_KEY: reader.apiKey }) },
+        env: { PATH: process.env.PATH ?? "", HOME: reader.home, ...(reader.apiKey === undefined ? {} : { CLAUDE_CODE_API_KEY: reader.apiKey }) },
       });
     },
   },

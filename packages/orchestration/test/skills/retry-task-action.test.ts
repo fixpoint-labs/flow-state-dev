@@ -107,7 +107,7 @@ describe("a retried task's next ending", () => {
       collection: createFakeResourceCollection(),
       delivery: {
         ownSession: FILER,
-        hooks: { filerOf: () => FILER, beforeEnding: async () => {}, owePassAt: async () => {}, afterEnding: async () => {} },
+        hooks: { beforeEnding: async () => {}, owePassAt: async () => {}, afterEnding: async () => {} },
       },
     });
     await ref.createTask({ id: "t", goal: "t" });

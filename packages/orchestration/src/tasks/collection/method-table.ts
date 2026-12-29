@@ -27,6 +27,7 @@ import {
   applyAbandonmentSettlement,
   applyClaimToTask,
   applyTransition,
+  withoutRunNote,
   assertValidLeaseDeadline,
   assertValidLeaseDuration,
   assigneeChangeDecline,
@@ -72,7 +73,6 @@ import { ticketNamesIncarnation } from "../claim-ticket";
 import { generateId } from "../generate-id";
 import { steerWrite, takeSteersPatch, untakenSteers } from "../steers";
 import { NOTICE_DUE_MS } from "../notice/task-notice";
-import type { DeliveryHooks } from "../notice/delivery";
 import { createTaskChangeEmitter, type TaskChangeEvent, type TaskChangeKind } from "./change-event";
 import { assertDepsFileable, assertFilingSettings, assertParentsOpen, withFollowUpPlacement, type TaskSettingsSupport } from "./filing";
 import {
@@ -111,8 +111,6 @@ export type TaskWritten<R> =
  * and the notice after it. Absent on a ledger no board hands rows out from.
  */
 export interface TaskStorageDelivery {
-  /** The ledger's delivery hooks, bound to the running request. */
-  readonly hooks: DeliveryHooks;
   /**
    * Before a status move to one of `targets`: owe the filer's wake when the
    * move may end the row. `ending` says whether {@link afterEnding} runs once
@@ -851,7 +849,7 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
           if (!lapsed(task)) return undefined;
           // `assignee` stays: it is the worker-registry routing key, not the
           // runtime worker identity, and re-dispatch needs it.
-          const reset = stampWrite(task, { ...task, status: "queued", leaseUntil: undefined, claimedBy: undefined, updatedAt: at });
+          const reset = stampWrite(task, withoutRunNote({ ...task, status: "queued" as const, leaseUntil: undefined, claimedBy: undefined, updatedAt: at }));
           return { row: reset, result: reset };
         },
         {
@@ -918,8 +916,6 @@ export function createTaskMethodTable<TInput = unknown, TOutput = unknown>(
         task.wait != null && !isTerminalStatus(task.status) && task.cancelOwed !== true ? { patch: { cancelOwed: true } } : undefined
       );
     },
-
-    ...(delivery !== undefined ? { filerOf: (row: Task) => delivery.hooks.filerOf(row) } : {}),
 
     async markWait(id, slot) {
       // One compare-and-set write: of two requests that read the slot free, one takes it.

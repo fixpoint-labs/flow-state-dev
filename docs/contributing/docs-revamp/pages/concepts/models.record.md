@@ -44,6 +44,8 @@ Written by `docs-writer` (sonnet), 716 words. Scenario: A support desk: `classif
 
 - After the release docs pass for 2026-12-07, page sha256 1948a824a108: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 4dbe98731387: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 58d6531d917e, and the 7 Reference row(s) pass 6 moved.
@@ -56,6 +58,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 58d
 - Reference row 2: "When the first model fails the call, for a rate limit or an outage, the next one answers" (Row 2 "what counts as a failure") Untrue: For generate, any error moves on to the next model after retries, though only retryable ones (429/500/502/503, network errors, isRetryable) are retried first. For streaming, a non-retryable error before content is thrown instead of falling through. Provider-load and file-prepare failures do skip to the next model. Row 2's definition of failure should be written to match. (packages/core/src/models/fallbackModel.ts:41-76, 179-203, 255-279) The row is recorded corrected.
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 1948a824a108): every line the pass added or changed was checked against packages/ by a read-only code reader, about 1 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 4dbe98731387): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 3 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

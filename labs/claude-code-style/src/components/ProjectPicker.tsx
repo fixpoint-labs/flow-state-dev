@@ -69,6 +69,7 @@ export function ProjectPicker({
             <li key={project.id}>
               <button
                 type="button"
+                data-project={project.id}
                 disabled={pick.busy}
                 onClick={() => void pick.submit(undefined, project)}
                 className="rounded-md w-full border border-border bg-background px-3 py-2 text-left font-mono text-sm hover:bg-accent disabled:opacity-50"
