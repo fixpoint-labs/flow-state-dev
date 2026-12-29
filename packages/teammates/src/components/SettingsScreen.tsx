@@ -110,7 +110,7 @@ export function SettingsScreen() {
     if (pluginsWanted !== undefined) clearPluginsRequest();
   }, [pluginsWanted]);
   // `plugins=open` brings the section into view once, when it first draws; later renders and the
-  // view's polls leave the person's scrolling alone.
+  // view's polls leave the user's scrolling alone.
   const scrolledToPlugins = useRef(false);
   const pluginsSection = useCallback(
     (section: HTMLElement | null) => {
