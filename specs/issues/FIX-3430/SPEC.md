@@ -137,7 +137,7 @@ Part 1 comes first because the owner is blocked on it now, and brings each provi
 
 | The debt | |
 |---|---|
-| **Removes** | `FSD_CLAUDE_CODE_AUTH` and its cached sign-in check. The `models` setting. The two paths' disagreement. FIX-3373. FIX-1152, since each provider gets its own spelling |
+| **Removes** | `FSD_CLAUDE_CODE_AUTH` and its cached sign-in check. The two paths' disagreement. FIX-3373. FIX-1152, since each provider gets its own spelling |
 | **Adds** | A list someone must update when a model ships. Permanent by design; a check compares it with the providers' own lists |
 | **Leaves** | `providerPreference` stays a second ordering setting. An evaluator call that fails isn't moved; the next one skips that provider |
 

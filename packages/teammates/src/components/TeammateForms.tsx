@@ -24,6 +24,8 @@ import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNo
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
+import { sameModel } from "@flow-state-dev/core/helpers";
+import { modelName } from "../../server/model-list.ts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
@@ -32,8 +34,10 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import type { TeammatesWorkerSettingsProps } from "./fill-props";
 
-/** A model as `TEAMMATES_MODELS` names it, without its provider or route: `openrouter:openai/gpt-6-sol` reads `gpt-6-sol`. */
+/** A model as the pickers show it: its name when we ship it, else its id without its provider or route (`openrouter:openai/gpt-6-sol` reads `gpt-6-sol`). */
 export const shortModelName = (model: string) => {
+  const name = modelName(model);
+  if (name !== model) return name;
   let rest = model;
   const colon = model.indexOf(":");
   const slash = model.indexOf("/");
@@ -114,12 +118,13 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
  */
 function SettingsFields({ who, choices, picked, onChange }: { who: string; choices: SettingsChoices; picked: Picked; onChange: (next: Picked) => void }) {
   const models = choices.models ?? [];
-  const extraModel = picked.model !== undefined && !models.some((m) => m.id === picked.model);
+  const listed = models.find((m) => picked.model !== undefined && sameModel(m.id, picked.model));
+  const extraModel = picked.model !== undefined && listed === undefined;
   return (
     <>
       {models.length === 0 && picked.model === undefined ? null : (
         <Field label="Model" hint={`What ${who}'s own replies run on, from its next reply.`}>
-          <select aria-label={`Model for ${who}`} value={picked.model ?? ""} onChange={(e) => onChange({ ...picked, model: e.target.value })} className={field}>
+          <select aria-label={`Model for ${who}`} value={listed?.id ?? picked.model ?? ""} onChange={(e) => onChange({ ...picked, model: e.target.value })} className={field}>
             {extraModel ? <option value={picked.model}>{shortModelName(picked.model!)}</option> : null}
             {models.map((m) => (
               <option key={m.id} value={m.id} disabled={!m.available}>

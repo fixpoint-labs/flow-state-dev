@@ -16,6 +16,7 @@ import type {
 } from "../types";
 import { makeSchemaStrict } from "./makeSchemaStrict";
 import { applyCaching } from "./caching";
+import { applyThinkingBlockBinding } from "./thinking-binding";
 import { asRecord } from "./as-record";
 import {
   DEFAULT_MODEL_CALL_LIMIT_MS,
@@ -601,6 +602,7 @@ function buildAiSdkRequest(
   // after the request is otherwise finalised. User-set markers from
   // `providerOptions` are never overwritten.
   applyCaching(request, options.caching, languageModel);
+  applyThinkingBlockBinding(request, languageModel);
 
   return { request, toolNameMap };
 }
