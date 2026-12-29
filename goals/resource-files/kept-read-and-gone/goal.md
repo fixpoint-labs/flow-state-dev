@@ -20,7 +20,7 @@
 - `GOAL_CONTROL=kept-by-hand` saves with `keepBytesForUser` and puts its reference in the resource: must fail `b:org-member`, `e:entry` and `e:session`, nothing else. Runs legs b and e.
 - `GOAL_CONTROL=no-disk-check` removes the shared host-disk check at load time: must fail `f:refused`, `f:kept-refused` and `f:nothing-added`. Runs leg f.
 
-Legs c, d and g, and `b:refused`, have no named control. Each was shown able to fail by a source mutation; see the log.
+Legs c, d and g, and `b:refused`, have no named control. Each was shown able to fail by a source mutation; see the log. One case was not shown on its own: with tenants sharing one session key, the run stops earlier, when the second tenant's session is refused (409).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -28,3 +28,5 @@ Legs c, d and g, and `b:refused`, have no named control. Each was shown able to 
 | 2026-12-29 | ea9b70103 | n/a | FAIL (expected) | `CONTROL HELD` for each: `as-text` red exactly `a:same-bytes` (all four files); `kept-by-hand` red exactly `b:org-member` (404), `e:entry` (1 left, twice) and `e:session` (2 left); `no-disk-check` red exactly `f:refused`, `f:kept-refused`, `f:nothing-added` (1 row, 2 files). |
 | 2026-12-29 | ea9b70103 | n/a | FAIL (expected) | Mutations, one leg each: every type served inline fails `c:safe` (SVG and HTML); a replaced file not dropped fails `d:one-file` (2 stored); the client asking the content route for a file fails `g:seen` and stops the page before its text; stored text dropped by the reader fails `g:old-text`; one user bucket for everyone fails `b:refused` for another user and for the same user in another org. |
 | 2026-12-29 | ea9b70103 | n/a | PASS | All seven legs. 20,971,513 bytes saved on A and read on B. |
+| 2026-12-29 | 9955d1056 | n/a | FAIL (expected) | After the review's fixes and a merge of main: all three controls again `CONTROL HELD`, red on the same ids as above. |
+| 2026-12-29 | 9955d1056 | n/a | PASS | All seven legs, on the same code. |
