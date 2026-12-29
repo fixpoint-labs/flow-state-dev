@@ -133,6 +133,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 * **The roster isn’t in the way.** Only a conversation’s task board checks it. The task board underneath, in `packages/orchestration`, has no roster and can already hand a task to a session on any flow.
 * **Work items get one small board of their own,** kept per person, with the orchestrator as its only assignee. Starting an item files a task there. Nobody is hired, and there’s no second kind of worker.
 * **One session per item for each person,** so starting again returns to the same conversation.
+* **It isn’t the small session that listens (Jake).** That one, from phase 1, stays the only one that follows the pull request, and it passes each event on. The orchestrator never makes a follow of its own, so nothing is heard twice. Reusing the small session would mean building the orchestrator’s flow in phase 1, because a session can’t move to another flow. The cost is a second session for each item that an orchestrator holds, and one more step for each event.
 * **It has no parent task.** Only the model’s own task tool adds one by default. This task is filed by code, which leaves it out. With a parent, the coding task would wait for the orchestrator to finish.
 * **Work for hired workers still goes through the roster.** An orchestrator files a coding task the way a schedule does today, on the board of a worker you hired, as you.
 
@@ -210,7 +211,7 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 * **Which ones we see:** every pull request in a repository that’s connected. Making an item calls no model, so a busy repository adds records and no model cost. The number of new items per repository per hour has a cap, so a flood of pull requests can’t fill the list. One over the cap gets its item the next time we hear about it, and one of our own always gets one.
 * **Planned pull requests:** an issue that plans three stacked ones keeps the plan as three tasks. Each pull request gets its item when it opens, with the issue as its `parent`. The link comes from the task, so a pull request with no issue behind it gets its item the same way, just without a parent.
-* **The task keeps a link to the item it opened (proposed).** Our code adds it when the task records the pull request, so no model has to remember to. The link says that this task opened the item. A later task that works on the same pull request gets its own link, which says it worked on it. The link is kept on the task, because a task is private to one person while the whole org can see the item. Cancelling the task leaves the item open.
+* **The task keeps a link to the item it opened (Jake).** On Dec 29, he agreed that it comes in phase 2, not phase 1, because the badge and the panel find the item from the pull request without it. A task from before then gets no link, and its screen still finds the item. Our code adds the link when the task records the pull request, so no model has to remember to. The link says that this task opened the item. A later task that works on the same pull request gets its own link, which says it worked on it. The link is kept on the task, because a task is private to one person while the whole org can see the item. Cancelling the task leaves the item open.
 
 **Decided, keeping the list quiet:**
 
@@ -247,7 +248,7 @@ The orchestrator then runs for the person whose task or session it was. Anything
 **Proposed, the item is what follows the pull request:** today that follow belongs to the coding task. When the task fails or is cancelled, it hears only the merge or the close, and nothing about checks or reviews. Here the item has its own, and it lasts until the pull request is merged, or the item is cancelled.
 
 1. A review, a check, a push or the close reaches the work item flow, whoever caused it. That includes a review from another task or a person.
-2. If an orchestrator holds the item, the flow passes the event on.
+2. If an orchestrator holds the item, the flow passes the event on to the orchestrator’s own session ([Decision 3](#d3)).
 3. If nobody does, the flow runs the acceptance check itself, so a merge still closes the item.
 
 An event only says “look again”, and the checks read GitHub each time. So a missed or repeated event can’t record a wrong status. When another person takes over, the follow is made again for them, and their orchestrator reads GitHub first.

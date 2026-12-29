@@ -170,8 +170,8 @@ Three pieces are split between phases 1 and 2:
 
 | Piece | Phase 1 | Phase 2 |
 | -- | -- | -- |
-| 2. Work items | The type, and the record with its status, its outcome and who it’s for. What GitHub last said about the pull request: title, state, checks and reviews. The write functions, and a small work item flow. Each task’s link to its item | Goals, criteria, milestones and rounds, a holder, planning statuses, links between items, custom fields, and the item tools |
-| 6. Pull Request | One item for each pull request that a task records. It outlives the task, and closes when GitHub says merged or closed | Reviews that start by themselves, the reviewer slot, and pull requests that none of our tasks recorded |
+| 2. Work items | The type, and the record with its status, its outcome and who it’s for. What GitHub last said about the pull request: title, state, checks and reviews. The write functions, and a small work item flow | Each task’s link to its item. Goals, criteria, milestones and rounds, a holder, planning statuses, links between items, custom fields, and the item tools |
+| 6. Pull Request | One item for each pull request that a task records. It outlives the task, and closes when GitHub says merged or closed. A task that delivers to a local branch gets none | Reviews that start by themselves, the reviewer slot, and pull requests that none of our tasks recorded |
 | 7. Teammates | The badge and the pull request panel on the task screen | The list of items, starting an issue, taking an item over, and the Observed filter |
 
 ### Phase 1, the core
@@ -179,13 +179,19 @@ Three pieces are split between phases 1 and 2:
 **Why the core needs no orchestrator:** the acceptance check belongs to the type, and the flow runs it when nobody holds the item ([Decision 6](DECISIONS.md#d6)). In the core, nobody ever does. I checked this by reading `661f656`, and ran nothing.
 
 * **Making the item:** a coding run already calls the app once for each new pull request it records, and again when a later run of the same session starts. The GitHub kit makes or finds the item there. One that was already merged or closed when it was recorded gets its item too, closed from the start. Today’s code skips those.
-* **Hearing about it:** the item has a follow of its own that names no task, so cancelling a task doesn’t touch it. A follow has to name a session that listens and a person whose GitHub access it uses. So the flow keeps one small session for each item, and the item keeps who it’s for.
+* **What it saves as the status:** only “in progress”. Whether an item is done follows from its outcome, merged or closed, and opening it again clears that. Cancelled has a field of its own, which nothing in phase 1 sets. So phase 2 can add its statuses without rewriting an item that’s already saved.
+* **Hearing about it:** the item has a follow of its own that names no task, so cancelling a task doesn’t touch it. A follow has to name a session that listens and a person whose GitHub access it uses. So the flow keeps one small session for each item, and the item keeps who it’s for. That session only listens. It never holds a conversation, and no screen lists it. In phase 2 the orchestrator doesn’t reuse it ([Decision 3](DECISIONS.md#d3)).
 * **Looking again:** one step reads GitHub, saves what it says, and runs the acceptance check. It runs when GitHub reports something, when you press Refresh, and when you open the panel. That last one also catches a closed pull request that was opened again, which today’s polling doesn’t report.
 * **What the panel reads:** a view on the work item flow. It finds the item from the repository and the number, so it doesn’t need the list of items. Two tasks on one pull request then show the same item. Today each run session keeps its own copy, only the newest task gets the badge, and no checks or reviews are shown.
 * **A second task counts** once it has work of its own on the pull request, because that’s when its run records it.
+* **A task that delivers to a local branch** gets no item and no badge, because there’s no pull request to follow. If a run records one for that branch later, the item is made then.
 * **Review comments don’t change.** Coding tasks keep getting them on their own pull requests, as they do today.
 
-**The old workstream code in phase 1:** the shipped app never turns it on, so no old progress entries are written and there’s nothing to move over. But Workforce installs the old package, so publishing Workforce would publish that too. If the GitHub kit took the old Pull Request workstream along, it would do the same. So piece 5 deletes that part, with Teammates’ setting for it, and keeps only the code that reads checks. The old package stays in the repo, unpublished, until piece 3 has taken what it needs.
+**The old workstream code in phase 1:** the shipped app never turns it on, so no old progress entries are written and there’s nothing to move over. But Workforce installs the old package, so publishing Workforce would publish that too. If the GitHub kit took the old Pull Request workstream along, it would do the same. So piece 5 deletes that part, with Teammates’ setting for it, and keeps only the code that reads checks. The old package stays in the repo until piece 3 has taken what it needs. Nothing keeps it off npm today, because a release publishes every package that isn’t marked private. So piece 5 does these in one change:
+
+* **Marks the old package private,** and adds it to the list of packages that the release check keeps off npm.
+* **Removes it from what Workforce and Teammates depend on.** A published package can’t be installed if it needs one that isn’t published.
+* **Takes its page out of the public docs,** along with the links to it, because nobody could install what the page describes.
 
 **The core is done when all of these work in Teammates:**
 
@@ -201,7 +207,7 @@ Steps 1 to 3 must fail on `661f656`. Step 4’s merge partly works there already
 | When | What |
 | -- | -- |
 | Once Jake approves this spec | 2’s part |
-| Once the release’s work on where coding tasks land is in | 5, then 6’s part |
+| Once the release’s work on where coding tasks land is in, and its package rename too | 5, then 6’s part. Piece 5 changes files in the package that gets renamed |
 | With the release’s new task screen | 7’s part. If the core is late, the badge opens GitHub until the panel is ready |
 
 Where phase 1 and the release’s other work touch the same code, the other work goes first.
