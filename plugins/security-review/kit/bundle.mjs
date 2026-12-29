@@ -637,7 +637,8 @@ function modelsNow(ctx) {
   const [reader, second2] = [ctx.resolveModel.resolveId("intent/chat"), ctx.resolveModel.resolveId("intent/reason")];
   return reachable(reader) ? { reader, second: reachable(second2) ? second2 : reader } : null;
 }
-var reachable = (id3) => /^[\w.-]+[/:]\S+$/.test(id3) && !id3.startsWith("intent/") && describeModelRoute(id3).available;
+var ACCOUNTS = { routeOrder: ["direct", "openrouter", "vercel"] };
+var reachable = (id3) => /^[\w.-]+[/:]\S+$/.test(id3) && !id3.startsWith("intent/") && describeModelRoute(id3, process.env, ACCOUNTS).available;
 var bare = (id3) => id3.split(/[/:]/).at(-1).replaceAll(".", "-").toLowerCase();
 function only(ctx, id3) {
   const model2 = ctx.resolveModel(id3);

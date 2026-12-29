@@ -30,7 +30,7 @@ type Answered = Shown & { refused?: string };
 type Project = { files: number; changed: string[]; unread: string[]; skipped: { path: string; why: string }[]; tests: number };
 
 const servers: (() => void)[] = [];
-const keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"] as const;
+const keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"] as const;
 const before = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
 afterEach(async () => {
   for (const key of keys) before[key] === undefined ? delete process.env[key] : (process.env[key] = before[key]);
@@ -73,6 +73,9 @@ function readers(script: Script): { resolver: ModelResolver; told: string[]; ask
 async function open(script: Script) {
   process.env.OPENAI_API_KEY = "test";
   process.env.ANTHROPIC_API_KEY = "test";
+  // One of these reaches every maker's models.
+  delete process.env.OPENROUTER_API_KEY;
+  delete process.env.AI_GATEWAY_API_KEY;
   const { resolver, told, asked } = readers(script);
   let app = await openPlugin(SLUG, { model: resolver });
   let n = 0;
@@ -259,6 +262,18 @@ describe("security-review plugin", () => {
     const { register } = await it.show();
     expect(register.findings).toHaveLength(1);
     expect(stand(register.findings[0]!)).toMatchObject({ state: "not" });
+  });
+
+  it("reviews with any maker's model when OpenRouter is the only account, and with none when there is no account", async () => {
+    const it = await open({ find: () => [claim({})] });
+    for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"]) delete process.env[key];
+    process.env.OPENROUTER_API_KEY = "test";
+    write("src/invoices.ts", OPEN);
+    const models = { reader: "deepseek/deepseek-v4.1-flash", second: "moonshotai/kimi-k3.1-pro", compare: false };
+    expect((await it.review(true, models)).refused).toBeUndefined();
+    expect([...new Set(it.asked)].sort()).toEqual([models.reader, models.second]);
+    delete process.env.OPENROUTER_API_KEY;
+    expect((await it.review(true, models)).refused).toContain("No key here reaches deepseek/deepseek-v4.1-flash");
   });
 
   it("sends nothing the user didn't see, nothing to another computer, and sends code to no model the user didn't see", async () => {

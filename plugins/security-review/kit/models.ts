@@ -7,8 +7,10 @@ export function modelsNow(ctx: BlockContext): { reader: string; second: string }
   const [reader, second] = [ctx.resolveModel.resolveId("intent/chat"), ctx.resolveModel.resolveId("intent/reason")];
   return reachable(reader) ? { reader, second: reachable(second) ? second : reader } : null;
 }
+/** Every account a call can go to. Without them, a gateway's key counts only for the few makers the framework knows. */
+const ACCOUNTS = { routeOrder: ["direct", "openrouter", "vercel"] };
 /** Whether `id` names one model, and this server has a key for it. */
-export const reachable = (id: string): boolean => /^[\w.-]+[/:]\S+$/.test(id) && !id.startsWith("intent/") && describeModelRoute(id).available;
+export const reachable = (id: string): boolean => /^[\w.-]+[/:]\S+$/.test(id) && !id.startsWith("intent/") && describeModelRoute(id, process.env, ACCOUNTS).available;
 
 /** A model's own name: no maker, no account, dots as dashes. */
 const bare = (id: string) => id.split(/[/:]/).at(-1)!.replaceAll(".", "-").toLowerCase();
