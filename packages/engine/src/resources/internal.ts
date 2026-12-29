@@ -36,7 +36,7 @@ import { isResourceConfig } from "../routes/route-utils";
 import { isCollectionConfig } from "./is-collection-config";
 import { resourceStorageKeys } from "./storage-keys";
 import { readSessionScopeWithLineage, sessionKeyScopeId, sessionStorageScope } from "./lineage-scope";
-import { readContentFile, resourceContentRows, splitContentRows, type ContentFile } from "./resource-content";
+import { readContentFile, contentForIncarnation, splitStoredContent, type ContentFile } from "./resource-content";
 import {
   isResourceTemplate,
   parseResourceTemplate,
@@ -219,7 +219,7 @@ export async function getPersistedData(
   // from the request's — a key collision must never read across tenants.
   if (!tenantMatches(session.tenantId, tenantId)) return undefined;
 
-  const contentRows = resourceContentRows(ctx.stores.content, session.incarnationToken);
+  const storedContent = contentForIncarnation(ctx.stores.content, session.incarnationToken);
   if (scope === "session") {
     // FIX-1068: a resource declared `sharedToLineage` lives at the lineage
     // root, so the scope this session reads is its own rows with the shared
@@ -229,10 +229,10 @@ export async function getPersistedData(
         ctx.stores.resourceState.getAll(scopeType, scopeId).then(toBareStates)
       ),
       readSessionScopeWithLineage(session, flow.resources, tenantId, (scopeType, scopeId) =>
-        contentRows.getAll(scopeType, scopeId)
+        storedContent.getAll(scopeType, scopeId)
       )
     ]);
-    return { resources, ...splitContentRows(content) };
+    return { resources, ...splitStoredContent(content) };
   }
 
   if (scope === "user") {
@@ -255,9 +255,9 @@ export async function getPersistedData(
       mergeScopeReads(
         scopeIds.map((id) => ctx.stores.resourceState.getAll("user", id).then(toBareStates))
       ),
-      mergeScopeReads(scopeIds.map((id) => contentRows.getAll("user", id)))
+      mergeScopeReads(scopeIds.map((id) => storedContent.getAll("user", id)))
     ]);
-    return { resources, ...splitContentRows(content) };
+    return { resources, ...splitStoredContent(content) };
   }
 
   // org
@@ -271,9 +271,9 @@ export async function getPersistedData(
     mergeScopeReads(
       scopeIds.map((id) => ctx.stores.resourceState.getAll("org", id).then(toBareStates))
     ),
-    mergeScopeReads(scopeIds.map((id) => contentRows.getAll("org", id)))
+    mergeScopeReads(scopeIds.map((id) => storedContent.getAll("org", id)))
   ]);
-  return { resources, ...splitContentRows(content) };
+  return { resources, ...splitStoredContent(content) };
 }
 
 /**

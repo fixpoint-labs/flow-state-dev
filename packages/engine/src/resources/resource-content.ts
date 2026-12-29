@@ -79,10 +79,10 @@ export function contentTextOf(raw: string | undefined): string | undefined {
 }
 
 /** Stored content rows, as the text each holds and the file each names. */
-export function splitContentRows(rows: Record<string, string>): { content: Record<string, string>; files: Record<string, ContentFile> } {
+export function splitStoredContent(stored: Record<string, string>): { content: Record<string, string>; files: Record<string, ContentFile> } {
   const content = ownKeyRecord<string>();
   const files = ownKeyRecord<ContentFile>();
-  for (const [key, raw] of Object.entries(rows)) {
+  for (const [key, raw] of Object.entries(stored)) {
     const file = contentFileOf(raw);
     if (file === undefined) content[key] = raw;
     else files[key] = file;
@@ -110,7 +110,7 @@ function ownerOf(address: ContentAddress): string {
  * another incarnation of the session saved. Those read as no content. Rows
  * at other scopes pass through.
  */
-export function resourceContentRows(
+export function contentForIncarnation(
   content: ContentStore,
   incarnation: string | undefined
 ): Pick<ContentStore, "get" | "getAll" | "getByPrefix"> {
@@ -118,9 +118,9 @@ export function resourceContentRows(
     const reference = scopeType === "session" ? parseReference(raw) : undefined;
     return reference === undefined || reference.incarnation === incarnation;
   };
-  const kept = (scopeType: StorageScopeType, rows: Record<string, string>) => {
+  const kept = (scopeType: StorageScopeType, stored: Record<string, string>) => {
     const out = ownKeyRecord<string>();
-    for (const [key, raw] of Object.entries(rows)) if (current(scopeType, raw)) out[key] = raw;
+    for (const [key, raw] of Object.entries(stored)) if (current(scopeType, raw)) out[key] = raw;
     return out;
   };
   return {
@@ -141,9 +141,9 @@ const READ_ATTEMPTS = 3;
  * the content is text, or there is none, or its file is not this address's own.
  */
 export async function readContentFile(stores: ContentStores, address: ContentAddress): Promise<ResourceFile | undefined> {
-  const rows = resourceContentRows(stores.content, address.incarnation);
+  const stored = contentForIncarnation(stores.content, address.incarnation);
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
-    const reference = parseReference(await rows.get(address.scopeType, address.scopeId, address.key));
+    const reference = parseReference(await stored.get(address.scopeType, address.scopeId, address.key));
     if (reference === undefined) return undefined;
     const found = await stores.blobs?.read(reference.blob);
     // Gone: a save that landed since the reference was read dropped it. Read again.
@@ -259,13 +259,13 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
     },
     deleteSession: async (sessionKey, incarnation, keys) => {
       if (blobs !== undefined) {
-        const rows = await content.getAll("session", sessionKey);
-        const all = [...new Set([...Object.keys(rows), ...keys])];
+        const stored = await content.getAll("session", sessionKey);
+        const all = [...new Set([...Object.keys(stored), ...keys])];
         for (let start = 0; start < all.length; start += DROP_BATCH) {
           await Promise.all(
             all.slice(start, start + DROP_BATCH).map(async (key) => {
               const address: ContentAddress = { scopeType: "session", scopeId: sessionKey, key, incarnation };
-              await dropFile(address, rows[key]);
+              await dropFile(address, stored[key]);
               await blobs.deleteOwner(ownerOf(address));
             })
           );

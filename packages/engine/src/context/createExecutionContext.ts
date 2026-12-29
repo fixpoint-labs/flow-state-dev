@@ -155,7 +155,7 @@ import { mergeOwnKeyRecords, ownKeyRecord } from "../resources/own-key-record";
 import {
   contentTextOf,
   readContentFile,
-  resourceContentRows,
+  contentForIncarnation,
   resourceContentWriter,
   type ContentAddress
 } from "../resources/resource-content";
@@ -1755,7 +1755,7 @@ export async function createExecutionContext<
   };
 
   // What the session's own content is read through: a file another incarnation of its id saved reads as none.
-  const contentRows = resourceContentRows(stores.content, sessionRecord.incarnationToken);
+  const storedContent = contentForIncarnation(stores.content, sessionRecord.incarnationToken);
 
   const loadScopeContentByBuckets = async (
     scope: ContentScopeType,
@@ -1763,7 +1763,7 @@ export async function createExecutionContext<
   ): Promise<Record<string, string>> => {
     const groups = partitionConfigsByScopeId(scope, configs);
     const readContent = (id: string, sub: Record<string, ResourceConfig | ResourceCollectionConfig>) =>
-      loadDeclaredScopeContent(contentRows, storageScopeOf(scope, id), id, sub);
+      loadDeclaredScopeContent(storedContent, storageScopeOf(scope, id), id, sub);
     const results = await Promise.all(
       [...groups].map(async ([scopeId, sub]) =>
         adoptionFallback(
@@ -2119,7 +2119,7 @@ export async function createExecutionContext<
   const makeLazyLoad = (cell: ResourceCell): ScopeLazyLoad | undefined => {
     if (scopeIdentityId(cell.scope) === undefined) return undefined; // scope absent this request (org)
     const { stateRef, contentRef, versionRef } = cell;
-    const cellContent = resourceContentRows(stores.content, cell.incarnation);
+    const cellContent = contentForIncarnation(stores.content, cell.incarnation);
     return {
       async getInstance(storageKey: string): Promise<LazyLoadOutcome> {
         if (storageKey in stateRef.current) return { fetched: false, durationMs: 0 }; // already loaded
@@ -2317,7 +2317,7 @@ export async function createExecutionContext<
         // those here would shadow the child-owned row for the rest of the request.
         const [rawState, rawContent] = await Promise.all([
           loadDeclaredResourceState(stores.resourceState, storageScopeOf(scope, scopeId), scopeId, subConfig),
-          loadDeclaredScopeContent(contentRows, storageScopeOf(scope, scopeId), scopeId, subConfig)
+          loadDeclaredScopeContent(storedContent, storageScopeOf(scope, scopeId), scopeId, subConfig)
         ]);
         const stateSeed = retainOwnedKeys(scope, scopeId, rawState);
         const contentSeed = retainOwnedKeys(scope, scopeId, rawContent);
