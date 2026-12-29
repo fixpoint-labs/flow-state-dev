@@ -48,7 +48,7 @@ It comes down to an org member opening a shared resource: they'd see the record 
 
 | Question | Answer |
 |---|---|
-| **Who owns the value?** | The resource, by the exact address its content is stored under: scope kind, the store's own scope id (which already carries the tenant, org or flow), and key. That id comes from the functions content already uses, `resolveSessionStorageKey` for a session and `resolveResourceScopeId` for a user or org, so the two can't drift. A session's file adds that session's birth |
+| **Who owns the value?** | The resource, by the exact address its content is stored under: storage scope, scope id and key, as the content path has already resolved them, never worked out again. For a user or org that is `resolveResourceScopeId`. For a session's own content it is the session's key plus its `incarnationToken`, new at each birth. For content a session shares with its child sessions (`sharedToLineage`) it is the `lineage` scope and lineage id, with no token, so parent and child reach one file |
 | **Where is it persisted?** | Bytes in the profile's blob store; a one-line reference in the content store |
 | **Who can change it?** | Whoever can write that resource's content on the server |
 | **Which apps read it?** | Every flow that declares the resource; browsers, with `client.content.read` |
@@ -81,8 +81,10 @@ with no volume can't be told apart, and still loses files.
 - **One content reader.** Every reader goes through it, so none shows the reference as text:
   the content routes, `/state` prefetch, the debug views, templates, `render`, `readContentRaw`.
 - **A session id used again starts clean.** Today the "you uploaded it" test guards this for
-  attachments, and D2 drops it. So a session file's owner includes that session's own birth
-  (its lineage), and a late save from the deleted one is never readable in the next.
+  attachments, and D2 drops it. So the owner of a session's own file includes its
+  `incarnationToken`, and a late save from the deleted one is never readable in the next. Not its
+  lineage: a dispatched child made again gets the same one. A file shared across a lineage lives
+  exactly as long as text shared there does.
 - **An agent can't replace a file with text.** The workspace projection reads "no text" as "no
   entry" today and would write over a picture. It reports a conflict instead.
 - **Save the bytes, then the reference, then drop the old file.** A crash can leave an extra file,
@@ -142,6 +144,8 @@ the code, no tests run · **Right approach, with changes.**
 From the analysis, not design:
 
 - List a session's entries before deleting its files; `deleteOwner` takes one exact owner.
+- Test both session cases: a child reads a file its parent saved in a `sharedToLineage` resource,
+  and a deleted dispatched child's late save isn't readable by the child made again at the same id.
 - `readFile` re-reads the store, since a run's cached reference may be replaced by another run.
 - The file route reads one key, not the whole scope as `…/content` does.
 - A route ending in `/file` hides a state read of a topic named `…/file`, as `/content` does.
