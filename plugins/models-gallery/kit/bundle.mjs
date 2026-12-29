@@ -98,7 +98,7 @@ function readCatalog(openrouter, vercel, at) {
   return { at, vercelRead: byName.size > 0, models };
 }
 async function get(url) {
-  const answer = await fetch(url, { signal: AbortSignal.timeout(2e4) });
+  const answer = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(2e4) });
   if (!answer.ok) throw new Error(`${new URL(url).hostname} answered ${answer.status}.`);
   return answer.json();
 }

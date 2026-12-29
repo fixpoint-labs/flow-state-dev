@@ -80,7 +80,8 @@ export function readCatalog(openrouter: unknown, vercel: unknown, at: number): C
 }
 
 async function get(url: string): Promise<unknown> {
-  const answer = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+  // Neither list redirects, so one that starts to can't send this server to an address of its choosing.
+  const answer = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(20_000) });
   if (!answer.ok) throw new Error(`${new URL(url).hostname} answered ${answer.status}.`);
   return answer.json();
 }

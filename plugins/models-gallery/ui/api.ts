@@ -54,7 +54,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
   const client = usePageClient();
   const runRoster = useRun(ROSTER);
   const context = useLive<Context>("lab-context", "context");
-  // Only whoever runs Teammates may read these. Everyone else can look, and not change the list.
+  // Only whoever runs Teammates may read these. Everyone else is refused, and can look and not change the list.
   const settings = useLive<Settings>("app-admin", "settings");
   const order = settings.value?.app?.folder?.routeOrder ?? settings.value?.app?.user?.routeOrder;
   const list = useLive<{ catalog: (Catalog & { models: readonly Shown[] }) | null }>("models-gallery", "show", Array.isArray(order) && order.length > 0 ? { order } : {}, 60_000);
@@ -83,7 +83,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
   );
 
   const gallery = useMemo((): Gallery | undefined => {
-    if (context.value === undefined || roster.value === undefined || list.value === undefined) return undefined;
+    if (context.value === undefined || roster.value === undefined || list.value === undefined || !settings.answered) return undefined;
     const { model: teamModel, models: running } = context.value;
     const { added, off } = savedLists(settings.value?.app);
     const everyone = roster.value.map((one) => ({ ...one, model: typeof one.settings.model === "string" && one.settings.model !== "" ? one.settings.model : null }));
@@ -141,7 +141,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
         }
       },
     };
-  }, [context.value, roster.value, list.value, settings.value, saveModel, client, runRoster, roster.refresh]);
+  }, [context.value, roster.value, list.value, settings.value, settings.answered, saveModel, client, runRoster, roster.refresh]);
 
   const failed = context.failed ?? roster.failed ?? list.failed;
   return { gallery, failed, refresh };

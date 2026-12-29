@@ -159,7 +159,7 @@ describe("models-gallery plugin", () => {
     expect(JSON.stringify(await show())).not.toContain("made-up");
     // The requests say nothing about who asks.
     expect(sent.map((one) => one.url)).toEqual(["https://openrouter.ai/api/v1/models?sort=top-weekly", "https://ai-gateway.vercel.sh/v1/models"]);
-    expect(sent.every((one) => one.init?.headers === undefined && one.init?.body === undefined)).toBe(true);
+    expect(sent.every((one) => one.init?.headers === undefined && one.init?.body === undefined && one.init?.redirect === "error")).toBe(true);
     expect((await show("bob")).catalog).toBeNull();
 
     down = true;

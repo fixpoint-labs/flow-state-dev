@@ -3,7 +3,7 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 import "./shared.css";
 
 /** A button. `primary` once per screen. */
-export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: "primary" | "quiet" | "danger" }) {
+export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { look?: "primary" | "quiet" }) {
   return <button type="button" data-look={look} {...rest} className={`mg-btn ${rest.className ?? ""}`} />;
 }
 
@@ -24,15 +24,6 @@ export function Problem({ children, onRetry }: { children: ReactNode; onRetry?: 
     <div role="alert" className="mg-note" data-tone="problem">
       <span>{children}</span>
       {onRetry === undefined ? null : <Button onClick={onRetry}>Try again</Button>}
-    </div>
-  );
-}
-
-/** Words for a screen reader when something changes by itself. */
-export function Announce({ children }: { children: string }) {
-  return (
-    <div role="status" aria-live="polite" className="mg-hidden">
-      {children}
     </div>
   );
 }

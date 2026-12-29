@@ -1,6 +1,6 @@
 /*
- * The look every plugin of this set shares: spacing, buttons, the icon tile, the first screen,
- * loading and error states, the sample note and motion. Colour comes only
+ * The look every plugin of this set shares: spacing, buttons,
+ * loading and error states, notes and motion. Colour comes only
  * from Teammates' theme variables, so Paper and Night both work.
  */
 .mg-root {
@@ -38,28 +38,6 @@
 .mg-root :focus-visible {
   outline: 2px solid var(--blue);
   outline-offset: 2px;
-}
-.mg-hidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-/* Icon tile. The hairline keeps a pale icon's edge on a pale page. */
-.mg-icon {
-  display: inline-block;
-  flex: none;
-  border-radius: 22%;
-  overflow: hidden;
-  box-shadow: 0 0 0 1px var(--line2);
-}
-.mg-icon svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* Buttons */
@@ -109,9 +87,6 @@
   background: var(--wash2);
   color: var(--ink);
 }
-.mg-btn[data-look="danger"] {
-  color: var(--red);
-}
 @media (pointer: coarse) {
   .mg-btn {
     min-height: 44px;
@@ -131,38 +106,6 @@
 }
 .mg-field::placeholder {
   color: var(--ink4);
-}
-
-/* First screen */
-.mg-welcome {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s4);
-  padding: var(--s6) var(--s4);
-  text-align: center;
-}
-.mg-welcome h2 {
-  max-width: 26ch;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-.mg-welcome > p {
-  max-width: 46ch;
-  color: var(--ink3);
-  text-wrap: pretty;
-}
-.mg-welcome-body {
-  width: min(100%, 460px);
-}
-.mg-welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s2);
 }
 
 /* A quiet band: sample note, error */
