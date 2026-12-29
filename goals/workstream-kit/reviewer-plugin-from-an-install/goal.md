@@ -30,5 +30,9 @@ The run closes the pull requests it opened and leaves their branches.
 | 2026-12-23 | feat/FIX-3353 at 72ccee7aed | openai/gpt-6-luna, through OpenRouter | rehearsal, held-out: PASS | Three heads, one review each, the first naming `src/notes/visible-notes.mjs:6`; two steers |
 | 2026-12-23 | feat/FIX-3353 at 72ccee7aed | openai/gpt-6-luna, through OpenRouter | control `plugin-off`: held | `a:review-on-head-1` red |
 | 2026-12-23 | feat/FIX-3353 at 72ccee7aed | openai/gpt-6-luna, through OpenRouter | control `unrecognised`: held | `a:wakes-the-task-once` red, and `a:fix-pushed` with it |
+| 2026-12-29 | feat/FIX-3353 at a7c28574f5 | openai/gpt-6-luna, through OpenRouter | rehearsal: PASS | Leg c is new. Its first review named `src/cart-total.mjs:5` for the first-party plugin and `src/price-feed.mjs:6` for the second reviewer; two heads, one review each, one steer. Leg a: three heads, one review each. An earlier run the same day failed `c:review-on-head-1`: the check expected the plugins in the order they were added, and they load in the order their folders are listed |
+| 2026-12-29 | feat/FIX-3353 at a7c28574f5 | openai/gpt-6-luna, through OpenRouter | rehearsal, held-out: PASS | Leg c named `src/notes/visible-notes.mjs:6` and `src/rules/cell-value.mjs:3`, each with its plugin; three heads, one review each |
+| 2026-12-29 | feat/FIX-3353 at a7c28574f5 | openai/gpt-6-luna, through OpenRouter | control `plugin-off`: held | `a:review-on-head-1` red |
+| 2026-12-29 | feat/FIX-3353 at a7c28574f5 | openai/gpt-6-luna, through OpenRouter | control `unrecognised`: held | `a:wakes-the-task-once` red, and `a:fix-pushed` with it |
 
-Every run above is a rehearsal against the scripted GitHub. **It has not run on real GitHub yet.**
+Every run above is a rehearsal against the scripted GitHub. **It has not passed on real GitHub yet.** Of two attempts on 2026-12-24, the first failed in setup and the second failed `a:review-on-head-1`: the model provider refused the calls, over its budget.

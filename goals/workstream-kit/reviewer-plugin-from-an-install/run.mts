@@ -207,8 +207,11 @@ async function setup(ctx: LegContext): Promise<Shared> {
 type Leg = LegContext & Shared;
 const FIRST_PARTY = "the pull-request-reviewer plugin";
 const ALSO = "the goal-second-reviewer plugin";
-/** How the review of `sha` starts, as Teammates writes it: every reviewer, in the order they were added. */
-const reviewOf = (sha: string, both = false) => `Review of ${sha.slice(0, 7)} by ${FIRST_PARTY}${both ? ` and ${ALSO}` : ""}.`;
+/** How the review of `sha` starts, as Teammates writes it. */
+const reviewOf = (sha: string) => `Review of ${sha.slice(0, 7)} by `;
+/** Whether `body` is the one review of `sha`, naming every reviewer there is and no other. Plugins load in the order their folders are listed, so either name may come first. */
+const byAll = (body: string, sha: string, both: boolean) =>
+  (both ? [`${FIRST_PARTY} and ${ALSO}`, `${ALSO} and ${FIRST_PARTY}`] : [FIRST_PARTY]).some((names) => body.startsWith(`${reviewOf(sha)}${names}.`));
 /** The pull request titled `title`, once the coding task opened it. */
 async function opened({ github, until }: Leg, lab: Lab, title: string): Promise<Json> {
   const found = await until(async () => ((await github("GET", "pulls?state=all&per_page=100")) as Json[]).find((pr) => pr.title === title), (pr) => pr !== undefined, { ms: STEP_MS, every: 3_000 });
@@ -228,7 +231,7 @@ async function reviewed(ctx: Leg, name: string, both: boolean): Promise<void> {
   await github("POST", `issues/${n}/comments`, { body: comment });
   const reviews = async (): Promise<Json[]> => github("GET", `pulls/${n}/reviews?per_page=100`);
   const on = async (sha: string) => (await reviews()).filter((review) => review.commit_id === sha);
-  const isOurs = (review: Json, sha: string) => review.state === "COMMENTED" && review.user.login === login && user.login === login && String(review.body).startsWith(reviewOf(sha, both));
+  const isOurs = (review: Json, sha: string) => review.state === "COMMENTED" && review.user.login === login && user.login === login && byAll(String(review.body), sha, both);
 
   // One real model call; no poll is waited on. A question instead of a review is this check's failure, so it isn't waited out.
   await until(async () => (await on(first)).length > 0 || ((await lab.workstream(n))?.question ?? null) !== null, (done) => done, { ms: control === "plugin-off" ? QUIET_MS : STEP_MS, every: 3_000 });
@@ -242,8 +245,8 @@ async function reviewed(ctx: Leg, name: string, both: boolean): Promise<void> {
 
   // The coder deletes only the lines it is told of, so a second head is the review's words at work.
   const carrying = async (text: string) => (await lab.steers(task)).filter((steer) => String(steer.message).includes(text)).length;
-  await until(() => carrying(reviewOf(first, both)), (count) => count > 0, { ms: control === "unrecognised" ? QUIET_MS : STEP_MS, every: 5_000 });
-  const woken = (await carrying(reviewOf(first, both))) > 0;
+  await until(() => carrying(reviewOf(first)), (count) => count > 0, { ms: control === "unrecognised" ? QUIET_MS : STEP_MS, every: 5_000 });
+  const woken = (await carrying(reviewOf(first))) > 0;
   const headNow = async () => (await github("GET", `pulls/${n}`)).head.sha as string;
   const second = await until(headNow, (sha) => sha !== first, { ms: woken ? STEP_MS : 5_000, every: 3_000 });
   if (check("fix-pushed", second !== first, `the task pushed nothing after the review; it was sent ${JSON.stringify((await lab.steers(task)).map((s) => String(s.message).slice(0, 200)))}`)) {
@@ -253,7 +256,7 @@ async function reviewed(ctx: Leg, name: string, both: boolean): Promise<void> {
   }
   // Two more polls: a second wake, or the comment heard late, would have come by then.
   await sleep(QUIET_MS);
-  equal("wakes-the-task-once", await carrying(reviewOf(first, both)), 1, "steers that carry the first head's review");
+  equal("wakes-the-task-once", await carrying(reviewOf(first)), 1, "steers that carry the first head's review");
   if (woken) {
     const steers = over("the task's steers", await lab.steers(task));
     equal("comment-unheard", steers.filter((steer) => String(steer.message).includes(fixture.comment)).length, 0, "steers that carry the account's own comment");
