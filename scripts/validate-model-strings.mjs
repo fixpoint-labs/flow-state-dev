@@ -130,6 +130,9 @@ const REJECTION_IMPL_FILES = new Set([
   // Pins that Teammates turns the dotted Anthropic id into the one Anthropic
   // serves, so it has to quote the dotted form as its input.
   "packages/teammates/test/app-folder/direct-providers.test.ts",
+  // Pins that a gateway model, which reports the dotted Anthropic id, still
+  // gets the thinking binding, so it has to quote the dotted form as its input.
+  "packages/core/test/models/thinking-binding.test.ts",
 ]);
 
 /**

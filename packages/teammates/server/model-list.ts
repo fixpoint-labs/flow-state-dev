@@ -1,7 +1,8 @@
 /**
- * The models Teammates may call and offers: the list core ships (`MODEL_LIST`), every model on. An install
- * saves only what it turned off (`modelsOff`) and what it added (`modelsAdded`), so it never keeps an old
- * copy. Its own file, with no server code: the server and the Settings screen both read it.
+ * The models Teammates may call and offers. It starts from the list core ships (`MODEL_LIST`), every model
+ * on, or from an install's own (`models`) when it writes one. Settings saves only what was turned off
+ * (`modelsOff`) and added (`modelsAdded`), never a copy of the list. Its own file, with no server code: the
+ * server and the Settings screen both read it.
  */
 import { MODEL_LIST, modelKey } from "@flow-state-dev/core/helpers";
 
@@ -18,10 +19,13 @@ export const modelName = (id: string): string => shippedModel(id)?.name ?? id;
 /** Whether `id` can write a reply. An evaluator's model only answers checks, so no field offers it. */
 export const canReply = (id: string): boolean => shippedModel(id)?.evaluatorOnly !== true;
 
-/** The only models an install calls: the team's own first, which can't be off, then the shipped ones it left on, then those it added. */
-export function enabledModels({ model, off = [], added = [] }: { model: string; off?: readonly string[]; added?: readonly string[] }): string[] {
+/** The list an install starts from: its own `models` when set, each without the account it names, else the shipped one. */
+export const startingModels = (models: readonly string[] | undefined): readonly string[] => models?.map(modelKey) ?? MODEL_LIST.map((shipped) => shipped.id);
+
+/** The only models an install calls: the team's own first, which can't be off, then its starting list and those it added, less the ones it turned off. */
+export function enabledModels({ model, models, off = [], added = [] }: { model: string; models?: readonly string[]; off?: readonly string[]; added?: readonly string[] }): string[] {
   const enabled = [model];
-  for (const id of [...MODEL_LIST.map((shipped) => shipped.id), ...added]) if (!namesModel(off, id) && !namesModel(enabled, id)) enabled.push(id);
+  for (const id of [...startingModels(models), ...added]) if (!namesModel(off, id) && !namesModel(enabled, id)) enabled.push(id);
   return enabled;
 }
 

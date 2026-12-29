@@ -10,7 +10,7 @@ import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/ho
 import { z } from "zod";
 import { teammates } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
-import { HARNESS_SETTING_GONE, MODELS_SETTING_GONE } from "./config-schema.ts";
+import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 import { enabledModels } from "./model-list.ts";
 
 /** The port `teammates start` listens on when `--port` names none. */
@@ -39,6 +39,7 @@ export function openTeammatesFolder(workingRoot: string = process.cwd()) {
 const SETTING_VARIABLES = {
   name: "TEAMMATES_NAME",
   model: "TEAMMATES_MODEL",
+  models: "TEAMMATES_MODELS",
   coding: "TEAMMATES_CODING",
   setup: "TEAMMATES_SETUP",
   checks: "TEAMMATES_CHECKS",
@@ -52,6 +53,8 @@ const SETTING_VARIABLES = {
 export interface PinnedSetting {
   readonly setting: keyof typeof SETTING_VARIABLES;
   readonly variable: string;
+  /** What the variable says, as the setting would hold it. */
+  readonly value: unknown;
 }
 
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
@@ -95,17 +98,14 @@ class VariableError extends Error {
  * `settings` (as `kitSettings(teammates).read` answers them) with each `TEAMMATES_*` variable set in
  * `launchEnv` over them, then the defaults.
  *
- * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS` or `TEAMMATES_MODELS`, which are gone.
+ * @throws VariableError naming each variable whose value isn't valid for its setting, or `TEAMMATES_HARNESS`, which is gone.
  */
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
-  if ((launchEnv.TEAMMATES_MODELS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_MODELS ${MODELS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
-  const pinned: PinnedSetting[] = [];
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();
     if (value === undefined || value === "") continue;
-    pinned.push({ setting, variable });
     overrides[setting] = variableValue(setting, value);
   }
   // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
@@ -113,12 +113,13 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   if (!pins.success) {
     throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof typeof SETTING_VARIABLES] ?? issue.path.join(".")}: ${issue.message}`));
   }
+  const pinned = (Object.keys(overrides) as (keyof typeof SETTING_VARIABLES)[]).map((setting): PinnedSetting => ({ setting, variable: SETTING_VARIABLES[setting], value: pins.data[setting] }));
   const s: TeammatesConfig = { ...settings, ...pins.data };
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Teammates",
     model,
-    models: enabledModels({ model, off: s.modelsOff, added: s.modelsAdded }),
+    models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
     routeFirst: s.routeFirst ?? {},
     routeOrder: s.routeOrder ?? ROUTES,
     backupModels: s.backupModels ?? [],
@@ -143,6 +144,8 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
 /** A variable's text as the value its setting takes: lists split, numbers and `true`/`false` read. */
 function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
   switch (setting) {
+    case "models":
+      return value.split(",").map((m) => m.trim()).filter((m) => m !== "");
     case "checks":
       return value.split(";").map((c) => c.trim()).filter((c) => c !== "");
     case "pass":

@@ -87,7 +87,7 @@ export function BackupModels({ label, disabled, routes, enabled, ids, onChange }
   );
 }
 
-/** What an install changed from the shipped list. */
+/** What an install changed from the list it starts from. */
 interface ModelChoices {
   readonly off: readonly string[];
   readonly added: readonly string[];
@@ -98,6 +98,8 @@ interface ModelChoices {
 type EnabledModelsProps = Common &
   ModelChoices & {
     readonly teamModel: string;
+    /** `startingModels`. */
+    readonly starting: readonly string[];
     /** The part of `first` the user settings choose, which a folder can change and not clear. */
     readonly inheritedFirst: ModelChoices["first"];
     /** Who is asked to serve a model, in order, as saved. */
@@ -108,17 +110,21 @@ type EnabledModelsProps = Common &
     readonly onChange: (next: Partial<ModelChoices>) => void;
   };
 
-/** The app's models: a tick for each we ship, and the ones this install added, each with a Remove, and who is asked for it first. The team's own model can't be turned off. */
-export function EnabledModels({ label, disabled, routes, teamModel, off, added, first, inheritedFirst, order, keysSet, onChange }: EnabledModelsProps) {
+/** The app's models: a tick for each in the starting list and each we ship, and the ones this install added, each with a Remove, and who is asked for it first. The team's own model can't be turned off. */
+export function EnabledModels({ label, disabled, routes, teamModel, starting, off, added, first, inheritedFirst, order, keysSet, onChange }: EnabledModelsProps) {
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string>();
   const without = (ids: readonly string[], id: string) => ids.filter((each) => !sameModel(each, id));
-  const shipped = MODEL_LIST.map(({ id }) => id);
-  const own = [teamModel, ...added].filter((id, at, all) => !namesModel(shipped, id) && !namesModel(all.slice(0, at), id));
+  const once = (ids: readonly string[]) => ids.filter((id, at) => !namesModel(ids.slice(0, at), id));
+  const ticked = once([...starting, ...MODEL_LIST.map(({ id }) => id)]);
+  const own = once([teamModel, ...added]).filter((id) => !namesModel(ticked, id));
+  const isOn = (id: string) => sameModel(id, teamModel) || (!namesModel(off, id) && namesModel([...starting, ...added], id));
+  const turnOn = (id: string) => onChange({ ...(namesModel(off, id) ? { off: without(off, id) } : {}), ...(namesModel([...starting, ...added, teamModel], id) ? {} : { added: [...added, id] }) });
+  const turnOff = (id: string) => onChange({ ...(namesModel(starting, id) ? { off: [...off, id] } : {}), ...(namesModel(added, id) ? { added: without(added, id) } : {}) });
   const add = () => {
     const id = typed.trim();
     if (!MODEL_NAME.test(id)) return setProblem(`To add a model, ${MODEL_ID_PROBLEM}.`);
-    onChange({ ...(namesModel(off, id) ? { off: without(off, id) } : {}), ...(namesModel([...shipped, ...own], id) ? {} : { added: [...added, id] }) });
+    turnOn(id);
     setTyped("");
     setProblem(undefined);
   };
@@ -159,15 +165,15 @@ export function EnabledModels({ label, disabled, routes, teamModel, off, added, 
   return (
     <div className="flex flex-col gap-2">
       <ul aria-label={label} className="divide-y divide-border rounded-sm border border-border">
-        {shipped.map((id) => (
+        {ticked.map((id) => (
           <li key={id} data-model={id} className="flex flex-wrap items-center gap-2 px-2 py-1.5">
             <label className="flex min-w-40 flex-1 items-center gap-2" title={id}>
               <input
                 type="checkbox"
                 aria-label={modelName(id)}
-                checked={sameModel(id, teamModel) || !namesModel(off, id)}
+                checked={isOn(id)}
                 disabled={disabled || sameModel(id, teamModel)}
-                onChange={(e) => onChange({ off: e.target.checked ? without(off, id) : [...off, id] })}
+                onChange={(e) => (e.target.checked ? turnOn(id) : turnOff(id))}
                 className="size-4 accent-brand disabled:opacity-60"
               />
               {words(id)}

@@ -136,7 +136,9 @@ export type HireInput = z.output<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
-  if (!checks.models.some((listed) => modelKey(listed) === modelKey(model) && listed.includes(":") === model.includes(":"))) {
+  // One that names its account is sent as written, so only the listed spelling reaches a model there.
+  const listed = checks.models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
+  if (!listed) {
     return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
   }
   const route = describeModelRoute(model, { ...process.env }, checks);

@@ -271,6 +271,7 @@ only from where the server was started (never from a key file), are read over th
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
+| `TEAMMATES_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Teammates ships (the `models` setting) | the shipped list |
 | `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -287,10 +288,12 @@ has a setting and no variable: *Models by type of work* in Settings, or `teammat
 `synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
 
 Only the *Enabled models* in Settings run, and every model field offers them. Core ships that list
-(`MODEL_LIST`) with every model on. A folder saves only what it changed: `teammates.modelsOff`,
-`teammates.modelsAdded` for a model the list doesn't have, and `teammates.routeFirst` for the account a
-model asks first. A call for any other model is refused by name. The team's own model is always on. Each
-choice says where its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
+(`MODEL_LIST`) with every model on. To write the list yourself, set `teammates.models`: it takes the shipped
+list's place, and a release no longer changes it. Settings never rewrites that list. On top of either, it saves
+only what you changed: `teammates.modelsOff`, which wins, `teammates.modelsAdded` for a model the list doesn't
+have, and `teammates.routeFirst` for the account a model asks first. A call for any other model is refused by
+name. The team's own model is always on. Each choice says where its calls go (a maker's key, Vercel AI Gateway
+or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 

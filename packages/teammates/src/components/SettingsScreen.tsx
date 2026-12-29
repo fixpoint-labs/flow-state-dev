@@ -14,14 +14,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
 import { APP_ADMIN_KEYS_PATH, APP_ADMIN_SAVE, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
-import { errorText, MODEL_LIST, modelKey } from "@flow-state-dev/core/helpers";
+import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { canReply, enabledModels, modelName, namesModel } from "../../server/model-list.ts";
+import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
 import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
@@ -51,6 +51,8 @@ const writeModels = (input: string) => (input === "" ? "" : modelsOf(input));
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
+  // Read, never written here: the list the next three change.
+  models: { label: "Models", hint: "", read: (v: Saved) => modelsText(v.models), write: writeModels },
   // All three drawn as one list (`EnabledModels`), under the first one's label.
   modelsOff: { label: "Enabled models", hint: "The only models that run. One that is off is offered nowhere, and refused if a plugin or a teammate saved with it asks for it. Each is asked of the accounts in the Direct API order, unless you choose who to try first.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
   modelsAdded: { label: "Added models", hint: "", read: (v: Saved) => modelsText(v.modelsAdded), write: writeModels },
@@ -175,7 +177,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
   const changed = group.fields.filter((name) => draft[name] !== saved[name]);
 
   /** A setting as it stands: what a variable pins, else this form's edit or the folder's, else the user settings'. */
-  const standing = (name: "model" | "modelsOff" | "modelsAdded" | "backupModels") => {
+  const standing = (name: "model" | "models" | "modelsOff" | "modelsAdded" | "backupModels") => {
     const spec = FIELDS[name];
     const pin = pinned.get(name);
     return pin !== undefined ? spec.read({ [name]: pin.value }) : (draft[name] ?? spec.read(folder)) || spec.read(inherited);
@@ -183,16 +185,18 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
   const teamModel = standing("model") || DEFAULT_MODEL;
   const off = modelsOf(standing("modelsOff"));
   const added = modelsOf(standing("modelsAdded"));
+  const models = standing("models");
+  const starting = startingModels(models === "" ? undefined : modelsOf(models));
   const inheritedFirst = isRecord(inherited.routeFirst) ? (inherited.routeFirst as Record<string, string>) : {};
   // The user settings' choices stay under the folder's, as the server merges them.
   const first = { ...inheritedFirst, ...(routesOf(draft.routeFirst ?? "") || {}) };
-  const enabled = enabledModels({ model: teamModel, off, added }).filter(canReply);
+  const enabled = enabledModels({ model: teamModel, models: starting, off, added }).filter(canReply);
   /** A list of models as the draft holds it: emptied, it is saved empty only where the user settings' would come back. */
   const listDraft = (name: "modelsOff" | "modelsAdded" | "backupModels", ids: readonly string[]) => ids.join("\n") || (modelsOf(FIELDS[name].read(inherited)).length > 0 ? NO_MODELS : "");
 
-  /** A team's model we don't ship is enabled only by being it, so picking another keeps the one it replaces in the list. */
+  /** A team's model on neither list is enabled only by being it, so picking another keeps the one it replaces in the list. */
   const pickTeamModel = (model: string) => {
-    const listed = namesModel([...MODEL_LIST.map(({ id }) => id), ...added], teamModel);
+    const listed = namesModel([...starting, ...added], teamModel);
     setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, modelKey(teamModel)]) }) }));
   };
 
@@ -244,7 +248,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
               <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-2">{spec.label}</span>
                 {name === "modelsOff" ? (
-                  <EnabledModels {...models} teamModel={teamModel} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
+                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
                 ) : (
                   <BackupModels {...models} enabled={enabled.filter((id) => MODEL_NAME.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
                 )}

@@ -52,11 +52,15 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
   });
 
-  // Ignored, a list someone wrote would silently stop deciding what is offered.
-  it("refuses the removed models setting and its variable, naming modelsAdded", async () => {
-    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6-sol"] } }) });
-    await expect(kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) })).rejects.toThrow(/models.*modelsAdded/s);
-    expect(() => resolveSettings({}, { TEAMMATES_MODELS: "openai/gpt-6-sol" })).toThrow(/TEAMMATES_MODELS.*modelsAdded/);
+  // The folder's own list takes the shipped one's place, and what Settings turns on and off still applies to it.
+  it("starts from the models setting or its variable when one is set, then takes modelsOff and modelsAdded", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6.2-sol", "acme/one"], modelsOff: ["acme/one"], modelsAdded: ["acme/two"] } }) });
+    const saved = await kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect(resolveSettings(saved, {}).models).toEqual(["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/two"]);
+    expect(resolveSettings(saved, { TEAMMATES_MODELS: "acme/three, acme/one" }).models).toEqual(["openai/gpt-6-luna", "acme/three", "acme/two"]);
+    expect(resolveSettings({ models: [] }, {}).models).toEqual(["openai/gpt-6-luna"]);
+    // A list written when an entry could name its account still counts: Settings chooses the account now.
+    expect(resolveSettings({ models: ["openrouter:acme/one"] }, {}).models).toEqual(["openai/gpt-6-luna", "acme/one"]);
   });
 
   it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {
@@ -90,8 +94,8 @@ describe("the teammates kit's settings", () => {
     expect(resolved.model).toBe("anthropic/claude-sonnet-5-5");
     expect(resolved.checks).toEqual(["pnpm test", "pnpm lint"]);
     expect(resolved.pinned).toEqual([
-      { setting: "model", variable: "TEAMMATES_MODEL" },
-      { setting: "checks", variable: "TEAMMATES_CHECKS" },
+      { setting: "model", variable: "TEAMMATES_MODEL", value: "anthropic/claude-sonnet-5-5" },
+      { setting: "checks", variable: "TEAMMATES_CHECKS", value: ["pnpm test", "pnpm lint"] },
     ]);
     expect(() => resolveSettings({}, { TEAMMATES_RUN_TIMEOUT_MS: "soon" })).toThrow(/TEAMMATES_RUN_TIMEOUT_MS/);
   });
@@ -102,7 +106,7 @@ describe("the teammates kit's settings", () => {
     expect(resolveSettings({ claudeUserSettings: true }, {}).claudeUserSettings).toBe(true);
     const pinned = resolveSettings({ claudeUserSettings: true }, { TEAMMATES_CLAUDE_USER_SETTINGS: "false" });
     expect(pinned.claudeUserSettings).toBe(false);
-    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS" }]);
+    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS", value: false }]);
     expect(() => resolveSettings({}, { TEAMMATES_CLAUDE_USER_SETTINGS: "yes" })).toThrow(/TEAMMATES_CLAUDE_USER_SETTINGS/);
     const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { claudeUserSettings: true } }) });
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
@@ -117,7 +121,7 @@ describe("the teammates kit's settings", () => {
     expect(resolveSettings({ pass: ["LINEAR_API_KEY"] }, {}).pass).toEqual(["LINEAR_API_KEY"]);
     const pinned = resolveSettings({ pass: ["LINEAR_API_KEY"] }, { TEAMMATES_PASS: "NOTION_TOKEN, SENTRY_TOKEN" });
     expect(pinned.pass).toEqual(["NOTION_TOKEN", "SENTRY_TOKEN"]);
-    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS" }]);
+    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS", value: ["NOTION_TOKEN", "SENTRY_TOKEN"] }]);
     expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,$(id)" })).toThrow(/TEAMMATES_PASS: .*"\$\(id\)"/);
     // A key for direct model calls would bill a coding run to an account nobody chose for coding.
     expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,OPENROUTER_API_KEY" })).toThrow(/TEAMMATES_PASS: OPENROUTER_API_KEY is a key for direct model calls/);

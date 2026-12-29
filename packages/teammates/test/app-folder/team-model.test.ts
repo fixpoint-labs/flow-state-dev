@@ -108,6 +108,16 @@ describe("a plugin's own model call", () => {
     expect(asked).toEqual([]);
   }, 60_000);
 
+  // An install's own list is the whole list: a shipped model it leaves out doesn't run. An entry nothing can call is offered as unavailable, and must not stop the app.
+  it("runs only what the folder's own models list names, when it writes one", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const call = await openTeam({ model: "openai/gpt-6-sol", models: ["openai/planner", "no-maker"], planModel: "openai/planner", codeModel: "openai/gpt-6.2-sol" });
+    await call("plan");
+    expect(JSON.stringify(await call("code"))).toMatch(/gpt-6.2-sol.*not allowed in this app/);
+    await call("utility"); // the shipped helper model is off the list, so the team's own answers
+    expect(asked).toEqual(["planner", "gpt-6-sol"]);
+  }, 60_000);
+
   it("fails naming the provider and its key when no key reaches the team's model", async () => {
     const call = await openTeam({ model: "openai/gpt-6-sol" });
     const result = await call("chat");
