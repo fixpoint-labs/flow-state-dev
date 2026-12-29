@@ -49,7 +49,7 @@ async function app() {
     // Listed before the kit that counts: the order an app lists its kits in changes nothing.
     kits: [plugin(), workforce()],
     stores: { default: { primary: inMemoryStores() } },
-    resolvePrincipal: (context: { request?: Request }) => ({ userId: context.request?.headers.get("x-user") ?? "alice", orgId: "org" }),
+    resolvePrincipal: (context: { request?: Request }) => ({ userId: context.request?.headers.get("x-user") ?? "alice", orgId: context.request?.headers.get("x-org") ?? "org-a" }),
     modelResolver: Object.assign(
       () => ({ modelId: "openai/gpt-6-luna", generate: async () => ({ text: "ok", usage: { promptTokens: 4, completionTokens: 1, totalTokens: 5 }, account }) }),
       { resolveId: (id: string) => id },
@@ -57,8 +57,8 @@ async function app() {
   } as never);
   states.push(state);
   const loopback = createInProcessFetch(state) as unknown as typeof fetch;
-  const as = (userId: string) => {
-    const fetcher = ((url, init) => loopback(url, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), "x-user": userId } })) as typeof fetch;
+  const as = (userId: string, orgId = "org-a") => {
+    const fetcher = ((url, init) => loopback(url, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), "x-user": userId, "x-org": orgId } })) as typeof fetch;
     const client = createClient({ userId, baseUrl: "", fetcher });
     return {
       run: async (paid: Paid, harness?: HarnessRunSpend) => {
@@ -90,6 +90,9 @@ describe("token usage by account", () => {
       ["anthropic", "bbbb", 4, 1],
     ]);
     expect((await as("bob").usage()).accounts.map((a) => a.provider)).toEqual(["vercel"]);
+    // Another org reads none of it, whether someone else asks there or a user of the same name.
+    expect((await as("carol", "org-b").usage()).accounts).toEqual([]);
+    expect((await as("alice", "org-b").usage()).accounts).toEqual([]);
   });
 
   it("keeps a coding harness's runs apart from model calls, by its own key or its sign-in", async () => {
