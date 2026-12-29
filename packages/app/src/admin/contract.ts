@@ -215,10 +215,12 @@ export const settingsAnswer = z.object({
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
 export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean() });
 
-/** One key as the keys view lists it: set or not, and where from. Never its value. */
+/** One key as the keys view lists it: set or not, where from, and its last four characters. Never the rest of its value. */
 export const listedKey = z.object({
   name: z.string(),
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
+  /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
+  ending: z.string().nullable(),
 });
 
 /** The keys view's answer. */

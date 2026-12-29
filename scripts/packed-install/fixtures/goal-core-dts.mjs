@@ -6,9 +6,10 @@
  *
  * Inputs, from the environment:
  *   FSD_MOVED_TSV  — path to `moved.tsv` (`<move>\t<name>` per line);
- *   FSD_MOVED_RENAMES — JSON map of moved names a later change renamed, old → new
- *                    (`MOVED_RENAMES` in goal.mjs): a renamed row is looked for under its
- *                    new name in its new home, and under both names on the entries it left;
+ *   FSD_MOVED_RENAMES — JSON map of moved names a later change renamed, old → new, or
+ *                    removed, old → null (`MOVED_RENAMES` in goal.mjs): a renamed row is
+ *                    looked for under its new name in its new home, and under both names on
+ *                    the entries it left; a removed one is held to what an `unexport` row is;
  *   FSD_CORE_SPECS — JSON list of every core specifier the installed exports map
  *                    offers, as `run.mjs` expands it;
  *   FSD_TEST_FILE  — source of `run.mjs`'s `TEST_FILE` pattern, the one test-file rule.
@@ -65,7 +66,8 @@ for (const spec of [`${CORE}/harness`, `${CORE}/internal`])
   if (exportsOf.get(spec) == null) violations.push(`${spec} does not resolve to declarations`);
 const publicSpecs = specs.filter((s) => !/(^|\/)internal(\/|$)/.test(s.slice(CORE.length)));
 const renames = JSON.parse(process.env.FSD_MOVED_RENAMES ?? "{}");
-for (const [move, row] of moved) {
+for (const [listed, row] of moved) {
+  const move = renames[row] === null ? "unexport" : listed;
   const name = renames[row] ?? row;
   for (const spec of [CORE, `${CORE}/types`]) for (const n of new Set([row, name])) if (has(spec, n)) violations.push(`${n} (${move}) is still on ${spec}`);
   if (move === "harness" && !has(`${CORE}/harness`, name)) violations.push(`${name} is not on ${CORE}/harness`);

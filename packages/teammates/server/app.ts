@@ -22,7 +22,7 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
-import { directProviders } from "./direct-providers.ts";
+import { directKeys, directProviders } from "./direct-providers.ts";
 import { keepFolderSandbox, resolveSettings, type TeammatesConfig } from "./kit.ts";
 import { helperModel } from "./work-models.ts";
 
@@ -128,6 +128,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     workModels: { utility: [...new Set([helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, settings.model])], ...settings.workModels },
     ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
     providers: directProviders(process.env),
+    providerKeys: directKeys(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });

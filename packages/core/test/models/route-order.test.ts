@@ -106,6 +106,28 @@ describe("createModelResolver: routeOrder and backupModels", () => {
     expect(finish?.fullResult?.resolvedIdentity?.fellBackFrom).toHaveLength(1);
   });
 
+  // FIX-3430: tokens are counted to the account and key that served the call.
+  it("names the account that served a call and the end of its key, never the key, and keeps both off the identity sent to clients", async () => {
+    const { down, options } = accounts();
+    const key = "sk-ant-secret-x4Qa";
+    const resolver = createModelResolver({ ...options, keys: { anthropic: key } });
+    const direct = await resolver(SONNET).generate({ messages });
+    expect(direct.account).toEqual({ provider: "anthropic", key: "x4Qa" });
+    expect(JSON.stringify(direct.resolvedIdentity)).not.toContain("x4Qa");
+
+    down.set("anthropic", { statusCode: 402 });
+    const chunks = [];
+    for await (const chunk of resolver(SONNET).streamStep!({ messages })) chunks.push(chunk);
+    // A gateway the app built hides its key: who served it is still known.
+    expect(new Set(chunks.map((chunk) => JSON.stringify(chunk.account)))).toEqual(new Set([JSON.stringify({ provider: "openrouter", key: null })]));
+  });
+
+  it("does not guess that an app's own provider uses the key in the environment", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-secret-zzzz");
+    const { options } = accounts();
+    expect((await createModelResolver(options)(SONNET).generate({ messages })).account).toEqual({ provider: "anthropic", key: null });
+  });
+
   it("passes over a spent account for a few minutes, then asks it again", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const { calls, down, options } = accounts();
