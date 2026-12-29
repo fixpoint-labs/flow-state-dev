@@ -138,7 +138,7 @@ async function open({ trusted = true, restart, dataRoot, workingRoot = box.root,
     const guarded = client.flow(APP_ADMIN_GUARDED_FLOW);
     return {
       plugins: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_SETTINGS_VIEW))).value as { app: { key: string; user: unknown; folder: unknown } | null; plugins: Array<Record<string, unknown>>; changed: boolean; canRestart: boolean; lastFailure: { message: string; at: string } | null; folderSettingsFile: string; canStageGit: boolean; folderTrusted: boolean },
-      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null }>; keyFile: string | null },
+      keys: async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: Array<{ name: string; from: string | null; ending: string | null }>; keyFile: string | null },
       send: async (action: string, input: unknown) => {
         const { id: sessionId } = await flow.createSession();
         return (await (await flow.send(action as never, input as never, { sessionId })).result()) as { status: string; output?: { needsInit?: boolean }; error?: { message: string } };
@@ -615,7 +615,7 @@ describe("a multi-principal host", () => {
       }) as typeof fetch;
       const client = createClient({ userId: OPERATOR, baseUrl: "", fetcher });
       const flow = client.flow(APP_ADMIN_FLOW);
-      const keysView = async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null }[]; keyFile: string | null };
+      const keysView = async () => (await client.view(viewRef(APP_ADMIN_FLOW, APP_ADMIN_KEYS_VIEW))).value as { keys: { name: string; from: string | null; ending: string | null }[]; keyFile: string | null };
       return {
         setKey: (value: string, headers: Record<string, string> = {}, scope?: string) =>
           fetcher(APP_ADMIN_KEYS_PATH, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ ...(scope === undefined ? {} : { scope }), keys: { [KEY]: value } }) }),
