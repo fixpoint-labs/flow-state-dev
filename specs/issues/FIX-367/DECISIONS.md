@@ -48,7 +48,7 @@ It comes down to an org member opening a shared resource: they'd see the record 
 
 | Question | Answer |
 |---|---|
-| **Who owns the value?** | The resource, by the exact address its content is stored under: scope kind, the store's own scope id (which already carries the tenant, org or flow), and key. That id comes from the functions content already uses, `resolveSessionStorageKey`, `resolveUserStorageKey` and `resolveOrgStorageKey`, so the two can't drift. A session's file adds that session's birth |
+| **Who owns the value?** | The resource, by the exact address its content is stored under: scope kind, the store's own scope id (which already carries the tenant, org or flow), and key. That id comes from the functions content already uses, `resolveSessionStorageKey` for a session and `resolveResourceScopeId` for a user or org, so the two can't drift. A session's file adds that session's birth |
 | **Where is it persisted?** | Bytes in the profile's blob store; a one-line reference in the content store |
 | **Who can change it?** | Whoever can write that resource's content on the server |
 | **Which apps read it?** | Every flow that declares the resource; browsers, with `client.content.read` |
