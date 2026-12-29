@@ -229,10 +229,12 @@ describe("ux-studio plugin", () => {
     expect(await list(app.client())).toEqual([]);
   });
 
-  it("adds a page that builds", async () => {
+  it("adds a page and a list beside it that build", async () => {
     const app = await openPlugin(SLUG);
-    const page = (await app.fills("pages")).find((one) => one.key === SLUG);
-    expect(page).toBeDefined();
-    expect(page!.error).toBeUndefined();
+    for (const slot of ["pages", "sidebars"]) {
+      const fill = (await app.fills(slot)).find((one) => one.key === SLUG);
+      expect(fill).toBeDefined();
+      expect(fill!.error).toBeUndefined();
+    }
   });
 });

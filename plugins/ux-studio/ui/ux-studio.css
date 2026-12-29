@@ -175,6 +175,60 @@
   font-weight: 500;
 }
 
+/* The list beside the page */
+.ux-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.ux-side > div:not(.ux-note),
+.ux-side > p {
+  padding: 0 8px;
+}
+.ux-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ux-side li button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ux-side li button:hover {
+  background: var(--wash2);
+}
+.ux-side li button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.ux-side li strong,
+.ux-side li .ux-soft {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ux-side li .ux-soft {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+.ux-side .ux-new-mark {
+  display: inline-block;
+}
+
 /* Starting one */
 .ux-new {
   display: flex;

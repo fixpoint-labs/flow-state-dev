@@ -1198,7 +1198,7 @@ var startUxBrainstorm = handler3({
 var mixin = defineMixin({ name: "uxStudio", resources, presets: { tools: { tools: [startUxBrainstorm] }, default: ["tools"] } });
 
 // ../../plugins/ux-studio/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", taskSettled: "workforce.hooks.taskSettled" } };
 var ui = (file) => join6(dirname2(fileURLToPath2(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
@@ -1207,7 +1207,8 @@ var index_default = defineKit({
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.taskSettled]: [hearEnding],
-    [TEAMMATES.slots.pages]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", waiting: "ux-studio/waiting", entry: ui("main-page.tsx") } }
+    [TEAMMATES.slots.pages]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { "ux-studio": { title: "UX Studio", icon: "lightbulb", waiting: "ux-studio/waiting", opens: "ux-studio", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

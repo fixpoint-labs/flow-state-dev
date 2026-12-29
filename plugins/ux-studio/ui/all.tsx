@@ -2,13 +2,9 @@
 import { useState } from "react";
 import { useList, useStudio } from "./api";
 import { Picture } from "./pictures";
-import type { Line } from "./rules";
 import { errorText, type Links } from "./shared/page";
 import { Button, Loading, Problem, Welcome } from "./shared/parts";
-
-const day = (at: number) => new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
-const many = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
-const standing = (line: Line): string => (line.drawing ? "Drawing ideas…" : line.ideas === 0 ? "No ideas yet" : [many(line.ideas, "idea"), line.builds > 0 ? `${many(line.builds, "build")}` : undefined].filter(Boolean).join(", "));
+import { newest, standing } from "./words";
 
 export function All({ openPage }: Pick<Links, "openPage">) {
   const { value, failed, refresh } = useList();
@@ -25,7 +21,7 @@ export function All({ openPage }: Pick<Links, "openPage">) {
       setBusy(false);
     }
   };
-  const lines = value && [...value.brainstorms].sort((a, b) => b.at - a.at);
+  const lines = value && newest(value.brainstorms);
   return (
     <>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
@@ -63,10 +59,7 @@ export function All({ openPage }: Pick<Links, "openPage">) {
                   <Picture brainstorm={line.id} of={line.screen} alt="" size={line.size} top />
                   <span className="ux-card-words">
                     <strong>{line.title}</strong>
-                    <span className="ux-soft">
-                      {standing(line)} · {day(line.at)}
-                      {line.sample ? " · Sample" : ""}
-                    </span>
+                    <span className="ux-soft">{standing(line)}</span>
                     {line.unseen ? <span className="ux-new-mark">New ideas</span> : null}
                   </span>
                 </button>

@@ -1,7 +1,7 @@
 /** The `ux-studio` example plugin's screens, built as the page builds them, over the real host. */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
 import { useState } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
@@ -17,14 +17,20 @@ afterEach(async () => {
 });
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: () => void; openTeammate: () => void; openSheet: () => void };
-/** The page, with Teammates' part played: opening it on another item. */
-async function show() {
-  const [app, Page] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
+type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
+/** The page, and with `list` the list beside it in its own landmark, with Teammates' part played: opening it on another item. */
+async function show({ list = false } = {}) {
+  const [app, Page, List] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const none = () => undefined;
   function Host() {
     const [item, setItem] = useState<string>();
     return (
       <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        {list ? (
+          <nav aria-label="Left side">
+            <List page={{ key: SLUG, item }} openPage={(_key, to) => setItem(to)} />
+          </nav>
+        ) : null}
         <Page item={item} openPage={(_key, to) => setItem(to)} openTask={none} openTeammate={none} openSheet={none} />
       </FlowProvider>
     );
@@ -59,5 +65,22 @@ describe("ux-studio screens", () => {
     fireEvent.click(draw);
     expect((await screen.findByRole("alert", {}, { timeout: 10_000 })).textContent).toMatch(/Only http and https/);
     expect((screen.getByLabelText(/What should be better/) as HTMLTextAreaElement).value).toBe("Everything");
+  });
+
+  it("lists the brainstorms beside the page, and marks the open one on its ideas too", { timeout: 30_000 }, async () => {
+    await show({ list: true });
+    const side = within(await screen.findByRole("navigation"));
+    expect(await side.findByText("No brainstorms yet.", {}, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, { timeout: 10_000 }));
+    const line = () => side.findByRole("button", { name: /Harbor Front Desk/ }, { timeout: 10_000 });
+    await waitFor(async () => expect((await line()).getAttribute("aria-current")).toBe("page"), { timeout: 10_000 });
+    fireEvent.click(await screen.findByText("Say what the numbers ask for"));
+    await screen.findByRole("slider");
+    expect((await line()).getAttribute("aria-current")).toBe("page");
+    fireEvent.click(side.getByRole("button", { name: "New brainstorm" }));
+    expect(await screen.findByLabelText("Address of the running app or page")).toBeTruthy();
+    expect((await line()).getAttribute("aria-current")).toBeNull();
+    fireEvent.click(await line());
+    expect(await screen.findByRole("button", { name: "Remove sample" }, { timeout: 10_000 })).toBeTruthy();
   });
 });
