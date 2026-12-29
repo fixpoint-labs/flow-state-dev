@@ -7,7 +7,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/security-review --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.1.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.2.0.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
 4. Remove the sample and press **Review** to read your own project. The screen says how much code is sent, and to which models, before you press.
 
@@ -20,6 +20,7 @@ Finds security holes in the project you have open, and keeps each one until you 
 - **Points out private key files in git**, by their names. It doesn't open them, so you say whether they are real.
 - **Checks the fix.** Fix it yourself, give it to one of your coders, or copy the instructions to your own coding agent. Then test it. A test can say *Looks fixed*; only you can say *Fixed*, because no test tries every way around a fix. If the code that closed a hole changes later, it asks for another test.
 - **Reads only what changed** next time, and the files that use it.
+- **Lists every review** in the sidebar, up to the last 50. Open one to see what it found, and what is still open now.
 - **Writes a report** to copy or save as Markdown, including what was not covered.
 
 ## What it can't do
@@ -38,4 +39,4 @@ In **Settings**, under *Models by type of work*. **Model** reads the code. **Har
 
 ## Remove it
 
-**Settings**, **Plugins**, **Remove**. Your findings stay in Teammates' own store, and nothing shows them. To delete them, open **Options** and press **Delete all findings** first.
+**Settings**, **Plugins**, **Remove**. Your findings and reviews stay in Teammates' own store, and nothing shows them. To delete them, open **Options** and press **Delete all findings** first.

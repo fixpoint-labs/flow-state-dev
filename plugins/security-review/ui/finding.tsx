@@ -9,7 +9,7 @@ import { errorText, type Links, usePageClient } from "./shared/page";
 import { entryWords, foundWords, modelName, moment, SEVERITY_WORDS } from "./words";
 import { giveToCoder, useCoder, useTasks } from "./work";
 
-export function FindingPage({ held, finding, links, onBack, onOpen }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined; onOpen: (id: string) => void }) {
+export function FindingPage({ held, finding, links, onBack, backTo = "All findings", onOpen }: { held: Held; finding: Finding; links: Links; onBack: (() => void) | undefined; backTo?: string; onOpen: (id: string) => void }) {
   const { state, because, again } = held.standing.get(finding.id)!;
   const check = checkOf(finding.check);
   const seen = held.seen[finding.id];
@@ -37,7 +37,7 @@ export function FindingPage({ held, finding, links, onBack, onOpen }: { held: He
     <article className="sr-finding" aria-labelledby={`${finding.id}-title`}>
       {onBack === undefined ? null : (
         <Button look="quiet" className="sr-back" onClick={onBack}>
-          All findings
+          {backTo}
         </Button>
       )}
       <header>

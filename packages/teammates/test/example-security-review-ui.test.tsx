@@ -29,17 +29,26 @@ afterEach(async () => {
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void };
-/** The page as Teammates draws it, with what is open held outside it. `opened` is each address it asked for. */
+type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
+/** The page and the list beside it as Teammates draws them, with what is open held outside it. `opened` is each address it asked for. */
 async function draw(model?: GeneratorModel) {
   const resolver = Object.assign(() => model!, { resolveId: () => "openai/gpt-6-sol" });
-  const [app, Page] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx")]);
+  const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const file = join(dirname(process.env.HOME!), "repo/src/go.ts");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, 'app.get("/go", (req, res) => res.redirect(req.query.to));\n');
   const opened: (string | undefined)[] = [];
   function Address() {
     const [item, setItem] = useState<string>();
-    return <Page item={item} openPage={(key, next) => (expect(key).toBe(SLUG), opened.push(next), setItem(next))} />;
+    const openPage: PageProps["openPage"] = (key, next) => (expect(key).toBe(SLUG), opened.push(next), setItem(next));
+    return (
+      <>
+        <List page={{ key: SLUG, item }} openPage={openPage} />
+        <main>
+          <Page item={item} openPage={openPage} />
+        </main>
+      </>
+    );
   }
   render(
     <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
@@ -123,4 +132,35 @@ describe("security-review screens", () => {
     press("All findings");
     await waitFor(() => expect(screen.getByText("Nothing open")).toBeTruthy(), { timeout: 12_000 });
   }, 40_000);
+
+  it("lists each review, and opens one on only what it found", async () => {
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => {
+      const text = JSON.stringify(options.messages);
+      const own = text.split("Reference files.")[0]!;
+      const hole = (path: string, title: string) => (own.includes(`FILE ${path}`) ? [{ check: "redirect", severity: "medium", title, path, quote: "res.redirect(req.query.to)", line: 1, why: "It isn't checked.", steps: [], fix: "Check it.", route: "", param: "" }] : []);
+      const answer = text.includes("You review a project's own source") ? { findings: [...hole("src/go.ts", "The first hole"), ...hole("src/two.ts", "The second hole")] } : { says: "holds", why: "Nothing checks it.", path: "", quote: "" };
+      return { text: JSON.stringify(answer), finishReason: "stop" } as GeneratorModelResult;
+    };
+    const { opened } = await draw({ modelId: "scripted/readers", generate: step, generateStep: step });
+    const list = within(await screen.findByRole("navigation", { name: "Security Review" }));
+    expect(list.getByText("Nothing reviewed yet")).toBeTruthy();
+    const page = within(screen.getByRole("main"));
+    fireEvent.click(await page.findByRole("button", { name: "Review repo" }, { timeout: 9_000 }));
+    const first = await list.findByRole("button", { name: /1 file, 1 new, 1 open/ }, { timeout: 9_000 });
+    writeFileSync(join(dirname(process.env.HOME!), "repo/src/two.ts"), 'app.get("/two", (req, res) => res.redirect(req.query.to));\n');
+    fireEvent.click(await page.findByRole("button", { name: "Read them" }, { timeout: 15_000 }));
+    expect(await list.findByRole("button", { name: /All findings.*2 open/ }, { timeout: 9_000 })).toBeTruthy();
+
+    fireEvent.click(first);
+    expect(first.getAttribute("aria-current")).toBe("page");
+    expect(page.getByText(/Review of .*: 1 new finding/)).toBeTruthy();
+    expect(page.queryByRole("button", { name: /The second hole/ })).toBeNull();
+    // A finding opened there stays in that review, and another one like it opens among all of them.
+    fireEvent.click(page.getByRole("button", { name: /The first hole/ }));
+    expect(opened.at(-1)).toMatch(/^review-\w+\.sr-1$/);
+    expect(first.getAttribute("aria-current")).toBe("page");
+    fireEvent.click(within(page.getByRole("article")).getByRole("button", { name: /The second hole/ }));
+    expect(opened.at(-1)).toBe("sr-2");
+    expect(list.getByRole("button", { name: /All findings/ }).getAttribute("aria-current")).toBe("page");
+  }, 60_000);
 });

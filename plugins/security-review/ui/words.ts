@@ -1,5 +1,5 @@
 /** Small wordings the screens and the report share. */
-import type { Entry, Finding, Severity } from "./rules";
+import type { Entry, Finding, Past, Severity } from "./rules";
 
 export const SEVERITY_WORDS: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -16,6 +16,16 @@ export function modelName(id: string): string {
 export const SPANS = /`([^`\n<>|]+)`/;
 export const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 export const moment = (at: number) => new Date(at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** When a review started, short enough for a list: `Today, 14:02`. */
+export function since(at: number, now: number): string {
+  const midnight = (back: number) => new Date(now).setHours(0, 0, 0, 0) - back * 86_400_000;
+  const time = new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  if (at >= midnight(0)) return `Today, ${time}`;
+  if (at >= midnight(1)) return `Yesterday, ${time}`;
+  return new Date(at).getFullYear() === new Date(now).getFullYear() ? moment(at) : day(at);
+}
+/** How far a review got: `34 files`, or where it stopped. */
+export const readWords = ({ files, done }: Past) => (done < files ? `${done.toLocaleString("en-US")} of ${count(files, "file")}` : count(files, "file"));
 
 const DECIDED = { real: "You confirmed it", not: "You said it isn’t a problem", accepted: "You accepted the risk", fixed: "You marked it fixed", open: "You opened it again" } as const;
 /** A line of a finding's history. */

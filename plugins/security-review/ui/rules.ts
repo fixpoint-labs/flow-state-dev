@@ -118,15 +118,19 @@ export interface Review {
   readonly full: number;
   readonly found: number;
 }
+/** A review that a later one followed. Of the files it got no answer for, only how many. */
+export type Past = Omit<Review, "failed"> & { readonly failed: number };
 export interface Register {
   readonly review: Review | null;
+  /** The ones before it, the oldest first. */
+  readonly reviews: readonly Past[];
   readonly findings: readonly Finding[];
   readonly next: number;
   /** Where the user's own app answers, as they confirmed it. */
   readonly app: string | null;
   readonly version: number;
 }
-export const NO_REGISTER: Register = { review: null, findings: [], next: 1, app: null, version: 0 };
+export const NO_REGISTER: Register = { review: null, reviews: [], findings: [], next: 1, app: null, version: 0 };
 
 /** What the project's files say now about one finding. */
 export interface Seen {
@@ -160,8 +164,8 @@ export interface Models {
 }
 
 export class Refused extends Error {}
-/** Caps: findings kept, history entries kept on each, files read by one review, characters in a reason. */
-export const MOST = { findings: 150, log: 60, files: 120, why: 400 } as const;
+/** Caps: findings kept, earlier reviews kept, history entries kept on each finding, files read by one review, characters in a reason. */
+export const MOST = { findings: 150, reviews: 50, log: 60, files: 120, why: 400 } as const;
 
 // --- What state a finding is in ------------------------------------------------------------
 
@@ -319,6 +323,17 @@ export function sorted(findings: readonly Finding[], standing: ReadonlyMap<strin
   const rank = (finding: Finding) => SEVERITIES.indexOf(finding.severity) * 2 + (standing.get(finding.id)?.state === "confirmed" ? 0 : 1);
   const kind = (finding: Finding) => CHECKS.findIndex((check) => check.id === finding.check);
   return [...findings].sort((a, b) => rank(a) - rank(b) || kind(a) - kind(b) || a.n - b.n);
+}
+
+const past = ({ failed, ...review }: Review): Past => ({ ...review, failed: failed.length });
+/** Every review on record, the newest first. */
+export const reviewsOf = ({ review, reviews }: Register): Past[] => [...reviews, ...(review === null ? [] : [past(review)])].reverse();
+/** What the review `run` found: new ones, and ones that were closed and came back. Reviews never overlap, so the time says which one it was. */
+export function foundIn(register: Register, run: string): { readonly fresh: Finding[]; readonly back: Finding[] } {
+  const all = reviewsOf(register);
+  const during = (at: number) => all.find((review) => review.at <= at)?.run === run;
+  const fresh = register.findings.filter((finding) => during(finding.at));
+  return { fresh, back: register.findings.filter((finding) => !during(finding.at) && finding.log.some((entry) => entry.do === "again" && during(entry.at))) };
 }
 
 // --- The live request ----------------------------------------------------------------------
@@ -558,7 +573,7 @@ export function apply(register: Register, work: Work, now: number): Register {
       return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
     case "start":
       if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
-      return next({ review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
+      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
     case "found": {
       const review = ours(work.run);
       let { next: n } = register;

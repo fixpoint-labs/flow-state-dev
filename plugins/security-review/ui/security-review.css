@@ -782,3 +782,55 @@
     min-height: 44px;
   }
 }
+
+/* The list beside the page */
+.sr-side h3,
+.sr-side section > p {
+  padding: 0 8px 4px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+.sr-side h3 {
+  font-weight: 500;
+}
+.sr-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sr-side li button,
+.sr-side > button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.sr-side button:hover {
+  background: var(--wash2);
+}
+.sr-side button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.sr-side strong,
+.sr-side small {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr-side small {
+  color: var(--ink3);
+  font-weight: 400;
+}

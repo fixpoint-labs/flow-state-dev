@@ -39,23 +39,22 @@ const finding = z.object({
   route: probe.nullable().default(null),
   log: z.array(entry),
 });
+const review = z.object({
+  run: id,
+  at: z.number(),
+  ended: z.number().nullable().default(null),
+  reader: z.string(),
+  second: z.string(),
+  files: z.number(),
+  done: z.number(),
+  failed: z.array(z.object({ path: z.string(), why: z.string() })),
+  dropped: z.number(),
+  full: z.number(),
+  found: z.number(),
+});
 export const registerSchema = z.object({
-  review: z
-    .object({
-      run: id,
-      at: z.number(),
-      ended: z.number().nullable().default(null),
-      reader: z.string(),
-      second: z.string(),
-      files: z.number(),
-      done: z.number(),
-      failed: z.array(z.object({ path: z.string(), why: z.string() })),
-      dropped: z.number(),
-      full: z.number(),
-      found: z.number(),
-    })
-    .nullable()
-    .default(null),
+  review: review.nullable().default(null),
+  reviews: z.array(review.extend({ failed: z.number() })).default([]),
   findings: z.array(finding),
   next: z.number(),
   app: z.string().nullable().default(null),

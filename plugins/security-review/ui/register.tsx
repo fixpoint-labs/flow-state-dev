@@ -4,17 +4,23 @@ import { type Held, useSample, useStored } from "./api";
 import { Coverage } from "./coverage";
 import { FindingPage } from "./finding";
 import { ReportPage } from "./report-page";
-import { type Finding, GROUPS, groupOf, LOOKS_FIXED_NOTE, type Models, SEVERITIES, sorted, STATE_WORDS } from "./rules";
+import { type Finding, foundIn, GROUPS, groupOf, LOOKS_FIXED_NOTE, type Models, type Past, reviewsOf, SEVERITIES, sorted, STATE_WORDS } from "./rules";
 import { SAMPLE, SAMPLE_MODELS, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, modelName, moment, SEVERITY_WORDS } from "./words";
+import { count, modelName, moment, readWords, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
-/** What is open: a finding's id, `coverage`, `report`, or nothing for the list. It is in the page's address. */
+/** What is open, as the page's address says. */
 export interface Place {
+  /** The review whose findings are listed, or nothing for all of them. */
+  readonly review: string | undefined;
+  /** A finding's id, `coverage`, `report`, or nothing for the list. */
   readonly item: string | undefined;
+  /** Open `item` among all findings. */
   readonly onItem: (item: string | undefined) => void;
+  /** Open `item`, or the list, of one review. */
+  readonly onReview: (run: string, item: string | undefined) => void;
 }
 interface Shared {
   readonly held: Held;
@@ -122,11 +128,17 @@ function useWide(): [(node: HTMLElement | null) => void, boolean] {
   return [ref, wide];
 }
 
-function Register({ held, links, place: { item, onItem }, onRemove }: Shared & { onRemove?: () => void }) {
+function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => void }) {
   const [body, wide] = useWide();
-  const findings = sorted(held.register.findings, held.standing);
+  const { item } = place;
+  // A review that isn't on record any more leaves all findings.
+  const review = reviewsOf(held.register).find((one) => one.run === place.review);
+  const found = review === undefined ? undefined : foundIn(held.register, review.run);
+  const findings = sorted(found === undefined ? held.register.findings : [...found.fresh, ...found.back], held.standing);
+  const inReview = (id: string | undefined) => review !== undefined && (id === undefined || findings.some((finding) => finding.id === id));
+  const onItem = (next: string | undefined) => (inReview(next) ? place.onReview(review!.run, next) : place.onItem(next));
   const chosen = findings.find((finding) => finding.id === item);
-  const tab: Tab = item === "coverage" || item === "report" ? item : "findings";
+  const tab: Tab = review === undefined && (item === "coverage" || item === "report") ? item : "findings";
   const list = useRef<HTMLDivElement>(null);
   // The finding to come back to from another tab.
   const last = useRef<string>(undefined);
@@ -164,9 +176,22 @@ function Register({ held, links, place: { item, onItem }, onRemove }: Shared & {
     // The rest of the list would lie between the keyboard and what it opened.
     if (wide && byKeyboard) setTimeout(() => pane.current?.querySelector<HTMLElement>("h2")?.focus(), 60);
   };
-  const one = (finding: Finding, onBack?: () => void) => <FindingPage key={finding.id} held={held} finding={finding} links={links} onBack={onBack} onOpen={(id) => onItem(id)} />;
+  const one = (finding: Finding, onBack?: () => void) => <FindingPage key={finding.id} held={held} finding={finding} links={links} onBack={onBack} backTo={review === undefined ? "All findings" : "The review"} onOpen={onItem} />;
   // Where there is less space, a finding takes the list's place.
   const alone = !wide && tab === "findings" && chosen !== undefined;
+  const listed =
+    findings.length === 0 ? (
+      <Empty held={held} review={review} />
+    ) : (
+      <div className="sr-split">
+        <div ref={list} className="sr-list">
+          {GROUPS.map((group) => (
+            <GroupPart key={group.id} name={group.name} findings={inOrder.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id)} held={held} open={wide ? beside?.id : undefined} onOpen={open} folded={group.id === "aside" || group.id === "closed"} />
+          ))}
+        </div>
+        {wide && beside !== undefined ? <div className="sr-beside" ref={pane}>{one(beside)}</div> : null}
+      </div>
+    );
   return (
     <div className="sr-body" data-wide={wide || undefined} ref={body}>
       {onRemove === undefined ? null : <SampleNote onRemove={onRemove}>A made-up project. Nothing is read or sent, and the answers are made up too.</SampleNote>}
@@ -178,31 +203,48 @@ function Register({ held, links, place: { item, onItem }, onRemove }: Shared & {
       )}
       {alone ? (
         one(chosen, () => back(chosen.id))
+      ) : review !== undefined ? (
+        <>
+          <ReviewHead review={review} fresh={found!.fresh} back={found!.back} held={held} onAll={() => place.onItem(undefined)} />
+          <div className="sr-panel">{listed}</div>
+        </>
       ) : (
         <>
           <Progress held={held} />
           <Tabs tab={tab} onTab={onTab} />
           <div role="tabpanel" id="sr-panel" aria-labelledby={`sr-tab-${tab}`} className="sr-panel">
-            {tab === "coverage" ? (
-              <Coverage held={held} />
-            ) : tab === "report" ? (
-              <ReportPage held={held} />
-            ) : findings.length === 0 ? (
-              <Empty held={held} />
-            ) : (
-              <div className="sr-split">
-                <div ref={list} className="sr-list">
-                  {GROUPS.map((group) => (
-                    <GroupPart key={group.id} name={group.name} findings={inOrder.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id)} held={held} open={wide ? beside?.id : undefined} onOpen={open} folded={group.id === "aside" || group.id === "closed"} />
-                  ))}
-                </div>
-                {wide && beside !== undefined ? <div className="sr-beside" ref={pane}>{one(beside)}</div> : null}
-              </div>
-            )}
+            {tab === "coverage" ? <Coverage held={held} /> : tab === "report" ? <ReportPage held={held} /> : listed}
           </div>
         </>
       )}
     </div>
+  );
+}
+
+/** Above one review's findings: what it read and found, and what is left of that now. */
+function ReviewHead({ review, fresh, back, held, onAll }: { review: Past; fresh: readonly Finding[]; back: readonly Finding[]; held: Held; onAll: () => void }) {
+  if (held.running && held.register.review?.run === review.run) return <Progress held={held} />;
+  const all = [...fresh, ...back];
+  const open = all.filter((finding) => ["open", "again"].includes(groupOf(held.standing.get(finding.id)!))).length;
+  return (
+    <section className="sr-progress" aria-label="This review">
+      <div className="sr-progress-words">
+        <strong>
+          Review of {moment(review.at)}: {fresh.length === 0 ? "nothing new" : count(fresh.length, "new finding")}
+          {back.length === 0 ? "" : `, ${back.length} came back`}
+        </strong>
+        <span>
+          {review.done < review.files ? "It stopped early. " : ""}
+          {readWords(review)} read by {modelName(review.reader)}
+          {review.second === review.reader ? "" : `, checked by ${modelName(review.second)}`}.{all.length === 0 ? "" : ` ${open === 0 ? "None" : open === all.length ? "All" : open} still open now.`}
+          {review.failed > 0 ? ` The model didn’t answer for ${count(review.failed, "file")}.` : ""}
+          {review.full > 0 ? ` The list was full, so ${count(review.full, "finding")} had no room.` : ""}
+        </span>
+      </div>
+      <div className="sr-progress-actions">
+        <Button onClick={onAll}>All findings</Button>
+      </div>
+    </section>
   );
 }
 
@@ -336,7 +378,7 @@ function StartOver({ held }: { held: Held }) {
     );
   return (
     <span className="sr-sure">
-      This deletes the findings and their history. It can’t be undone.
+      This deletes the findings, their history and the list of reviews. It can’t be undone.
       <Button autoFocus onClick={() => setSure(false)}>
         Keep them
       </Button>
@@ -347,8 +389,9 @@ function StartOver({ held }: { held: Held }) {
   );
 }
 
-function Empty({ held }: { held: Held }) {
-  if (held.running) return <p className="sr-empty">Findings appear here as files are read.</p>;
+function Empty({ held, review }: { held: Held; review: Past | undefined }) {
+  if (held.running && (review === undefined || review.run === held.register.review?.run)) return <p className="sr-empty">Findings appear here as files are read.</p>;
+  if (review !== undefined) return <p className="sr-empty">This review found nothing new. Holes from earlier reviews are under All findings.</p>;
   const read = held.project.files - held.project.changedCount - held.project.unreadCount;
   if (read <= 0) return <p className="sr-empty">Nothing was read yet, so there is nothing to show.</p>;
   return (

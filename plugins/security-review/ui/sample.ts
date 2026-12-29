@@ -91,7 +91,7 @@ const FINDINGS: Finding[] = [
   }),
 ];
 export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: boolean } = {
-  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6 }, findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
+  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6 }, reviews: [], findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
   seen: {
     "sr-1": { line: 12, hash: "a", guard: null },
     "sr-2": { line: null, hash: "b", guard: true },

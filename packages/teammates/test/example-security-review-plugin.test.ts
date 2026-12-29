@@ -9,7 +9,7 @@ import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import { hideKeys } from "../../../plugins/security-review/kit/keys";
-import { type Answer, appAddress, apply, chosen, type Finding, judgeAnswer, NO_REGISTER, type Register, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
+import { type Answer, appAddress, apply, chosen, type Finding, type Found, foundIn, judgeAnswer, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
 import { SAMPLE, SAMPLE_PROJECT } from "../../../plugins/security-review/ui/sample";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -522,13 +522,32 @@ describe("security-review plugin", () => {
     expect(await it.project()).toMatchObject({ files: 3, changed: ["app/util.ts"], next: { files: 2, requests: 1 }, folders: ["dist"] });
   });
 
-  it("gives no teammate a tool, and adds a page that builds", async () => {
+  it("keeps each review on record, through a restart, until everything is deleted", async () => {
+    const it = await open({ find: (text) => (text.split("Reference files.")[0]!.includes("FILE src/invoices.ts") ? [claim({})] : []) });
+    write("src/invoices.ts", OPEN);
+    await it.review();
+    write("src/safe.ts", SAFE);
+    await it.project();
+    await it.review();
+    await it.restart();
+    const { register } = await it.show();
+    const [last, first] = reviewsOf(register);
+    expect([first, last]).toMatchObject([{ files: 1, found: 1, failed: 0 }, { files: 1, found: 0, failed: 0 }]);
+    expect(foundIn(register, first!.run).fresh.map((finding) => finding.id)).toEqual(["sr-1"]);
+    expect(foundIn(register, last!.run)).toEqual({ fresh: [], back: [] });
+    expect(reviewsOf((await it.run<Answered>("edit", { do: "clear" })).register)).toEqual([]);
+  });
+
+  it("gives no teammate a tool, and adds a page and a list that build", async () => {
     const calls: ModelCall[] = [];
     const scripted = scriptedModel([callTool("nothing", {}), say("Hello.")]);
     const app = await openPlugin(SLUG, { model: scripted.resolver });
     const page = (await app.fills("pages")).find((one) => one.key === SLUG);
     expect(page).toBeDefined();
     expect(page!.error).toBeUndefined();
+    const list = (await app.fills("sidebars")).find((one) => one.key === SLUG);
+    expect(list).toBeDefined();
+    expect(list!.error).toBeUndefined();
     const workforce = createWorkforceClient(app.client());
     const session = await workforce.ensureWorkerSession({ worker: "teammates.writer" });
     const { requestId } = await workforce.send(session.id, "Hi");
@@ -541,6 +560,26 @@ describe("security-review plugin", () => {
 describe("security-review rules", () => {
   const app = "http://localhost:3000";
   const answer = (over: Partial<Answer>): Answer => ({ status: 200, type: "text/html", location: "", allowOrigin: "", allowCredentials: "", disposition: "", body: "hello", ...over });
+
+  it("lists under a review what it found and what it found again, and keeps so many reviews", () => {
+    const found = (path: string, hash: string): Found => ({ check: "signin", title: path, severity: "high", why: "", steps: [], fix: "", path, quote: "code", hash, mark: "", by: "m", probe: null, lengthened: false });
+    const review = (register: Register, run: string, at: number, ...all: Found[]) => {
+      const started = apply(register, { do: "start", run, reader: "m", second: "m", files: 1, after: register.review?.run ?? null }, at);
+      return apply(apply(started, { do: "found", run, found: all, files: 1, dropped: 0, failed: [] }, at + 1), { do: "end", run }, at + 2);
+    };
+    const ids = (register: Register, run: string) => Object.values(foundIn(register, run)).map((list) => list.map((finding: Finding) => finding.id));
+    let register = review(NO_REGISTER, "one", 10, found("a.ts", "1"));
+    register = apply(register, { do: "decide", id: "sr-1", is: "fixed", why: "", hash: "2" }, 15);
+    register = review(register, "two", 20, found("a.ts", "3"), found("b.ts", "1"));
+    expect(reviewsOf(register).map((one) => one.run)).toEqual(["two", "one"]);
+    expect(ids(register, "one")).toEqual([["sr-1"], []]);
+    expect(ids(register, "two")).toEqual([["sr-2"], ["sr-1"]]);
+    // Once a review is off the record, what it found belongs to no other.
+    for (let n = 0; n <= MOST.reviews; n += 1) register = review(register, `more-${n}`, 100 + n * 10);
+    expect(register.reviews).toHaveLength(MOST.reviews);
+    expect(reviewsOf(register).flatMap((one) => ids(register, one.run).flat())).toEqual([]);
+    expect(register.findings).toHaveLength(2);
+  });
 
   it("takes only this computer's own addresses", () => {
     expect([appAddress("3000"), appAddress("localhost:3000/x"), appAddress("http://[::1]:80")]).toEqual(["http://localhost:3000", "http://localhost:3000", "http://[::1]"]);

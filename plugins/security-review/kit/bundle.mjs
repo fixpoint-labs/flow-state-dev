@@ -28,10 +28,10 @@ var liveFor = ({ check, quote: quote2 }) => {
   const { live } = checkOf(check);
   return live === "origin" && !/access-control|cors|origin/i.test(quote2) ? null : live;
 };
-var NO_REGISTER = { review: null, findings: [], next: 1, app: null, version: 0 };
+var NO_REGISTER = { review: null, reviews: [], findings: [], next: 1, app: null, version: 0 };
 var Refused = class extends Error {
 };
-var MOST = { findings: 150, log: 60, files: 120, why: 400 };
+var MOST = { findings: 150, reviews: 50, log: 60, files: 120, why: 400 };
 var guardOf = (finding3) => finding3.log.reduce(
   (now, entry2) => {
     if (entry2.do === "handed" || entry2.do === "decided" && entry2.is === "fixed") return now;
@@ -122,6 +122,7 @@ function stand(finding3, seen) {
 }
 var groupOf = ({ state, again }) => again !== null ? "again" : state === "fixed" ? "fixed" : state === "aside" ? "aside" : state === "not" || state === "accepted" ? "closed" : "open";
 var waitingFor = (standings) => standings.filter((one2) => ["open", "again"].includes(groupOf(one2))).length;
+var past = ({ failed, ...review3 }) => ({ ...review3, failed: failed.length });
 var ELSEWHERE = "https://security-review.invalid";
 var TAG = "<sr-check>";
 var OTHER_SPELLINGS = ["//", "/\\", "/	/"].map((start) => `${start}${new URL(ELSEWHERE).host}/`);
@@ -288,9 +289,9 @@ function apply(register, work, now) {
       return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
     case "start":
       if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
-      return next({ review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
+      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0 } });
     case "found": {
-      const review2 = ours(work.run);
+      const review3 = ours(work.run);
       let { next: n } = register;
       const findings = [...register.findings];
       let added = 0;
@@ -309,7 +310,7 @@ function apply(register, work, now) {
           added += 1;
         } else full += 1;
       }
-      return next({ findings, next: n, review: { ...review2, done: Math.min(review2.files, review2.done + work.files), failed: [...review2.failed, ...work.failed], dropped: review2.dropped + work.dropped, full: review2.full + full, found: review2.found + added } });
+      return next({ findings, next: n, review: { ...review3, done: Math.min(review3.files, review3.done + work.files), failed: [...review3.failed, ...work.failed], dropped: review3.dropped + work.dropped, full: review3.full + full, found: review3.found + added } });
     }
     case "second":
       ours(work.run);
@@ -715,20 +716,22 @@ var finding2 = z.object({
   route: probe.nullable().default(null),
   log: z.array(entry)
 });
+var review = z.object({
+  run: id,
+  at: z.number(),
+  ended: z.number().nullable().default(null),
+  reader: z.string(),
+  second: z.string(),
+  files: z.number(),
+  done: z.number(),
+  failed: z.array(z.object({ path: z.string(), why: z.string() })),
+  dropped: z.number(),
+  full: z.number(),
+  found: z.number()
+});
 var registerSchema = z.object({
-  review: z.object({
-    run: id,
-    at: z.number(),
-    ended: z.number().nullable().default(null),
-    reader: z.string(),
-    second: z.string(),
-    files: z.number(),
-    done: z.number(),
-    failed: z.array(z.object({ path: z.string(), why: z.string() })),
-    dropped: z.number(),
-    full: z.number(),
-    found: z.number()
-  }).nullable().default(null),
+  review: review.nullable().default(null),
+  reviews: z.array(review.extend({ failed: z.number() })).default([]),
   findings: z.array(finding2),
   next: z.number(),
   app: z.string().nullable().default(null),
@@ -957,8 +960,8 @@ var recordFound = handler({
   resources,
   execute: async ({ batch: { run, files: files2 }, claims: [said] }, ctx) => {
     const root = projectFolder(ctx);
-    const { review: review2 } = await freshRegister(ctx);
-    if (review2?.run !== run) return [];
+    const { review: review3 } = await freshRegister(ctx);
+    if (review3?.run !== run) return [];
     const found = [];
     const read2 = {};
     let dropped = 0;
@@ -996,7 +999,7 @@ var recordFound = handler({
         ...onlyQuote(source.text, quote2.slice(0, 900), claim.line),
         mark: "",
         hash: source.hash,
-        by: review2.reader,
+        by: review3.reader,
         probe: liveFor({ check: claim.check, quote: quote2 }) !== null && route.startsWith("/") ? { path: route.slice(0, 300), param: claim.param.trim().slice(0, 60) } : null
       });
     }
@@ -1064,7 +1067,7 @@ var finish = handler({
     return why === void 0 ? {} : { refused: why };
   }
 });
-var review = sequencer({ name: "review", inputSchema: reviewInput }).step(begin).parallel({
+var review2 = sequencer({ name: "review", inputSchema: reviewInput }).step(begin).parallel({
   plan: same2("planned", plan),
   read: sequencer({ name: "readAll", transient: true, inputSchema: plan }).forEach((input) => input.batches, readBatch.rescue([{ block: nothing("noBatch") }]), { maxConcurrency: 4 })
 }).step(finish);
@@ -1196,7 +1199,7 @@ var waiting = handler({
   }
 });
 var readers = handler({ name: "readers", inputSchema: z2.object({}), outputSchema: z2.object({ models: models.nullable() }), execute: (_input, ctx) => ({ models: modelsNow(ctx) }) });
-var actions = { review, stop, test, edit, readers };
+var actions = { review: review2, stop, test, edit, readers };
 var createFlow = () => defineFlow({
   kind: "security-review",
   actions: Object.fromEntries(Object.entries(actions).map(([name, block]) => [name, { inputSchema: block.inputSchema, block }])),
@@ -1208,13 +1211,14 @@ var createFlow = () => defineFlow({
 })({ id: "security-review" });
 
 // ../../plugins/security-review/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
 var ui = (file) => join2(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "security-review",
   requires: [TEAMMATES],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", entry: ui("main-page.tsx") } }
+    [TEAMMATES.slots.pages]: { "security-review": { title: "Security Review", icon: "shield", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { "security-review": { title: "Security Review", icon: "shield", waiting: "security-review/waiting", opens: "security-review", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });
