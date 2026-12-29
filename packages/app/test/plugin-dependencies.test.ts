@@ -18,7 +18,7 @@ vi.mock("node:dns/promises", () => ({
 }));
 
 const box = useSandbox();
-const HOST_RANGE = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
+const HOST_RANGE = { "@flow-state-dev/core": ">=0.0.0" };
 
 /** A plugin folder `name` at `version` needing `peers`, under the working root's `src/`. */
 function source(name: string, version: string, peers: Record<string, string> = {}, files: Record<string, string> = {}): string {

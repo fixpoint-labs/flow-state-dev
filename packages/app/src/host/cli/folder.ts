@@ -108,10 +108,11 @@ export interface OpenedFolder<S = unknown> {
    * `adapter` among the adapters `createFlowState` takes.
    * Only `operator` (a verified caller's `userId`; the app's settings name
    * it) reads or changes anything through them, and a guarded change needs the
-   * start secret `start` made too. Its `restart` action asks the restart
+   * start secret `start` made too. `live` names the settings the app applies as they are
+   * saved, with no restart. Its `restart` action asks the restart
    * parent for a new server (exit 75).
    */
-  admin(options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin;
+  admin(options: Pick<AppAdminOptions, "operator" | "keys" | "live">): AppAdmin;
 }
 
 /**
@@ -167,7 +168,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const models = (options: CreateModelResolverOptions = {}): ModelResolver => createModelResolver(options);
   const uiFills = async (kits: readonly KitInstance[], options?: BuildUiFillsOptions) =>
     serveUiFills(await buildUiFills(kits, join(dataRoot, "ui-fills"), options));
-  const admin = (options: Pick<AppAdminOptions, "operator" | "keys">): AppAdmin =>
+  const admin = (options: Pick<AppAdminOptions, "operator" | "keys" | "live">): AppAdmin =>
     appAdmin({
       ...options,
       app: o.app,

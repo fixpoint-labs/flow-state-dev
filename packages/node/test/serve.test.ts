@@ -382,7 +382,7 @@ describe("serve() — devtoolConfig injection", () => {
     expect(res.headers.get("cache-control")).toBe("no-store");
   });
 
-  it("does NOT inject on a non-loopback bind (token stays off the network)", async () => {
+  it("does NOT inject on a non-loopback bind with no sign-in (token stays off the network, and no user is named)", async () => {
     const dir = await staticDir();
     const handle = await start(fakeRouter, {
       port: 0,

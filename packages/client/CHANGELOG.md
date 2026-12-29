@@ -1,5 +1,46 @@
 # @flow-state-dev/client
 
+## 0.7.1
+
+### Patch Changes
+
+- 0352b81: A model call that fails partway through its answer with a retryable provider error (an overload, a 5xx, a 429) now starts that step again once, after about two seconds or the provider's `retry-after`, and the half answer is replaced rather than kept (FIX-3375). A fallback list that moves to its next model mid-answer replaces the half answer the same way. No step starts again once one of its tools has run. An error that is not retried now ends the call with an error that names the provider's message, instead of finishing normally with the half answer.
+
+  Readers see the replacement as a second `content.added` for the same part, which replaces its text: the client store, the stored request, text-to-speech (text not yet spoken is dropped) and `fsdev chat` all follow it, and `fsdev run` prints a `content_added` line.
+
+  Docs: concepts/when-something-fails.md, concepts/models.md (When a model fails), reference/models.md (Fallback and retry), reference/items.md
+
+- Updated dependencies [822a0c6]
+- Updated dependencies [d9c3ded]
+- Updated dependencies [858493a]
+- Updated dependencies [43e34a2]
+- Updated dependencies [9576300]
+- Updated dependencies [f2a5353]
+- Updated dependencies [0352b81]
+- Updated dependencies [0b8c802]
+- Updated dependencies [ebbfe5f]
+- Updated dependencies [cf0bc25]
+- Updated dependencies [cbd536e]
+- Updated dependencies [ecb0df1]
+- Updated dependencies [ec17d9d]
+- Updated dependencies [95895e4]
+- Updated dependencies [ae65366]
+- Updated dependencies [bc0c1a9]
+- Updated dependencies
+- Updated dependencies [b184af8]
+- Updated dependencies [0a38494]
+- Updated dependencies [e3bdb68]
+- Updated dependencies [2b83ae3]
+- Updated dependencies [08e5a3f]
+- Updated dependencies [a382ce4]
+- Updated dependencies [b63162a]
+- Updated dependencies [45e409f]
+- Updated dependencies [0fbd956]
+- Updated dependencies [1768743]
+- Updated dependencies [6488ec2]
+  - @flow-state-dev/core@0.8.0
+  - @flow-state-dev/contracts@0.6.1
+
 ## 0.7.0
 
 ### Minor Changes

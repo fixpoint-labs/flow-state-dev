@@ -246,10 +246,13 @@ const GATEWAY_LABELS: Record<string, string> = { vercel: "Vercel AI Gateway", op
  * a picker that shows the route beside each model. It reads env names only
  * and returns no key. An intent, or a named route that isn't a known gateway,
  * depends on the app's resolver config, so it reports that rather than a guess.
+ * `routeOrder` is the app's own (`models.routeOrder`): the first of it with a
+ * key is the one a call tries first.
  */
 export function describeModelRoute(
   modelString: string,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  routeOrder?: readonly string[]
 ): { available: true; via: string } | { available: false; reason: string } {
   let parsed: ParsedModelString;
   try {
@@ -262,6 +265,11 @@ export function describeModelRoute(
     const envVar = GATEWAY_ENV_VARS[parsed.alias];
     if (envVar === undefined) return { available: true, via: parsed.alias };
     return env[envVar] ? { available: true, via: GATEWAY_LABELS[parsed.alias]! } : { available: false, reason: `${envVar} is not set` };
+  }
+  if (routeOrder !== undefined) {
+    const via = routeOrder.find((name) => env[(name === "direct" ? PROVIDER_ENV_VARS[parsed.provider] : GATEWAY_ENV_VARS[name]) ?? ""]);
+    if (via === undefined) return { available: false, reason: `no key or gateway for ${parsed.provider}` };
+    return { available: true, via: via === "direct" ? `${parsed.provider} key` : GATEWAY_LABELS[via]! };
   }
   const found = detectAvailableProviders({ env }).get(parsed.provider);
   if (found === undefined) return { available: false, reason: `no key or gateway for ${parsed.provider}` };

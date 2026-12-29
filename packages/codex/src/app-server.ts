@@ -8,6 +8,7 @@
  */
 import { spawn } from "node:child_process";
 import { delimiter } from "node:path";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
 import type { CodexProgram } from "./usage";
 
 /** A read that ended before Codex answered: a timeout, an abort, or the program gone. Its message is the reason shown. */
@@ -19,7 +20,7 @@ export function startAppServer(program: CodexProgram, env: Record<string, string
   // stderr is dropped: what a person is shown is a plain reason, never the CLI's own output.
   // Cast because a host's types (Next's) may make `NODE_ENV` required; this child gets `env` alone.
   const child = spawn(program.path, ["app-server"], {
-    env: { ...env, PATH } as Record<string, string> as NodeJS.ProcessEnv,
+    env: { ...withoutDirectApiKeys(env), PATH } as Record<string, string> as NodeJS.ProcessEnv,
     stdio: ["pipe", "pipe", "ignore"],
   });
   const pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();

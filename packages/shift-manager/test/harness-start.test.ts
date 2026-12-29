@@ -50,7 +50,7 @@ const READY: HarnessReadiness = { ready: true };
 const NONE: HarnessReadiness = {
   ready: false,
   reason: "Claude Code has no credential: Claude Code found no API key and no sign-in",
-  remedy: "Run `claude` and sign in, or set ANTHROPIC_API_KEY.",
+  remedy: "Run `claude` and sign in, or set CLAUDE_CODE_API_KEY.",
 };
 const SDK_MISSING: HarnessReadiness = {
   ready: false,

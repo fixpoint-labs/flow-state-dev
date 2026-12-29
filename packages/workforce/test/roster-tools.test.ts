@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, SuspensionRecord } from "@flow-state-dev/core/types";
 import type { HireChecks } from "../src/workers/hire-blocks";
-import { hireWorkersMixin } from "../src/workers/roster-tools";
+import { hireQuestion, hireWorkersMixin } from "../src/workers/roster-tools";
 import { boardWorkers, bootBoardHost, messageOf } from "./conversation-board-harness";
 
 type Step = Awaited<ReturnType<GeneratorModel["generateStep"]>>;
@@ -114,6 +114,28 @@ describe("hire from a conversation", () => {
     } finally {
       await lab.h.dispose();
     }
+  });
+
+  // A hired worker's coding agent and delegates decide what may run for it: the yes covers them, so the question names them.
+  it("names the delegates it would get, before anything is written", async () => {
+    const lab = open([callOn("Hire a planner", "hire", { ...analyst, settings: { ...analyst.settings, delegates: ["otto"] } })]);
+    try {
+      const asked = await lab.say(await lab.conversation(), "Hire a planner.");
+      expect(asked.pending[0]?.message).toBe('Hire worker "analyst" on flow "agent", handing tasks to otto?');
+      expect(asked.pending[0]?.data).toMatchObject({ delegates: ["otto"] });
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  it.each([
+    [{ harness: "codex" }, 'Hire worker "x" on flow "coder", running codex?'],
+    [{ delegates: "all", delegatesExcept: ["a.cursor", "a.codex"] }, 'Hire worker "x" on flow "coder", handing tasks to every worker except a.cursor, a.codex?'],
+    [{ delegates: "all" }, 'Hire worker "x" on flow "coder", handing tasks to every worker?'],
+    [{ delegates: ["a.cursor", "a.codex"], delegatesExcept: ["a.cursor"], tools: ["read"] }, 'Hire worker "x" on flow "coder" with tools read, handing tasks to a.codex?'],
+    [{ delegates: [] }, 'Hire worker "x" on flow "coder"?']
+  ])("asks about %j as what the hire would get", (settings, question) => {
+    expect(hireQuestion("x", "coder", settings)).toBe(question);
   });
 
   // A task's turn, a delivered message or a routine is no message of the user's: text read there could ask for a hire.
@@ -226,6 +248,21 @@ describe("the app's model list, on the roster's own hire", () => {
       const error = messageOf((await lab.h.hire("alice", { id: "analyst", settings: { model: "openai/gpt-6-luna" } })).error);
       expect(error).toContain("can't run on this server: no key or gateway for openai");
       expect(await lab.roster()).toEqual([]);
+    } finally {
+      await lab.h.dispose();
+    }
+  });
+
+  // The gateways write Anthropic's versions with a dot; no other maker's id has a second spelling.
+  it("takes a listed Anthropic model in either spelling of its version, and no other maker's", async () => {
+    const [sonnet, routed] = ["anthropic/claude-sonnet-5-6", "openrouter:anthropic/claude-opus-5.6"];
+    const lab = open([], { models: [sonnet, routed, "openai/gpt-6.2-sol"] });
+    try {
+      for (const name of ["ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY"]) vi.stubEnv(name, "set");
+      expect((await lab.h.hire("alice", { id: "analyst", settings: { model: sonnet.replace("5-6", "5.6") } })).error).toBeUndefined();
+      // A model that names its account is sent as written, so the other spelling would reach OpenRouter and fail there.
+      expect(messageOf((await lab.h.hire("alice", { id: "routed", settings: { model: routed.replace("5.6", "5-6") } })).error)).toContain("isn't a model this app runs workers on");
+      expect(messageOf((await lab.h.hire("alice", { id: "other", settings: { model: "openai/gpt-6-2-sol" } })).error)).toContain("isn't a model this app runs workers on");
     } finally {
       await lab.h.dispose();
     }

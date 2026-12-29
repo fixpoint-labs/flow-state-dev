@@ -6,7 +6,7 @@
 
 **Input:** a one-line prompt that asks Claude Code to echo a fresh random token, and a long count to stop mid-run. Any other prompt must pass. An in-memory store.
 
-**Signal:** real Claude Code, in process, signed in with an API key (`ANTHROPIC_API_KEY`, else `MY_ANTHROPIC_API_KEY`) so its vendor reports a charge. No tools.
+**Signal:** real Claude Code, in process, signed in with an API key (`CLAUDE_CODE_API_KEY`, else `MY_ANTHROPIC_API_KEY`) so its vendor reports a charge. No tools.
 
 - **t**: after a completed turn, its record's `spend` names the model, `inputTokens + outputTokens > 0`, `costUsd > 0`, and `endedAt ≥ at`.
 - **s**: a turn stopped after 8 s still has `spend`, naming `claude-code`.

@@ -223,7 +223,9 @@ function toModelResolverOptions(
     retryPolicy: models?.retryPolicy,
     providers: models?.providers,
     providerPreference: models?.providerPreference,
-    keys: models?.keys
+    keys: models?.keys,
+    routeOrder: models?.routeOrder,
+    backupModels: models?.backupModels
   };
 }
 

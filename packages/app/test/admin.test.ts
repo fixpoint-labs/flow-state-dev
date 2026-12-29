@@ -99,15 +99,15 @@ async function installPlugin(scopePath: string, name: string, enable = true): Pr
 }
 
 /** The app's own kit: `setup` marked trustedOnly, as a host command is. */
-const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
+const appKit = { kitName: "note-app", configSchema: z.object({ title: z.string().min(1).optional(), labels: z.array(z.string()).optional(), setup: trustedOnly(z.string()).optional() }).strict() };
 
 /** The start secret the tests' host was handed, as `start` hands it to the admin flow. */
 const SECRET = "the-start-secret";
 
-async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean } = {}) {
+async function open({ trusted = true, restart, dataRoot, workingRoot = box.root, defaultResolver = false, startSecret = SECRET, gitSources, live }: { trusted?: boolean; restart?: () => void; dataRoot?: string; workingRoot?: string; defaultResolver?: boolean; startSecret?: string | null; gitSources?: boolean; live?: NonNullable<Parameters<typeof appAdmin>[0]["live"]> } = {}) {
   box.plant(workingRoot, { ".flow-state/settings.json": "{}\n" });
   if (trusted) await grantTrust(workingRoot, []);
-  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }) });
+  const admin = appAdmin({ app: "note-app", workingRoot, operator: OPERATOR, keys: [KEY], kit: appKit, ...(restart === undefined ? {} : { restart }), ...(dataRoot === undefined ? {} : { dataRoot }), ...(startSecret === null ? {} : { startSecret }), ...(gitSources === undefined ? {} : { gitSources }), ...(live === undefined ? {} : { live }) });
   const state = createFlowState({
     flows: [...admin.flows],
     adapters: [admin.adapter],
@@ -340,6 +340,70 @@ describe("what the settings view says about the server", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
     expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("applies a setting the app takes live as it is saved, asking for no restart, and still asks for one for any other", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    const op = as(OPERATOR);
+    const save = (value: Record<string, unknown>) => op.change("saveSettings", { scope: "folder", value });
+
+    expect((await save({ labels: ["a"] })).status).toBe("completed");
+    expect(applied).toEqual([{ labels: ["a"] }]);
+    expect((await op.plugins()).changed).toBe(false);
+
+    // Beside another setting it isn't applied alone: the server would run on half a save.
+    await save({ labels: ["a", "b"], title: "Notes" });
+    expect(applied).toHaveLength(1);
+    expect((await op.plugins()).changed).toBe(true);
+    // Sent again after a lost answer, it still waits as a whole.
+    await save({ labels: ["a", "b"], title: "Notes" });
+    expect(applied).toHaveLength(1);
+    expect((await op.plugins()).changed).toBe(true);
+    // A live save doesn't call off the restart the other setting waits for.
+    await save({ labels: ["c"], title: "Notes" });
+    expect(applied.at(-1)).toEqual({ labels: ["c"], title: "Notes" });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("keeps waiting for a restart after a live save when the file was edited by hand before it", async () => {
+    const { as } = await open({ live: { settings: ["labels"], apply: () => {} } });
+    const op = as(OPERATOR);
+    box.plant(box.root, { ".flow-state/settings.json": '{ "note-app": { "title": "by hand" } }\n' });
+    await op.change("saveSettings", { scope: "folder", value: { title: "by hand", labels: ["a"] } });
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("keeps waiting for a restart when the live change fails to apply, or another setting is written during the save", async () => {
+    const failing = (await open({ live: { settings: ["labels"], apply: () => { throw new Error("no"); } } })).as(OPERATOR);
+    expect((await failing.change("saveSettings", { scope: "folder", value: { labels: ["a"] } })).status).toBe("failed");
+    expect((await failing.plugins()).changed).toBe(true);
+
+    const file = join(box.root, ".flow-state/settings.json");
+    const meanwhile = () => writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), "plugins.other": { greeting: "hi" } }));
+    const op = (await open({ live: { settings: ["labels"], apply: meanwhile } })).as(OPERATOR);
+    expect((await op.change("saveSettings", { scope: "folder", value: { labels: ["b"] } })).status).toBe("completed");
+    expect((await op.plugins()).changed).toBe(true);
+  });
+
+  it("applies nothing live from a save without the start secret: it waits for a restart, or on the guarded flow is refused", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    const input = { scope: "folder", value: { labels: ["a"] } };
+    expect((await as(OPERATOR, { secret: null }).change("saveSettings", input)).status).toBe("refused");
+    expect((await as(OPERATOR).plugins()).changed).toBe(false);
+
+    expect((await as(OPERATOR, { secret: null }).send("saveSettings", input)).status).toBe("completed");
+    expect((await as(OPERATOR).plugins()).app?.folder).toEqual({ labels: ["a"] });
+    expect((await as(OPERATOR).plugins()).changed).toBe(true);
+    expect(applied).toEqual([]);
+  });
+
+  it("applies nothing live on a host whose resolver takes the caller's word for who they are", async () => {
+    const applied: unknown[] = [];
+    const { as } = await open({ defaultResolver: true, live: { settings: ["labels"], apply: (saved) => applied.push(saved) } });
+    expect((await as(OPERATOR).change("saveSettings", { scope: "folder", value: { labels: ["a"] } })).status).toBe("refused");
+    expect(applied).toEqual([]);
   });
 
   // Keys are per install: ~/.flow-state/.env is read for no key, so editing it changes nothing a restart applies.
@@ -774,6 +838,30 @@ describe("plugins from the page", () => {
     expect((await op.plugins()).plugins.map((p) => [p.name, p.state])).toEqual([["release-notes", "ready"]]);
   });
 
+  // FIX-3368: read off the tree shown before Apply, and off an installed one only once the gate passed it.
+  it("answers a plugin's icon with its preview and its listing, and none once it is turned off or its file can't be shown", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+    const icon = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+    const manifest = JSON.stringify({ name: "drawn", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { icon: "icon.svg" } });
+    await op.upload((await packed("drawn", { "icon.svg": svg, "package.json": manifest })).bytes);
+    const { output } = await op.change("previewPlugin", {});
+    expect(output).toMatchObject({ ok: true, icon });
+    await op.change("applyPlugin", { hash: output!.hash });
+    expect((await op.plugins()).plugins).toMatchObject([{ name: "drawn", state: "ready", icon }]);
+    await op.change("turnPluginOff", { scope: "folder", name: "drawn" });
+    expect((await op.plugins()).plugins[0]).not.toHaveProperty("icon");
+    expect((await op.change("turnPluginOn", { scope: "folder", name: "drawn" })).output).toMatchObject({ enabled: false, icon });
+
+    // An archive nobody's pack checked: shown without the icon, never refused for it.
+    await op.upload((await packed("drawn", { "icon.svg": svg, "package.json": manifest })).bytes);
+    writeFileSync(join(stageSlot(), "tree", "icon.svg"), "not an image");
+    const bad = (await op.change("previewPlugin", {})).output;
+    expect(bad).toMatchObject({ ok: true, name: "drawn" });
+    expect(bad).not.toHaveProperty("icon");
+  });
+
   it("refuses Apply once the staged tree changed after its preview, or for a hash the preview didn't show, installing nothing", async () => {
     const { as } = await open();
     const op = as(OPERATOR);
@@ -1135,6 +1223,15 @@ describe("a plugin draft, staged from the page", () => {
     const staged = await op.change("stagePlugin", { draft: "clock" });
     expect(staged.error?.message).toContain(`must name itself "clock"`);
     expect(existsSync(stageSlot())).toBe(false);
+  });
+
+  it("refuses a draft whose icon can't be shown, naming it, so Plugin Builder fixes it before its card is shown", async () => {
+    const { as } = await open();
+    const op = as(OPERATOR);
+    draft("clock", { "package.json": JSON.stringify({ name: "clock", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: { icon: "icon.svg" } }) });
+    const staged = await op.change("stagePlugin", { draft: "clock" });
+    expect(staged.status).toBe("failed");
+    expect(JSON.stringify(staged)).toMatch(/icon\.svg.*no such file/);
   });
 
   it("stages a draft without evaluating it, builds its kit in the slot, and Apply enables the hash the preview showed", async () => {

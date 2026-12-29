@@ -337,6 +337,8 @@ export interface ReadPullRequestOptions {
   readonly timeoutMs?: number;
   /** The `gh` to run. Default `"gh"` on `PATH`. */
   readonly gh?: string;
+  /** The GitHub token `gh` asks with (`GH_TOKEN`). Default: the host's own login. */
+  readonly token?: string;
 }
 
 /** One pull request, as {@link readPullRequest} read it. */
@@ -387,7 +389,7 @@ async function fetchPullRequest(options: ReadPullRequestOptions): Promise<Fetche
     const { stdout } = await run(options.gh ?? "gh", ["api", ...host, `repos/${repo}/pulls/${options.number}`], {
       cwd: options.cwd,
       timeoutMs: options.timeoutMs ?? BRANCH_PULL_REQUESTS_TIMEOUT_MS,
-      env: { GH_PROMPT_DISABLED: "1" },
+      env: { GH_PROMPT_DISABLED: "1", ...(options.token === undefined ? {} : { GH_TOKEN: options.token }) },
       pass: HOST_REMOTE_PASS, gitCredentials: true,
     });
     answer = JSON.parse(stdout) as typeof answer;

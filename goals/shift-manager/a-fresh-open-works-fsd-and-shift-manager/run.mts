@@ -34,7 +34,7 @@
  * runs the same legs against it; both legs must FAIL.
  *
  * Needs: LINEAR_API_KEY (the held-out issue, and the key the person pastes),
- * a Claude Code credential (sign-in or ANTHROPIC_API_KEY), the Shift
+ * a Claude Code credential (sign-in or CLAUDE_CODE_API_KEY), the Shift
  * Coordinator's and the EM's model keys, git, Chromium.
  *
  * Run: PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm tsx goals/shift-manager/a-fresh-open-works-fsd-and-shift-manager/run.mts

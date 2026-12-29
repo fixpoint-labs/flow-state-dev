@@ -96,6 +96,13 @@ export function codingBrief(run: PromptRunContext, parts: CodingBriefParts): str
     run.branch === ""
       ? `Work in ${run.workspacePath}.`
       : `Work in ${run.workspacePath}, on branch ${run.branch}. Commit on ${run.branch}: don't create or switch branches.`,
+    ...(run.pullRequest === undefined
+      ? []
+      : [
+          `This task works on pull request #${run.pullRequest.number}, open from ${run.pullRequest.branch}: ${run.pullRequest.url}. Your branch starts at its ` +
+            `latest commit, and your accepted commits are pushed to it. Don't open another pull request. If you push, push to that one, never forced: ` +
+            `git push ${run.pullRequest.baseRef.slice(0, -run.pullRequest.branch.length - 1)} HEAD:${run.pullRequest.branch}`,
+        ]),
     ...(parts.terms ?? []),
     ...(run.replyFolder === undefined
       ? []

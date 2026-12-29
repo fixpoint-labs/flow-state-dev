@@ -107,7 +107,7 @@ await goal("teammates-lab › a coding task waits for your review", { model: "cu
       git("init", "-q", "-b", "main");
       git("add", ".");
       git("commit", "-q", "-m", "Start the README");
-      const lab = await startTeammates(dir, USER, { TEAMMATES_HARNESS: "cursor" }, workdir);
+      const lab = await startTeammates(dir, USER, {}, workdir);
       try {
         const me = createClient({ userId: USER, baseUrl: lab.origin });
         const session = await createWorkforceClient(me).ensureWorkerSession({ worker: fixture.filer });
