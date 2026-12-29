@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { grantTrust, kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { teammates } from "../../kit.mts";
-import { folderSettings, OLD_LAYOUT, resolveSettings } from "../../server/kit.ts";
+import { folderSettings, keepFolderSandbox, OLD_LAYOUT, resolveSettings } from "../../server/kit.ts";
 
 const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
 const HOME = mkdtempSync(join(tmpdir(), "teammates-layout-home-"));
@@ -113,6 +113,39 @@ describe("the teammates kit's settings", () => {
     expect((await read()).claudeUserSettings).toBeUndefined();
     await grantTrust(root, [teammates]);
     expect((await read()).claudeUserSettings).toBe(true);
+  });
+
+  it("reads whether Codex is sandboxed: off by default, TEAMMATES_CODEX_SANDBOX over it", () => {
+    expect(resolveSettings({}, {}).codexSandbox).toBe(false);
+    expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);
+    expect(resolveSettings({ codexSandbox: true }, { TEAMMATES_CODEX_SANDBOX: "false" }).codexSandbox).toBe(false);
+  });
+
+  // Left out like the other unconfirmed values, a sandbox asked for would be off while Settings shows it on.
+  it("keeps a folder's Codex sandbox when its values aren't confirmed, and never lets an unconfirmed folder turn one off", async () => {
+    const started = async (root: string) => {
+      const from = { workingRoot: root, trust: await resolveTrust(root, [teammates]) };
+      return resolveSettings(await keepFolderSandbox(await kitSettings(teammates).read(from), from), {});
+    };
+    const settings = (value: object) => ({ ".flow-state/settings.json": JSON.stringify({ teammates: value }) });
+    const root = folder(settings({ codexSandbox: true, checks: ["node -e 1"] }));
+    expect(await started(root)).toMatchObject({ codexSandbox: true, checks: [] });
+    await grantTrust(root, [teammates]);
+    // Another value changed since: the confirmation no longer holds, and the sandbox still does.
+    writeFileSync(join(root, ".flow-state/settings.json"), settings({ codexSandbox: true, checks: ["node -e 2"] })[".flow-state/settings.json"]);
+    expect(await started(root)).toMatchObject({ codexSandbox: true, checks: [] });
+
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userFile = join(HOME, ".flow-state/settings.json");
+    writeFileSync(userFile, settings({ codexSandbox: true })[".flow-state/settings.json"]);
+    try {
+      const off = folder(settings({ codexSandbox: false }));
+      expect((await started(off)).codexSandbox).toBe(true);
+      await grantTrust(off, [teammates]);
+      expect((await started(off)).codexSandbox).toBe(false);
+    } finally {
+      rmSync(userFile, { force: true });
+    }
   });
 
   // The keys a coding run is handed beyond its coder's own: named once, the folder's list or TEAMMATES_PASS over it.

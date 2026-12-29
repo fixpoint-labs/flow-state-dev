@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import { openAppFolder } from "@flow-state-dev/app/host";
+import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
+import { APP_START_SECRET_HEADER } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { defineFlow, defineKit, generator } from "@flow-state-dev/core";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -46,16 +47,28 @@ afterEach(async () => {
 });
 
 /** Teammates on a new folder with `settings`, and what one of the plugin's calls failed with. */
-async function openTeam(settings: Record<string, unknown>) {
+const openTeam = async (settings: Record<string, unknown>) => (await openLiveTeam(settings)).call;
+
+/** {@link openTeam}, with a save as Settings makes it while the server runs, which only a `trusted` folder takes. */
+async function openLiveTeam(settings: Record<string, unknown>, trusted = false) {
   const root = mkdtempSync(join(tmpdir(), "teammates-team-model-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, ".flow-state"));
   writeFileSync(join(root, ".flow-state", "settings.json"), JSON.stringify({ teammates: { coding: false, ...settings } }));
-  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {} });
+  if (trusted) {
+    vi.stubEnv("HOME", join(root, "home")); // the trust is recorded there
+    await grantTrust(root, [teammates]);
+  }
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {}, startSecret: "s3cret" });
   const state = await teammatesApp(opened, { moreKits: [plugin()] });
   cleanups.push(() => state.dispose().catch(() => {}));
-  const client = createClient({ userId: "you", baseUrl: "", fetcher: createInProcessFetch(state as never) as unknown as typeof fetch });
-  return async (action: (typeof INTENTS)[number]) => (await client.flow("own-calls").send(action, {}, { sessionId: "s1" })).result();
+  const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const fetcher = ((input, init) => inProcess(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: "s3cret" } })) as typeof fetch;
+  const client = createClient({ userId: "you", baseUrl: "", fetcher });
+  return {
+    call: async (action: (typeof INTENTS)[number]) => (await client.flow("own-calls").send(action, {}, { sessionId: "s1" })).result(),
+    save: async (changed: Record<string, unknown>) => (await client.flow("app-admin-guarded").send("saveSettings", { scope: "folder", value: { coding: false, ...settings, ...changed } }, { sessionId: "s2" })).result(),
+  };
 }
 
 describe("a plugin's own model call", () => {
@@ -116,6 +129,22 @@ describe("a plugin's own model call", () => {
     expect(JSON.stringify(await call("code"))).toMatch(/gpt-6.2-sol.*not allowed in this app/);
     await call("utility"); // the shipped helper model is off the list, so the team's own answers
     expect(asked).toEqual(["planner", "gpt-6-sol"]);
+  }, 60_000);
+
+  // Turning a model off is how someone stops paying for it, so it can't wait for a restart.
+  it("stops calling a model the moment Settings turns it off, and calls one the moment it is added", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const { call, save } = await openLiveTeam({ model: "openai/gpt-6-sol", planModel: "openai/planner", modelsAdded: ["openai/planner"], codeModel: "openai/coder" }, true);
+    await call("plan");
+    await call("utility");
+    expect(JSON.stringify(await call("code"))).toMatch(/coder.*not allowed in this app/);
+    expect(asked.splice(0)).toEqual(["planner", "gpt-6-luna"]);
+
+    expect((await save({ modelsAdded: ["openai/coder"], modelsOff: ["openai/gpt-6-luna"] })).status).toBe("completed");
+    expect(JSON.stringify(await call("plan"))).toMatch(/planner.*not allowed in this app/);
+    await call("code");
+    await call("utility"); // its model is off now, so the team's own answers
+    expect(asked).toEqual(["coder", "gpt-6-sol"]);
   }, 60_000);
 
   it("fails naming the provider and its key when no key reaches the team's model", async () => {

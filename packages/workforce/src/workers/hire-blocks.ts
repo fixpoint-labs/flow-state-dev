@@ -117,9 +117,11 @@ export interface HireChecks {
    * (`openai/gpt-6-luna`, `openrouter:nvidia/…`). Each must also have a key or
    * gateway in the server's environment (`describeModelRoute`): a key handed
    * to a model resolver in code isn't seen. Either spelling of a version
-   * matches; a named account (`openrouter:…`) must be listed with it. Omitted: any model the flow takes.
+   * matches; a named account (`openrouter:…`) must be listed with it. A
+   * function is asked at each check, for a list that changes while the server
+   * runs. Omitted: any model the flow takes.
    */
-  models?: readonly string[];
+  models?: readonly string[] | (() => readonly string[]);
   /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
   routeOrder?: ModelRouteOptions["routeOrder"];
   /** The `routeFirst` the app gives its models. */
@@ -136,10 +138,11 @@ export type HireInput = z.output<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
+  const models = typeof checks.models === "function" ? checks.models() : checks.models;
   // One that names its account is sent as written, so only the listed spelling reaches a model there.
-  const listed = checks.models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
+  const listed = models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
   if (!listed) {
-    return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
+    return `runs on "${model}", which isn't a model this app runs workers on (${models.join(", ") || "none"})`;
   }
   const route = describeModelRoute(model, { ...process.env }, checks);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;

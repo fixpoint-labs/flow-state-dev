@@ -105,9 +105,10 @@ export interface CreateModelResolverOptions {
    * holds the ones the framework ships). Any other is refused by name before a
    * call is made, however it is named: a `name:model` string, an evaluator's
    * model, `defaultModel` or a backup too. An intent or a list passes over one
-   * and fails only when it has no other. Omitted: any model.
+   * and fails only when it has no other. A function is asked at each call, for a
+   * list that changes while the app runs. Omitted: any model.
    */
-  allow?: string[];
+  allow?: readonly string[] | (() => readonly string[]);
   /**
    * Required when {@link CreateModelResolverOptions.intents} is non-empty. The
    * model string returned when an intent has no available candidate, an
@@ -550,7 +551,7 @@ function validateRouteOrder(options: CreateModelResolverOptions): void {
       throw new Error(`createModelResolver: routeFirst names "${first}" for "${model}", which is not a route. Use one of: ${names.join(", ")}.`);
     }
   }
-  for (const [option, models] of [["routeFirst", Object.keys(options.routeFirst ?? {})], ["allow", options.allow ?? []]] as const) {
+  for (const [option, models] of [["routeFirst", Object.keys(options.routeFirst ?? {})], ["allow", typeof options.allow === "function" ? [] : (options.allow ?? [])]] as const) {
     const odd = models.find((model) => parseModelString(model).type !== "direct");
     if (odd !== undefined) throw new Error(`createModelResolver: ${option} names a model as "maker/model" (got "${odd}").`);
   }
@@ -1226,7 +1227,21 @@ export function createModelResolver(
   const routeOrder: readonly string[] | undefined =
     options?.routeOrder ??
     (backupModels.length > 0 || options?.routeFirst !== undefined || options?.allow !== undefined ? DEFAULT_ROUTE_ORDER : undefined);
-  const allowed = options?.allow === undefined ? undefined : new Set(options.allow.map(modelKey));
+  const allow = options?.allow;
+  let allowed = typeof allow === "function" || allow === undefined ? undefined : new Set(allow.map(modelKey));
+  let allowedText: string | undefined;
+
+  /** Asks an `allow` function again. The models kept from before a change leave: each was built with the backups allowed then. */
+  function readAllowed(): void {
+    if (typeof allow !== "function") return;
+    const keys = allow().map(modelKey);
+    const text = keys.join("\n");
+    if (text === allowedText) return;
+    allowedText = text;
+    allowed = new Set(keys);
+    cache.clear();
+    intentCache.clear();
+  }
   const rests = new Rests();
 
   const isAllowed = (modelString: string): boolean => allowed === undefined || allowed.has(modelKey(modelString));
@@ -1584,6 +1599,7 @@ export function createModelResolver(
         `"${modelString}" is an intent. An evaluator takes one model string, not an intent.`
       );
     }
+    readAllowed();
     if (!isAllowed(modelString)) throw notAllowedError([modelString]);
     if (parsed.type === "alias") {
       return resolveNamedEvaluationModel(classifyRoute(parsed, modelString, options), modelString);
@@ -1630,6 +1646,7 @@ export function createModelResolver(
     _blockName?: string,
     callOptions?: ResolveModelCallOptions
   ): GeneratorModel => {
+    readAllowed();
     const parsed = parseModelString(modelId);
     if (parsed.type === "intent") {
       return resolveIntent(parsed.intentName, callOptions);
@@ -1641,6 +1658,7 @@ export function createModelResolver(
     modelId: string,
     callOptions?: { preferProvider?: ProviderPreference }
   ): string => {
+    readAllowed();
     const parsed = parseModelString(modelId);
     if (parsed.type === "alias") classifyRoute(parsed, modelId, options);
     if (parsed.type !== "intent") return modelId;
@@ -1677,6 +1695,7 @@ export function createModelResolver(
   resolver.providerOf = providerOf;
   if (routeOrder !== undefined) {
     resolver.resolveList = (modelIds, callOptions) => {
+      readAllowed();
       // An intent stands for its own models, so the list stays flat.
       const concrete = modelIds.flatMap((id) => {
         const parsed = parseModelString(id);

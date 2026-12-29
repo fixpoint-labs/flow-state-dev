@@ -348,6 +348,31 @@ describe("createModelResolver: routeOrder and backupModels", () => {
       expect(result.resolvedIdentity?.fellBackFrom).toEqual([{ model: LUNA, reason: "not allowed in this app" }]);
     });
 
+    // Settings changes the list while the app runs: a model kept from an earlier call must not outlive its place on it.
+    it("asks a function at each call, so a change applies to a model already used, an intent and an evaluator", async () => {
+      const { calls, down, options } = accounts();
+      let list = [SONNET, LUNA];
+      const resolver = createModelResolver({ ...options, allow: () => list, backupModels: [LUNA], defaultModel: SONNET, intents: { small: [LUNA, SONNET] } });
+      await resolver(LUNA).generate({ messages });
+      await resolver("intent/small").generate({ messages });
+      expect(calls.splice(0)).toEqual(["openai gpt-6-luna", "openai gpt-6-luna"]);
+
+      list = [SONNET];
+      expect(() => resolver(LUNA)).toThrow(/gpt-6-luna.*not allowed/);
+      expect(() => resolver.resolveList!([LUNA])).toThrow(/gpt-6-luna.*not allowed/);
+      await expect(resolver.resolveEvaluationModel!(LUNA)).rejects.toThrow(/gpt-6-luna.*not allowed/);
+      expect(resolver.resolveId!("intent/small")).toBe(SONNET);
+      await resolver("intent/small").generate({ messages });
+      expect(calls.splice(0)).toEqual(["anthropic claude-sonnet-5-6"]);
+      down.set("anthropic", { statusCode: 402 }).set("openrouter", { statusCode: 402 }).set("vercel", { statusCode: 402 });
+      await expect(resolver(SONNET).generate({ messages })).rejects.toThrow(/gpt-6-luna: not allowed/);
+      expect(calls.splice(0).filter((call) => call.includes("luna"))).toEqual([]);
+
+      list = [SONNET, LUNA];
+      await resolver(LUNA).generate({ messages });
+      expect(calls).toEqual(["openai gpt-6-luna"]);
+    });
+
     it("never calls a backup it leaves out, and names it when the call fails", async () => {
       const { calls, down, options } = accounts();
       down.set("anthropic", { statusCode: 402 });
