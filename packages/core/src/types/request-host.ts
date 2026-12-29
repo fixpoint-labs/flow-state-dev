@@ -395,7 +395,7 @@ export type SessionTurn = {
   readonly sessionId: string;
   readonly action: string;
   readonly status: RequestStatus;
-  /** What started it: `http`, `mcp`, `scheduled`, `notification`, and so on; `unknown` for one stored by a build older than the field. */
+  /** What started it: `http`, `mcp`, `scheduled`, `notification`, and so on. */
   readonly source: string;
   readonly startedAtMs: number;
   readonly completedAtMs?: number;
