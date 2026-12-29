@@ -45,7 +45,7 @@ anyway, or adding a plugin shouldn't by itself be enough to wake a coder.
 |---|---|
 | **Instead of** | Handing the plugin a function that calls GitHub for this pull request |
 | **Because** | A diff is text written by others, and can mislead a reviewer. Here the worst a diff can cause is a wrong review: one per head, never an approval, on that pull request only. It says which plugins wrote it, since it appears under your name |
-| **Locks in** | What a judge is given (title, description, changed files with their diffs, files left out) and returns (a summary, and findings by file and line). Other people's plugins, and hosts without Teammates, will depend on it. One that needs the whole repository, or to run tests, needs a wider contract later |
+| **Locks in** | What a judge is given (title, description, changed files with their diffs, files left out) and returns (a summary, and findings by priority, file and line). Other people's plugins, and hosts without Teammates, will depend on it. One that needs the whole repository, or to run tests, needs a wider contract later |
 
 ![D2 trade-off: the plugin judges and our code posts, chosen, beside handing the plugin a GitHub call function. Decided by what a misleading diff can cause: a wrong review, or anything the reviewer is fooled into posting. The price is a reviewer that sees only the diff](figures/d2-plugin-judges.svg)
 
@@ -63,12 +63,20 @@ sandbox. The show-and-ask when you add one is the gate for that.
   the workstream on; unfilled, nothing changes.
 - **Settled by Jake, 2026-12-28.** The slot takes several reviewers, so that a security plugin, for
   example, can review beside the first-party one. It took one before, and refused a second.
+- **Settled by Jake, 2026-12-28.** Every finding has a priority. It goes in now because other
+  people's plugins will depend on what a judge returns, and the Work Items epic
+  ([FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435)) gives a pull request more rounds only
+  for P0 and P1. Rounds don't change here.
+- **The four priorities.** P0 must not merge: it loses data, opens a security hole or breaks what
+  works. P1 is a real bug to fix before the merge. P2 is worth fixing and could wait. P3 is minor. The
+  reviewer decides which. A judge that leaves it out has failed, like any other bad answer.
 - **Several reviewers, one review per head.** They get the same diff, run side by side and don't see
   each other's findings. Each one costs a model call per head. The first line names all of them, in
   the order they were installed, and each finding names its own. Two that report the same line both
   stay: merging them would take another model call, which could drop one.
-- **They share the body's space.** The summaries split the room that one has now, and findings are
-  taken from each reviewer in turn, so one with many can't crowd out the others.
+- **They share the body's space.** The summaries split the room that one has now. The most
+  urgent findings come first, whoever found them. Those of one priority are taken from each reviewer
+  in turn, so one with many can't crowd out the others.
 - **One failing means the head isn't reviewed.** Nothing is posted, and the person is asked, with the
   reviewer's name and the reason. "One more round" asks all of them again.
 - **One reviewer contract, in Workforce.** `pullRequestWorkstream({ reviewers })` takes the judges,
@@ -156,6 +164,7 @@ is recognised was wrong.** This replaces the author's own pass on the draft.
   row, because a refollow replaces it. A failure asks at once, because it could go silent.
 - **After approval** — the slot takes several reviewers, which share one review. The implementation
   already open on the earlier text (#6914) has to follow, and its goal check runs again.
+- **After that** — each finding has a priority, and the most urgent come first.
 
 ## For the implementer
 
