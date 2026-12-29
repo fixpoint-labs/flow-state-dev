@@ -113,10 +113,12 @@ export {
   onRequestEnded,
   readRequestSpend,
   readRequestTotalSpend,
+  requestSpendByAccount,
   requestSpendSources,
 } from "../types/request-end";
 export type {
   BackgroundFailure,
+  RequestAccountSpend,
   RequestEndHook,
   RequestEndHookOptions,
   RequestEndSeam,
@@ -125,9 +127,14 @@ export type {
   RequestEnding,
   RequestSpend,
   RequestSpendSeam,
+  RequestSpendAccountSource,
   RequestSpendSource,
   SessionRequestEndHook,
 } from "../types/request-end";
+
+// FIX-3430.
+/** The last four characters of a key, the only part of one ever kept. */
+export { keyEnding } from "../models/model-account";
 
 // FIX-2129.
 /** How the running request resumed: read where a resumed request is admitted. */

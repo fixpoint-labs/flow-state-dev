@@ -501,6 +501,9 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(readFileSync(keyFile(root), "utf8")).toMatch(/^OPENAI_API_KEY=sk-from-the-screen$/m), LOAD);
     await screen.findByRole("button", { name: "Remove OpenAI key" }, LOAD);
     expect(document.body.textContent).not.toContain("sk-from-the-screen");
+    // Its last four characters say which key it is, with what was used of it.
+    const used = () => screen.getByText("OPENAI_API_KEY").closest("li")!.querySelector("[data-key-usage=now]")?.textContent;
+    await waitFor(() => expect(used()).toBe("…reen · 0 tokens"), LOAD);
     // Only in the key file: not the settings, the store the server keeps in the folder, or the home folder.
     expect(filesHolding(join(root, ".flow-state"), "sk-from-the-screen")).toEqual([keyFile(root)]);
     expect(filesHolding(HOME, "sk-from-the-screen")).toEqual([]);

@@ -9,7 +9,8 @@ import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
 import { NOT_ALLOWED } from "./providerDetection";
 import { providerAttachmentAccepts } from "./attachment-accepts";
-import { attemptUsageOf, isNoRestart } from "./step-attempt";
+import { attemptUsageOf, isNoRestart, setAttemptUsage } from "./step-attempt";
+import { attemptAccountOf, setAttemptAccount } from "./model-account";
 import { addFallback, moveOnFor, type ModelFallback, type Rests } from "./move-on";
 import { CANDIDATE_PREPARE, PREPARE_EACH_CANDIDATE, type PrepareMessages } from "./prepared-model";
 
@@ -339,6 +340,9 @@ async function* executeStreamWithFallback(
   const { groupName } = config;
   const call = new Attempt(config, signal);
   const streaming = models.filter((entry) => pickStream(entry.model) !== undefined);
+  // The last failure whose attempt reported tokens and showed nothing. Counted
+  // as the next model starts, or on the error when none is left.
+  let uncounted: Error | undefined;
 
   for (const entry of call.entries(streaming)) {
     const streamFn = pickStream(entry.model)!;
@@ -350,6 +354,10 @@ async function* executeStreamWithFallback(
       // Its messages can't be prepared for it: the next candidate may take them.
       call.unprepared(entry, error as Error);
       continue;
+    }
+    if (uncounted !== undefined) {
+      yield { type: "step_reset", usage: attemptUsageOf(uncounted), account: attemptAccountOf(uncounted) };
+      uncounted = undefined;
     }
     let yieldedFirstChunk = false;
     let ranInside = false;
@@ -378,14 +386,21 @@ async function* executeStreamWithFallback(
         // another try, and with no model left to try it stays and the error
         // ends the call.
         if (!isRetryableError(err) || !restartable || ranInside || isNoRestart(err) || !call.hasNext(streaming, entry)) throw err;
-        yield { type: "step_reset", usage: attemptUsageOf(err) };
+        yield { type: "step_reset", usage: attemptUsageOf(err), account: attemptAccountOf(err) };
+      } else if (restartable && attemptUsageOf(err) !== undefined) {
+        uncounted = err;
       }
       // Fall back to the next model
     }
   }
 
   // If we get here, every streaming model failed with an error the next one might not have
-  throw call.exhausted(`All streaming models in group "${groupName}"`);
+  const failure = call.exhausted(`All streaming models in group "${groupName}"`);
+  if (uncounted !== undefined) {
+    setAttemptUsage(failure, attemptUsageOf(uncounted));
+    setAttemptAccount(failure, attemptAccountOf(uncounted));
+  }
+  throw failure;
 }
 
 // ---------------------------------------------------------------------------

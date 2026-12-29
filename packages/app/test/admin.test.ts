@@ -438,8 +438,11 @@ describe("the keys route", () => {
     expect(readFileSync(file, "utf8")).toContain(`${KEY}=sk-secret 'quoted'\n`);
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const view = await op.keys();
-    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "folder" });
+    expect(view.keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: "folder", ending: "ted'" });
     expect(JSON.stringify(view)).not.toContain("sk-secret");
+    // Four characters of a short key would be most of it.
+    expect((await op.setKeys({ keys: { [KEY]: "sk-tiny" } })).status).toBe(200);
+    expect((await op.keys()).keys.find((k) => k.name === KEY)?.ending).toBeNull();
     expect(JSON.stringify(await op.plugins())).not.toContain("sk-secret");
     expect((await op.setKeys({ keys: { [KEY]: null } })).status).toBe(200);
     expect(readFileSync(file, "utf8")).not.toContain(KEY);
@@ -503,7 +506,7 @@ describe("the keys route", () => {
   it("never labels a key only a .env.local holds as the install's", async () => {
     box.plant(box.root, { ".env.local": `${KEY}=from-walk-up\n` });
     const { as } = await open();
-    expect((await as(OPERATOR).keys()).keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: null });
+    expect((await as(OPERATOR).keys()).keys.find((k) => k.name === KEY)).toEqual({ name: KEY, from: null, ending: null });
   });
 
   // Keys are per install (the owner's decision, 2026-12-13): the user scope takes no key, on any host.

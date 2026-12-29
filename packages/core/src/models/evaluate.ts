@@ -22,6 +22,7 @@
  */
 import { experimental_decide, type Experimental_DecisionModel } from "ai";
 import type { ModelIdentity } from "@flow-state-dev/contracts";
+import type { ModelAccount } from "../types/model";
 import type {
   EvaluationInput,
   EvaluationModel,
@@ -30,7 +31,7 @@ import type {
   EvaluatorQuestions,
 } from "../types/evaluation";
 import type { GeneratorModelUsage } from "../types/model";
-import { evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
+import { evaluationModelAccount, evaluationModelGateway, reportEvaluationFailure } from "./evaluationModelGateway";
 import { modelStallError, modelStallReason } from "../errors/model-stall";
 import { withDeadline } from "../helpers/with-timeout";
 
@@ -63,6 +64,8 @@ export interface EvaluationCallResult {
   usage?: GeneratorModelUsage;
   /** The model that actually answered. */
   identity: ModelIdentity;
+  /** The account the call was paid from, when the model resolver recorded it. */
+  account?: ModelAccount;
 }
 
 /**
@@ -172,5 +175,5 @@ export async function runEvaluation(options: RunEvaluationOptions): Promise<Eval
   const gateway = evaluationModelGateway(options.model);
   if (gateway !== undefined) identity.gateway = gateway;
 
-  return { answers, usage, identity };
+  return { answers, usage, identity, account: evaluationModelAccount(options.model) };
 }
