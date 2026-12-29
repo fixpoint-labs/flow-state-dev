@@ -7,6 +7,9 @@ import { errorText, type Links } from "./shared/page";
 import { Loading, Problem } from "./shared/parts";
 import "./artifacts.css";
 
+/** In the address in place of an artifact's id: the list, with the form for something new open. */
+const NEW = "new";
+
 /** What is opened starts at its beginning, wherever the list was scrolled to. */
 const toTop = (node: HTMLElement | null) => {
   for (let up = node?.parentElement; up; up = up.parentElement) if (up.scrollTop > 0) up.scrollTop = 0;
@@ -28,7 +31,7 @@ export function Artifacts({ open, onOpen, ...links }: Links & { open?: string; o
   };
   return (
     <div className="af-root" ref={top} key={open ?? ""}>
-      {open !== undefined ? (
+      {open !== undefined && open !== NEW ? (
         <Viewer
           {...links}
           id={open}
@@ -42,7 +45,7 @@ export function Artifacts({ open, onOpen, ...links }: Links & { open?: string; o
         <>
           {problem === undefined ? null : <Problem>{problem}</Problem>}
           {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
-          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
+          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} asking={open === NEW} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
         </>
       )}
     </div>

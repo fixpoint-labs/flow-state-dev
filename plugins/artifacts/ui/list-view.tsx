@@ -1,6 +1,6 @@
 /** Everything kept, newest change first, and the ways to add to it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { useAct, useMaker, useNames, useSearch, useWords } from "./api";
+import { useAct, useMaker, useMatches, useNames, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { exactly, settleOn, Sign, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
@@ -13,11 +13,13 @@ const MANY = 6;
 /** How the list was left, for coming back to it: what it was narrowed to, and the row that was opened. */
 const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
 
-export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; onOpen: (id: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
+/** `asking` starts on the form for something new. Closing that goes back to the list's own address. */
+export function ListView({ artifacts, asking = false, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
   const { order, send, forget, stop } = useMaker("");
-  const [adding, setAdding] = useState<"ask" | "file">();
+  const [adding, setAdding] = useState<"ask" | "file" | undefined>(asking ? "ask" : undefined);
+  const close = () => (asking ? onOpen() : setAdding(undefined));
   const [draft, setDraft] = useWords("");
   const [as, setAs] = useState("");
   const [search, setSearch] = useState(left.search);
@@ -28,10 +30,8 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
   const there = kinds.filter((kind) => artifacts.some((one) => one.kind === kind.id));
   // The last of its kind may be gone.
   const only = there.some((kind) => kind.id === picked) ? picked : "";
-  const words = search.trim();
-  const places = useSearch(words);
-  const titled = (one: Listed) => one.title.toLowerCase().includes(words.toLowerCase());
-  const shown = artifacts.filter((one) => (only === "" || one.kind === only) && (titled(one) || places?.[one.id] !== undefined));
+  const { found, searching, around } = useMatches(artifacts, search);
+  const shown = found.filter((one) => only === "" || one.kind === only);
   // What the last ask made: the newest thing from the conversation it was put in.
   const made = order?.state === "done" ? artifacts.find((one) => one.sessions.includes(order.sessionId)) : undefined;
 
@@ -57,7 +57,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
     left.row = { id, at: shown.findIndex((one) => one.id === id) };
     onOpen(id);
   };
-  useEscape(adding === "ask", () => setAdding(undefined));
+  useEscape(adding === "ask", close);
 
   const forms = (
     <>
@@ -105,7 +105,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
               const kind = kinds.find((one) => one.id === as);
               if (answered) await send(text, text, { session: order.sessionId });
               else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
-              setAdding(undefined);
+              close();
             }}
           >
             <select className="af-select" aria-label="Kind" value={as} onChange={(event) => setAs(event.target.value)}>
@@ -119,14 +119,14 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
             <Button look="quiet" onClick={() => setAdding("file")}>
               Add a file instead
             </Button>
-            <Button look="quiet" onClick={() => setAdding(undefined)}>
+            <Button look="quiet" onClick={close}>
               Cancel
             </Button>
           </MakerForm>
         </div>
       ) : adding === "file" ? (
         <AddFile
-          onClose={() => setAdding(undefined)}
+          onClose={close}
           onSaved={(id) => {
             onChanged();
             onOpen(id);
@@ -183,7 +183,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
       </div>
       {forms}
       {shown.length === 0 ? (
-        <p className="af-quiet" role="status">{places === undefined ? "Searching" : "Nothing here matches."}</p>
+        <p className="af-quiet" role="status">{searching ? "Searching" : "Nothing here matches."}</p>
       ) : (
         <ul ref={list} className="af-list">
           {shown.map((one) => (
@@ -193,7 +193,7 @@ export function ListView({ artifacts, onOpen, onChanged, onSample }: { artifacts
                 <span className="af-title">
                   <span title={one.title}>{one.title}</span>
                   <span className="af-quiet">
-                    {words !== "" && !titled(one) ? places![one.id] : `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
+                    {around(one) ?? `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
                   </span>
                 </span>
                 <span className="af-quiet af-n">{one.n === 1 ? "" : `Version ${one.n}`}</span>

@@ -34,7 +34,7 @@ const loadPage = async () => {
 };
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
 
-const saved = async (app: OpenedPlugin, more: { content: string; artifact?: string; session?: string; kind?: string }) => {
+const saved = async (app: OpenedPlugin, more: { content: string; title?: string; artifact?: string; session?: string; kind?: string }) => {
   const sent = await app.client().flow(SLUG).send("save", { title: "Weekly update", kind: "document", note: "", by: "", ...more }, { sessionId: `test-${Math.random()}` });
   return (await sent.result({ pollMs: 50 })).output as { id: string };
 };
@@ -96,6 +96,33 @@ describe("artifacts screens", () => {
     expect(await screen.findByText("This is an older version. The newest is version 3.")).toBeTruthy();
     await press(/All artifacts/);
     expect(went[1]).toEqual(["artifacts", undefined]);
+  });
+
+  it("lists everything by kind beside the page, marks the open one, and starts a new one", async () => {
+    const [app, List, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }>(SLUG, "main-list.tsx"), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
+    const first = await saved(app, { content: "# Nine teas" });
+    for (let n = 0; n < 9; n++) await saved(app, { title: `Note ${n}`, content: `# Note ${n}` });
+    await saved(app, { title: "Tip splitter", kind: "app", content: "<p>Split</p>" });
+    const went: unknown[] = [];
+    const openPage = (...to: unknown[]) => void went.push(to);
+    render(over(app, <List page={{ key: SLUG, item: first.id }} openPage={openPage} />));
+    const documents = await screen.findByRole("region", { name: "Documents" });
+    // The oldest is past what the group shows, and it is the open one.
+    expect(within(documents).getByRole("button", { name: /Weekly update/ }).getAttribute("aria-current")).toBe("page");
+    expect(within(documents).queryByRole("button", { name: /Note 0/ })).toBeNull();
+    await press("Show all 10");
+    expect(within(documents).getByRole("button", { name: /Note 0/ })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("region", { name: "Apps" })).getByRole("button", { name: /Tip splitter/ }));
+    // Found by what is in it, not its title.
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nine teas" } });
+    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1), { timeout: 5_000 });
+    await press("New");
+    expect(went).toEqual([[SLUG, expect.stringMatching(/^a-/)], [SLUG, "new"]]);
+    cleanup();
+    render(over(app, <Page item="new" openPage={openPage} />));
+    expect(await screen.findByRole("textbox", { name: "What do you need?" })).toBeTruthy();
+    await press("Cancel");
+    expect(went.at(-1)).toEqual([SLUG, undefined]);
   });
 
   it("offers a second reply as the next version, and nothing under a short answer", async () => {

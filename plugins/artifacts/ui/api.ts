@@ -66,7 +66,7 @@ export function useContent(key: string) {
 /** Typing may pause this long, in milliseconds, before a search goes out. */
 const PAUSE = 250;
 /** Where the words are found inside artifacts, as the text around them by artifact id. Nothing while it looks. */
-export function useSearch(words: string): Readonly<Record<string, string>> | undefined {
+function useSearch(words: string): Readonly<Record<string, string>> | undefined {
   const client = usePageClient();
   const [found, setFound] = useState<{ words: string; places: Record<string, string> }>();
   useEffect(() => {
@@ -87,6 +87,15 @@ export function useSearch(words: string): Readonly<Record<string, string>> | und
     };
   }, [client, words]);
   return words === "" ? {} : found?.words === words ? found.places : undefined;
+}
+
+/** The artifacts whose title or content holds the words of `search`, and the text around those found inside. `searching` while more may come. */
+export function useMatches(artifacts: readonly Listed[], search: string) {
+  const words = search.trim();
+  const places = useSearch(words);
+  const titled = (one: Listed) => one.title.toLowerCase().includes(words.toLowerCase());
+  const found = artifacts.filter((one) => titled(one) || places?.[one.id] !== undefined);
+  return { found, searching: places === undefined, around: (one: Listed) => (titled(one) ? undefined : places?.[one.id]) };
 }
 
 const WORDS = "artifacts.words.";
@@ -211,6 +220,16 @@ async function addressOf(client: Client, session: string): Promise<{ flow: strin
   const theirs = session === "" ? [] : ((await client.view(viewRef("workforce-roster", "workerSessions"), { worker: MAKER } as never)).value as { id: string }[]);
   const sessionId = theirs.some((one) => one.id === session) ? session : (await client.flow(maker.flow).createSession({ state: { workerId: MAKER } })).id;
   return { flow: maker.flow, sessionId };
+}
+
+/** The artifacts Maker is changing now. */
+export function useWorking(): ReadonlySet<string> {
+  const client = usePageClient();
+  const all = useSyncExternalStore(subscribe, allOrders);
+  useEffect(() => {
+    for (const one of all) if (one.state === "working") follow(client, one);
+  }, [client, all]);
+  return useMemo(() => new Set(all.filter((one) => one.state === "working").map((one) => one.about)), [all]);
 }
 
 /** What Maker was asked about `about`, and a way to ask. */
