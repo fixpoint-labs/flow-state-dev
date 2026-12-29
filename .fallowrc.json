@@ -37,6 +37,9 @@
     // fill's entry, and the host builds it with bundleEntry at start; nothing imports them.
     "packages/teammates/src/sidebar-fills/*.ts",
     "packages/teammates/src/coder-fills/*.ts",
+    "packages/teammates/src/devtool-fills/*.ts",
+    // The script of Teammates' second page, `devtool.html`; only `index.html` is followed on its own.
+    "packages/teammates/src/devtool.tsx",
     // Each fixtures* directory is a project the CLI tests load by cwd.
     "packages/fsdev/test/fixtures*/**/*.{ts,mjs}",
     // Fake Codex programs the codex specs spawn by path.

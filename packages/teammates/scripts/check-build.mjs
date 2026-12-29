@@ -12,10 +12,10 @@ import { fileURLToPath } from "node:url";
 
 const flag = process.argv.indexOf("--root");
 const root = flag === -1 ? resolve(dirname(fileURLToPath(import.meta.url)), "..") : resolve(process.argv[flag + 1]);
-// Every built-in fill `kit.mts` can name (the sidebar's sections, the coder ticks), read off their sources so a fill
+// Every built-in fill `kit.mts` can name (the sidebar's sections, the coder ticks, the DevTool's page), read off their sources so a fill
 // added later is required too, without loading the kit and its dependencies here.
 // With no fill sources to read, nothing says which fills must be built: refuse rather than pass.
-const fills = ["sidebar-fills", "coder-fills"].flatMap((folder) => {
+const fills = ["sidebar-fills", "coder-fills", "devtool-fills"].flatMap((folder) => {
   const sources = resolve(root, "src", folder);
   if (!existsSync(sources)) {
     console.error(`@flow-state-dev/teammates: refusing to publish: no ${sources}, so the built-in fills it must ship can't be read.`);
@@ -23,7 +23,7 @@ const fills = ["sidebar-fills", "coder-fills"].flatMap((folder) => {
   }
   return readdirSync(sources).filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts")).map((file) => `dist/src/${folder}/${file.replace(/\.ts$/, ".js")}`);
 });
-const required = ["dist-client/index.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", ...fills];
+const required = ["dist-client/index.html", "dist-client/devtool.html", "dist/cli/bin.js", "dist/cli/index.js", "dist/server/app.js", "dist/fsdev.config.mjs", "dist/host.mjs", "dist/kit.mjs", "workforce", ...fills];
 const missing = required.filter((file) => !existsSync(resolve(root, file)));
 if (missing.length > 0) {
   console.error(`@flow-state-dev/teammates: refusing to publish without its build.\n  missing: ${missing.join(", ")}\n  build it: pnpm --filter @flow-state-dev/teammates build`);

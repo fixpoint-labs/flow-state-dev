@@ -79,6 +79,7 @@ export const configSchema = z
     codexSandbox: trustedOnly(z.boolean()).optional().describe("Whether Codex coding runs are sandboxed: they can read everything but write only their checkout, its git directories and temp folders. The network stays open. Default off: they reach what the server's user can, as Claude Code runs do."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
+    devtool: z.boolean().optional().describe("Whether the DevTool has a tab: every session, request, trace and resource of this server, and the actions it takes. Its Resources and Suspensions views, which read past what a page may see, open only where nobody but this machine reaches the server. Default off; a change applies on the next restart."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),
   })
   .strict();

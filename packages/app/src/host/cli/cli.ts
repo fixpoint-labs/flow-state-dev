@@ -376,6 +376,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             oldLayout: options.oldLayout ?? [],
             ...(startSecret === undefined ? {} : { startSecret }),
             gitSources,
+            // With a sign-in, a loopback bind may still sit behind a proxy others reach.
+            local: gitSources && signIn === undefined,
           });
           const flowState = await options.start(opened);
           let flowNames: string[];

@@ -69,6 +69,7 @@ const FIELDS = {
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   codexSandbox: { label: "Sandbox Codex", hint: "Codex runs can change only their own checkout, its git data and temp files. They can still read your files and use the network. Off, they can do whatever your account can, as Claude Code runs do.", read: (v: Saved) => (typeof v.codexSandbox === "boolean" ? String(v.codexSandbox) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
+  devtool: { label: "Show the DevTool", hint: "A tab on the left for looking under the hood: every conversation's requests, traces and stored data. It can also run actions. Its Resources and Suspensions views open only on this computer, without a sign-in.", read: (v: Saved) => (typeof v.devtool === "boolean" ? String(v.devtool) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
@@ -92,6 +93,7 @@ const GROUPS: readonly Group[] = [
     fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
   },
   { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"] },
+  { title: "Developer", description: "For seeing how the team works inside. It applies on the next restart.", fields: ["devtool"] },
 ];
 
 const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -264,7 +266,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keys
             <Field key={name} label={spec.label} hint={hint}>
               {isModel ? (
                 <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
-              ) : name === "claudeUserSettings" || name === "codexSandbox" ? (
+              ) : name === "claudeUserSettings" || name === "codexSandbox" || name === "devtool" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
                 <input {...common} type="checkbox" checked={shown === "" ? inherited[name] === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
               ) : name === "checks" ? (

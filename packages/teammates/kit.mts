@@ -1,6 +1,6 @@
 /**
  * `@flow-state-dev/teammates/kit`: `teammates`, its UI slots (`server/slots.ts`), filled only by a kit that requires it,
- * `coder`, the coding part of the teammate forms, and `teammatesSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
+ * `coder`, the coding part of the teammate forms, `devtool`, the DevTool's tab, and `teammatesSidebar`, which fills `sections` with the built-in ones. An app withholds a built-in with
  * `teammatesSidebar().without(teammates.slots.sections, key)`.
  */
 import { dirname, join } from "node:path";
@@ -40,5 +40,14 @@ export const coder = defineKit({
   name: "coder",
   requires: [teammates, harnesses],
   contributes: () => ({ [teammates.slots.workerSettings]: { coder: { title: "Can hand coding to", order: 10, entry: fill("coders", "coder-fills") } } }),
+  install: () => ({ flows: [] }),
+});
+
+// FIX-3449.
+/** The DevTool as a page with a tab of its own, last on the rail. `openPage("devtool", sessionId)` opens it on one session. Installed only when the `devtool` setting is on. */
+export const devtool = defineKit({
+  name: "teammates-devtool",
+  requires: [teammates],
+  contributes: () => ({ [teammates.slots.pages]: { devtool: { title: "DevTool", icon: "wrench", entry: fill("page", "devtool-fills") } } }),
   install: () => ({ flows: [] }),
 });
