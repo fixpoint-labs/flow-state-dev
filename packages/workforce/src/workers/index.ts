@@ -71,7 +71,6 @@ export {
   WORKER_USAGE_DEFAULT_DAYS,
   WORKER_USAGE_MAX_DAYS,
   WORKER_USAGE_RESOURCE,
-  type AccountUsage,
   type WorkerSourceSpend,
   type WorkerUsageView,
   type WorkerUsageViewDefinition,

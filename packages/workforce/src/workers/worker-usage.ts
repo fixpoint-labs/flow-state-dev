@@ -321,7 +321,7 @@ const accountUsageSchema = z.object({
 });
 
 /** What one account was used for over a period, across every worker and what none of them ran. */
-export type AccountUsage = z.infer<typeof accountUsageSchema>;
+type AccountUsage = z.infer<typeof accountUsageSchema>;
 
 const workerUsageInputSchema = z.object({ days: z.number().int().min(1).max(WORKER_USAGE_MAX_DAYS).default(WORKER_USAGE_DEFAULT_DAYS) });
 const workerUsageOutputSchema = z.object({ workers: z.array(workerUsageViewSchema), accounts: z.array(accountUsageSchema) });
