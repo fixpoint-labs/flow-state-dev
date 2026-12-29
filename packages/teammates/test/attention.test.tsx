@@ -30,7 +30,7 @@ const named = (id: string) => id;
 const task = (id: string, over: Partial<CodingBoardTask>): CodingBoardTask => codingTask({ id, assignee: "cursor", title: `Task ${id}`, goal: "g", status: "running", ...over });
 const approval = (resolution?: string) => linesOf([approvalItem("ap", "q", "s", "Publish the draft?"), ...(resolution ? [answered("ar", "q", "s", resolution)] : [])])[0]!;
 const inputs = (over: Partial<StatusInputs>): StatusInputs => ({ activity: { running: false, lastActiveAt: 0 } as StatusInputs["activity"], lines: [], tasks: [], now: NOW, ...over });
-const status = (over: Partial<StatusInputs>) => statusOf("writer", inputs(over), named, coder);
+const status = (over: Partial<StatusInputs>) => statusOf(inputs(over), named, coder);
 
 describe("the status line puts what needs you first", () => {
   it("an approval you haven't answered, even while the teammate is answering", () => {
@@ -67,6 +67,14 @@ describe("the status line puts what needs you first", () => {
     expect(status({ tasks: [task("t1", { leaseUntil: NOW })] }).text).toBe("Idle");
     // A live run outranks a parked task.
     expect(status({ tasks: [task("t1", { status: "waiting", pullRequests: [7] }), task("t2", { leaseUntil: NOW + 60_000 })] }).text).toBe("Running coding task: Task t2");
+  });
+
+  it("says a coding task is running while work it filed runs, not while that work only waits, and an old in_progress row with no run is idle", () => {
+    const children = { id: "board:children", actor: "system", openedAt: NOW - 1, source: { kind: "board" }, ask: { kind: "children", prompt: "Waits on work it filed." } } as NonNullable<CodingBoardTask["holds"]>[number];
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: { leaseUntil: NOW + 60_000, statusNote: null } })] }).text).toBe("Running coding task: Task t1");
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: null })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t1", { status: "waiting", holds: [children], filedWork: { leaseUntil: NOW, statusNote: null } })] }).text).toBe("Idle");
+    expect(status({ tasks: [task("t1", { status: "in_progress", statusNote: "Checking the work…" })] }).text).toBe("Idle");
   });
 
   it("several running tasks: the newest names the line, so a task left running for days can't hide the one you just started", () => {

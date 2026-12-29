@@ -22,14 +22,15 @@ import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
-import { resolveSettings, type TeammatesConfig } from "./kit.ts";
-import { UTILITY_MODEL } from "./work-models.ts";
+import { directProviders } from "./direct-providers.ts";
+import { keepFolderSandbox, resolveSettings, type TeammatesConfig } from "./kit.ts";
+import { helperModel } from "./work-models.ts";
 
 // A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
 hostLibrariesFrom(import.meta.url);
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.
@@ -45,6 +46,8 @@ export interface TeammatesAppOverrides {
   readonly moreHarnesses?: TeammatesOptions["moreHarnesses"];
   /** Every coding agent on the scripted harness, its steps this far apart (as `GOAL_HARNESS=stub` sets). */
   readonly scriptedHarnessStepMs?: number;
+  /** How long a request's heartbeat may be silent before the server takes it as interrupted. */
+  readonly staleThresholdMs?: number;
   /** Kits installed beside the enabled plugins': a goal's workstreams and the flow that opens one. */
   readonly moreKits?: readonly KitInstance[];
 }
@@ -62,17 +65,23 @@ export async function teammatesApp(opened: OpenedFolder<TeammatesConfig>, overri
 
 async function build(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides) {
   const env = opened.launchEnv;
-  const settings = resolveSettings(opened.settings, env);
+  const where = { workingRoot: opened.workingRoot, trust: opened.trust };
+  const settings = resolveSettings(await keepFolderSandbox(opened.settings, where), env);
   // Once, at start: on in the repository that holds the folder, else off with why. No git or no
   // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
   const coding = await codingState(opened.workingRoot, settings);
-  const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
+  // Read at each model call, when a teammate is hired or edited and when the page draws the choices, so a saved list needs no restart.
+  let models = settings.models;
+  const admin = opened.admin({
+    operator: settings.user,
+    keys: APP_KEYS,
+    live: { settings: ["models", "modelsOff", "modelsAdded"], apply: (saved) => (models = resolveSettings(saved as TeammatesConfig, env).models) },
+  });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
   // The user's `.flow-state/`, then the folder's once trusted: their workers join the team and
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
-  const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const folders = startSources(where);
   const plugins: KitInstance[] = [];
   for (const { name, kit } of await pluginKits(folders)) {
@@ -88,19 +97,20 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
     ...(overrides.tree === undefined ? {} : { tree: overrides.tree }),
     ...(overrides.moreHarnesses === undefined ? {} : { moreHarnesses: overrides.moreHarnesses }),
+    ...(overrides.staleThresholdMs === undefined ? {} : { staleThresholdMs: overrides.staleThresholdMs }),
     // Plugin Manager writes its drafts under this folder's data, and only once the folder is trusted.
     pluginManager: { on: settings.pluginManager, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
     store: join(opened.dataRoot, "teammates.sqlite"),
     model: settings.model,
-    models: settings.models,
+    models: () => models,
+    routeFirst: settings.routeFirst,
     userId: settings.user,
     workdir: coding.repository ?? opened.workingRoot,
     coding,
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    // Each with the value it pins, as read: the Settings screen formats it as its field does.
-    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
+    pinned: settings.pinned,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),
@@ -110,14 +120,17 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
+    codexSandbox: settings.codexSandbox,
+    routeOrder: settings.routeOrder,
+    backupModels: settings.backupModels,
+    // The team's own stands behind the helper calls' model, for when Settings turns that one off while the server runs.
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-    workModels: { utility: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model, ...settings.workModels },
-    ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
+    workModels: { utility: [...new Set([helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, settings.model])], ...settings.workModels },
+    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
+    providers: directProviders(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }
 
-/** Whether this process's keys (the ones start-up applied) reach `model`. */
-const reachable = (model: string) => describeModelRoute(model, process.env).available;
 

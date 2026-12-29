@@ -195,6 +195,17 @@ describe("a task waiting on you is answered in the conversation", () => {
     expect(within(shown).getByRole("button", { name: "Open review: Let the lead hire a teammate" })).toBeTruthy();
   });
 
+  // The review's link comes from the run, which an agent can steer: the line names the pull request and offers no way to another site.
+  it("offers no View PR for a pull request whose link isn't a github.com one", async () => {
+    const pr = { number: 6100, url: "https://evil.example/fixpoint-labs/flow-state-dev/pull/6100" };
+    const stop = { id: "stop", type: "suspension", suspensionId: STOP, kind: "review", status: "in_progress", requestId: "q1", itemIndex: 0, ts: 1, data: { branch: "teammates/t1--hire", commits: 2, subjects: ["feat: hire"], checks: null, pullRequests: [pr], pullRequest: { ...pr, state: "open" } } };
+    leadWith("review", [stop]);
+    const shown = await card();
+    await waitFor(() => expect(shown.textContent).toContain("PR #6100 · open"), { timeout: 3000 });
+    expect(within(shown).queryByRole("link")).toBeNull();
+    expect(shown.textContent).not.toContain("View PR");
+  });
+
   // A run sent back for changes stops again under a new hold, and the board can show that hold before the run
   // session's read holds its stop. The line then has no review to draw: the round before's pull request and
   // checks under the new round's line would be read as this round's. Red when the card takes the task's latest stop.

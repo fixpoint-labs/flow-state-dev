@@ -107,7 +107,7 @@
     <rect class="on" x="878" y="426" width="30" height="16" rx="8"/><circle class="knob" cx="900" cy="434" r="6"/>
     <line class="row" x1="452" y1="449" x2="908" y2="449"/>
     <text class="t-b" x="452" y="468">GPT-6.1 Sol</text>
-    <text class="t-s" x="860" y="468" text-anchor="end">OpenRouter</text>
+    <text class="t-s" x="860" y="468" text-anchor="end">try OpenRouter first</text>
     <rect class="on" x="878" y="456" width="30" height="16" rx="8"/><circle class="knob" cx="900" cy="464" r="6"/>
     <line class="row" x1="452" y1="479" x2="908" y2="479"/>
     <text class="t-b" x="452" y="498">GPT-6.2 Astra</text>

@@ -32,6 +32,14 @@ describe("the in-flight line stays on one line", () => {
     expect(label.className).toContain("min-w-0");
   });
 
+  // A band sized by the hidden text covers the whole visible line, so the line blinks out once per sweep.
+  it("sweeps a long label with a narrow band, over the visible words only", () => {
+    render(<StreamingIndicator message={`Running ${"x".repeat(3_000)}`} />);
+    const shimmer = screen.getByTitle(/^Running x/).firstElementChild as HTMLElement;
+    expect(parseInt(shimmer.style.getPropertyValue("--spread"), 10)).toBeLessThanOrEqual(60);
+    expect(shimmer.className).toContain("truncate");
+  });
+
   it("says Tidying up... on one line too, with the same hover text", () => {
     render(<StreamingIndicator message={LONG} isFinishing />);
     const label = screen.getByTitle("Tidying up...");

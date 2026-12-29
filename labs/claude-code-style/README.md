@@ -101,7 +101,7 @@ Open the address it prints as `App:`. The pages call the lab's API, so a plain V
 only 404s.
 
 `desk.coder` and `desk.thread-coder` run through Claude Code, so the host also needs
-`ANTHROPIC_API_KEY`. The Codex and Cursor coders, and any worker you give `harness: codex` or
+Claude Code signed in, or `CLAUDE_CODE_API_KEY`. The Codex and Cursor coders, and any worker you give `harness: codex` or
 `harness: cursor`, need that harness signed in too (Cursor reads `CURSOR_API_KEY`).
 A coding run starts with only the variables its harness
 needs (`CLAUDE_CODE_PASS`, `CODEX_PASS` or `CURSOR_PASS` from its package), never the rest of the

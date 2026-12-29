@@ -8,7 +8,7 @@
  * starts, whichever profile it is.
  *
  * Each case runs the script in a child process with no Claude credential (no
- * `ANTHROPIC_API_KEY`, no `CLAUDE_CODE_OAUTH_TOKEN`, an empty home). Which
+ * `CLAUDE_CODE_API_KEY`, no `CLAUDE_CODE_OAUTH_TOKEN`, an empty home). Which
  * profile opened is read from which store file it created, not from its output.
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -50,7 +50,7 @@ function run(args: string[], s: ReturnType<typeof stores>, env: Record<string, s
     DEVTEAM_STORE: s.devteam,
     FSD_STORE: s.fsd,
     SHIFT_MANAGER_SHIFT: undefined,
-    ANTHROPIC_API_KEY: undefined,
+    CLAUDE_CODE_API_KEY: undefined,
     CLAUDE_CODE_OAUTH_TOKEN: undefined,
     DEVFORCE_LAB_HARNESS: undefined,
     DEVFORCE_LAB_STEP_MS: "0",
@@ -95,7 +95,7 @@ describe("the checkout's script", () => {
     // The harness kit logs the readiness table once its check answers, which can be after the Lab listens.
     const rowOf = () => started.now().split("\n").find((line) => line.includes("✗ Claude Code"));
     for (const until = Date.now() + 60_000; rowOf() === undefined && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(rowOf(), started.now()).toContain("ANTHROPIC_API_KEY");
+    expect(rowOf(), started.now()).toContain("CLAUDE_CODE_API_KEY");
     expect(existsSync(s.fsd)).toBe(true);
   }, 120_000);
 

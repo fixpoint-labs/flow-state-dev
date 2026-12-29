@@ -9,7 +9,6 @@ import { useStable } from "../lib/stable";
 import type { sidebarGroups } from "../lib/first-run";
 import { displayName, roleLabel } from "../lib/roster";
 import { freshEndings, needsOf, PLAIN, statusOf, useActivity, type Status } from "../lib/status";
-import { useTalk } from "../lib/talk";
 import { useSeen } from "../lib/unread";
 import { useNow, useStale } from "../lib/use-watch";
 import { SIDEBAR_WIDTH } from "../lib/sidebar";
@@ -27,6 +26,7 @@ import { drawsLine } from "./lines";
 import { TeammatesLogo } from "./TeammatesLogo";
 import { RAIL_BUTTON, RAIL_ON, RailDivider, RailDot, RailTabs } from "./RailTabs";
 import { RailTip, RailTips } from "./RailTip";
+import { TeammateMenu } from "./TeammateMenu";
 
 /** No page is open and nothing opens one. */
 const NO_NAVIGATION: TeammatesSidebarProps = { openPage: () => undefined, openTeammate: () => undefined };
@@ -48,7 +48,8 @@ export const unreadable = (lines: readonly ItemLine[]) => lines.filter((line) =>
  * The list panel shows the open sidebar. The default one, Team, is the team, one entry per teammate,
  * never a list of sessions: each is the teammate's bot on its color, drawn in its state, its
  * name and role, what it is doing, and how many new lines its conversation has since you last
- * looked; the selected one sits on a raised card. At the panel's foot, hire a teammate and
+ * looked; the selected one sits on a raised card. A right-click on one, there or pinned, offers Edit
+ * (`TeammateMenu`), without opening its conversation. At the panel's foot, hire a teammate and
  * *Notify me*.
  *
  * A teammate that needs you (an approval it waits on, or a task of its that waits on you) says
@@ -105,9 +106,9 @@ export function WorkersList({
   onHiring: (open: boolean) => void;
   /** The teammates split for the sidebar: `team` in the team list, `delegates` in the Experts section, `plugins` in From plugins. Without it, everyone is in the team list. */
   groups?: ReturnType<typeof sidebarGroups>;
-  /** What a new teammate's model is picked from. */
+  /** What a teammate's model is picked from, hiring or editing one. */
   choices?: SettingsChoices;
-  /** The lab's model: where the hire form's settings start. */
+  /** The lab's model: where the hire form's settings start, and what a teammate with none of its own runs on. */
   defaults?: { model?: string };
   /** The list panel is folded: only the rail shows. */
   collapsed?: boolean;
@@ -180,7 +181,7 @@ export function WorkersList({
   const list = (label: string, entries: readonly RosterEntry[]) => (
     <ul aria-label={label} className="flex flex-col gap-0.5">
       {entries.map((w) => (
-        <li key={w.id}>
+        <TeammateMenu key={w.id} worker={w} look={lookOf(w.id)} choices={choices} defaults={defaults}>
           <WorkerItem
             worker={w}
             role={roleLabel(w, label)}
@@ -197,7 +198,7 @@ export function WorkersList({
             onSeen={(count) => markSeen(w.id, count)}
             onReport={report}
           />
-        </li>
+        </TeammateMenu>
       ))}
     </ul>
   );
@@ -256,7 +257,7 @@ export function WorkersList({
                       const name = displayName(w);
                       const asks = current[w.id]?.asks ?? false;
                       return (
-                        <li key={w.id}>
+                        <TeammateMenu key={w.id} worker={w} look={lookOf(w.id)} choices={choices} defaults={defaults}>
                           <RailTip side="right" label={name} hint={w.description} note={at === 0 ? "⌥0" : undefined}>
                           <button
                             type="button"
@@ -273,7 +274,7 @@ export function WorkersList({
                             <RailDot waits={waitsOn(w.id)} asks={asks} />
                           </button>
                           </RailTip>
-                        </li>
+                        </TeammateMenu>
                       );
                     })}
                   </ul>
@@ -460,7 +461,6 @@ function WorkerItem({
   const stale = useStale(sessionId);
   const now = useNow(undefined, !stale);
   const activity = useActivity(worker.id);
-  const talk = useTalk(worker.id) ?? [];
   const view = useConversation(sessionId)?.view;
   const count = view ? unreadable(view.lines) : undefined;
   // The open conversation is seen as it grows; a worker never seen starts with nothing unread.
@@ -473,8 +473,8 @@ function WorkerItem({
   const tasks = taskList ?? [];
   // Loaded once its conversation and its tasks have arrived; a teammate with no conversation yet has nothing to load.
   const loaded = sessionId === undefined || (view !== undefined && taskList !== undefined);
-  const inputs = { activity, lines: view?.lines ?? [], talk, tasks, now };
-  const status = statusOf(worker.id, inputs, nameOf, isCoding);
+  const inputs = { activity, lines: view?.lines ?? [], tasks, now };
+  const status = statusOf(inputs, nameOf, isCoding);
   // Reported up for the tab's title and the notifications; the same object while its content holds, so it reports only on change.
   const attention = useStable(teammateAttention(displayName(worker), loaded, unread, needsOf(inputs), freshEndings(tasks, now, isCoding)));
   useEffect(() => onReport(worker.id, attention), [onReport, worker.id, attention]);

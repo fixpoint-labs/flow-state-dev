@@ -48,6 +48,8 @@ describe("the page's address", () => {
     const adapter = fast();
     render(<ScriptedProvider server={adapter}><App /></ScriptedProvider>);
     await waitFor(() => expect(workerRow("Lead").getAttribute("aria-current")).toBe("true"));
+    // Each section loads on its own, so Experts can be drawn after the team.
+    await waitFor(() => expect(workerRow("Writer")).toBeTruthy());
     fireEvent.click(workerRow("Writer"));
     await screen.findByLabelText("Message Writer");
 
