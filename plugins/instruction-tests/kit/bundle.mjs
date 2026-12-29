@@ -8,31 +8,6 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import { z as z2 } from "zod";
 
 // ../../plugins/instruction-tests/ui/models.ts
-var MODELS = [
-  "anthropic/claude-haiku-5-5",
-  "anthropic/claude-sonnet-5",
-  "anthropic/claude-sonnet-5-5",
-  "anthropic/claude-sonnet-5-6",
-  "anthropic/claude-opus-5",
-  "anthropic/claude-opus-5-5",
-  "anthropic/claude-opus-5-6",
-  "openai/gpt-6-luna",
-  "openai/gpt-6-sol",
-  "openai/gpt-6.1-sol",
-  "openai/gpt-6.1-terra",
-  "openai/gpt-6.2-sol",
-  "google/gemini-3.5-flash",
-  "google/gemini-3.7-flash",
-  "google/gemini-3.8-flash",
-  "deepseek/deepseek-v4-pro",
-  "deepseek/deepseek-v4.1-flash",
-  "moonshotai/kimi-k3",
-  "moonshotai/kimi-k3.1-pro",
-  "spacexai/grok-4.7"
-];
-var plain = (model) => model.toLowerCase().replace(/^(vercel|openrouter):(?=.*\/)/, "").replace(/\./g, "-").replace(/-20\d{2}-?\d{2}-?\d{2}$/, "");
-var sameModel = (a, b) => plain(a) === plain(b);
-var listed = (model) => MODELS.find((one) => sameModel(one, model));
 function modelName(model) {
   const words2 = model.slice(model.lastIndexOf("/") + 1).replace(/-20\d{6}$/, "").split("-");
   const named = words2[0]?.toLowerCase() === "claude" && words2.length > 1 ? words2.slice(1) : words2;
@@ -307,13 +282,13 @@ function begin(input, saved, at) {
 }
 
 // ../../plugins/instruction-tests/kit/models.ts
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { modelKey } from "@flow-state-dev/core/helpers";
 var JUDGE = "intent/reason";
 function runnable({ model, team }) {
   if (team === true) return "intent/chat";
-  if (listed(model) === void 0) throw new Refused(`Instruction Tests can't run ${modelName(model)}.`);
-  if (!describeModelRoute(model).available) throw new Refused(`There is no key here for ${modelName(model)}.`);
-  return model;
+  const named = modelKey(model);
+  if (!/^[^\s:/]+\/\S+$/.test(named) || named.startsWith("intent/")) throw new Refused(`Instruction Tests can't run ${modelName(model)}.`);
+  return named;
 }
 
 // ../../plugins/instruction-tests/kit/prompts.ts
@@ -578,11 +553,7 @@ var goOn = handler({
   inputSchema: resumeInput,
   outputSchema: started,
   resources,
-  execute: ({ run: run2, more }, ctx) => refusable(run2, async () => {
-    const found = await readRunNow(ctx, run2);
-    for (const version of [found?.now, found?.changed]) if (version !== void 0) runnable(version);
-    return editKnownRun(ctx, run2, { do: "resume", more });
-  })
+  execute: ({ run: run2, more }, ctx) => refusable(run2, () => editKnownRun(ctx, run2, { do: "resume", more }))
 });
 var test = sequencer({ name: "instruction-tests-test", inputSchema: testInput, outputSchema: answered }).step(start).tap(round("first")).tap(round("second")).step(finish);
 var resume = sequencer({ name: "instruction-tests-resume", inputSchema: resumeInput, outputSchema: answered }).step(goOn).tap(round("rest")).tap(round("last")).step(finish);

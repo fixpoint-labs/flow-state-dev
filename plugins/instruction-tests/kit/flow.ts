@@ -201,12 +201,7 @@ const goOn = handler({
   outputSchema: started,
   resources,
   execute: ({ run, more }, ctx) =>
-    refusable(run, async () => {
-      const found = await readRunNow(ctx, run);
-      // Before it counts as running again: a key may have gone since it started.
-      for (const version of [found?.now, found?.changed]) if (version !== undefined) runnable(version);
-      return editKnownRun(ctx, run, { do: "resume", more });
-    }),
+    refusable(run, () => editKnownRun(ctx, run, { do: "resume", more })),
 });
 // Two rounds: the second is owed only where the first one's answers differ.
 const test = sequencer({ name: "instruction-tests-test", inputSchema: testInput, outputSchema: answered }).step(start).tap(round("first")).tap(round("second")).step(finish);

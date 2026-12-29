@@ -1,7 +1,7 @@
 /** A teammate's page: the change to test, its saved requests, and the changes tested before. */
 import { useEffect, useRef, useState } from "react";
 import { type Actions, type Draft, draftKey, type Live, sameModel, type Teammate, useClock, useDraft, useUser } from "./api";
-import { listed, modelName } from "./models";
+import { modelName } from "./models";
 import { checkWords, type Kept, LONGEST, MOST, OUTCOME, ownOf, ROUNDS, sameVersion, type Saved, SIDES, stateOf, type Summary, type Verdict, VERDICT, type Version } from "./rules";
 import { day, Pill } from "./result";
 import { Button, Loading, Problem } from "./shared/parts";
@@ -106,7 +106,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
   const changed: Version = { ...version, ...(model === version.model ? {} : { model, team: false }), ...(fixed ? { added: words } : { core: words }) };
   const same = sameVersion(version, changed);
   const stale = draft !== undefined && draft.base !== own && !same;
-  const runs = version.team === true || listed(version.model) !== undefined;
+  const runs = version.team === true || models.some((one) => sameModel(one, version.model));
   const options = [version.model, ...models.filter((one) => !sameModel(one, version.model))];
   const set = (over: Partial<Draft>) => {
     setProblem(undefined);
@@ -168,7 +168,7 @@ function Change({ teammate, live, models, count, actions, onResult }: { teammate
       )}
       {stale ? <p className="it-note">{teammate.name}'s instructions were changed after you started this. Your text would replace them. “Undo my edits” starts from what {teammate.name} has now.</p> : null}
       {problem === undefined ? null : <Problem>{problem}</Problem>}
-      {runs ? null : <Problem>{`Instruction Tests can't run ${modelName(version.model)}, the model ${teammate.name} is on.`}</Problem>}
+      {runs ? null : <Problem>{`${teammate.name} is on ${modelName(version.model)}, which is turned off in Settings or has no key.`}</Problem>}
       <div className="it-actions">
         <Button look="primary" disabled={same || busy || !runs} aria-describedby="it-test-hint" onClick={() => void start()}>
           {busy ? "Starting" : "Test this change"}

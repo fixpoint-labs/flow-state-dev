@@ -1,7 +1,7 @@
 /** What the screens read and change: the plugin's own record, the team, and the teammate a tested change is put on. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type Client, viewRef } from "@flow-state-dev/client";
-import { listed, modelName, sameModel } from "./models";
+import { modelName, sameModel } from "./models";
 import { type Call, type Check, type Kept, LONGEST, type Outcome, ownOf, type Run, sameVersion, type Saved, type Version } from "./rules";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
@@ -171,7 +171,7 @@ export function useModels() {
   const { value, failed, refresh } = useLive<Context>("lab-context", "context");
   return {
     teamModel: value?.model,
-    models: useMemo(() => (value?.models ?? []).filter((one) => one.available && listed(one.id) !== undefined).map((one) => one.id), [value]),
+    models: useMemo(() => (value?.models ?? []).filter((one) => one.available).map((one) => one.id), [value]),
     failed,
     refresh,
   };

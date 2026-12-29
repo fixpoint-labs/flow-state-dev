@@ -4,6 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
+import { createModelResolver } from "@flow-state-dev/core/models";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import {
@@ -253,25 +254,37 @@ describe("instruction-tests in Teammates", () => {
     expect((await kept(app)).runs).toEqual([]);
   });
 
-  it("runs only the plugin's own models, whatever the request names, and says so", async () => {
+  it("calls no model that isn't on in the app, whatever the request names, and says why", async () => {
+    // The app's own resolver, held to its list as Teammates holds it. It refuses before any call.
+    const app = await openPlugin(SLUG, { model: createModelResolver({ allow: [LUNA], routeOrder: ["direct", "openrouter", "vercel"] }) });
+    await saveAll(app);
+    for (const model of ["intent/code", "ultra-max", "openrouter:"]) {
+      expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model } })).refused).toMatch(/can't run/);
+    }
+    expect((await kept(app)).runs).toEqual([]);
+    const off = { ...TEST.now, model: "openrouter:moonshotai/kimi-k3" };
+    await act(app, "test", { ...TEST, now: off, changed: { ...off, core: "New" } });
+    const answers = (await readRun(app, "r1"))!.tests.flatMap((one) => [...one.now, ...one.changed]);
+    expect(answers.length).toBeGreaterThan(0);
+    for (const one of answers) expect(one).toMatchObject({ text: null, why: expect.stringMatching(/"moonshotai\/kimi-k3" is not allowed in this app/) });
+  });
+
+  it("runs a model of any maker with only an OpenRouter key", async () => {
     const { resolver, calls } = obedient();
     const app = await openPlugin(SLUG, { model: resolver });
     await saveAll(app);
-    for (const model of ["openai/gpt-6-ultra-max", "intent/chat"]) {
-      expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model } })).refused).toMatch(/can't run/);
-    }
-    vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    vi.stubEnv("OPENROUTER_API_KEY", "");
-    expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model: "moonshotai/kimi-k3" } })).refused).toMatch(/no key/);
-    expect(calls).toEqual([]);
-    expect((await kept(app)).runs).toEqual([]);
+    for (const key of ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AI_GATEWAY_API_KEY"]) vi.stubEnv(key, "");
+    vi.stubEnv("OPENROUTER_API_KEY", "not-a-key");
+    const model = "moonshotai/kimi-k3";
+    expect((await act(app, "test", { ...TEST, changed: { ...TEST.now, model } })).refused).toBeUndefined();
+    expect(calls.some((one) => one.model === model)).toBe(true);
   });
 
   it("answers for a teammate on the team's model with that model, whatever the request calls it, and judges with the one for hard questions", async () => {
     const { resolver, calls } = obedient();
     const app = await openPlugin(SLUG, { model: resolver });
     await saveAll(app);
-    // A model that isn't listed, as a team may be on. Only its name is kept: it is never what runs.
+    // Any model, as a team may be on. Only its name is kept: it is never what runs.
     const model = "elsewhere:openai/gpt-6-ultra-max";
     const run = { ...TEST, now: { ...TEST.now, model, team: true }, changed: { ...TEST.changed, model, team: true } };
     expect((await act(app, "test", run)).refused).toBeUndefined();
@@ -283,18 +296,12 @@ describe("instruction-tests in Teammates", () => {
     expect(used(false)).toEqual(new Set(["intent/chat", LUNA]));
   });
 
-  it("runs a teammate's model by the gateway and the dated version it is set to, and no route it doesn't know", async () => {
+  it("leaves the account to the app, whichever one a model is written with", async () => {
     const { resolver, calls } = obedient();
     const app = await openPlugin(SLUG, { model: resolver });
     await saveAll(app);
-    vi.stubEnv("OPENROUTER_API_KEY", "not-a-key");
-    const [now, changed] = ["openrouter:openai/gpt-6-luna", "openai/gpt-6-luna-2026-08-01"];
-    await act(app, "test", { ...TEST, now: { ...TEST.now, model: now }, changed: { ...TEST.changed, model: changed } });
-    const answering = new Set(calls.map((call) => call.model).filter((model) => model.includes("luna")));
-    expect(answering).toEqual(new Set([now, changed]));
-    const before = calls.length;
-    expect((await act(app, "test", { ...TEST, changed: { ...TEST.changed, model: "elsewhere:openai/gpt-6-luna" } })).refused).toMatch(/can't run/);
-    expect(calls).toHaveLength(before);
+    await act(app, "test", { ...TEST, now: { ...TEST.now, model: `openrouter:${LUNA}` }, changed: { ...TEST.changed, model: `elsewhere:${LUNA}` } });
+    expect(new Set(calls.map((call) => call.model).filter((model) => model.includes("luna")))).toEqual(new Set([LUNA]));
   });
 
   it("counts a made-up quote and a silent model as unknown, not as a failed check, and finishes only what is missing", async () => {
@@ -330,13 +337,6 @@ describe("instruction-tests in Teammates", () => {
     const answers = () => calls.filter((one) => one.system.includes("You have no tools")).length;
     expect(answers()).toBe(6);
     expect((await kept(app)).runs[0]).toMatchObject({ stopped: true, landed: 6 });
-    // Without a key it says why, and doesn't pass for running.
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("AI_GATEWAY_API_KEY", "");
-    vi.stubEnv("OPENROUTER_API_KEY", "");
-    expect((await act(app, "resume", { run: "r1" })).refused).toMatch(/no key/);
-    expect((await kept(app)).runs[0]!.stopped).toBe(true);
-    vi.stubEnv("OPENAI_API_KEY", "not-a-key");
     await act(app, "resume", { run: "r1" });
     expect((await kept(app)).runs[0]).toMatchObject({ stopped: false, landed: 24, wanted: 24 });
     // None of the six was written again: what was under way when it stopped was still judged and kept.

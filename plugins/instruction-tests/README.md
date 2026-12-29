@@ -8,7 +8,7 @@ You save a few requests you really make of a teammate, and what a good answer to
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/instruction-tests --out /tmp`. In Teammates, open **Settings**, then **Plugins**, add `/tmp/instruction-tests-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/instruction-tests --out /tmp`. In Teammates, open **Settings**, then **Plugins**, add `/tmp/instruction-tests-1.1.1.fsd-plugin`, approve it and restart.
 2. Open **Instruction Tests** on the left. The first screen holds a sample result to look around in.
 3. Press **Add your first request**. Write "Tell a customer their order is late", add a **Word limit** of 60, and save.
 4. Under **Additional instructions**, write "Be warm, and show that you understand how the customer feels." Press **Test this change**.
@@ -31,7 +31,7 @@ You can also press **Save as test** under any reply. The request, the talk befor
 
 Both versions answer without tools, files, memory, skills or the team's shared instructions, so a test shows what the instructions do, not everything the teammate can. Paste the facts an answer needs. Teammates that hand their work to a coding tool, and those that manage plugins, can't be tested.
 
-Tests use your model keys: 6 to 12 answers for each saved request, plus one judging call for each answer that has a judged check. **Get more answers** goes up to 24 for one request. After a failure, only what failed is asked for again. A teammate on your team's model is tested on that model, whichever it is. One with a model of its own, or a model you compare it with, must be listed in `ui/models.ts`. To compare two models, add a second one in Teammates' settings.
+Tests use your model keys: 6 to 12 answers for each saved request, plus one judging call for each answer that has a judged check. **Get more answers** goes up to 24 for one request. After a failure, only what failed is asked for again. A teammate on your team's model is tested on that model, whichever it is. One with a model of its own is tested on that. You can compare any two models that are on in Teammates' settings and that one of your keys reaches.
 
 ## Where things are kept
 
