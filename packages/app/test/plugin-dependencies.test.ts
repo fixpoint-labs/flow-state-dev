@@ -221,6 +221,16 @@ describe("add, with a folder dependency", () => {
     expect(card!).toMatchObject({ waiting: [], dependencies: [] });
     expect(readdirSync(join(user(), "plugins")).sort()).toEqual(["base", "notes-extra"]);
   });
+
+  it("on a server for many people, doesn't count one installed only in the host user's own folder: that start never reads it", async () => {
+    const { file: base } = await packPlugin(source("base", "1.0.0"), join(box.root, "out"));
+    await addPlugin(base, { workingRoot: box.root, principals: "single", scope: "user", allow: () => true });
+    const { file } = await packPlugin(source("notes-extra", "1.0.0", { base: "file:../base" }), join(box.root, "out"));
+    await grantTrust(box.root, []);
+    let card: PluginShown | undefined;
+    await addPlugin(file, { workingRoot: box.root, principals: "multi", scope: "folder", allow: (shown) => ((card = shown), false) });
+    expect(card!.waiting).toEqual([{ name: "base", from: "file:../base", by: "notes-extra" }]);
+  });
 });
 
 describe("add, with a plugin dependency from Git", () => {

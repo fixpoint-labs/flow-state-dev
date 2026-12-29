@@ -16,7 +16,7 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { renameFormerFolder, type FormerName } from "../../former-name";
 import { installKeyFile, launchEnv, readKeys, renameLaunchVariables, type ReadKeysResult } from "../../keys";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
@@ -159,6 +159,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   write?: (line: string) => void;
   /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
   startSecret?: string;
+  /** Whether the host signs callers in with a password: without it, a settings save and a key write need the start secret too. Default `false`. */
+  signsIn?: boolean;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;
 }): Promise<OpenedFolder<z.output<C>>> {
@@ -170,9 +172,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   if (oldLayout !== undefined) throw new AppHostError(oldLayout);
   if (o.former !== undefined) await renameFormerFolder({ workingRoot, app: o.app, former: o.former.name, configSchema: o.kit.configSchema, write });
   const trust = await resolveTrust(workingRoot, [o.kit]);
-  const multi = o.principals === "multi";
   // Start-up reads no principal's user scope on a multi-principal host (`principal: null`).
-  const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const where = { ...startWhere(workingRoot, o.principals), trust };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
@@ -197,6 +198,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
+      signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, models, uiFills, admin };
