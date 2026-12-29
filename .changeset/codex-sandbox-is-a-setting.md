@@ -1,0 +1,5 @@
+---
+"@flow-state-dev/teammates": minor
+---
+
+Codex coding runs are no longer sandboxed by default: they reach what your account can, as Claude Code runs do, so they commit their own work and reach services such as Linear. Set `teammates.codexSandbox` to `true` in a trusted folder's `.flow-state/settings.json` (or `TEAMMATES_CODEX_SANDBOX=true`, or *Sandbox Codex* under Settings → Coding) to have them write only their checkout, its git directories and temp folders, with the network open (FIX-3443). Docs: `packages/teammates/README.md`.

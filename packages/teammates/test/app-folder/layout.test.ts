@@ -111,6 +111,18 @@ describe("the teammates kit's settings", () => {
     expect((await read()).claudeUserSettings).toBe(true);
   });
 
+  // Which way Codex runs is the operator's call: a folder nobody trusted can't set it.
+  it("reads whether Codex is sandboxed: off by default, TEAMMATES_CODEX_SANDBOX over it, trusted only", async () => {
+    expect(resolveSettings({}, {}).codexSandbox).toBe(false);
+    expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);
+    expect(resolveSettings({ codexSandbox: true }, { TEAMMATES_CODEX_SANDBOX: "false" }).codexSandbox).toBe(false);
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { codexSandbox: true } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).codexSandbox).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).codexSandbox).toBe(true);
+  });
+
   // The keys a coding run is handed beyond its coder's own: named once, the folder's list or TEAMMATES_PASS over it.
   it("reads the keys coding runs are handed, from the settings or TEAMMATES_PASS, refusing what isn't a variable name", async () => {
     expect(resolveSettings({}, {}).pass).toEqual([]);

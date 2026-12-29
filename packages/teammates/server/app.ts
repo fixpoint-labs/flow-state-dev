@@ -111,6 +111,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
+    codexSandbox: settings.codexSandbox,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.

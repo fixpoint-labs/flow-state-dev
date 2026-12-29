@@ -44,6 +44,7 @@ const SETTING_VARIABLES = {
   checks: "TEAMMATES_CHECKS",
   pass: "TEAMMATES_PASS",
   claudeUserSettings: "TEAMMATES_CLAUDE_USER_SETTINGS",
+  codexSandbox: "TEAMMATES_CODEX_SANDBOX",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
@@ -73,6 +74,8 @@ export interface ResolvedSettings {
   readonly pass: readonly string[];
   /** Whether Claude Code runs also load the operator's own `~/.claude` settings. */
   readonly claudeUserSettings: boolean;
+  /** Whether Codex runs are sandboxed to their checkout. */
+  readonly codexSandbox: boolean;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Plugin Manager on the team. */
@@ -129,6 +132,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     checks: s.checks ?? [],
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
+    codexSandbox: s.codexSandbox ?? false,
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pluginManager: s.pluginManager ?? true,
@@ -147,6 +151,7 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
       return /^\d+$/.test(value) ? Number(value) : value;
     case "coding":
     case "claudeUserSettings":
+    case "codexSandbox":
       return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
