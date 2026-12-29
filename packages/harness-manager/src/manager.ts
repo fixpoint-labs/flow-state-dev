@@ -1036,13 +1036,33 @@ function pullRequestText(
   return { title, body: body.join("\n") };
 }
 
-/** Record the pull request an accept opened on the session's record. Never throws: a failure is a status note. */
-async function recordLandedPullRequest(ctx: BlockContext, landed: Extract<Landed, { kind: "pull-request" }>): Promise<void> {
+/** Whether a run's branch has commits of its own; commits that couldn't be read count as some. */
+function hasWork(commits: { readonly verified: boolean; readonly count: number } | null | undefined): boolean {
+  return commits?.verified !== true || commits.count > 0;
+}
+
+/**
+ * The pull requests the task's work is on: those its requests recorded, and the
+ * one its run was started on once the run has commits. That one is read by key,
+ * because an earlier task of the session may have recorded it first, and an
+ * entry keeps its first recorder's stamp.
+ */
+async function workedPullRequests(ctx: ManagerContext, state: ManagerState): Promise<TaskPullRequest[]> {
+  const requestIds = (await readRunRecord(ctx, state.topic!))?.requestIds ?? [ctx.request.identity.id];
+  const recorded = await taskPullRequests(ctx, requestIds);
+  const link = state.pullRequest === null || !hasWork(state.decided?.changes) ? null : pullRequestRefFromUrl(state.pullRequest.url);
+  const key = link === null ? null : pullRequestKey(link);
+  if (key === null || recorded.some((pr) => pr.key === key)) return recorded;
+  return [...recorded, ...(await waitedPullRequests(ctx, [key]))];
+}
+
+/** Record the pull request a run's work goes on, on the session's record. Never throws: a failure is a status note. */
+async function recordLandedPullRequest(ctx: BlockContext, landed: { readonly url: string; readonly branch: string }, state: "open" | null): Promise<void> {
   const collection = ctx.resources?.[OBSERVED_PULL_REQUESTS] as PullRequestCollection | undefined;
   const link = pullRequestRefFromUrl(landed.url);
   if (typeof collection?.upsert !== "function" || link === null) return;
   try {
-    await writePullRequests(collection, [{ ...link, state: "open", branch: landed.branch }], {
+    await writePullRequests(collection, [{ ...link, state, branch: landed.branch }], {
       source: "branch",
       requestId: ctx.request.identity.id,
       onRecorded: pullRequestRecordedOf(ctx.response),
@@ -2373,6 +2393,10 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
+        // The run may push to the pull request it was started on itself, and the branch check asks only about the
+        // run's own branch: recorded here, once there is work for it, so the review and the settle both see it.
+        // No state: a turn after it merged must not write it open again.
+        if (state.pullRequest !== null && hasWork(commits)) await recordLandedPullRequest(ctx, state.pullRequest, null);
         await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
@@ -2967,9 +2991,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const identity = identityOf(ctx, state);
       // **A task whose work is a pull request is done when it merges**:
       // a run that opened one settles on it, not on a reading of its last message.
-      const prs = awaitPullRequests
-        ? await taskPullRequests(ctx, (await readRunRecord(ctx, state.topic!))?.requestIds ?? [ctx.request.identity.id])
-        : [];
+      const prs = awaitPullRequests ? await workedPullRequests(ctx, state) : [];
       // A turn that only answered a person on a merged or closed pull request settles on it.
       if (state.wakeNews !== null && prs.length > 0) {
         return settleOnPullRequests(ctx, prs, { ...decision.output, review: null, landed: decision.landed ?? null });
@@ -3088,10 +3110,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         ctx.emit.status(`Couldn't tell whether a pull request is already open from ${state.branch}: ${probed.unread}`, { transient: false });
       }
       // The task's recorded pull requests, each named among what ends the review, so a merge of any reaches it.
-      const readRecorded = () =>
-        readRunRecord(ctx, state.topic!)
-          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-          .catch((): TaskPullRequest[] => []);
+      const readRecorded = () => workedPullRequests(ctx, state).catch((): TaskPullRequest[] => []);
       const recorded = ctx.runOnce === undefined ? await readRecorded() : await ctx.runOnce(`review:recorded:${state.steerSteps ?? 0}`, readRecorded);
       // **Work already on the task's open pull request is reviewed there**: the run pushed it itself, so an
       // accept would land nothing, and the settle waits for that pull request to merge or close. Only one the
@@ -3132,9 +3151,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       // reads them, and the one open from its branch, whoever opened it; each once. Read once, as the ways are.
       // Only shown on the card: a failed read shows none rather than failing the review.
       const readPullRequests = async (): Promise<ReviewPullRequest[]> => {
-        const recorded = await readRunRecord(ctx, state.topic!)
-          .then((record) => taskPullRequests(ctx, record?.requestIds ?? [ctx.request.identity.id]))
-          .catch(() => []);
+        const recorded = await workedPullRequests(ctx, state).catch(() => []);
         // Each read as a pull request's web link and kept in its normalized form, so a card links only to one.
         const links = [...recorded.map((pr) => pr.url), (onPullRequest ?? probed.notOurs)?.url ?? null].flatMap((url) => {
           const ref = url === null ? null : pullRequestRefFromUrl(url);
@@ -3408,7 +3425,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
           ctx.emit.status(landedLine(outcome.landed), { transient: false });
           if (outcome.landed.kind === "pull-request") {
             followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
-            await recordLandedPullRequest(ctx, outcome.landed);
+            await recordLandedPullRequest(ctx, outcome.landed, "open");
           }
           return null;
         }
