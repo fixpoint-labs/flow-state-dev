@@ -27,6 +27,7 @@
     "lastSave": null,
     "outcome": "succeeded",
     "place": null,
+    "pullRequest": null,
     "reason": null,
     "remote": "repo",
     "repository": "repo",

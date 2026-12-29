@@ -39,7 +39,7 @@
  *               run is passed); FAILS `key-in-process` (a Claude Code process's environment)
  *
  * Needs: LINEAR_API_KEY, a Claude Code Agent SDK that can run (signed in, or
- * ANTHROPIC_API_KEY), git. Spends Claude Code's model; the Shift
+ * CLAUDE_CODE_API_KEY), git. Spends Claude Code's model; the Shift
  * Coordinator's is scripted.
  *
  * Run: pnpm tsx goals/shift-manager/a-projects-coding-run-reads-its-linear/run.mts

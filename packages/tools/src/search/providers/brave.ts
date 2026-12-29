@@ -22,6 +22,7 @@ export const braveAdapter: SearchProviderAdapter = {
     const response = await globalThis.fetch(
       `https://api.search.brave.com/res/v1/web/search?${params}`,
       {
+        signal: options.signal,
         headers: {
           Accept: "application/json",
           "Accept-Encoding": "gzip",

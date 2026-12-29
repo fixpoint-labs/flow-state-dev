@@ -11,7 +11,7 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
-import { MODEL_STALL_LIMITS } from "../errors/model-stall";
+import { assertModelTimeout } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
 import { attemptUsageOf } from "../models/step-attempt";
 import type { AttachmentAccepts } from "../attachments";
@@ -627,29 +627,6 @@ async function resolveValueOrFn<T, TInput, TCtx extends BlockContext>(
     : value;
 }
 
-/**
- * Refuses a generator's `timeout` that can't be a limit: a key FSD does not
- * pass to the model call (`totalMs`, `toolMs`), or a value that is not a
- * positive, finite number of milliseconds. Checked when the generator is
- * defined, so a bad limit fails at startup rather than on the first call.
- */
-function assertModelTimeout(timeout: unknown, label: string): void {
-  if (timeout === undefined || timeout === false) return;
-  if (typeof timeout !== "object" || timeout === null || Array.isArray(timeout)) {
-    throw new Error(`${label}: \`timeout\` must be an object of limits or \`false\`.`);
-  }
-  for (const [key, value] of Object.entries(timeout)) {
-    if (!(MODEL_STALL_LIMITS as readonly string[]).includes(key)) {
-      throw new Error(
-        `${label}: \`timeout.${key}\` is not a model-call limit. Use ${MODEL_STALL_LIMITS.map((k) => `\`${k}\``).join(", ")}.`
-      );
-    }
-    if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value <= 0)) {
-      throw new Error(`${label}: \`timeout.${key}\` must be a positive number of milliseconds.`);
-    }
-  }
-}
-
 function isGeneratorModel(value: unknown): value is GeneratorModel {
   if (typeof value !== "object" || value === null) {
     return false;
@@ -721,6 +698,9 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
   if (Array.isArray(modelValue)) {
     if (modelValue.length === 0) {
       throw new Error(`Generator "${blockName}" model array cannot be empty`);
+    }
+    if (ctx.resolveModel.resolveList !== undefined) {
+      return { modelId: modelValue[0], model: ctx.resolveModel.resolveList(modelValue, callOptions) };
     }
     const { createFallbackModel } = await import("../models/fallbackModel");
     const { extractProviderName } = await import("../models/providerDetection");
