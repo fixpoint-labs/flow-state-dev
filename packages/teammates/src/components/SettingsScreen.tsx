@@ -14,20 +14,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useView } from "@flow-state-dev/react";
 import { APP_ADMIN_KEYS_PATH, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
 import { appContextView } from "../../flows/lab-context-ref.mts";
 import { adminKeysView } from "../../server/admin-ref.ts";
-import { enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
-import { BACKUP_MODEL_ID, DEFAULT_MODEL, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
+import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
+import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
-import { BackupModels, EnabledModels, ModelSelect } from "./ModelFields";
+import { BackupModels, EnabledModels, ModelSelect, ROUTE_LABELS } from "./ModelFields";
 import { Field, field, plain, primary } from "./TeammateForms";
 
 /** `settings.json` → `teammates` in this folder, as saved. */
@@ -42,17 +42,21 @@ const listText = (value: unknown) => (Array.isArray(value) ? value.join("\n") : 
 const NO_MODELS = "\n";
 const modelsText = (value: unknown) => (Array.isArray(value) ? value.join("\n") || NO_MODELS : "");
 const modelsOf = (input: string) => input.split("\n").filter((id) => id !== "");
+/** `routeFirst` as text, one `model account` per line. */
+const routesText = (value: unknown) => (isRecord(value) ? Object.entries(value).map((entry) => entry.join(" ")).join("\n") : "");
+const routesOf = (input: string) => (input === "" ? "" : (Object.fromEntries(input.split("\n").map((line) => line.split(" "))) as Record<string, string>));
 const writeModels = (input: string) => (input === "" ? "" : modelsOf(input));
 
 /** The form's fields, as text; how each reads back into the settings. */
 const FIELDS = {
   name: { label: "Team name", hint: "On the sign-in page.", read: (v: Saved) => text(v.name), write: (input: string) => input.trim() },
   model: { label: "Model", hint: "The model the team answers on.", read: (v: Saved) => text(v.model), write: (input: string) => input.trim() },
-  // Read, never written here: the list the next two change.
+  // Read, never written here: the list the next three change.
   models: { label: "Models", hint: "", read: (v: Saved) => modelsText(v.models), write: writeModels },
-  // Both drawn as one list (`EnabledModels`), under the first one's label.
-  modelsOff: { label: "Enabled models", hint: "Every model choice offers these: on this screen, and when you hire or edit a teammate.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
+  // All three drawn as one list (`EnabledModels`), under the first one's label.
+  modelsOff: { label: "Enabled models", hint: "The only models that run. One that is off is offered nowhere, and refused if a plugin or a teammate saved with it asks for it. Each is asked of the accounts in the Direct API order, unless you choose who to try first.", read: (v: Saved) => modelsText(v.modelsOff), write: writeModels },
   modelsAdded: { label: "Added models", hint: "", read: (v: Saved) => modelsText(v.modelsAdded), write: writeModels },
+  routeFirst: { label: "Try first", hint: "", read: (v: Saved) => routesText(v.routeFirst), write: routesOf },
   // Drawn as the Direct API section's rows (`RouteOrder`).
   routeOrder: { label: "Order", hint: "", read: (v: Saved) => listText(v.routeOrder), write: lines },
   backupModels: { label: "Backup models", hint: "They answer, in this order, when no account above can serve the model asked for.", read: (v: Saved) => modelsText(v.backupModels), write: writeModels },
@@ -79,7 +83,7 @@ interface Group {
   readonly description: ReactNode;
   readonly fields: readonly FieldName[];
 }
-const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded"] };
+const TEAM: Group = { title: "Team", description: "What the team is called and what it answers on.", fields: ["name", "model", "modelsOff", "modelsAdded", "routeFirst"] };
 const DIRECT_API = { title: "Direct API", fields: ["routeOrder", "backupModels"] } as const;
 const GROUPS: readonly Group[] = [
   {
@@ -123,12 +127,14 @@ export function SettingsScreen() {
         <p className="text-sm text-text-3">{settings.failure !== undefined ? `The settings didn't load: ${settings.failure}` : "Loading…"}</p>
       ) : (
         <>
-          <SettingsGroup {...group(TEAM)} />
           <Accounts coding={context.coding.on} onSaved={settings.refresh}>
             {(accounts) => (
-              <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
-                {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
-              </SettingsGroup>
+              <>
+                <SettingsGroup {...group(TEAM)} keysSet={accounts.keysSet} />
+                <SettingsGroup {...group({ ...DIRECT_API, description: accounts.description })}>
+                  {(order) => <RouteOrder {...order} keyEntries={accounts.keyEntries} />}
+                </SettingsGroup>
+              </>
             )}
           </Accounts>
           {GROUPS.map((each) => (
@@ -152,7 +158,7 @@ interface OrderDraft {
 }
 
 /** One group of settings, saved together. `children` draws the group's `routeOrder` over its form, since each key's row is a form of its own. */
-function SettingsGroup({ group, saved: folder, inherited, context, onSaved, children }: { group: Group; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
+function SettingsGroup({ group, saved: folder, inherited, context, onSaved, keysSet, children }: { group: Group; /** The names of the keys that are set, once read: the Team group's models say which they lack. */ keysSet?: ReadonlySet<string>; saved: Saved; inherited: Saved; context: Context; onSaved: () => void; children?: (order: OrderDraft) => ReactNode }) {
   const saveSettings = useSaveSettings();
   const saved = useMemo(() => Object.fromEntries(group.fields.map((name) => [name, FIELDS[name].read(folder)])) as Record<FieldName, string>, [group, folder]);
   const [draft, setDraft] = useState(saved);
@@ -182,14 +188,17 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
   const added = modelsOf(standing("modelsAdded"));
   const models = standing("models");
   const starting = startingModels(models === "" ? undefined : modelsOf(models));
-  const enabled = enabledModels({ model: teamModel, models: starting, off, added });
+  const inheritedFirst = isRecord(inherited.routeFirst) ? (inherited.routeFirst as Record<string, string>) : {};
+  // The user settings' choices stay under the folder's, as the server merges them.
+  const first = { ...inheritedFirst, ...(routesOf(draft.routeFirst ?? "") || {}) };
+  const enabled = enabledModels({ model: teamModel, models: starting, off, added }).filter(canReply);
   /** A list of models as the draft holds it: emptied, it is saved empty only where the user settings' would come back. */
   const listDraft = (name: "modelsOff" | "modelsAdded" | "backupModels", ids: readonly string[]) => ids.join("\n") || (modelsOf(FIELDS[name].read(inherited)).length > 0 ? NO_MODELS : "");
 
   /** A team's model on neither list is enabled only by being it, so picking another keeps the one it replaces in the list. */
   const pickTeamModel = (model: string) => {
     const listed = namesModel([...starting, ...added], teamModel);
-    setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, teamModel]) }) }));
+    setDraft((before) => ({ ...before, model, ...(listed ? {} : { modelsAdded: listDraft("modelsAdded", [...added, modelKey(teamModel)]) }) }));
   };
 
   const submit = async (event: FormEvent) => {
@@ -216,6 +225,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
 
   // The order a folder that saved none runs on: the user settings', else Teammates' own.
   const unsavedOrder = Array.isArray(inherited.routeOrder) ? (inherited.routeOrder as string[]) : [...ROUTES];
+  const savedOrder = Array.isArray(folder.routeOrder) ? (folder.routeOrder as string[]) : unsavedOrder;
   const order: OrderDraft = {
     order: draft.routeOrder ? draft.routeOrder.split("\n") : unsavedOrder,
     ...(busy ? {} : { onOrder: (next) => setDraft((before) => ({ ...before, routeOrder: saved.routeOrder === "" && next.join() === unsavedOrder.join() ? "" : next.join("\n") })) }),
@@ -224,7 +234,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
     <ScreenSection title={group.title} description={group.description}>
       {children?.(order)}
       <form aria-label={group.title} onSubmit={(e) => void submit(e)} className="flex flex-col gap-4 text-sm">
-        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded").map((name) => {
+        {group.fields.filter((name) => name !== "routeOrder" && name !== "modelsAdded" && name !== "routeFirst").map((name) => {
           const spec = FIELDS[name];
           const pin = pinned.get(name);
           const variable = pin?.variable;
@@ -239,9 +249,9 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
               <div key={name} role="group" aria-label={spec.label} className="flex flex-col gap-1">
                 <span className="text-xs font-medium text-text-2">{spec.label}</span>
                 {name === "modelsOff" ? (
-                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }) }))} />
+                  <EnabledModels {...models} teamModel={teamModel} starting={starting} off={off} added={added} first={first} inheritedFirst={inheritedFirst} order={savedOrder} keysSet={keysSet} onChange={(next) => setDraft((before) => ({ ...before, ...(next.off && { modelsOff: listDraft("modelsOff", next.off) }), ...(next.added && { modelsAdded: listDraft("modelsAdded", next.added) }), ...(next.first && { routeFirst: routesText(next.first) }) }))} />
                 ) : (
-                  <BackupModels {...models} enabled={enabled.filter((id) => BACKUP_MODEL_ID.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
+                  <BackupModels {...models} enabled={enabled.filter((id) => MODEL_NAME.test(id))} ids={modelsOf(standing(name))} onChange={(ids) => set(listDraft(name, ids))} />
                 )}
                 <span className="text-xs text-text-3">{hint}</span>
               </div>
@@ -319,10 +329,10 @@ const HARNESS_OF_KEY: Readonly<Record<string, string>> = { CLAUDE_CODE_API_KEY: 
 type KeyEntries = (route: string) => ReactNode;
 
 /**
- * The install's keys, each under the one job it does: `children` draws the Direct API section, which
- * holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
+ * The install's keys, each under the one job it does: `children` draws the Team section, whose
+ * models say which key they lack, and the Direct API section, which holds the keys model calls use; then the coding agents, each on its own sign-in or key; then the rest.
  */
-function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries }) => ReactNode }) {
+function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () => void; children: (accounts: { description: ReactNode; keyEntries: KeyEntries; /** The names of the keys that are set, once read. */ keysSet: ReadonlySet<string> | undefined }) => ReactNode }) {
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(adminKeysView, {} as never, { client, pollIntervalMs });
   // Coding off serves no such view.
@@ -361,6 +371,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
           </>
         ),
         keyEntries: (route) => entries((name) => routeOfKey(name) === route),
+        keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
       })}
       <ScreenSection title="Harnesses" description="The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API.">
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
@@ -371,9 +382,6 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     </>
   );
 }
-
-/** What the screen calls each account in the order. */
-const ROUTE_LABELS: Readonly<Record<string, string>> = { direct: "Your own keys", openrouter: "OpenRouter", vercel: "Vercel AI Gateway" };
 
 /**
  * The accounts model calls go to, in the order they are tried, each with its keys. Drag one by its

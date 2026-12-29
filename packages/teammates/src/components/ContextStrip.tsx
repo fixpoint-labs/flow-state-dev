@@ -33,8 +33,8 @@ function folderDetail(context: Pick<AppContext, "folder" | "coding" | "setup" | 
  * items between small dots, with no bar or divider of their own. The working
  * folder (its last two segments; the tooltip has the whole path and the setup
  * and checks a coding worktree runs, or, with coding off, why it is off), the teammate's model, and its preferred
- * coder when it has one, which shows a red dot and a small **Sign in →** when it
- * can't run here; **Sign in →** takes you to the coder list beside it.
+ * coder when it has one, which shows a red dot and a small **How to fix** when it
+ * can't run here, which opens what to do. It signs in to nothing, so it doesn't say so.
  * Every value is the server's, read through the lab's `lab-context` and
  * `harness-readiness` flows; the model is the teammate's own
  * when it sets one (Edit), else the lab's. {@link ContextProblems} draws
@@ -42,13 +42,13 @@ function folderDetail(context: Pick<AppContext, "folder" | "coding" | "setup" | 
  */
 export function ContextStrip({
   context,
-  onSignIn,
+  onFix,
   model,
   coder,
 }: {
   context: AppContext | undefined;
-  /** Takes you to the coder list, from a preferred coder that can't run here. */
-  onSignIn: () => void;
+  /** Opens what to do about a preferred coder that can't run here. */
+  onFix: () => void;
   /** The teammate's model. */
   model?: string;
   /** The teammate's preferred coder, while it can hand work to it. */
@@ -83,8 +83,8 @@ export function ContextStrip({
           {blocked ? <span className="sr-only">, can't run here</span> : null}
         </span>
         {blocked ? (
-          <button type="button" onClick={onSignIn} className="inline-flex items-center rounded-full bg-attention px-1.5 text-xs leading-[18px] font-semibold text-attention-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
-            Sign in →
+          <button type="button" onClick={onFix} className="inline-flex items-center rounded-full bg-attention px-1.5 text-xs leading-[18px] font-semibold text-attention-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
+            How to fix
           </button>
         ) : null}
       </span>

@@ -62,7 +62,10 @@ export interface PinnedSetting {
 export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
+  /** The only models Teammates calls (`enabledModels`). */
   readonly models: readonly string[];
+  /** A model's own first account, by model. */
+  readonly routeFirst: Readonly<Record<string, string>>;
   /** Who is asked to serve a model, in order. */
   readonly routeOrder: readonly string[];
   /** The models that answer when nobody can serve the one asked for. */
@@ -131,6 +134,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
+    routeFirst: s.routeFirst ?? {},
     routeOrder: s.routeOrder ?? ROUTES,
     backupModels: s.backupModels ?? [],
     workModels: Object.fromEntries(

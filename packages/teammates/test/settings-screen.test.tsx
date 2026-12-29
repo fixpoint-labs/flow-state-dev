@@ -5,6 +5,11 @@
  * folder's key file (keys are per install) and nothing else, a key is never shown back, and a
  * setting a variable pins is shown but not offered.
  */
+import { vi } from "vitest";
+// The app reads the launch environment once, on import: the keys of whoever runs this would show as set.
+vi.hoisted(() => {
+  for (const name of Object.keys(process.env)) if (name.endsWith("_API_KEY")) delete process.env[name];
+});
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,14 +21,17 @@ import { APP_START_SECRET_HEADER, signInMeta } from "@flow-state-dev/app/react";
 import { createClient } from "@flow-state-dev/client";
 import { createInProcessFetch } from "@flow-state-dev/engine";
 import { StrictMode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { scriptedModels } from "../../../labs/test-support/contract";
 import { AppProvider } from "../src/app";
 import { SettingsScreen } from "../src/components/SettingsScreen";
 import { teammatesApp } from "../server/app";
-import { enabledModels } from "../server/model-list";
+import { canReply, enabledModels } from "../server/model-list";
 import { DEFAULT_MODEL } from "../server/work-models";
 import { teammates } from "../kit.mts";
+
+/** The spelling with a dot, `claude-opus-5.6`, as OpenRouter and Vercel list it. */
+const dotted = (model: string) => model.replace(/-(\d+)$/, ".$1");
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -130,7 +138,7 @@ describe("the Settings screen", () => {
     for (const label of ["Model", "Small helper jobs", "Planning", "Combining sources", "Writing code", "Hard questions", "Add a backup model"]) {
       const field = await select(label);
       expect(field.tagName).toBe("SELECT");
-      expect(choices(field)).toEqual(["", ...enabledModels({ model: DEFAULT_MODEL })]);
+      expect(choices(field)).toEqual(["", ...enabledModels({ model: DEFAULT_MODEL }).filter(canReply)]);
     }
     expect(plan.options[0]!.textContent).toBe("The team's model · GPT-6 Luna");
     fireEvent.change(plan, { target: { value: "anthropic/claude-opus-5-6" } });
@@ -160,19 +168,17 @@ describe("the Settings screen", () => {
     const { root } = await drawn(<SettingsScreen />);
     const plan = await select("Planning");
     const box = screen.getByLabelText("Add another model");
-    for (const refused of ["intent/chat", "claude-opus-5-6"]) {
+    for (const refused of ["intent/chat", "claude-opus-5-6", "openrouter:acme/one"]) {
       fireEvent.change(box, { target: { value: refused } });
       fireEvent.keyDown(box, { key: "Enter" });
       expect(screen.getByRole("alert").textContent).toContain("maker/model");
     }
-    fireEvent.change(box, { target: { value: "openrouter:moonshotai/kimi-k3.1-pro" } });
+    fireEvent.change(box, { target: { value: "moonshotai/kimi-k3.1-pro" } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     save("Team");
-    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsAdded: ["openrouter:moonshotai/kimi-k3.1-pro"] }), LOAD);
-    await waitFor(() => expect(choices(plan)).toContain("openrouter:moonshotai/kimi-k3.1-pro"), LOAD);
-    // A backup is tried on each account in turn, so an id that names its account can't be one.
-    expect(choices(await select("Add a backup model"))).not.toContain("openrouter:moonshotai/kimi-k3.1-pro");
-    const remove = () => screen.getByRole("button", { name: "Remove openrouter:moonshotai/kimi-k3.1-pro" }) as HTMLButtonElement;
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsAdded: ["moonshotai/kimi-k3.1-pro"] }), LOAD);
+    await waitFor(() => expect(choices(plan)).toContain("moonshotai/kimi-k3.1-pro"), LOAD);
+    const remove = () => screen.getByRole("button", { name: "Remove moonshotai/kimi-k3.1-pro" }) as HTMLButtonElement;
     await waitFor(() => expect(remove().disabled).toBe(false), LOAD);
     fireEvent.click(remove());
     save("Team");
@@ -181,8 +187,8 @@ describe("the Settings screen", () => {
 
   // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
   it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
-    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "anthropic/claude-sonnet-5-6".replace("5-6", "5.6"), codeModel: "openai/gpt-6-2-sol" } });
-    expect((await select("Planning")).value).toBe("anthropic/claude-sonnet-5-6");
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: dotted("anthropic/claude-opus-5-6"), codeModel: "openai/gpt-6-2-sol" } });
+    expect((await select("Planning")).selectedOptions[0]!.textContent).toContain("Claude Opus 5.6");
     const code = await select("Writing code");
     // Only Anthropic's versions have two spellings: this is not the shipped openai/gpt-6.2-sol.
     expect(code.value).toBe("openai/gpt-6-2-sol");
@@ -257,6 +263,59 @@ describe("the Settings screen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move Claude Opus 5.6 up" }));
     saveDirect();
     await waitFor(() => expect(savedSettings(root)).toEqual({ routeOrder: ["direct", "vercel", "openrouter"], backupModels: ["anthropic/claude-opus-5-6", "openai/gpt-6.2-sol"] }), LOAD);
+  });
+
+  /** The row for the model `name` in *Enabled models*. */
+  const modelEntry = async (name: string) => (await screen.findByRole("checkbox", { name }, LOAD)).closest("li")!;
+
+  it("saves who to try first for a model, and says why a choice can't be followed", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    writeFileSync(keyFile(root), "ANTHROPIC_API_KEY=a\nOPENROUTER_API_KEY=o\n");
+    const opus = await modelEntry("Claude Opus 5.6");
+    const first = () => screen.getByLabelText("Try first for Claude Opus 5.6");
+    fireEvent.change(first(), { target: { value: "vercel" } });
+    await waitFor(() => expect(opus.textContent).toContain("Vercel AI Gateway isn't set"), LOAD);
+    fireEvent.change(first(), { target: { value: "openrouter" } });
+    await waitFor(() => expect(opus.textContent).not.toContain("isn't set"), LOAD);
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "openrouter" } }), LOAD);
+
+    await within(screen.getByRole("form", { name: "Team" })).findByText("Saved.", undefined, LOAD);
+    fireEvent.click(screen.getByRole("button", { name: "Never ask OpenRouter" }));
+    saveDirect();
+    await waitFor(() => expect(opus.textContent).toContain("OpenRouter is out of the order"), LOAD);
+    expect(savedSettings(root).routeFirst).toEqual({ "anthropic/claude-opus-5-6": "openrouter" });
+  });
+
+  // The two settings files can spell one model two ways, and the folder's choice stands.
+  it("lets a folder change the first account the user's own settings chose, in either spelling", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { routeFirst: { [dotted("anthropic/claude-opus-5-6")]: "openrouter" } } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    await modelEntry("Claude Opus 5.6");
+    const first = () => screen.getByLabelText<HTMLSelectElement>("Try first for Claude Opus 5.6");
+    expect(first().value).toBe("openrouter");
+    fireEvent.change(first(), { target: { value: "vercel" } });
+    expect(first().value).toBe("vercel");
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ routeFirst: { "anthropic/claude-opus-5-6": "vercel" } }), LOAD);
+    expect(first().value).toBe("vercel");
+  });
+
+  // The user settings sit under the folder's: an empty list has to be saved to turn their models back on.
+  it("shows a model the user's own settings turned off as off, and turns it on for this folder", async () => {
+    mkdirSync(join(HOME, ".flow-state"), { recursive: true });
+    const userSettings = join(HOME, ".flow-state", "settings.json");
+    writeFileSync(userSettings, JSON.stringify({ teammates: { modelsOff: [dotted("anthropic/claude-opus-5-6")] } }));
+    cleanups.push(() => rmSync(userSettings, { force: true }));
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByRole("checkbox", { name: "Claude Opus 5.6" }, LOAD)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: [] }), LOAD);
   });
 
   it("moves an account where it is dropped", async () => {

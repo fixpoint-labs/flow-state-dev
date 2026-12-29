@@ -79,14 +79,14 @@ import { hireWorkersMixin } from "../workers/roster-tools";
 import { createWorkerInstallation, type WorkerInstallation } from "../workers/installation";
 import { reassertRoutineIndexes } from "../routines/reassert-indexes";
 import { hireWorkforce } from "../workers/register";
-import { workerFlow } from "../workers/worker-flow";
+import { workerFlow, type RetiredSetting } from "../workers/worker-flow";
 
 /** The built-in agent flow's options, as the kit's config takes them. */
 export type WorkforceAgentOptions = Omit<AgentWorkerFlowOptions, "installation"> & {
   /** The settings a user sees on a worker's roster row (`icon`, `color`). */
   showSettings?: readonly string[];
-  /** Settings the app no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. */
-  retiredSettings?: readonly string[];
+  /** Settings the app no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. A {@link RetiredSetting} retires only the values it `drops`. */
+  retiredSettings?: readonly (string | RetiredSetting)[];
 };
 
 /** The coordinator flow's options, as the kit's config takes them. */

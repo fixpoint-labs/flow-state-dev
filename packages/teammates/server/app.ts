@@ -68,7 +68,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // Once, at start: on in the repository that holds the folder, else off with why. No git or no
   // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
   const coding = await codingState(opened.workingRoot, settings);
-  // Read when a teammate is hired or edited and when the page draws the choices, so a saved list needs no restart.
+  // Read at each model call, when a teammate is hired or edited and when the page draws the choices, so a saved list needs no restart.
   let models = settings.models;
   const admin = opened.admin({
     operator: settings.user,
@@ -100,6 +100,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     store: join(opened.dataRoot, "teammates.sqlite"),
     model: settings.model,
     models: () => models,
+    routeFirst: settings.routeFirst,
     userId: settings.user,
     workdir: coding.repository ?? opened.workingRoot,
     coding,
@@ -119,9 +120,10 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     codexSandbox: settings.codexSandbox,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
+    // The team's own stands behind the helper calls' model, for when Settings turns that one off while the server runs.
     // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-    workModels: { utility: helperModel(settings.routeOrder, process.env) ?? settings.model, ...settings.workModels },
-    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, settings.routeOrder).available ? {} : { judgeModel: settings.model }),
+    workModels: { utility: [...new Set([helperModel(settings.routeOrder, process.env, settings.models) ?? settings.model, settings.model])], ...settings.workModels },
+    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, { routeOrder: settings.routeOrder, routeFirst: settings.routeFirst, allow: settings.models }).available ? {} : { judgeModel: settings.model }),
     providers: directProviders(process.env),
     ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
