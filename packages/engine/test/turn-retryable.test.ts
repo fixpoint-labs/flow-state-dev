@@ -105,4 +105,17 @@ describe("a session turn's retryable", () => {
     // Neither side answered the same thing for every source, so the agreement is not two constants.
     expect(routeSays).toMatchObject({ http: true, [HOST_SOURCE]: true, [TASK_SOURCE]: false, [UNDECLARED_SOURCE]: false });
   });
+
+  // The view's schema holds `source` to a string, and one entry that breaks it takes the whole answer.
+  it("leaves out a turn stored with no source, and still reads the others", async () => {
+    const { router, stores } = app();
+    await seed(stores);
+    const { source: _source, ...unsourced } = (await stores.request.get("req_http"))!;
+    await stores.request.set("req_http", unsourced as never, "any");
+
+    const read = await post(router, ["desk", "views", "turns"], { userId: "alice", input: { sessionId: "sess_1" } });
+    if (read.status !== 200) throw new Error(`${read.status} ${await read.text()}`);
+    const turns = ((await read.json()) as { output: Array<{ id: string; source: string; retryable?: boolean }> }).output;
+    expect(turns.map((turn) => turn.source).sort()).toEqual(SOURCES.filter((source) => source !== "http").sort());
+  });
 });
