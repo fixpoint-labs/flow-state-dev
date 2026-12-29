@@ -74,7 +74,7 @@ import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } 
 import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
 import { KIT_MODE, modeOfTask, resolveCoderModes, runModeOfTask, type CoderMode, type ResolvedModes } from "./coder-modes";
-import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput } from "./coding-task-input";
+import { codingTaskInput, harnessOfWorker, isPlanHarness, modeProblem, trustedCodingInput, type CodingTaskInput } from "./coding-task-input";
 import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
@@ -477,6 +477,7 @@ export function coderWorkerFlow(
             const issue = (input as { issue?: unknown } | null | undefined)?.issue;
             return isTrackerIssue(issue) ? issue : undefined;
           },
+          pullRequestOf: (input: unknown) => (input as CodingTaskInput | null | undefined)?.pullRequest,
           awaitPullRequests: options.pullRequests !== false,
           ...(follower === undefined ? {} : { onPullRequestRecorded: follower }),
           ...(options.replies === undefined ? {} : { replies: options.replies }),
