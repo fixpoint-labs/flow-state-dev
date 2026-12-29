@@ -68,7 +68,13 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   // Once, at start: on in the repository that holds the folder, else off with why. No git or no
   // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
   const coding = await codingState(opened.workingRoot, settings);
-  const admin = opened.admin({ operator: settings.user, keys: APP_KEYS });
+  // Read when a teammate is hired or edited and when the page draws the choices, so a saved list needs no restart.
+  let models = settings.models;
+  const admin = opened.admin({
+    operator: settings.user,
+    keys: APP_KEYS,
+    live: { settings: ["models", "modelsOff", "modelsAdded"], apply: (saved) => (models = resolveSettings(saved as TeammatesConfig, env).models) },
+  });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
@@ -93,7 +99,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     pluginManager: { on: settings.pluginManager, folder: { workingRoot: opened.workingRoot, trusted: opened.trust.trusted, scopes: resolveScopes(where) } },
     store: join(opened.dataRoot, "teammates.sqlite"),
     model: settings.model,
-    models: settings.models,
+    models: () => models,
     userId: settings.user,
     workdir: coding.repository ?? opened.workingRoot,
     coding,
