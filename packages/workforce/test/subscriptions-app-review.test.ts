@@ -17,7 +17,7 @@ import { ORG } from "./conversation-board-harness";
 import { PR, reviewEvent, scriptedGitHub, scriptedReviewer, type PostedReview } from "./subscriptions-pull-request-github";
 import { bootSubscriptionsHost, event, github, pollTimeline, type SubscriptionsHost } from "./subscriptions-harness";
 
-const FINDING: PullRequestReview = { summary: "One bug.", findings: [{ path: "src/a.ts", line: 1, text: "It returns the wrong total." }] };
+const FINDING: PullRequestReview = { summary: "One bug.", findings: [{ priority: "P1", path: "src/a.ts", line: 1, text: "It returns the wrong total." }] };
 
 const hosts: SubscriptionsHost[] = [];
 afterEach(async () => {
@@ -81,7 +81,7 @@ describe("a coding task hears the review the app posted from the task's own acco
   });
 
   it("when its only finding is too long to show, so the task learns one was left out", async () => {
-    const { host, task, review } = await reviewed({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "x".repeat(4_000) }] });
+    const { host, task, review } = await reviewed({ summary: "", findings: [{ priority: "P1", path: "src/a.ts", line: 1, text: "x".repeat(4_000) }] });
     await host.route(reviewEvent(412, review));
     expect(await heardOf(host, task, "1 more finding not shown.")).toHaveLength(1);
   });
