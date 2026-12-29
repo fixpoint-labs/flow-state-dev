@@ -25,6 +25,8 @@ export interface BuiltInProps extends KindProps {
   readonly fill?: boolean;
   /** Ask Maker for a change to one part, called `part`. Not there when it can't be changed. */
   readonly onAsk?: (part: string) => void;
+  /** A link to `address` on the web was pressed in it, which can't open there. "" when the address is no good. */
+  readonly onLink?: (address: string) => void;
   /** Escape was pressed inside it, where the page can't hear it. */
   readonly onEscape?: () => void;
 }

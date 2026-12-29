@@ -1,13 +1,15 @@
-/** The flow behind the screens: what they read (`list`, `one`, `content`) and the actions they run. */
+/** The flow behind the screens: what they read (`list`, `one`, `content`, `templates`) and the actions they run. */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { around, find, type KindFacts, latest, type Library, listed, moveInto, readable, Refused, remove, rename } from "../ui/rules";
 import { sample } from "./sample";
+import { changeTemplate, worded } from "../ui/templates";
 import { answering, artifactSchema, change, contentResources, putSample, read, readContent, resources, save } from "./store";
+import { changeTemplates, draftTemplate, readTemplates, removeTemplate, saveTemplate, templateResources, templateSchema } from "./templates";
 
-/** `ok`, or `said`: why not, in words. */
-const answer = z.object({ ok: z.boolean(), said: z.string().optional(), id: z.string().optional(), version: z.number().optional() });
+/** `ok`, or `said`: why not, in words. `code` is "gone" when the artifact was deleted. */
+const answer = z.object({ ok: z.boolean(), said: z.string().optional(), code: z.literal("gone").optional(), id: z.string().optional(), version: z.number().optional() });
 const changing = (ctx: BlockContext, next: (now: Library) => Library) =>
   answering(async () => {
     await change(ctx, next);
@@ -42,13 +44,25 @@ const one = defineView({
 });
 const content = defineView({
   scope: "user",
-  description: "One version's content. It never changes.",
+  description: "The content of one version, or of a template. It never changes.",
   block: handler({
     name: "content",
     inputSchema: z.object({ key: id }),
     outputSchema: z.object({ text: z.string().nullable() }),
     resources: contentResources,
     execute: async (input, ctx) => ({ text: (await readContent(ctx, input.key)) ?? null }),
+  }),
+});
+
+const templates = defineView({
+  scope: "user",
+  description: "Every template, newest first.",
+  block: handler({
+    name: "templates",
+    inputSchema: z.object({}),
+    outputSchema: z.object({ templates: z.array(templateSchema) }),
+    resources: templateResources,
+    execute: (_input, ctx) => ({ templates: readTemplates(ctx) }) as never,
   }),
 });
 
@@ -72,18 +86,22 @@ const search = defineView({
   }),
 });
 
+const words = { name: text, use: z.string().max(1_000), guide: z.string().max(20_000), model: z.string().max(200) };
+
 export function createFlow(kinds: readonly KindFacts[]) {
   const ids = kinds.map((kind) => kind.id);
-  const actions = [
-    // Other plugins may call this one: `{ title, kind, content, note, artifact?, by? }`, and
-    // with `newest`, the version it started from, a save over somebody's newer one is refused.
-    handler({
+  // Other plugins may call this one: `{ title, kind, content, note, artifact?, by?, model? }`, and
+  // with `newest`, the version it started from, a save over somebody's newer one is refused.
+  const saving = handler({
       name: "save",
-      inputSchema: z.object({ artifact: id.optional(), newest: z.number().int().optional(), title: text, kind: z.string().max(60), content: z.string(), note: text, by: text, session: text, reply: text }),
+      inputSchema: z.object({ artifact: id.optional(), newest: z.number().int().optional(), title: text, kind: z.string().max(60), content: z.string(), note: text, by: text, session: text, reply: text, model: text }),
       outputSchema: answer,
       resources: contentResources,
       execute: (input, ctx) => answering(() => save(ctx, ids, input)),
-    }),
+    });
+  const entry = (block: { inputSchema?: unknown }) => ({ inputSchema: block.inputSchema, block });
+  const actions = [
+    saving,
     handler({
       name: "restore",
       inputSchema: z.object({ id, version: z.number() }),
@@ -137,10 +155,43 @@ export function createFlow(kinds: readonly KindFacts[]) {
       resources: contentResources,
       execute: (_input, ctx) => changing(ctx, (now) => ({ artifacts: now.artifacts.filter((artifact) => !artifact.sample) })),
     }),
+    handler({
+      name: "saveTemplate",
+      inputSchema: z.object({ artifact: id, version: z.number(), ...words }),
+      outputSchema: answer,
+      resources: templateResources,
+      execute: (input, ctx) => answering(() => saveTemplate(ctx, input, input)),
+    }),
+    handler({
+      name: "changeTemplate",
+      inputSchema: z.object({ id, ...words }),
+      outputSchema: answer,
+      resources: templateResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          const next = worded(input);
+          await changeTemplates(ctx, (now) => changeTemplate(now, input.id, next));
+          return {};
+        }),
+    }),
+    handler({
+      name: "removeTemplate",
+      inputSchema: z.object({ id }),
+      outputSchema: answer,
+      resources: templateResources,
+      execute: (input, ctx) =>
+        answering(async () => {
+          await removeTemplate(ctx, input.id);
+          return {};
+        }),
+    }),
+    draftTemplate,
   ];
   return defineFlow({
     kind: "artifacts",
-    actions: Object.fromEntries(actions.map((block) => [block.name, { inputSchema: block.inputSchema, block }])) as never,
-    views: { list, one, content, search },
+    actions: Object.fromEntries(actions.map((block) => [block.name, entry(block)])) as never,
+    // What another plugin's server can have done, with no page open: core's `dispatcher({ flowKind: "artifacts", action: "save" })`.
+    internal: { actions: { save: entry(saving) } } as never,
+    views: { list, one, content, search, templates },
   })({ id: "artifacts" });
 }

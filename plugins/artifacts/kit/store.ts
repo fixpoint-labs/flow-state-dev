@@ -5,7 +5,7 @@ import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { type Artifact, add, addVersion, dropped, EMPTY, find, latest, type Library, type NewVersion, Refused, wrongWith } from "../ui/rules";
 
-export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string() });
+export const versionSchema = z.object({ n: z.number(), key: z.string(), at: z.number(), by: z.string(), note: z.string(), size: z.number(), session: z.string(), reply: z.string(), model: z.string().optional() });
 export const artifactSchema = z.object({ id: z.string(), title: z.string(), kind: z.string(), versions: z.array(versionSchema).min(1), sample: z.boolean() });
 const librarySchema = z.object({ artifacts: z.array(artifactSchema) });
 
@@ -26,7 +26,7 @@ type Contents = {
 };
 // The context a tool gets isn't typed by the resources it declares, so the casts are here once.
 const refOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifacts: { readonly state: Library } }).artifacts;
-const contentsOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactContent: Contents }).artifactContent;
+export const contentsOf = (ctx: BlockContext) => (ctx.resources as unknown as { artifactContent: Contents }).artifactContent;
 
 export const read = (ctx: BlockContext): Library => refOf(ctx).state;
 export const readContent = async (ctx: BlockContext, key: string): Promise<string | undefined> => (await contentsOf(ctx).getOptional(key))?.state.text;
@@ -48,11 +48,11 @@ export async function change(ctx: BlockContext, next: (now: Library) => Library)
 }
 
 /** Run `work`, with a refusal as an answer instead of a failure. */
-export async function answering<T extends object>(work: () => Promise<T>): Promise<({ ok: true } & T) | { ok: false; said: string }> {
+export async function answering<T extends object>(work: () => Promise<T>): Promise<({ ok: true } & T) | { ok: false; said: string; code?: "gone" }> {
   try {
     return { ok: true, ...(await work()) };
   } catch (error) {
-    if (error instanceof Refused) return { ok: false, said: error.message };
+    if (error instanceof Refused) return { ok: false, said: error.message, ...(error.code === undefined ? {} : { code: error.code }) };
     throw error;
   }
 }
@@ -69,6 +69,8 @@ export interface Saving {
   readonly by: string;
   readonly session: string;
   readonly reply: string;
+  /** The model that wrote it, when a teammate saves its own work. */
+  readonly model?: string;
 }
 
 /** Keep `one` as a new artifact, or as the next version of one. */
@@ -84,7 +86,7 @@ export async function save(ctx: BlockContext, kinds: readonly string[], given: S
   }
   const id = one.artifact ?? `a-${crypto.randomUUID().slice(0, 13)}`;
   const key = `c-${crypto.randomUUID()}`;
-  const version: NewVersion = { key, at: Date.now(), by: one.by, note: one.note, size: one.content.length, session: one.session, reply: one.reply };
+  const version: NewVersion = { key, at: Date.now(), by: one.by, note: one.note, size: one.content.length, session: one.session, reply: one.reply, ...(one.model ? { model: one.model } : {}) };
   // The content first, so a version in the list always has it.
   await contentsOf(ctx).upsert(key, { text: one.content });
   try {

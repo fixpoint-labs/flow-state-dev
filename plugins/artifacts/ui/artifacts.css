@@ -218,6 +218,32 @@
   border-radius: var(--radius-lg);
   background: var(--wash);
 }
+a.af-btn {
+  text-decoration: none;
+}
+.af-address {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.af-panel h3,
+section > h3#af-templates {
+  font-size: 14px;
+  font-weight: 600;
+}
+.af-template {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+.af-template > label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.af-template textarea,
+.af-panel textarea {
+  resize: vertical;
+}
 .af-maker {
   display: flex;
   flex-direction: column;

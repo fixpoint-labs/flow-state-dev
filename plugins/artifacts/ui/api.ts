@@ -1,8 +1,9 @@
 /** The plugin's data as its screens read and change it, and how they put work to Maker. */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
-import type { Artifact, Listed } from "./rules";
+import type { Artifact, Listed, Version } from "./rules";
 import { errorText, newId, useLive, usePageClient, useRun, useTeam, type Links } from "./shared/page";
+import { modelBehind, type Template, type TemplateWords } from "./templates";
 
 const FLOW = "artifacts";
 export const MAKER = "artifacts.maker";
@@ -17,6 +18,48 @@ export function useList() {
 export function useOne(id: string) {
   const { value, failed, refresh } = useLive<{ artifact: Artifact | null }>(FLOW, "one", { id });
   return { artifact: value?.artifact, failed, refresh };
+}
+
+/** The user's templates, newest first. */
+export function useTemplates() {
+  const { value, failed, refresh } = useLive<{ templates: readonly Template[] }>(FLOW, "templates");
+  return { templates: value?.templates, failed, refresh };
+}
+
+/** The models that are turned on, and why one of them can't be used. */
+export const useModels = () => useLive<{ models: readonly { id: string; available: boolean; reason?: string }[] }>("lab-context", "context").value?.models;
+
+/** Has a model say what makes a version work: the first words of a template. */
+export function useDraft() {
+  const run = useRun(FLOW);
+  return useCallback((id: string, version: number) => run<Omit<TemplateWords, "model">>("draftTemplate", { id, version }), [run]);
+}
+
+/** What was found for versions that don't say it themselves, by their content's key. */
+const madeWith = new Map<string, string>();
+/** The model that made a version, or "" when nothing says. One saved before versions kept it is looked up in the conversation it came from. */
+export function useMadeWith(id: string, version: Version): string | undefined {
+  const client = usePageClient();
+  const { key, model, session, reply, n } = version;
+  const [, found] = useState(0);
+  const known = model ?? (session === "" ? "" : madeWith.get(key));
+  useEffect(() => {
+    if (known !== undefined) return;
+    let current = true;
+    const keep = (name: string) => {
+      madeWith.set(key, name);
+      if (current) found((times) => times + 1);
+    };
+    client.sessions.state(session, { includeItems: true, itemTypes: ["message", "tool_output"] }).then(
+      ({ items = [] }) => keep(modelBehind(items as never, { id, n, reply })),
+      // The conversation was deleted.
+      () => keep(""),
+    );
+    return () => {
+      current = false;
+    };
+  }, [client, id, key, known, n, reply, session]);
+  return known;
 }
 
 type Answer = { readonly ok: boolean; readonly said?: string; readonly id?: string; readonly version?: number };

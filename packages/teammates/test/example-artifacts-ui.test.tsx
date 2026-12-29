@@ -34,7 +34,7 @@ const loadPage = async () => {
 };
 const press = async (name: string | RegExp) => fireEvent.click(await screen.findByRole("button", { name }));
 
-const saved = async (app: OpenedPlugin, more: { content: string; title?: string; artifact?: string; session?: string; kind?: string }) => {
+const saved = async (app: OpenedPlugin, more: { content: string; title?: string; artifact?: string; session?: string; kind?: string; model?: string }) => {
   const sent = await app.client().flow(SLUG).send("save", { title: "Weekly update", kind: "document", note: "", by: "", ...more }, { sessionId: `test-${Math.random()}` });
   return (await sent.result({ pollMs: 50 })).output as { id: string };
 };
@@ -322,6 +322,64 @@ describe("artifacts screens", () => {
     expect(artifact.versions).toHaveLength(1);
     await press("Try again");
     expect((screen.getByRole("textbox", { name: "Ask for a change" }) as HTMLTextAreaElement).value).toBe("Shorter");
+  });
+
+  it("saves an artifact as a template, and makes a new one from it on the model the user chooses", async () => {
+    const heard: string[] = [];
+    const words = { name: "Interactive diagram", use: "Showing how parts fit together", guide: "Boxes in lanes." };
+    const step = async (options: { tools?: readonly unknown[]; messages: readonly unknown[] }) => {
+      heard.push(JSON.stringify(options.messages));
+      return say((options.tools ?? []).length > 0 ? "Made it." : JSON.stringify(words));
+    };
+    const model = Object.assign((id: string) => ({ modelId: id, generate: step, generateStep: step }), { resolveId: (id: string) => id });
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: model as never }), loadPage()]);
+    const { id } = await saved(app, { title: "Orders", kind: "app", content: "<p>Orders</p>", model: "google/gemini-helium" });
+    render(over(app, <Page item={id} />));
+    expect((await screen.findByText(/^App by/)).textContent).toContain("with gemini-helium");
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(false));
+    await press("More");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Save as template/ }));
+    const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
+    expect(name.value).toBe("Interactive diagram");
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Made with" }).value).toBe("google/gemini-helium");
+    fireEvent.change(name, { target: { value: "Interactive map" } });
+    await press("Save template");
+    expect(await screen.findByRole("heading", { name: "Interactive map" })).toBeTruthy();
+
+    // Its model isn't turned on here, so nothing goes to Maker before the user says what to do about that.
+    await press("Use this template");
+    fireEvent.change(await screen.findByRole("textbox", { name: "What do you need?" }), { target: { value: "Explain payments" } });
+    expect(await screen.findByText(/made with gemini-helium, which isn’t enabled/)).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Ask Maker" }).disabled).toBe(true);
+    await press("Use Maker’s model this time");
+    await press("Ask Maker");
+    await waitFor(() => expect(heard.some((one) => /Make this from template t-[\w-]+ and save it as a new artifact\. Make it on your own model this time/.test(one) && one.includes("Explain payments"))).toBe(true), { timeout: 10_000 });
+  });
+
+  it("lets the user write a template's words when no model can, and change or delete it later", async () => {
+    const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: scriptedModel([]).resolver }), loadPage(), loadScreen<{ openPage: () => void }>(SLUG, "main-list.tsx")]);
+    const { id } = await saved(app, { title: "Orders", kind: "app", content: "<p>Orders</p>" });
+    const { unmount } = render(over(app, <Page item={id} />));
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Edit" }).disabled).toBe(false));
+    await press("More");
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^Save as template/ }));
+    expect(await screen.findByText(/couldn’t be described for you/, {}, { timeout: 10_000 })).toBeTruthy();
+    await press("Save template");
+    expect(await screen.findByText("Give the template a name.")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Diagram" } });
+    fireEvent.change(screen.getByRole("textbox", { name: "When to use it" }), { target: { value: "Parts" } });
+    await press("Save template");
+    await screen.findByRole("button", { name: "Use this template" });
+    fireEvent.change(screen.getByRole("textbox", { name: "When to use it" }), { target: { value: "How parts fit" } });
+    await press("Save changes");
+    await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Use this template" }).disabled).toBe(false), { timeout: 5_000 });
+    const list = render(over(app, <List openPage={() => {}} />));
+    expect(await within(list.container).findByTitle("How parts fit", {}, { timeout: 5_000 })).toBeTruthy();
+    list.unmount();
+    await press("Delete");
+    fireEvent.click(within(await screen.findByRole("group", { name: "Delete" })).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("button", { name: /Orders/ }, { timeout: 5_000 })).toBeTruthy();
+    unmount();
   });
 
   it("opens a card at the version it names, and lists an artifact in each conversation that worked on it", async () => {

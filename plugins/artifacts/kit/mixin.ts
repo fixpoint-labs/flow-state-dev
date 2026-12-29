@@ -1,9 +1,11 @@
-/** What Maker can do: list, read and save artifacts. No other teammate gets these. */
+/** What Maker can do: list, read and save artifacts, and make one from a template. No other teammate gets these. Chief of Staff is told which templates there are, and nothing else. */
 import { defineMixin, handler } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { find, type KindFacts, latest, LIMITS, listed, Refused } from "../ui/rules";
+import { modelOf } from "../ui/templates";
 import { answering, contentResources, read, readContent, resources, save } from "./store";
+import { createMake, forLead, forMaker, modelBehind, readTemplate, readTemplates, templateResources } from "./templates";
 
 const answer = z.object({ said: z.string() });
 const workerIn = (ctx: BlockContext) => String((ctx.session?.state as { workerId?: unknown } | undefined)?.workerId ?? "");
@@ -67,7 +69,7 @@ const createSave = (kinds: readonly KindFacts[]) =>
     execute: async (input, ctx) => {
       const done = await answering(async () => {
         if (input.content.length > LIMITS.maker) throw new Refused(`It is ${input.content.length} characters long, and yours may be ${LIMITS.maker} at most.`);
-        return save(ctx, kinds.map((kind) => kind.id), { ...input, artifact: input.artifact.trim() === "" ? undefined : input.artifact.trim(), by: workerIn(ctx), session: String(ctx.session!.identity.id), reply: "" });
+        return save(ctx, kinds.map((kind) => kind.id), { ...input, artifact: input.artifact.trim() === "" ? undefined : input.artifact.trim(), by: workerIn(ctx), session: String(ctx.session!.identity.id), reply: "", model: modelOf(modelBehind(ctx, "tool_output", "saveArtifact")) });
       });
       if (!done.ok) return { said: `Not saved. ${done.said}` };
       ctx.emit.data("artifacts:saved", { id: done.id, version: done.version });
@@ -75,13 +77,18 @@ const createSave = (kinds: readonly KindFacts[]) =>
     },
   });
 
+const LEAD = "teammates.chief-of-staff";
+const templatesIn = (ctx: unknown) => readTemplates(ctx as BlockContext);
+
 export const createMixin = (kinds: readonly KindFacts[]) =>
   defineMixin({
     name: "artifacts",
-    resources: contentResources,
+    resources: templateResources,
     presets: {
-      tools: { tools: [listArtifacts, readArtifact, createSave(kinds)] },
-      how: { context: () => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}` },
-      default: ["tools"],
+      tools: { tools: [listArtifacts, readArtifact, createSave(kinds), readTemplate, createMake(kinds, workerIn)] },
+      // Every teammate carries this one, and it says something to the lead alone.
+      templates: { context: (_input: unknown, ctx: unknown) => (workerIn(ctx as BlockContext) === LEAD && templatesIn(ctx).length > 0 ? forLead(templatesIn(ctx)) : undefined) },
+      how: { context: (_input: unknown, ctx: unknown) => `The kinds of artifact, and how to write each:\n${kinds.map((kind) => `- ${kind.id}: ${kind.about}`).join("\n")}\n\n${forMaker(templatesIn(ctx))}`.trim() },
+      default: ["tools", "templates"],
     },
   });

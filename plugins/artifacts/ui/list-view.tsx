@@ -1,11 +1,12 @@
 /** Everything kept, newest change first, and the ways to add to it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { useAct, useMaker, useMatches, useNames, useWords } from "./api";
+import { useAct, useMaker, useMatches, useModels, useNames, useTemplates, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { exactly, settleOn, Sign, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
 import { errorText } from "./shared/page";
+import { isSameModel, shortModel, type Template } from "./templates";
 import { Button, Problem, SampleNote, Welcome } from "./shared/parts";
 
 /** With this many, a list needs a search. */
@@ -13,8 +14,8 @@ const MANY = 6;
 /** How the list was left, for coming back to it: what it was narrowed to, and the row that was opened. */
 const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
 
-/** `asking` starts on the form for something new. Closing that goes back to the list's own address. */
-export function ListView({ artifacts, asking = false, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
+/** `asking` starts on the form for something new, with the template `from`. Closing that goes back to the list's own address. */
+export function ListView({ artifacts, asking = false, from = "", onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
   const { order, send, forget, stop } = useMaker("");
@@ -22,6 +23,11 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
   const close = () => (asking ? onOpen() : setAdding(undefined));
   const [draft, setDraft] = useWords("");
   const [as, setAs] = useState("");
+  const { templates = [] } = useTemplates();
+  const [chosen, setChosen] = useState(from);
+  const template = templates.find((one) => one.id === chosen);
+  const [own, setOwn] = useState(false);
+  const off = useWhyOff(template);
   const [search, setSearch] = useState(left.search);
   const [picked, setOnly] = useState(left.only);
   const list = useRef<HTMLUListElement>(null);
@@ -100,22 +106,43 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
             text={draft}
             onText={setDraft}
             autoFocus
-            busy={order?.state === "working"}
+            busy={order?.state === "working" || (!answered && off !== undefined && !own)}
             onSend={async (text) => {
               const kind = kinds.find((one) => one.id === as);
               if (answered) await send(text, text, { session: order.sessionId });
+              else if (template !== undefined) await send(text, `Make this from template ${template.id} and save it as a new artifact.${own ? " Make it on your own model this time, not the template's." : ""}\n\n${text}`);
               else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
               close();
             }}
           >
-            <select className="af-select" aria-label="Kind" value={as} onChange={(event) => setAs(event.target.value)}>
-              <option value="">Any kind</option>
-              {kinds.map((kind) => (
-                <option key={kind.id} value={kind.id}>
-                  {kind.title}
-                </option>
-              ))}
-            </select>
+            {answered || templates.length === 0 ? null : (
+              <select
+                className="af-select"
+                aria-label="Template"
+                value={template?.id ?? ""}
+                onChange={(event) => {
+                  setChosen(event.target.value);
+                  setOwn(false);
+                }}
+              >
+                <option value="">No template</option>
+                {templates.map((one) => (
+                  <option key={one.id} value={one.id}>
+                    {one.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            {answered || template !== undefined ? null : (
+              <select className="af-select" aria-label="Kind" value={as} onChange={(event) => setAs(event.target.value)}>
+                <option value="">Any kind</option>
+                {kinds.map((kind) => (
+                  <option key={kind.id} value={kind.id}>
+                    {kind.title}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button look="quiet" onClick={() => setAdding("file")}>
               Add a file instead
             </Button>
@@ -123,6 +150,17 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
               Cancel
             </Button>
           </MakerForm>
+          {answered || template === undefined ? null : off === undefined ? (
+            <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
+          ) : (
+            <div className="af-note" data-tone={own ? undefined : "problem"} role="status">
+              <span>{own ? "Maker will make it on its own model this time." : off}</span>
+              <Button aria-pressed={own} onClick={() => setOwn(!own)}>
+                Use Maker’s model this time
+              </Button>
+              <Button onClick={() => onOpen(template.id)}>Choose another model</Button>
+            </div>
+          )}
         </div>
       ) : adding === "file" ? (
         <AddFile
@@ -135,6 +173,26 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
       ) : null}
     </>
   );
+
+  const kept =
+    templates.length === 0 ? null : (
+      <section aria-labelledby="af-templates">
+        <h3 id="af-templates">Templates</h3>
+        <ul className="af-list">
+          {templates.map((one) => (
+            <li key={one.id}>
+              <button type="button" onClick={() => onOpen(one.id)}>
+                <Sign kind={one.kind} />
+                <span className="af-title">
+                  <span title={one.name}>{one.name}</span>
+                  <span className="af-quiet">{one.use}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
 
   if (artifacts.length === 0)
     return (
@@ -158,6 +216,7 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
           </Welcome>
         )}
         {forms}
+        {kept}
       </>
     );
 
@@ -205,8 +264,18 @@ export function ListView({ artifacts, asking = false, onOpen, onChanged, onSampl
           ))}
         </ul>
       )}
+      {kept}
     </>
   );
+}
+
+/** Why a template's model can't be used, in words, or nothing. */
+function useWhyOff(template: Template | undefined): string | undefined {
+  const models = useModels();
+  if (template === undefined || template.model === "" || models === undefined) return undefined;
+  const found = models.find((one) => isSameModel(one.id, template.model));
+  if (found === undefined) return `This template is made with ${shortModel(template.model)}, which isn’t enabled in Settings.`;
+  return found.available ? undefined : `This template is made with ${shortModel(template.model)}, which can’t be used now: ${found.reason ?? "it has no key"}.`;
 }
 
 /** A file, or pasted text, as a new artifact. */

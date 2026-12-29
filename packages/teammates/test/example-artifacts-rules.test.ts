@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { compare, shared, summary } from "../../../plugins/artifacts/ui/compare";
 import { boxed, SANDBOX } from "../../../plugins/artifacts/ui/frame";
+import { addTemplate, changeTemplate, isSameModel, modelOf, worded } from "../../../plugins/artifacts/ui/templates";
 import { standalone, wordParts, zipped } from "../../../plugins/artifacts/ui/files";
 import { gist, inline, parse, safeLink } from "../../../plugins/artifacts/ui/markdown";
 import { add, addVersion, EMPTY, fileName, kindOf, LIMITS, moveInto, partCalled, readable, around, titled, whichOf, worthKeeping, type NewVersion } from "../../../plugins/artifacts/ui/rules";
@@ -190,5 +191,31 @@ describe("searching", () => {
   it("finds the words a page shows, not the code that draws it", () => {
     const page = readable("app", "<style>.price{}</style><p>Costs $9 a month</p><script>price()</script>");
     expect([around(page, "price"), around(page, "costs")]).toEqual([undefined, "Costs $9 a month"]);
+  });
+});
+
+describe("templates", () => {
+  it("names a model as it can be asked for again", () => {
+    expect(modelOf({ actual: "gemini-helium", requested: "google/gemini-helium" })).toBe("google/gemini-helium");
+    // Asked for by purpose, or another one stepped in: only the one that answered says who made it.
+    expect(modelOf({ actual: "gpt-6-luna", requested: "intent/chat" })).toBe("gpt-6-luna");
+    expect(modelOf({ actual: "gpt-6-luna", requested: "google/gemini-helium", fellBackFrom: [{}] })).toBe("gpt-6-luna");
+    expect(modelOf(undefined)).toBe("");
+  });
+
+  it("knows one model under its several spellings, and not two as one", () => {
+    expect(isSameModel("anthropic/claude-opus-5.6", "claude-opus-5-6-20261001")).toBe(true);
+    expect(isSameModel("google/gemini-helium", "gemini-helium")).toBe(true);
+    expect(isSameModel("openai/gpt-6-luna", "openai/gpt-6-luna-mini")).toBe(false);
+  });
+
+  it("asks for what teammates choose by, and keeps names apart", () => {
+    const words = { name: "Diagram", use: "Parts", guide: "", model: "" };
+    expect(() => worded({ ...words, name: "  " })).toThrow(/name/);
+    expect(() => worded({ ...words, use: "" })).toThrow(/when to use it/);
+    const one = { ...words, id: "t-1", kind: "app", key: "c-1", at: 0 };
+    expect(() => addTemplate([one], { ...one, id: "t-2", name: "diagram" })).toThrow(/already/);
+    expect(() => changeTemplate([one, { ...one, id: "t-2", name: "Map" }], "t-2", words)).toThrow(/already/);
+    expect(changeTemplate([one], "t-1", { ...words, use: "Whole" })).toEqual([{ ...one, use: "Whole" }]);
   });
 });

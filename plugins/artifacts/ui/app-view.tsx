@@ -28,15 +28,15 @@ export function AppView(props: BuiltInProps) {
   );
 }
 
-function Running({ id, content, title, fill, onProblem, onEscape }: BuiltInProps) {
+function Running({ id, content, title, fill, onProblem, onLink, onEscape }: BuiltInProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [run, setRun] = useState(0);
   const [as, setAs] = useState<(typeof WIDTHS)[number]>(WIDTHS[0]);
   const [space, setSpace] = useState({ width: 0, height: 0 });
   const page = useMemo(() => boxed(content), [content]);
-  const tell = useRef({ onProblem, onEscape });
+  const tell = useRef({ onProblem, onLink, onEscape });
   useEffect(() => {
-    tell.current = { onProblem, onEscape };
+    tell.current = { onProblem, onLink, onEscape };
   });
 
   useEffect(() => watch(id), [id]);
@@ -45,6 +45,7 @@ function Running({ id, content, title, fill, onProblem, onEscape }: BuiltInProps
       const said = heard(event, frame.current);
       if (said === undefined) return;
       if ("escape" in said) tell.current.onEscape?.();
+      else if ("link" in said) tell.current.onLink?.(said.link);
       else if ("error" in said) tell.current.onProblem?.(`The app reported this error: “${said.error}”`);
       else if ("cannot" in said) tell.current.onProblem?.(said.cannot === "download" ? "The app tried to download a file, which apps can’t do in here." : "The app tried to open a pop-up message, which apps can’t do in here.");
       else tell.current.onProblem?.(`The app tried to reach ${said.blocked}. Nothing from the web loads in here.`);

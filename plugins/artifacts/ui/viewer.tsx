@@ -1,6 +1,6 @@
 /** One artifact: drawn as what it is, with its versions and everything that can be done with it. */
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MAKER, useAct, useContent, useMaker, useNames, useOne, useOther, useWords } from "./api";
+import { MAKER, useAct, useContent, useMadeWith, useMaker, useNames, useOne, useOther, useWords } from "./api";
 import { MakerForm, Progress } from "./maker";
 import { Beside } from "./beside";
 import { exactly, Menu, settleOn, Sign, useEscape, when, type Choice } from "./bits";
@@ -15,6 +15,8 @@ import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
 import { errorText, useRun, type Links } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
+import { SaveTemplate } from "./template-view";
+import { shortModel, tooLong } from "./templates";
 import { Full, History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
@@ -56,7 +58,7 @@ export function Viewer({ id, ...props }: ViewerProps) {
   return <Opened {...props} artifact={artifact} refresh={refresh} back={back} stale={failed !== undefined} />;
 }
 
-type Panel = "rename" | "join" | "delete";
+type Panel = "template" | "rename" | "join" | "delete";
 
 function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
@@ -81,11 +83,14 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const heading = useRef<HTMLHeadingElement>(null);
   const opener = useRef<Element>(null);
   const [trouble, setTrouble] = useState<{ key: string; text: string }>();
+  /** Where the link leads that was pressed last in the app. */
+  const [link, setLink] = useState<{ key: string; address: string }>();
   const body = useRef<HTMLDivElement>(null);
 
   const version = artifact.versions.find((one) => one.n === (editing?.from ?? picked)) ?? newest;
   const gone = editing === undefined && picked !== undefined && version.n !== picked;
   const { text: content, failed, retry } = useContent(version.key);
+  const madeWith = useMadeWith(artifact.id, version);
   const openReview = useOther(REVIEW, openPage);
   const canReview = openReview !== undefined && artifact.kind === "document";
   const review = useRun(REVIEW);
@@ -234,7 +239,19 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   ) : (
     <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
   );
-  const notice = problem === undefined || pair !== undefined || editing !== undefined ? null : (
+  const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
+    <div className="af-note" role="status">
+      <span>{link.address === "" ? "That link doesn’t lead to a web page." : <>This link leads to <span className="af-address">{link.address}</span></>}</span>
+      {link.address === "" ? null : (
+        <a className="af-btn" href={link.address} target="_blank" rel="noopener noreferrer" onClick={() => setLink(undefined)}>
+          Open it
+        </a>
+      )}
+      <Button look="quiet" onClick={() => setLink(undefined)}>
+        Close
+      </Button>
+    </div>
+  ) : problem === undefined ? null : (
     <div className="af-note" data-tone="problem" role="status">
       <span>{problem}</span>
       {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
@@ -255,6 +272,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             <time dateTime={new Date(version.at).toISOString()} title={exactly(version.at)}>
               {when(version.at)}
             </time>
+            {madeWith === undefined || madeWith === "" ? "" : `, with ${shortModel(madeWith)}`}
           </p>
         </div>
       </header>
@@ -310,7 +328,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             Ask for a change
           </Button>
         )}
-        {artifact.sample ? null : <Menu label="More" choices={[{ label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
+        {artifact.sample ? null : <Menu label="More" choices={[...(content === undefined || editing !== undefined ? [] : [{ label: "Save as template", hint: tooLong(content.length) ?? "To make another that looks and works like it.", run: () => (tooLong(content.length) === undefined ? openPanel("template") : setSaid({ text: tooLong(content.length)!, bad: true })) }]), { label: "Rename", run: () => openPanel("rename") }, { label: "Make this a version of…", run: () => openPanel("join") }, { label: "Delete", danger: true, run: () => openPanel("delete") }]} />}
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
@@ -348,6 +366,20 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
             Version {picked} isn’t kept any more. This is version {newest.n}, the newest.
           </span>
         </div>
+      ) : null}
+      {panel === "template" ? (
+        <SaveTemplate
+          key={version.key}
+          artifact={artifact}
+          version={version}
+          madeWith={madeWith}
+          onClose={closePanel}
+          onSaved={(id) => {
+            closePanel();
+            if (onOpen === undefined) setSaid({ text: "Saved. Your templates are in Artifacts." });
+            else onOpen(id);
+          }}
+        />
       ) : null}
       {panel === "rename" ? <Rename title={artifact.title} onClose={closePanel} onSave={(title) => run(() => act("rename", { id: artifact.id, title }))} /> : null}
       {panel === "join" ? (
@@ -438,7 +470,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           ) : (
             <>
               {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
-              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onLink={(address) => setLink({ key: version.key, address })} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
             </>
           )}
         </div>

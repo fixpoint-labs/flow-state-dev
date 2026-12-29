@@ -1,10 +1,11 @@
 /** The list beside the page (`teammates.sidebars`): everything kept, by kind, newest change first. What it opens is on the page. */
 import { useState } from "react";
-import { useMatches, useList, useWorking } from "./api";
+import { useMatches, useList, useTemplates, useWorking } from "./api";
 import { exactly, Sign, when } from "./bits";
 import { useKinds } from "./kinds";
 import type { Listed } from "./rules";
 import { Button, Loading, Problem } from "./shared/parts";
+import type { Template } from "./templates";
 import "./artifacts.css";
 
 /** With this many, a list needs a search. */
@@ -14,6 +15,7 @@ const SHORT = 8;
 
 export default function MainList({ page, openPage }: { page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }) {
   const { artifacts, failed, refresh } = useList();
+  const { templates = [] } = useTemplates();
   const [search, setSearch] = useState("");
   const item = page?.key === "artifacts" ? page.item : undefined;
   return (
@@ -22,15 +24,35 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
       {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
       {artifacts === undefined ? (
         failed === undefined ? <Loading /> : null
-      ) : artifacts.length === 0 ? (
+      ) : artifacts.length === 0 && templates.length === 0 ? (
         <p className="af-quiet">Nothing kept yet.</p>
       ) : (
         <>
           {artifacts.length < MANY ? null : <input type="search" className="af-field" aria-label="Search artifacts" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />}
           <Groups artifacts={artifacts} search={search} item={item} onOpen={(id) => openPage("artifacts", id)} />
+          <Templates templates={templates.filter((one) => `${one.name} ${one.use}`.toLowerCase().includes(search.trim().toLowerCase()))} item={item} onOpen={(id) => openPage("artifacts", id)} />
         </>
       )}
     </div>
+  );
+}
+
+function Templates({ templates, item, onOpen }: { templates: readonly Template[]; item?: string; onOpen: (id: string) => void }) {
+  if (templates.length === 0) return null;
+  return (
+    <section aria-label="Templates">
+      <h3>Templates</h3>
+      <ul>
+        {templates.map((one) => (
+          <li key={one.id}>
+            <button type="button" title={one.use} aria-current={one.id === item ? "page" : undefined} onClick={() => onOpen(one.id)}>
+              <Sign kind={one.kind} />
+              <span>{one.name}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
