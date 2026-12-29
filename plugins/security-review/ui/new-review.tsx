@@ -1,9 +1,10 @@
 /** What a new review reads and which models read it, all on screen before the press that sends the code. */
 import { useId, useState } from "react";
 import type { Held } from "./api";
-import type { Models, Size } from "./rules";
+import { Areas } from "./areas";
+import { isIn, type Models, MOST, reviewsOf, sameChoices, type Size } from "./rules";
 import { Button } from "./shared/parts";
-import { count, modelName } from "./words";
+import { count, modelName, tokens } from "./words";
 
 /** The last choice, kept in this browser. Empty: the team's model, and no second one. */
 interface Choice {
@@ -42,11 +43,18 @@ function modelsOf(held: Held, { reader, compare }: Choice): { models: Models; ch
 /** What a review costs, never too low: neighbours of a file go along with it. */
 function costWords({ files, chars, requests }: Size, compare: boolean): string {
   const by = compare ? 2 : 1;
-  return `${count(files, "file")} in ${count(requests * by, "request")}, up to about ${(Math.max(1, Math.ceil((chars * by) / 4_000)) * 1_000).toLocaleString("en-US")} tokens of code. ${compare ? "Each finding that only one of them reports takes one more request." : "Each finding takes one more request."}`;
+  return `${count(files, "file")} in ${count(requests * by, "request")}, up to about ${tokens(chars * by)} tokens of code. ${compare ? "Each finding that only one of them reports takes one more request." : "Each finding takes one more request."}`;
 }
 
 export function NewReview({ held, first = false, onStarted }: { held: Held; first?: boolean; onStarted?: () => void }) {
   const { project, models: team, enabled } = held;
+  const { review: last, areas: choices } = held.register;
+  // One that was cut off goes on as it began.
+  const [note, setNote] = useState(last !== null && last.ended === null ? last.note : "");
+  const before = reviewsOf(held.register).find((review) => review.note !== "")?.note;
+  const none = project.areas.length > 0 && !project.areas.some((area) => isIn(area, choices));
+  // The numbers on screen are the ones the press agrees to.
+  const counting = !none && !sameChoices(project.choices, choices);
   const [wanted, setWanted] = useState(kept);
   const [all, setAll] = useState(false);
   const name = useId();
@@ -70,6 +78,7 @@ export function NewReview({ held, first = false, onStarted }: { held: Held; firs
   const [one, two] = [modelName(models.reader), modelName(models.second)];
   return (
     <div className="sr-new">
+      <Areas held={held} everything={everything} />
       {first ? null : (
         <fieldset>
           <legend>Read</legend>
@@ -83,6 +92,30 @@ export function NewReview({ held, first = false, onStarted }: { held: Held; firs
           </label>
         </fieldset>
       )}
+      <div className="sr-note-field">
+        <label htmlFor={`${name}-note`}>Special instructions, for this review only</label>
+        <textarea
+          id={`${name}-note`}
+          className="sr-field"
+          rows={3}
+          maxLength={MOST.note}
+          value={note}
+          placeholder="Look hardest at file uploads. The pages under /status are meant to be public."
+          aria-describedby={`${name}-note-help`}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <span id={`${name}-note-help`} className="sr-quiet">
+          They can point the review somewhere. They can’t add other checks, confirm a finding or send a request.
+          {before === undefined || before === note ? null : (
+            <>
+              {" "}
+              <button type="button" className="sr-link" onClick={() => setNote(before)}>
+                Use the last ones
+              </button>
+            </>
+          )}
+        </span>
+      </div>
       <div className="sr-models">
         <label>
           Model
@@ -105,15 +138,27 @@ export function NewReview({ held, first = false, onStarted }: { held: Held; firs
           : `Your code is sent to ${one}${models.second === models.reader ? ", which also tries to knock down what it found" : `, then to ${two}, which tries to knock down what it found`}.`}{" "}
         Keys are hidden first, and .env files are never opened. The models are the ones enabled in Settings.
       </p>
-      <p>
-        <strong>{project.folder}</strong>: {costWords(size, models.compare)}
-        {first && project.next.files < project.files ? ` These are the most exposed of ${project.files.toLocaleString("en-US")} files.` : ""}
+      <p aria-live="polite">
+        {none ? (
+          "Every area is left out. Tick at least one."
+        ) : counting ? (
+          "Counting the files…"
+        ) : size.files === 0 ? (
+          "There is nothing to read in these areas."
+        ) : (
+          <>
+            <strong>{project.folder}</strong>: {costWords(size, models.compare)}
+            {size.files === MOST.files && size.files < (everything ? project.files : project.unreadCount + project.changedCount) ? ` One review reads ${MOST.files} files, the most exposed first. ${everything ? "" : "The next one goes on from there."}` : ""}
+          </>
+        )}
       </p>
       <div>
         <Button
           look="primary"
+          aria-disabled={none || counting || size.files === 0 || undefined}
           onClick={() => {
-            held.review(everything, models);
+            if (none || counting || size.files === 0) return;
+            held.review(everything, models, note.trim());
             onStarted?.();
           }}
         >

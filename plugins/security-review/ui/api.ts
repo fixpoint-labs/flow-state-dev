@@ -22,7 +22,7 @@ export interface Held extends Shown {
   readonly dismiss: () => void;
   /** Resolves with whether it was taken. */
   readonly edit: (edit: Edit) => Promise<boolean>;
-  readonly review: (everything: boolean, models: Models) => void;
+  readonly review: (everything: boolean, models: Models, note: string) => void;
   readonly stop: () => void;
   /** The finding being tested in this window. */
   readonly testing: string | undefined;
@@ -124,13 +124,13 @@ export function useStored(): { held: Held | undefined; failed: string | undefine
     [run, refresh, readProject, take],
   );
   const review = useCallback(
-    (everything: boolean, models: Models) => {
+    (everything: boolean, models: Models, note: string) => {
       if (starting || reviewing.current) return;
       const id = newId("review");
       setStarted(id);
       setProblem(undefined);
       setTimeout(refresh, 400);
-      run<{ refused?: string }>("review", { run: id, models, everything })
+      run<{ refused?: string }>("review", { run: id, models, everything, note })
         .then(({ refused }) => refused !== undefined && setProblem(refused))
         .catch((error: unknown) => setProblem(`The review stopped. ${errorText(error)}`))
         .finally(() => {

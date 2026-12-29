@@ -3,8 +3,9 @@ import { defineResource } from "@flow-state-dev/core";
 import { retryOnConflict, updateStateWith } from "@flow-state-dev/core/helpers";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { apply, guardOf, NO_REGISTER, Refused, type Register, type Seen, SEVERITIES, type Work } from "../ui/rules";
-import { keyFiles, lineOf, projectFolder, sourceOf } from "./files";
+import { apply, type Choices, guardOf, isIn, NO_REGISTER, Refused, type Register, type Seen, SEVERITIES, type Work } from "../ui/rules";
+import { type Areas, areasOf } from "./areas";
+import { keyFiles, lineOf, type Listed, listSource, projectFolder, sourceOf } from "./files";
 
 const id = z.string().min(1).max(60);
 export const severity = z.enum(SEVERITIES as ["high", "medium", "low"]);
@@ -51,6 +52,8 @@ const review = z.object({
   dropped: z.number(),
   full: z.number(),
   found: z.number(),
+  note: z.string().default(""),
+  left: z.array(z.string()).default([]),
   compare: z
     .object({
       mine: z.array(z.string()),
@@ -67,9 +70,10 @@ export const registerSchema = z.object({
   findings: z.array(finding),
   next: z.number(),
   app: z.string().nullable().default(null),
+  areas: z.record(z.boolean()).default({}),
   version: z.number(),
 });
-const filesSchema = z.object({ files: z.record(z.object({ hash: z.string(), at: z.number() })) });
+const filesSchema = z.object({ files: z.record(z.object({ hash: z.string(), at: z.number(), /** Read with special instructions. */ told: z.boolean().optional() })) });
 type Files = z.infer<typeof filesSchema>;
 
 export const resources = {
@@ -96,21 +100,26 @@ export const change = (ctx: BlockContext, work: Work): Promise<{ register: Regis
   });
 /** The register as it is now, whatever this long-running request read before. */
 export const freshRegister = (ctx: BlockContext): Promise<Register> => step(refs(ctx).securityReview, (now: Register) => ({ state: now, result: now }));
-/** Put on record that these files were read as they were then. */
-export const markRead = (ctx: BlockContext, read: Readonly<Record<string, string>>): Promise<null> =>
-  step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: { ...now.files, ...Object.fromEntries(Object.entries(read).map(([path, hash]) => [path, { hash, at: Date.now() }])) } }, result: null }));
+/** Put on record that these files were read as they were then, and whether with special instructions. */
+export const markRead = (ctx: BlockContext, read: Readonly<Record<string, string>>, told: boolean): Promise<null> =>
+  step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: { ...now.files, ...Object.fromEntries(Object.entries(read).map(([path, hash]) => [path, { hash, at: Date.now(), ...(told ? { told } : {}) }])) } }, result: null }));
 /** Take files off that record, so they are due: these, or all of them. */
 export const forgetFiles = (ctx: BlockContext, paths?: readonly string[]): Promise<null> =>
-  step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: paths === undefined ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !paths.includes(path))) }, result: null }));
+{
+  const gone = new Set(paths);
+  return step(refs(ctx).securityReviewFiles, (now: Files) => ({ state: { files: paths === undefined ? {} : Object.fromEntries(Object.entries(now.files).filter(([path]) => !gone.has(path))) }, result: null }));
+};
 
 /** What stands in for the fingerprint of a key file, which is never opened. */
 export const HERE = "here";
 export const GONE = "gone";
-export const seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null) }));
+export const seenSchema = z.record(z.object({ line: z.number().nullable().default(null), hash: z.string(), guard: z.boolean().nullable().default(null), out: z.boolean().optional() }));
 /** What the project's files say now about each finding. */
 export async function look(ctx: BlockContext, register: Register): Promise<Record<string, Seen>> {
   if (register.findings.length === 0) return {};
   const root = projectFolder(ctx);
+  // Which folders there are changes seldom, and this is asked every few seconds.
+  const within = await scopeOf(ctx, root, 60_000);
   const text = (path: string) => sourceOf(root, path).catch(() => ({ text: "", hash: "" }));
   const one = async (item: Register["findings"][number]): Promise<Seen> => {
     if (item.quote === "") return { line: null, hash: (await keyFiles(root)).includes(item.path) ? HERE : GONE, guard: null };
@@ -118,5 +127,21 @@ export async function look(ctx: BlockContext, register: Register): Promise<Recor
     const guard = guardOf(item);
     return { line: lineOf(file.text, item.quote), hash: file.hash, guard: guard === null ? null : lineOf((await text(guard.path)).text, guard.quote) !== null };
   };
-  return Object.fromEntries(await Promise.all(register.findings.map(async (item) => [item.id, await one(item)] as const)));
+  return Object.fromEntries(await Promise.all(register.findings.map(async (item) => [item.id, { ...(await one(item)), ...(within.has(item.path, register.areas) ? {} : { out: true }) }] as const)));
+}
+
+export interface Scope extends Areas {
+  readonly listed: Listed;
+  /** Whether a path is in an area that is tested, as the user has it ticked. */
+  readonly has: (path: string, choices?: Choices) => boolean;
+}
+export async function scopeOf(ctx: BlockContext, root: string, age?: number): Promise<Scope> {
+  const listed = await listSource(root, age);
+  const areas = areasOf(listed);
+  const now = readRegister(ctx).areas;
+  const has = (path: string, choices: Choices = now) => {
+    const area = areas.of(path);
+    return area === undefined || isIn(area, choices);
+  };
+  return { ...areas, listed, has };
 }

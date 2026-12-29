@@ -117,6 +117,10 @@ export interface Review {
   /** Findings there was no room for. */
   readonly full: number;
   readonly found: number;
+  /** What the user asked of this review in their own words, or empty. */
+  readonly note: string;
+  /** The areas it left out. */
+  readonly left: readonly string[];
   /** Set when two models did the same review: `reader` and `second`, each on its own. */
   readonly compare: Compare | null;
 }
@@ -138,9 +142,12 @@ export interface Register {
   readonly next: number;
   /** Where the user's own app answers, as they confirmed it. */
   readonly app: string | null;
+  /** The areas the user ticked or unticked, by path. One of a folder holds for all in it. */
+  readonly areas: Choices;
   readonly version: number;
 }
-export const NO_REGISTER: Register = { review: null, reviews: [], findings: [], next: 1, app: null, version: 0 };
+export type Choices = Readonly<Record<string, boolean>>;
+export const NO_REGISTER: Register = { review: null, reviews: [], findings: [], next: 1, app: null, areas: {}, version: 0 };
 
 /** What the project's files say now about one finding. */
 export interface Seen {
@@ -149,6 +156,38 @@ export interface Seen {
   readonly hash: string;
   /** Whether the code that closes the hole is still there. Null when none is on record. */
   readonly guard: boolean | null;
+  /** It is in an area the user left out. */
+  readonly out?: boolean;
+}
+
+/** A part of the project that is tested or left out as one. */
+export interface Area {
+  /** A folder. With `/.` at its end, or only `.`: the files that lie in it beside areas of their own. */
+  readonly path: string;
+  readonly files: number;
+  /** Why it is left out until the user ticks it, or empty. */
+  readonly why: string;
+}
+const above = (path: string): string | null => (path === "." || !path.includes("/") ? null : path.slice(0, path.lastIndexOf("/")));
+/** Whether an area is tested: as the user last said of it or of a folder around it, the nearest first, or else by its name. */
+export function isIn({ path, why }: Pick<Area, "path" | "why">, choices: Choices): boolean {
+  for (let at: string | null = path; at !== null; at = above(at)) if (Object.hasOwn(choices, at)) return choices[at]!;
+  return why === "";
+}
+/** `choices` once the user ticks or unticks `path`, an area or a folder of them. */
+const withArea = (choices: Choices, path: string, on: boolean): Choices => ({ ...Object.fromEntries(Object.entries(choices).filter(([one]) => one !== path && !one.startsWith(`${path}/`))), [path]: on });
+export const sameChoices = (a: Choices, b: Choices): boolean => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([path, on]) => b[path] === on);
+export const areaName = (path: string): string => (path === "." ? "Files at the top" : path.endsWith("/.") ? `Other files in ${path.slice(0, -2)}` : path);
+/** The areas left out, a folder of them as one when all in it are. */
+export function leftOut(areas: readonly Area[], choices: Choices): { readonly path: string; readonly files: number }[] {
+  const out = new Map<string, number>();
+  for (const area of areas) {
+    if (isIn(area, choices)) continue;
+    let name = area.path;
+    for (let up = above(name); up !== null && areas.every((one) => !one.path.startsWith(`${up}/`) || !isIn(one, choices)); up = above(up)) name = up;
+    out.set(name, (out.get(name) ?? 0) + area.files);
+  }
+  return [...out].map(([path, files]) => ({ path, files }));
 }
 
 /** A review's files, the most characters one model's first reading of them sends, and in how many requests. */
@@ -157,11 +196,21 @@ export interface Size {
   readonly chars: number;
   readonly requests: number;
 }
-/** The project's files as they are now, and what the next review would read. */
+/** An area, and how much of it a review would read now. */
+export interface AreaNow extends Area {
+  readonly next: Omit<Size, "requests">;
+  readonly all: Omit<Size, "requests">;
+}
+/** The project's files as they are now, and what the next review would read. All but `areas` is about the areas that are tested. */
 export interface Project {
   readonly folder: string;
   /** Why nothing can be reviewed, or empty. */
   readonly problem: string;
+  readonly areas: readonly AreaNow[];
+  /** What the user had ticked when this was counted. */
+  readonly choices: Choices;
+  /** Files that were last read by a review with special instructions, which may have narrowed it. */
+  readonly narrowed: number;
   readonly files: number;
   readonly next: Size;
   /** The same for a review that reads every file again. */
@@ -183,8 +232,8 @@ export interface Models {
 }
 
 export class Refused extends Error {}
-/** Caps: findings kept, earlier reviews kept, history entries kept on each finding, files read by one review, characters in a reason. */
-export const MOST = { findings: 150, reviews: 50, log: 60, files: 120, why: 400 } as const;
+/** Caps: findings kept, earlier reviews kept, history entries kept on each finding, files read by one review, characters in a reason and in special instructions. */
+export const MOST = { findings: 150, reviews: 50, log: 60, files: 120, why: 400, note: 1_000 } as const;
 
 // --- What state a finding is in ------------------------------------------------------------
 
@@ -202,6 +251,8 @@ export interface Standing {
   readonly back: boolean;
   /** The file's fingerprint when something was last learned about this. */
   readonly hash: string;
+  /** It is in an area the user left out. */
+  readonly out: boolean;
 }
 
 /** The code that keeps this finding closed now, or null. What closed it before it came back no longer counts. */
@@ -321,18 +372,19 @@ export function stand(finding: Finding, seen?: Seen): Standing {
       if (seen.guard === false) again = "The code that ruled this out has changed.";
     } else if ((state === "confirmed" || state === "unconfirmed") && seen.hash !== hash) again = seen.hash === "" ? "The file is gone, or can’t be read." : "The file changed since the last look.";
   }
-  return { state, because, again, back, hash };
+  return { state, because, again, back, hash, out: seen?.out === true };
 }
 
-export type Group = "again" | "open" | "aside" | "fixed" | "closed";
+export type Group = "again" | "open" | "aside" | "fixed" | "closed" | "out";
 export const GROUPS: readonly { readonly id: Group; readonly name: string }[] = [
   { id: "again", name: "Needs another look" },
   { id: "open", name: "Open" },
   { id: "fixed", name: "Fixed" },
   { id: "aside", name: "Probably false alarms" },
   { id: "closed", name: "Closed by you" },
+  { id: "out", name: "In areas you left out" },
 ];
-export const groupOf = ({ state, again }: Standing): Group => (again !== null ? "again" : state === "fixed" ? "fixed" : state === "aside" ? "aside" : state === "not" || state === "accepted" ? "closed" : "open");
+export const groupOf = ({ state, again, out }: Standing): Group => (out ? "out" : again !== null ? "again" : state === "fixed" ? "fixed" : state === "aside" ? "aside" : state === "not" || state === "accepted" ? "closed" : "open");
 
 /** How many findings the user has something to do about: open ones, and closed ones that need another test. */
 export const waitingFor = (standings: readonly Standing[]): number => standings.filter((one) => ["open", "again"].includes(groupOf(one))).length;
@@ -539,11 +591,12 @@ export type Edit =
   | { readonly do: "severity"; readonly id: string; readonly severity: Severity }
   | { readonly do: "probe"; readonly id: string; readonly probe: Probe }
   | { readonly do: "app"; readonly app: string | null }
+  | { readonly do: "area"; readonly path: string; readonly on: boolean }
   | { readonly do: "handed"; readonly id: string; readonly task: string }
   | { readonly do: "clear" };
 export type Work =
   | Edit
-  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly compare: boolean; readonly files: number; /** The review this one follows, so of two started together only one runs. */ readonly after: string | null }
+  | { readonly do: "start"; readonly run: string; readonly reader: string; readonly second: string; readonly compare: boolean; readonly files: number; readonly note: string; readonly left: readonly string[]; /** The review this one follows, so of two started together only one runs. */ readonly after: string | null }
   | { readonly do: "found"; readonly run: string; readonly found: readonly Found[]; readonly files: number; readonly dropped: number; readonly failed: Review["failed"]; /** In a comparison, how many files each gave no answer for. */ readonly missed?: Compare["missed"] }
   | { readonly do: "second"; readonly run: string; readonly id: string; readonly second: NonNullable<Finding["second"]> }
   | { readonly do: "end"; readonly run: string }
@@ -591,13 +644,15 @@ export function apply(register: Register, work: Work, now: number): Register {
       return change(work.id, (finding) => ({ ...finding, probe: { path: work.probe.path.trim(), param: work.probe.param.trim() } }));
     case "app":
       return next({ app: work.app === null ? null : appAddress(work.app) });
+    case "area":
+      return next({ areas: withArea(register.areas, work.path, work.on) });
     case "handed":
       return change(work.id, (finding) => log(finding, { do: "handed", at: now, task: work.task }));
     case "clear":
-      return { ...NO_REGISTER, app: register.app, version: register.version + 1 };
+      return { ...NO_REGISTER, app: register.app, areas: register.areas, version: register.version + 1 };
     case "start":
       if ((register.review?.run ?? null) !== work.after) throw new Refused("A review is already running.");
-      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0, compare: work.compare ? { mine: [], theirs: [], said: [], missed: [0, 0] } : null } });
+      return next({ reviews: register.review === null ? register.reviews : [...register.reviews, past(register.review)].slice(-MOST.reviews), review: { run: work.run, at: now, ended: null, reader: work.reader, second: work.second, files: work.files, done: 0, failed: [], dropped: 0, full: 0, found: 0, note: work.note, left: work.left, compare: work.compare ? { mine: [], theirs: [], said: [], missed: [0, 0] } : null } });
     case "found": {
       const review = ours(work.run);
       let { next: n } = register;

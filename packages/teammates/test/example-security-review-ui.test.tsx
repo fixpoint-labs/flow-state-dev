@@ -168,6 +168,40 @@ describe("security-review screens", () => {
     expect(list.getByRole("button", { name: /All findings/ }).getAttribute("aria-current")).toBe("page");
   }, 60_000);
 
+  it("lists the areas before a review, with what is unticked and why, and takes instructions for it", async () => {
+    const told: string[] = [];
+    const step: NonNullable<GeneratorModel["generateStep"]> = async (options) => (told.push(JSON.stringify(options.messages)), { text: JSON.stringify({ findings: [] }), finishReason: "stop" } as GeneratorModelResult);
+    const repo = () => join(dirname(process.env.HOME!), "repo");
+    await draw({ modelId: "scripted/readers", generate: step, generateStep: step });
+    mkdirSync(join(repo(), "examples"), { recursive: true });
+    writeFileSync(join(repo(), "examples/one.ts"), "export const one = 1;\n");
+    const examples = (await screen.findByLabelText("examples", {}, { timeout: 15_000 })) as HTMLInputElement;
+    expect(examples.checked).toBe(false);
+    expect(screen.getByText("By its name, an example or a demo")).toBeTruthy();
+    expect((screen.getByLabelText("src") as HTMLInputElement).checked).toBe(true);
+    // Nothing ticked, nothing to start.
+    fireEvent.click(screen.getByLabelText("src"));
+    expect(await screen.findByText(/Every area is left out/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Review repo" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(screen.getByLabelText("src"));
+    expect(await screen.findByText(/1 file in 1 request/, {}, { timeout: 9_000 })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Special instructions/), { target: { value: "Look hardest at redirects." } });
+    press("Review repo");
+    const list = within(screen.getByRole("navigation", { name: "Security Review" }));
+    fireEvent.click(await list.findByRole("button", { name: /1 file, nothing new/ }, { timeout: 9_000 }));
+    expect(screen.getByText("Left out: examples.")).toBeTruthy();
+    expect(screen.getByText(/Your instructions: “Look hardest at redirects.”/)).toBeTruthy();
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("Look hardest at redirects.");
+    expect(told[0]).not.toContain("FILE examples/one.ts");
+    // For that review only, and at hand for the next one.
+    press("All findings");
+    fireEvent.click(await screen.findByRole("button", { name: "New review" }));
+    expect((screen.getByLabelText(/Special instructions/) as HTMLTextAreaElement).value).toBe("");
+    press("Use the last ones");
+    expect((screen.getByLabelText(/Special instructions/) as HTMLTextAreaElement).value).toBe("Look hardest at redirects.");
+  }, 60_000);
+
   it("offers the models enabled in Settings, and compares two of them", async () => {
     const step: NonNullable<GeneratorModel["generateStep"]> = async (options) =>
       ({ text: JSON.stringify(JSON.stringify(options.messages).includes("You review a project's own source") ? { findings: [{ check: "redirect", severity: "medium", title: "The hole", path: "src/go.ts", quote: "res.redirect(req.query.to)", line: 1, why: "It isn't checked.", steps: [], fix: "Check it.", route: "", param: "" }] } : { says: "holds", why: "Nothing checks it.", path: "", quote: "" }), finishReason: "stop" }) as GeneratorModelResult;

@@ -902,3 +902,94 @@
 .sr-compare p {
   margin-top: var(--s2);
 }
+/* Which areas are tested */
+.sr-new .sr-areas {
+  gap: var(--s1);
+}
+.sr-areas p {
+  margin: 0;
+}
+.sr-areas ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sr-areas > ul {
+  max-height: 340px;
+  overflow: auto;
+  padding: 4px var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.sr-areas ul ul {
+  padding-left: 22px;
+}
+.sr-area {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 4px;
+  min-height: 28px;
+}
+.sr-area label {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 28px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sr-area[data-off] label {
+  color: var(--ink3);
+}
+.sr-area-size,
+.sr-area-why {
+  color: var(--ink3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sr-area-why {
+  grid-column: 2 / -1;
+  padding: 0 0 6px 21px;
+}
+.sr-fold {
+  display: grid;
+  width: 22px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink3);
+  place-items: center;
+  cursor: pointer;
+}
+.sr-fold svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+.sr-fold[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.sr-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sr-note-field label {
+  color: var(--ink2);
+  font-weight: 500;
+}
+.sr-note-field textarea {
+  width: 100%;
+  font-size: 13px;
+  resize: vertical;
+}
+.sr-told {
+  overflow-wrap: anywhere;
+}

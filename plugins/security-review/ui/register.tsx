@@ -9,7 +9,7 @@ import { canRead, NewReview } from "./new-review";
 import { SAMPLE, SAMPLE_MODELS, SAMPLE_PROJECT } from "./sample";
 import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import type { Links } from "./shared/page";
-import { count, modelName, moment, readersOf, readWords, SEVERITY_WORDS } from "./words";
+import { count, modelName, moment, namesOf, readersOf, readWords, SEVERITY_WORDS } from "./words";
 import "./security-review.css";
 
 /** What is open, as the page's address says. */
@@ -124,7 +124,7 @@ function Register({ held, links, place, onRemove }: Shared & { onRemove?: () => 
   // With space beside the list, there is always one to look at.
   const groups = review?.compare
     ? byModel(review, review.compare, findings)
-    : GROUPS.map((group) => ({ ...group, folded: group.id === "aside" || group.id === "closed", findings: findings.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id) }));
+    : GROUPS.map((group) => ({ ...group, folded: group.id === "aside" || group.id === "closed" || group.id === "out", findings: findings.filter((finding) => groupOf(held.standing.get(finding.id)!) === group.id) }));
   const inOrder = groups.flatMap((group) => group.findings);
   // It stays the one, whatever moves around it.
   const kept = useRef<string>(undefined);
@@ -219,6 +219,8 @@ function ReviewHead({ review, fresh, back, known, held, onAll }: { review: Past;
           {review.failed > 0 && review.compare === null ? ` The model didn’t answer for ${count(review.failed, "file")}.` : ""}
           {review.full > 0 ? ` The list was full, so ${count(review.full, "finding")} had no room.` : ""}
         </span>
+        {review.left.length === 0 ? null : <span>Left out: {namesOf(review.left)}.</span>}
+        {review.note === "" ? null : <span className="sr-told">Your instructions: “{review.note}”</span>}
       </div>
       <div className="sr-progress-actions">
         <Button onClick={onAll}>All findings</Button>

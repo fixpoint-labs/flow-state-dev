@@ -100,7 +100,7 @@ const COMPARE: Compare = {
   missed: [0, 0],
 };
 export const SAMPLE: { register: Register; seen: Record<string, Seen>; running: boolean } = {
-  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6, compare: COMPARE }, reviews: [], findings: FINDINGS, next: 7, app: "http://localhost:3000", version: 1 },
+  register: { review: { run: "sample", at: AT, ended: AT + 160_000, reader: READER, second: SECOND, files: 34, done: 34, failed: [], dropped: 1, full: 0, found: 6, note: "The /pricing pages are public. Look hardest at who may see an invoice.", left: ["examples"], compare: COMPARE }, reviews: [], findings: FINDINGS, next: 7, app: "http://localhost:3000", areas: {}, version: 1 },
   seen: {
     "sr-1": { line: 12, hash: "a", guard: null },
     "sr-2": { line: null, hash: "b", guard: true },
@@ -115,6 +115,12 @@ export const SAMPLE_MODELS = { reader: READER, second: SECOND };
 export const SAMPLE_PROJECT: Project = {
   folder: "lantern-invoices",
   problem: "",
+  areas: [
+    { path: "examples", files: 9, why: "By its name, an example or a demo", next: { files: 0, chars: 0 }, all: { files: 0, chars: 0 } },
+    { path: "server", files: 34, why: "", next: { files: 2, chars: 6_200 }, all: { files: 34, chars: 91_000 } },
+  ],
+  choices: {},
+  narrowed: 0,
   files: 34,
   next: { files: 2, chars: 6_200, requests: 1 },
   all: { files: 34, chars: 91_000, requests: 7 },

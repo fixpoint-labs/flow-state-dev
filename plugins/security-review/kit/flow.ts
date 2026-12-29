@@ -9,13 +9,13 @@ import { basename } from "node:path";
 import { defineFlow, defineView, generator, handler, sequencer } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
-import { CHECKS, checkOf, chosen, type Edit, type Finding, type Found, foundBy, guardOf, holds, liveFor, MOST, type Quote, type Read, Refused, type Register, stand, type Sent, waitingFor } from "../ui/rules";
-import { around, holdsCode, keyFiles, lineOf, listSource, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
+import { type Area, CHECKS, checkOf, chosen, type Edit, type Finding, type Found, foundBy, guardOf, holds, isIn, leftOut, liveFor, MOST, type Quote, type Read, Refused, type Register, stand, type Sent, waitingFor } from "../ui/rules";
+import { around, holdsCode, keyFiles, lineOf, onlyQuote, projectFolder, sourceOf, withImporters } from "./files";
 import { KEY_ID } from "./keys";
 import { sendLive } from "./live";
 import { modelsNow, only, reachable } from "./models";
-import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing } from "./readers";
-import { change, forgetFiles, freshRegister, GONE, HERE, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, seenSchema, sent, severity } from "./store";
+import { DOUBTING, doubting, type File, FINDING, finding, TESTING, testing, withNote } from "./readers";
+import { change, forgetFiles, freshRegister, GONE, HERE, is, look, markRead, probe, readFiles, readRegister, registerSchema, resources, type Scope, scopeOf, seenSchema, sent, severity } from "./store";
 
 const refused = z.string().optional();
 const model = z.string().min(1).max(200);
@@ -23,8 +23,8 @@ const models = z.object({ reader: model, second: model, /** Both read the code, 
 const size = z.object({ files: z.number(), chars: z.number(), requests: z.number() });
 const shown = z.object({ register: registerSchema, seen: seenSchema, running: z.boolean() });
 const answered = shown.extend({ refused });
-/** The reviews this server is running. One it doesn't know was cut off by a restart. */
-const running = new Set<string>();
+/** The reviews this server is running, and the user's instructions for each. One it doesn't know was cut off by a restart. */
+const running = new Map<string, string>();
 /** The version of each file that went to a model, by review, model and path, until its batch is on record. */
 const given = new Map<string, string>();
 
@@ -46,20 +46,26 @@ interface Due {
   readonly tests: number;
   readonly folders: readonly string[];
   readonly more: boolean;
+  readonly areas: readonly Area[];
+  readonly scope: Scope;
+  readonly narrowed: number;
 }
 /** Said for the second model when both found the same hole. */
 const BOTH = "It found this too, on its own.";
 /** The project's files against what the reviews so far have read. */
 async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due> {
   const known = readFiles(ctx);
-  const { paths, tests, folders, more } = await listSource(root, fresh);
-  const out: Due = { changed: [], unread: [], skipped: [], sources: new Map(), tests, folders, more };
+  const scope = await scopeOf(ctx, root, fresh ? 0 : undefined);
+  const { paths, tests, folders, more } = scope.listed;
+  const out = { changed: [] as string[], unread: [] as string[], skipped: [] as Due["skipped"], sources: new Map() as Due["sources"], tests, folders, more, areas: scope.areas, scope, narrowed: 0 };
   for (const path of paths) {
+    if (!scope.has(path)) continue;
     try {
       const { hash, text } = await sourceOf(root, path);
       out.sources.set(path, { hash, chars: text.length });
       if (known[path] === undefined) out.unread.push(path);
       else if (known[path].hash !== hash) out.changed.push(path);
+      else if (known[path].told) out.narrowed += 1;
     } catch (error) {
       out.skipped.push({ path, why: error instanceof Refused ? error.message : "It can’t be read." });
     }
@@ -69,18 +75,22 @@ async function due(ctx: BlockContext, root: string, fresh = false): Promise<Due>
 
 /** What one review reads: what is due, and what relied on what changed (`again`, however many there are). */
 async function toRead(root: string, { changed, unread, sources }: Due, everything = false): Promise<{ paths: string[]; again: string[] }> {
-  const again = changed.length === 0 ? [] : await withImporters(root, changed);
+  const again = changed.length === 0 ? [] : await withImporters(root, changed, sources.keys());
   return { again, paths: [...new Set(everything ? sources.keys() : [...again, ...unread])].filter((path) => sources.has(path)).slice(0, MOST.files) };
 }
 /** The most characters of other files sent along with a batch, and with one finding. */
 const BESIDE = { batch: 24_000, finding: 40_000 } as const;
 
+const share = size.omit({ requests: true });
 const project = handler({
   name: "project",
   inputSchema: z.object({}),
   outputSchema: z.object({
     folder: z.string(),
     problem: z.string(),
+    areas: z.array(z.object({ path: z.string(), files: z.number(), why: z.string(), next: share, all: share })),
+    choices: z.record(z.boolean()),
+    narrowed: z.number(),
     files: z.number(),
     /** The next review, by one model: its files, the most characters its first reading sends, and in how many requests. */
     next: size,
@@ -99,19 +109,30 @@ const project = handler({
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root);
-      const { changed, unread, skipped, sources, tests, folders, more } = found;
+      const { changed, unread, skipped, sources, tests, folders, more, areas, scope, narrowed } = found;
       const chars = [...sources.values()].reduce((sum, source) => sum + source.chars, 0);
       const sizeOf = async (everything: boolean) => {
-        const next = batches({ run: "", readers: [] }, (await toRead(root, found, everything)).paths, sources);
+        const { paths } = await toRead(root, found, everything);
+        const next = batches({ run: "", readers: [] }, paths, sources);
         const each = next.map(({ files }) => files.reduce((sum, { path }) => sum + sources.get(path)!.chars, 0));
-        return { files: next.reduce((sum, { files }) => sum + files.length, 0), chars: each.reduce((sum, own) => sum + own + Math.min(BESIDE.batch, chars - own), 0), requests: next.length };
+        const shares = new Map<string, { files: number; chars: number }>();
+        for (const path of paths) {
+          const { path: area } = scope.of(path)!;
+          const { files, chars } = shares.get(area) ?? { files: 0, chars: 0 };
+          shares.set(area, { files: files + 1, chars: chars + sources.get(path)!.chars });
+        }
+        return { size: { files: paths.length, chars: each.reduce((sum, own) => sum + own + Math.min(BESIDE.batch, chars - own), 0), requests: next.length }, of: (area: string) => shares.get(area) ?? { files: 0, chars: 0 } };
       };
+      const [next, all] = [await sizeOf(false), await sizeOf(true)];
       return {
         folder: basename(root),
         problem: "",
+        areas: areas.map((area) => ({ ...area, next: next.of(area.path), all: all.of(area.path) })),
+        choices: readRegister(ctx).areas,
+        narrowed,
         files: sources.size,
-        next: await sizeOf(false),
-        all: await sizeOf(true),
+        next: next.size,
+        all: all.size,
         changed: changed.slice(0, 200),
         unread: unread.slice(0, 200),
         changedCount: changed.length,
@@ -123,7 +144,7 @@ const project = handler({
       };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
-      return { folder: "", problem: error.message, files: 0, next: { files: 0, chars: 0, requests: 0 }, all: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
+      return { folder: "", problem: error.message, areas: [], choices: readRegister(ctx).areas, narrowed: 0, files: 0, next: { files: 0, chars: 0, requests: 0 }, all: { files: 0, chars: 0, requests: 0 }, changed: [], unread: [], changedCount: 0, unreadCount: 0, skipped: [], tests: 0, folders: [], more: false };
     }
   },
 });
@@ -133,7 +154,7 @@ const project = handler({
 const batch = z.object({ run: z.string(), /** The models that read it: one, or two to compare. */ readers: z.array(z.string()), files: z.array(z.object({ path: z.string(), hash: z.string() })) });
 type Batch = z.infer<typeof batch>;
 const plan = z.object({ run: z.string(), batches: z.array(batch), refused });
-const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, /** Read every file again. */ everything: z.boolean() });
+const reviewInput = z.object({ run: z.string().min(1).max(60), /** The models the screen named. The code goes to no others. */ models, /** Read every file again. */ everything: z.boolean(), /** What to look at or leave alone this time, in the user's words. */ note: z.string().max(MOST.note).default("") });
 
 /** Neighbours together, so a route and its helper are read side by side. */
 function batches(of: Pick<Batch, "run" | "readers">, paths: readonly string[], sources: Due["sources"]): Batch[] {
@@ -155,28 +176,30 @@ const begin = handler({
   inputSchema: reviewInput,
   outputSchema: plan,
   resources,
-  execute: async ({ run, models: named, everything }, ctx) => {
+  execute: async ({ run, models: named, everything, note: given }, ctx) => {
+    const note = given.trim();
     const no = (why: string) => ({ run, batches: [], refused: why });
     for (const id of [named.reader, named.second]) if (!reachable(id)) return no(`No key here reaches ${id}. Choose another model, or add a key in Settings.`);
     if (named.compare && named.reader === named.second) return no("Choose two different models to compare.");
-    const now = (await freshRegister(ctx)).review;
+    const { review: now, areas: choices } = await freshRegister(ctx);
     // Another user's, too: a review's name is the caller's to choose, and two must never share one.
     if (running.has(run)) return no("A review is already running.");
     if (now !== null && now.ended === null && running.has(now.run)) return no("A review is already running.");
     try {
       const root = projectFolder(ctx);
       const found = await due(ctx, root, true);
-      const { sources } = found;
+      const { sources, areas, scope } = found;
+      if (areas.length > 0 && !areas.some((area) => isIn(area, choices))) return no("Every area is left out. Tick at least one.");
       const { paths, again } = await toRead(root, found, everything);
       if (paths.length === 0) return no(sources.size === 0 ? "There is no source code in this folder." : "Every file was already read as it is now.");
       // Before the record says so, or a window could read it as cut off.
-      running.add(run);
-      const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, after: now?.run ?? null });
+      running.set(run, note);
+      const { refused: why } = await change(ctx, { do: "start", run, ...named, files: paths.length, note, left: leftOut(areas, choices).map(({ path }) => path).slice(0, 200), after: now?.run ?? null });
       if (why !== undefined) {
         running.delete(run);
         return no(why);
       }
-      const byName = (await keyFiles(root, true)).map((path): Found => ({
+      const byName = (await keyFiles(root, true)).filter((path) => scope.has(path)).map((path): Found => ({
         check: "key",
         title: "Private key file in the project",
         severity: "high",
@@ -193,7 +216,7 @@ const begin = handler({
       }));
       if (byName.length > 0) await change(ctx, { do: "found", run, found: byName, files: 0, dropped: 0, failed: [] });
       // Until this review has read a file that relies on a changed one, that file is due, whatever stops the review.
-      await forgetFiles(ctx, everything ? undefined : again);
+      await forgetFiles(ctx, everything ? [...sources.keys()] : again);
       return { run, batches: batches({ run, readers: named.compare ? [named.reader, named.second] : [named.reader] }, paths, sources) };
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
@@ -220,13 +243,13 @@ const find = generator({
   inputSchema: reading,
   outputSchema: claims,
   resources,
-  prompt: FINDING,
+  prompt: (input: Reading) => withNote(FINDING, running.get(input.run) ?? ""),
   user: async (input, ctx) => {
     const root = projectFolder(ctx as never);
     const paths = input.files.map((file) => file.path);
     const own = await load(root, paths);
     for (const { path, hash } of own) given.set(`${input.run} ${input.model} ${path}`, hash);
-    return finding(own, await around(root, paths, BESIDE.batch));
+    return finding(own, await around(root, paths, BESIDE.batch, (await scopeOf(ctx as never, root)).has));
   },
 });
 
@@ -307,7 +330,7 @@ const recordFound = handler({
     if (stopped !== undefined) return [];
     // A file with a finding there was no room for stays due.
     for (const item of all) if (!holds(register, item)) delete read[item.path];
-    await markRead(ctx, read);
+    await markRead(ctx, read, review.note !== "");
     const paths = new Set(files.map((file) => file.path));
     const here = register.findings.filter((item) => item.by !== "" && paths.has(item.path));
     const { compare } = register.review!;
@@ -351,7 +374,7 @@ const files = async (ctx: unknown, item: Finding) => {
   const root = projectFolder(ctx as never);
   const guard = guardOf(item);
   const paths = [...new Set([item.path, ...(guard === null ? [] : [guard.path])])];
-  return [...(await load(root, paths)), ...(await around(root, paths, BESIDE.finding))];
+  return [...(await load(root, paths)), ...(await around(root, paths, BESIDE.finding, (await scopeOf(ctx as never, root)).has))];
 };
 /** A quote the code really holds, or null. */
 const held = async (ctx: BlockContext, said: Quote): Promise<Quote | null> => {
@@ -366,7 +389,7 @@ const doubt = generator({
   inputSchema: one,
   outputSchema: doubted,
   resources,
-  prompt: DOUBTING,
+  prompt: (input: One) => withNote(DOUBTING, running.get(input.run) ?? ""),
   user: async (input, ctx) => {
     const item = itemOf(ctx, input.id);
     return doubting(item, await files(ctx, item));
@@ -523,6 +546,7 @@ const editInput = z.discriminatedUnion("do", [
   z.object({ do: z.literal("severity"), id, severity }),
   z.object({ do: z.literal("probe"), id, probe }),
   z.object({ do: z.literal("app"), app: z.string().max(200).nullable() }),
+  z.object({ do: z.literal("area"), path: z.string().min(1).max(500), on: z.boolean() }),
   z.object({ do: z.literal("handed"), id, task: z.string().min(1).max(200) }),
   z.object({ do: z.literal("clear") }),
 ]);

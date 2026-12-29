@@ -1,7 +1,8 @@
 /** What was checked, what was read, and what never is. */
 import type { Held } from "./api";
-import { NOT_COVERED, perCheck } from "./report";
+import { narrowedWords, NOT_COVERED, perCheck } from "./report";
 import { Button } from "./shared/parts";
+import { areaName, leftOut } from "./rules";
 import { count, readersOf } from "./words";
 import { useState } from "react";
 
@@ -9,6 +10,7 @@ export function Coverage({ held }: { held: Held }) {
   const { project, register } = held;
   const read = project.files - project.changedCount - project.unreadCount;
   const { review } = register;
+  const left = leftOut(project.areas, register.areas);
   return (
     <div className="sr-coverage">
       <section className="sr-part">
@@ -40,6 +42,8 @@ export function Coverage({ held }: { held: Held }) {
           {review !== null && review.full > 0 ? ` The list holds 150 findings and is full, so ${count(review.full, "finding")} had no room. Their files stay unread.` : ""}
           {project.more ? " This project has more files than Security Review lists, so some are missing here." : ""}
         </p>
+        {project.narrowed > 0 ? <p>{narrowedWords(project.narrowed)}</p> : null}
+        <Files title="Areas you left out" paths={left.map((one) => `${areaName(one.path)}: ${count(one.files, "file")}`)} all={left.length} />
         <Files title="Changed since they were read" paths={project.changed} all={project.changedCount} />
         <Files title="Not read yet" paths={project.unread} all={project.unreadCount} />
         <Files title="The model didn’t answer for these" paths={review?.failed.map((one) => one.path) ?? []} all={review?.failed.length ?? 0} />

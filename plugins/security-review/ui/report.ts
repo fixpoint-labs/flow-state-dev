@@ -1,5 +1,5 @@
 /** The report: built once as blocks, drawn on the screen and written as Markdown from the same ones. */
-import { CHECKS, checkOf, type Finding, type Project, type Register, type Seen, type Severity, SEVERITIES, sorted, type Standing, type State, STATE_WORDS } from "./rules";
+import { areaName, CHECKS, checkOf, type Finding, leftOut, type Project, type Register, reviewsOf, type Seen, type Severity, SEVERITIES, sorted, type Standing, type State, STATE_WORDS } from "./rules";
 import { count, day, entryWords, modelName, readersOf, SEVERITY_WORDS, SPANS } from "./words";
 
 export type Block =
@@ -16,12 +16,14 @@ export const NOT_COVERED = [
   "Anything that shows only when signed in, or takes more than one GET request.",
   "Tests, generated files, folders whose name starts with a dot, and the project’s .env and key files, which are never opened.",
 ];
+/** Said wherever files count as read. */
+export const narrowedWords = (files: number) => `${count(files, "file")} ${files === 1 ? "was" : "were"} last read with special instructions, which may have kept other holes in ${files === 1 ? "it" : "them"} out.`;
 /** Closed once, by a fix, a test or a second model, on code that has changed since. It counts as neither. */
 const undone = ({ state, again }: Standing): boolean => again !== null && (state === "fixed" || state === "looksFixed" || state === "aside");
 /** What the reviews so far have to say about each check. */
 export function perCheck(register: Register, standing: ReadonlyMap<string, Standing>, read: number) {
   return CHECKS.map((check) => {
-    const mine = register.findings.filter((finding) => finding.check === check.id).map((finding) => standing.get(finding.id)!);
+    const mine = register.findings.filter((finding) => finding.check === check.id).map((finding) => standing.get(finding.id)!).filter((one) => !one.out);
     const due = mine.filter(undone).length;
     const open = mine.filter((one) => OPEN.includes(one.state) && !undone(one)).length;
     const fixed = mine.filter((one) => one.state === "fixed" && !undone(one)).length;
@@ -32,7 +34,10 @@ export function perCheck(register: Register, standing: ReadonlyMap<string, Stand
 }
 
 export function report(register: Register, standing: ReadonlyMap<string, Standing>, seen: Readonly<Record<string, Seen>>, project: Project, now: number): Block[] {
-  const all = sorted(register.findings, standing);
+  const all = sorted(register.findings.filter((finding) => !standing.get(finding.id)!.out), standing);
+  const hidden = register.findings.length - all.length;
+  const left = leftOut(project.areas, register.areas);
+  const told = reviewsOf(register).filter((review) => review.note !== "");
   const of = (...states: State[]) => all.filter((finding) => states.includes(standing.get(finding.id)!.state) && !undone(standing.get(finding.id)!));
   const reopened = all.filter((finding) => undone(standing.get(finding.id)!));
   const read = project.files - project.changedCount - project.unreadCount;
@@ -61,6 +66,7 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
       is: "p",
       text: `${count(confirmed.length, "confirmed hole")} still open, ${unconfirmed.length} unconfirmed, ${looks.length === 0 ? "" : `${looks.length} that look fixed, `}${fixed.length} fixed, ${accepted.length} accepted as a risk, ${dismissed.length} dismissed.${due === 0 ? "" : ` ${count(due, "finding")} should be tested again because the code changed.`} A review finds some holes, not all: nothing found doesn’t mean nothing is there.`,
     },
+    ...(told.length === 0 ? [] : [{ is: "h2", text: "Special instructions" } as const, { is: "p", text: "Given by the person who ran these reviews. They steer where a review looks." } as const, { is: "list", items: told.slice(0, 10).map((review) => `${day(review.at)}: “${review.note}”`) } as const]),
     { is: "table", head: ["Severity", "Confirmed", "Unconfirmed", "Closed, to test again", "Fixed", "Accepted"], lines: SEVERITIES.map((severity) => [SEVERITY_WORDS[severity], tally(confirmed, severity), tally(unconfirmed, severity), tally(reopened, severity), tally(fixed, severity), tally(accepted, severity)]) },
     ...part("Confirmed", "", confirmed),
     ...part("Unconfirmed", "Found by a model. Nothing has shown yet that these are real.", unconfirmed),
@@ -83,7 +89,7 @@ export function report(register: Register, standing: ReadonlyMap<string, Standin
     { is: "h2", text: "What was checked" },
     { is: "table", head: ["Check", "CWE", "Result"], lines: perCheck(register, standing, read).map(({ check, words }) => [check.name, String(check.cwe), words]) },
     { is: "h2", text: "What wasn’t" },
-    { is: "list", items: [...(project.files > read ? [`${count(project.files - read, "source file")} not read as they are now.`] : []), ...(project.skipped.length > 0 ? [`${count(project.skipped.length, "file")} that couldn’t be read: ${project.skipped.slice(0, 5).map((one) => one.path).join(", ")}${project.skipped.length > 5 ? " and more" : ""}.`] : []), ...NOT_COVERED] },
+    { is: "list", items: [...left.map((one) => `Left out by choice: ${areaName(one.path)}, ${count(one.files, "file")}.`), ...(hidden > 0 ? [`${count(hidden, "finding")} from earlier in those areas ${hidden === 1 ? "isn’t" : "aren’t"} in this report.`] : []), ...(project.narrowed > 0 ? [narrowedWords(project.narrowed)] : []), ...(project.files > read ? [`${count(project.files - read, "source file")} not read as they are now.`] : []), ...(project.skipped.length > 0 ? [`${count(project.skipped.length, "file")} that couldn’t be read: ${project.skipped.slice(0, 5).map((one) => one.path).join(", ")}${project.skipped.length > 5 ? " and more" : ""}.`] : []), ...NOT_COVERED] },
   ];
 }
 

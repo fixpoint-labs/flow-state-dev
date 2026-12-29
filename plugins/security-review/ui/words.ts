@@ -1,8 +1,10 @@
 /** Small wordings the screens and the report share. */
-import type { Entry, Finding, Past, Severity } from "./rules";
+import { areaName, type Entry, type Finding, type Past, type Severity } from "./rules";
 
 export const SEVERITY_WORDS: Record<Severity, string> = { high: "High", medium: "Medium", low: "Low" };
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+/** How many tokens so much code comes to, never too few: `45,000`. */
+export const tokens = (chars: number) => (Math.max(1, Math.ceil(chars / 4_000)) * 1_000).toLocaleString("en-US");
 /** `openai/gpt-6-sol` as `GPT-6 Sol`. */
 export function modelName(id: string): string {
   const name = id.split("/").at(-1)!.replace(/(\d)-(?=\d)/g, "$1.");
@@ -24,6 +26,8 @@ export function since(at: number, now: number): string {
   if (at >= midnight(1)) return `Yesterday, ${time}`;
   return new Date(at).getFullYear() === new Date(now).getFullYear() ? moment(at) : day(at);
 }
+/** Areas by name, the first few of many. */
+export const namesOf = (paths: readonly string[]) => (paths.length > 8 ? `${paths.slice(0, 7).map(areaName).join(", ")} and ${paths.length - 7} more` : paths.map(areaName).join(", "));
 /** How far a review got: `34 files`, or where it stopped. */
 export const readWords = ({ files, done }: Past) => (done < files ? `${done.toLocaleString("en-US")} of ${count(files, "file")}` : count(files, "file"));
 /** Who read the code in a review: `GPT-6 Sol`, or both that were compared. */

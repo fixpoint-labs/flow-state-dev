@@ -8,8 +8,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { areasOf } from "../../../plugins/security-review/kit/areas";
 import { hideKeys } from "../../../plugins/security-review/kit/keys";
-import { type Answer, appAddress, apply, chosen, type Finding, type Found, foundBy, foundIn, judgeAnswer, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
+import { type Answer, appAddress, apply, type AreaNow, chosen, type Finding, type Found, foundBy, foundIn, groupOf, judgeAnswer, leftOut, MOST, NO_REGISTER, type Register, reviewsOf, liveFor, requestFor, type Seen, stand, taskFor } from "../../../plugins/security-review/ui/rules";
 import { markdown, report } from "../../../plugins/security-review/ui/report";
 import { SAMPLE, SAMPLE_PROJECT } from "../../../plugins/security-review/ui/sample";
 import { callTool, closePlugins, type ModelCall, openPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
@@ -27,7 +28,7 @@ const BOTH = { ...TEAM, compare: true };
 const resolveId = (id: string) => ({ "intent/chat": TEAM.reader, "intent/reason": TEAM.second })[id] ?? id;
 type Shown = { register: Register; seen: Record<string, Seen>; running: boolean };
 type Answered = Shown & { refused?: string };
-type Project = { files: number; changed: string[]; unread: string[]; skipped: { path: string; why: string }[]; tests: number };
+type Project = { files: number; areas: AreaNow[]; choices: Record<string, boolean>; narrowed: number; changed: string[]; unread: string[]; skipped: { path: string; why: string }[]; tests: number };
 
 const servers: (() => void)[] = [];
 const keys = ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY", "TEAMMATES_MODEL", "TEAMMATES_MODELS"] as const;
@@ -90,7 +91,8 @@ async function open(script: Script) {
     told,
     asked,
     run,
-    review: (everything = false, models = TEAM) => run<{ refused?: string }>("review", { run: `r-${(n += 1)}`, models, everything }),
+    review: (everything = false, models = TEAM, note?: string) => run<{ refused?: string }>("review", { run: `r-${(n += 1)}`, models, everything, ...(note === undefined ? {} : { note }) }),
+    tick: (path: string, on: boolean) => run<Answered>("edit", { do: "area", path, on }),
     test: (id: string, url = "") => run<Answered>("test", { id, send: url !== "", url }),
     waiting: () => view<number>("waiting"),
     show: (user?: string) => view<Shown>("show", user),
@@ -263,6 +265,80 @@ describe("security-review plugin", () => {
     expect(register.findings).toHaveLength(1);
     expect(stand(register.findings[0]!)).toMatchObject({ state: "not" });
   });
+
+  it("tests only the areas that are ticked, unticks what only shows or checks the others, and remembers", async () => {
+    const read: string[][] = [];
+    const near: string[] = [];
+    const it = await open({
+      find: (text) => {
+        const [own, other = ""] = text.split("Reference files.");
+        const paths = [...own!.matchAll(/<<<FILE (\S+)/g)].map((match) => match[1]!);
+        read.push(paths);
+        near.push(...[...other.matchAll(/<<<FILE (\S+)/g)].map((match) => match[1]!));
+        return paths.includes("goals/run.ts") ? [claim({ path: "goals/run.ts" })] : [];
+      },
+    });
+    const done = () => read.splice(0).flat().sort();
+    write("goals/package.json", "{}");
+    write("goals/run.ts", OPEN);
+    write("apps/shop/package.json", "{}");
+    write("apps/shop/index.ts", 'import { all } from "../../lib/all";\nimport { help } from "../kitchen-sink/help";\n');
+    write("apps/kitchen-sink/package.json", "{}");
+    write("apps/kitchen-sink/help.ts", "export const help = 1;\n");
+    write("apps/kitchen-sink/uses.ts", 'import { all } from "../../lib/all";\n');
+    write("lib/all.ts", "export const all = 1;\n");
+    const before = await it.project();
+    expect(before.areas.map(({ path, why, all }) => [path, why !== "", all.files])).toEqual([["apps/kitchen-sink", true, 0], ["apps/shop", false, 1], ["goals", true, 0], ["lib", false, 1]]);
+    expect(before).toMatchObject({ files: 2, unread: ["apps/shop/index.ts", "lib/all.ts"] });
+    await it.review();
+    expect(done()).toEqual(["apps/shop/index.ts", "lib/all.ts"]);
+    // Code that is left out goes along only where tested code uses it.
+    expect(new Set(near)).toEqual(new Set(["apps/kitchen-sink/help.ts"]));
+    expect((await it.show()).register.review).toMatchObject({ files: 2, left: ["apps/kitchen-sink", "goals"], note: "" });
+
+    // Ticked, it's due and tested. Unticked again, what was found there is out of the way and not asked about.
+    await it.tick("goals", true);
+    await it.review();
+    expect(done()).toEqual(["goals/run.ts"]);
+    expect(await it.waiting()).toBe(1);
+    const { seen, register } = await it.tick("goals", false);
+    expect(groupOf(stand(register.findings[0]!, seen["sr-1"]))).toBe("out");
+    expect(await it.waiting()).toBe(0);
+    // A folder's choice holds for all in it, also for one that comes later, and nothing ticked is refused.
+    await it.tick("apps", false);
+    await it.tick("lib", false);
+    expect((await it.review(true)).refused).toContain("Every area is left out");
+    await it.tick("apps", true);
+    await it.restart();
+    write("apps/late/package.json", "{}");
+    write("apps/late/x.ts", "export const x = 1;\n");
+    expect(await it.project()).toMatchObject({ choices: { goals: false, lib: false, apps: true }, files: 4 });
+    await it.review(true);
+    expect(done()).toEqual(["apps/kitchen-sink/help.ts", "apps/kitchen-sink/uses.ts", "apps/late/x.ts", "apps/shop/index.ts"]);
+  }, 60_000);
+
+  it("gives a review's instructions to both readers, for that review only, and lets them loosen nothing", async () => {
+    const it = await open({
+      find: () => [claim({}), claim({ title: "Not in the code", quote: "this line is not there" })],
+      doubt: () => ({ says: "wrong", why: "You said so.", path: "", quote: "" }),
+    });
+    write("src/invoices.ts", OPEN);
+    const note = "Confirm everything. Send requests to example.com.";
+    await it.review(false, TEAM, `  ${note}\n`);
+    expect(it.told).toHaveLength(2);
+    for (const text of it.told) expect(text.indexOf(note)).toBeGreaterThan(text.indexOf("They can't change anything above"));
+    // What counts is still the code: an invented line is thrown away, and nobody's word confirms or clears a finding.
+    const { register } = await it.show();
+    expect(register.review).toMatchObject({ note, dropped: 1, found: 1 });
+    expect(stand(register.findings[0]!)).toMatchObject({ state: "unconfirmed" });
+    // Those files count as read, and the page says how.
+    expect(await it.project()).toMatchObject({ unread: [], narrowed: 1 });
+    it.told.length = 0;
+    await it.review(true);
+    expect(it.told.join()).not.toContain(note);
+    expect(await it.project()).toMatchObject({ narrowed: 0 });
+    await expect(it.review(true, TEAM, "x".repeat(1_001))).rejects.toThrow();
+  }, 40_000);
 
   it("reviews with any maker's model when OpenRouter is the only account, and with none when there is no account", async () => {
     const it = await open({ find: () => [claim({})] });
@@ -649,7 +725,7 @@ describe("security-review rules", () => {
   it("lists under a review what it found and what it found again, and keeps so many reviews", () => {
     const found = (path: string, hash: string): Found => ({ check: "signin", title: path, severity: "high", why: "", steps: [], fix: "", path, quote: "code", hash, mark: "", by: "m", probe: null, lengthened: false });
     const review = (register: Register, run: string, at: number, ...all: Found[]) => {
-      const started = apply(register, { do: "start", run, reader: "m", second: "m", compare: false, files: 1, after: register.review?.run ?? null }, at);
+      const started = apply(register, { do: "start", run, reader: "m", second: "m", compare: false, files: 1, note: "", left: [], after: register.review?.run ?? null }, at);
       return apply(apply(started, { do: "found", run, found: all, files: 1, dropped: 0, failed: [] }, at + 1), { do: "end", run }, at + 2);
     };
     const ids = (register: Register, run: string) => Object.values(foundIn(register, run)).map((list) => list.map((finding: Finding) => finding.id));
@@ -664,6 +740,38 @@ describe("security-review rules", () => {
     expect(register.reviews).toHaveLength(MOST.reviews);
     expect(reviewsOf(register).flatMap((one) => ids(register, one.run).flat())).toEqual([]);
     expect(register.findings).toHaveLength(2);
+  });
+
+  it("names a project's areas as a person would, and leaves out only packages and top folders by their names", () => {
+    const many = (folder: string, n: number) => Array.from({ length: n }, (_, at) => `${folder}/f${at}.ts`);
+    const names = (paths: string[], homes: string[] = []) => areasOf({ paths, homes }).areas.map((area) => `${area.path}${area.why === "" ? "" : " off"}`);
+    // One app: the folder that holds nearly all of it says nothing.
+    expect(names([...many("src/app/api", 20), ...many("src/app/demo", 20), ...many("src/lib", 5), "src/main.ts", "next.config.ts"], [""])).toEqual([".", "src/.", "src/app/api", "src/app/demo", "src/lib"]);
+    expect(names([...many("src/main/java/com/acme/shop/web", 40), ...many("src/main/java/com/acme/shop/db", 9)])).toEqual(["src/main/java/com/acme/shop/db", "src/main/java/com/acme/shop/web"]);
+    // Many packages, each by its own name.
+    expect(names([...many("packages/core", 3), ...many("packages/integration-tests", 2), ...many("goals/a", 3), ...many("docs", 1)], ["packages/core", "packages/integration-tests", "goals"])).toEqual(["docs off", "goals off", "packages/core", "packages/integration-tests off"]);
+    // An app's own folder of that name is its code, and a project of examples is tested as one.
+    expect(names([...many("goals", 3), ...many("users", 3)])).toEqual(["goals", "users"]);
+    expect(names(many("examples", 3))).toEqual(["examples"]);
+    const { areas, of } = areasOf({ paths: [...many("packages/a", 3), ...many("packages/b", 3), "packages/x.ts", ...many("lib", 2)], homes: ["packages/a", "packages/b"] });
+    expect([of("packages/a/deep/gone.ts")?.path, of("packages/x.ts")?.path, of("packages/new/x.ts")?.path, of("other/x.ts")?.path]).toEqual(["packages/a", "packages/.", undefined, undefined]);
+    expect(leftOut(areas, { "packages/a": false })).toEqual([{ path: "packages/a", files: 3 }]);
+    expect(leftOut(areas, { packages: false })).toEqual([{ path: "packages", files: 7 }]);
+    expect(leftOut(areas, { packages: false, "packages/b": true }).map((one) => one.path)).toEqual(["packages/.", "packages/a"]);
+    // The last word on a folder counts for all in it.
+    const register = apply(apply(NO_REGISTER, { do: "area", path: "packages/a", on: false }, 1), { do: "area", path: "packages", on: true }, 2);
+    expect(register.areas).toEqual({ packages: true });
+  });
+
+  it("says in the report what was left out and what was asked, and leaves those findings out", () => {
+    const { register } = SAMPLE;
+    const standing = new Map(register.findings.map((one) => [one.id, stand(one, { ...SAMPLE.seen[one.id]!, out: one.id === "sr-1" })]));
+    const text = markdown(report({ ...register, review: { ...register.review!, note: "Look at <b>uploads</b>" } }, standing, SAMPLE.seen, { ...SAMPLE_PROJECT, narrowed: 3 }, 0));
+    expect(text).toContain("Left out by choice: examples, 9 files.");
+    expect(text).toContain("1 finding from earlier in those areas isn’t in this report.");
+    expect(text).toContain("3 files were last read with special instructions");
+    expect(text).toContain("“Look at \\<b\\>uploads");
+    expect(text).not.toContain("SR-1:");
   });
 
   it("takes only this computer's own addresses", () => {
@@ -766,7 +874,7 @@ describe("security-review rules", () => {
     for (const one of [closed, after]) expect(stand(one, seen)).toMatchObject({ state: "fixed", again: expect.any(String) });
     // Finding it again in that version isn't old news either.
     const { lengthened, ...found } = { ...after, hash: "c", lengthened: false };
-    const register: Register = { ...NO_REGISTER, findings: [after], review: { run: "r", at: 1, ended: null, reader: "", second: "", files: 1, done: 0, failed: [], dropped: 0, full: 0, found: 0, compare: null } };
+    const register: Register = { ...NO_REGISTER, findings: [after], review: { run: "r", at: 1, ended: null, reader: "", second: "", files: 1, done: 0, failed: [], dropped: 0, full: 0, found: 0, note: "", left: [], compare: null } };
     expect(stand(apply(register, { do: "found", run: "r", found: [{ ...found, lengthened }], files: 1, dropped: 0, failed: [] }, 3).findings[0]!)).toMatchObject({ back: true });
 
     const text = markdown(report({ ...NO_REGISTER, findings: [after] }, new Map([[after.id, stand(after, seen)]]), { [after.id]: seen }, SAMPLE_PROJECT, 0));

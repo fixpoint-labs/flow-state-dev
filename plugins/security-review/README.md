@@ -7,9 +7,9 @@ Finds security holes in the project you have open, and keeps each one until you 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/security-review --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.2.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/security-review-1.3.0.fsd-plugin`, approve it and restart.
 3. Open **Security Review** and press **Show me a sample**. It's a made-up project, and one press removes it.
-4. Remove the sample, choose a model, and press **Review** to read your own project. The screen says how much code is sent, and to which models, before you press.
+4. Remove the sample. Under **Areas to test**, untick what you don't care about, then choose a model and start. The screen says how much code is sent, and to which models, before you press.
 
 ## What it does
 
@@ -23,6 +23,18 @@ Finds security holes in the project you have open, and keeps each one until you 
 - **Lists every review** in the sidebar, up to the last 50. Open one to see what it found, and what is still open now.
 - **Compares two models**, if you choose a second one. Both read the same files on their own, and each is then asked about what only the other found. You see what both found, what one found alone, and where they disagree. As you test findings, the comparison shows which model was right.
 - **Writes a report** to copy or save as Markdown, including what was not covered.
+
+## Choosing what to test
+
+Before a review, the screen lists your project's areas: its top folders, and the packages inside them. Each shows how many files this review reads there and about how many tokens they take. Nothing is sent to a model until you start.
+
+- Examples, demos, tests, evaluations and documentation start unticked, with the reason beside them. The plugin goes by the folder's name, so tick any it got wrong.
+- Your choices are kept for the project, in every browser.
+- Code in an unticked area isn't reviewed. A file there can still be sent along when a tested file imports it, because the model needs it to follow the code.
+- Findings in an unticked area move to a folded group. Tick the area to bring them back.
+- One review reads up to 120 files, the most exposed first. Run another to carry on.
+
+**Special instructions** are for one review: "Look hardest at file uploads", or "The pages under /status are meant to be public". They can point the review somewhere. They can't add other checks, confirm a finding or send a request. The review and the report both show them, with the areas left out.
 
 ## What it can't do
 

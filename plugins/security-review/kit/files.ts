@@ -95,25 +95,30 @@ export interface Listed {
   readonly tests: number;
   /** Folders left out because a tool makes them. */
   readonly folders: readonly string[];
+  /** Folders with a package's own file in them. */
+  readonly homes: readonly string[];
   /** More files than are ever listed. */
   readonly more: boolean;
 }
 let lately: { root: string; at: number; listed: Promise<Listed> } | undefined;
-/** The project's source files. Asked every few seconds by each open window, so an answer is good for three. */
-export function listSource(root: string, fresh = false): Promise<Listed> {
-  if (fresh || lately?.root !== root || Date.now() - lately.at > 3_000) lately = { root, at: Date.now(), listed: walk(root) };
+/** The project's source files. Asked every few seconds by each open window, so an answer is good for three, or for `age` milliseconds. */
+export function listSource(root: string, age = 3_000): Promise<Listed> {
+  if (age === 0 || lately?.root !== root || Date.now() - lately.at > age) lately = { root, at: Date.now(), listed: walk(root) };
   return lately.listed;
 }
 async function walk(root: string): Promise<Listed> {
   const paths: string[] = [];
   const made: string[] = [];
+  const homes: string[] = [];
   let tests = 0;
   let folders = [""];
   while (folders.length > 0) {
     const next: string[] = [];
     for (const folder of folders) {
       const found = await readdir(join(root, folder), { withFileTypes: true }).catch((): Dirent[] => []);
-      const home = folder === "" || found.some((entry) => PACKAGE.test(entry.name));
+      const own = found.some((entry) => PACKAGE.test(entry.name));
+      const home = folder === "" || own;
+      if (own) homes.push(folder);
       for (const entry of found) {
         if (SKIPPED.test(entry.name) || (!entry.isDirectory() && SECRET.test(entry.name))) continue;
         const path = folder === "" ? entry.name : `${folder}/${entry.name}`;
@@ -125,14 +130,14 @@ async function walk(root: string): Promise<Listed> {
         if (entry.isDirectory()) next.push(path);
         else if (entry.isFile() && SOURCE.test(path) && !MADE.test(path)) {
           if (TEST.test(path)) tests += 1;
-          else if (paths.length >= MOST_FILES) return { paths: ordered(paths), tests, folders: made, more: true };
+          else if (paths.length >= MOST_FILES) return { paths: ordered(paths), tests, folders: made, homes, more: true };
           else paths.push(path);
         }
       }
     }
     folders = next;
   }
-  return { paths: ordered(paths), tests, folders: made, more: false };
+  return { paths: ordered(paths), tests, folders: made, homes, more: false };
 }
 function ordered(paths: readonly string[]): string[] {
   const score = new Map(paths.map((path) => [path, path.match(EXPOSED)?.length ?? 0]));
@@ -199,9 +204,10 @@ const names = (path: string, wanted: string) => {
 };
 const importsOf = (text: string) => [...text.matchAll(IMPORTS)].map((match) => (match[1] !== undefined ? tail(match[1]) : match[2]!.replace(/^\.+/, "").replaceAll(".", "/"))).filter((name) => name !== "");
 
-/** The files around `paths`: what they import, what imports them, and where sign-in is usually checked. At most `most` characters. */
-export async function around(root: string, paths: readonly string[], most: number): Promise<{ path: string; text: string }[]> {
-  const all = (await listSource(root)).paths.slice(0, 1_500);
+/** The files around `paths`: what they import, what imports them, and where sign-in is usually checked. At most `most` characters. From an area the user left out (not `within`), only what they import. */
+export async function around(root: string, paths: readonly string[], most: number, within: (path: string) => boolean): Promise<{ path: string; text: string }[]> {
+  const listed = (await listSource(root)).paths;
+  const all = [...listed.filter(within), ...listed.filter((path) => !within(path))].slice(0, 1_500);
   const sources = new Map<string, Source>();
   for (const path of all) {
     const source = await sourceOf(root, path).catch(() => undefined);
@@ -210,6 +216,7 @@ export async function around(root: string, paths: readonly string[], most: numbe
   const wanted = paths.flatMap((path) => sources.get(path)?.imports ?? []);
   const rank = (path: string): number => {
     if (wanted.some((name) => names(path, name))) return 3;
+    if (!within(path)) return 0;
     if (sources.get(path)!.imports.some((name) => paths.some((one) => names(one, name)))) return 2;
     return /(?:^|[/._-])(?:middleware|auth|session|security|server|app|main)\.\w+$/i.test(path) ? 1 : 0;
   };
@@ -224,10 +231,10 @@ export async function around(root: string, paths: readonly string[], most: numbe
   }
   return taken;
 }
-/** `changed`, and the files that import one of them: what they relied on may be gone. */
-export async function withImporters(root: string, changed: readonly string[]): Promise<string[]> {
+/** `changed`, and those of `paths` that import one of them: what they relied on may be gone. */
+export async function withImporters(root: string, changed: readonly string[], paths: Iterable<string>): Promise<string[]> {
   const more: string[] = [];
-  for (const path of (await listSource(root)).paths) {
+  for (const path of paths) {
     if (changed.includes(path)) continue;
     const source = await sourceOf(root, path).catch(() => undefined);
     if (source !== undefined && source.imports.some((name) => changed.some((one) => names(one, name)))) more.push(path);
