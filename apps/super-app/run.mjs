@@ -63,6 +63,8 @@ if (settings.error !== undefined) {
   process.exit(settings.exitCode);
 }
 const { port, host, apps } = settings;
+// Every app's process starts with this one's environment.
+Object.assign(process.env, settings.appEnv);
 // The sign-in keeps only a hash of the password, made once here.
 const passwordHash = settings.credentials === undefined ? undefined : hashPassword(settings.credentials.password);
 const auth =
