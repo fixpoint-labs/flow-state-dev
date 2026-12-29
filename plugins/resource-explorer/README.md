@@ -7,12 +7,12 @@ See what Teammates keeps under the hood: every record your teammates and plugins
 ## Before you start
 
 - **A Teammates that can list what it stores.** An older one shows "Teammates needs an update" on the page.
-- **The DevTool, turned on in Settings.** Resource Explorer reads through it. While it is off, the page says so.
+- **The DevTool, turned on.** Resource Explorer reads through it. Turn on **Settings → Developer → Show the DevTool**, then restart. It opens only on this computer, without a sign-in. While it is off, the page says so.
 
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/resource-explorer --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/resource-explorer-1.0.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/resource-explorer-1.0.1.fsd-plugin`, approve it and restart.
 3. Press **Resource Explorer** on the left rail. The overview lists everything stored, the biggest first.
 4. Pick a resource on the left, then a record. **Copy as JSON** copies its data.
 
