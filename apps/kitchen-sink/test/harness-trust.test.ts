@@ -52,6 +52,11 @@ describe("reading the trust settings", () => {
     });
   });
 
+  it("a key for direct model calls turns the harness modes off, and says which", () => {
+    const env = { KITCHEN_SINK_HARNESS_TRUSTED: "1", KITCHEN_SINK_HARNESS_PASS: "GH_TOKEN,ANTHROPIC_API_KEY" };
+    expect(readHarnessTrust(env)).toMatchObject({ trusted: false, pass: [], reason: expect.stringMatching(/ANTHROPIC_API_KEY.*direct model calls/) });
+  });
+
   it("the goal control `untrusted` reads the server as untrusted, in test mode only", () => {
     vi.stubEnv("KITCHEN_SINK_HARNESS_TRUSTED", "1");
     vi.stubEnv("KITCHEN_SINK_HARNESS_PASS", "GH_TOKEN");

@@ -2,14 +2,14 @@
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
  * `teammates`. The fields that run a command on this machine, choose who runs it, or hand
  * a run the server's keys (`user`, `coding`, `setup`, `checks`, `pass`,
- * `claudeUserSettings`) are `trustedOnly`:
+ * `claudeUserSettings`, `codexSandbox`) are `trustedOnly`:
  * a folder nobody trusted can't set them.
  */
 import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { ROUTES } from "./work-models.ts";
+import { BACKUP_MODEL_ID, MODEL_ID, MODEL_ID_PROBLEM, ROUTES } from "./work-models.ts";
 
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
@@ -24,17 +24,18 @@ const command = z
     if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
   });
 
-/** The names of the server's variables every coding run is handed: each a variable name, refused where it was written. */
+/** The names of the server's variables every coding run is handed: each a variable name and none a key for direct model calls, refused where it was written. */
 const pass = z
   .array(z.string())
   .superRefine((names, ctx) => {
-    const { invalid } = parseHarnessPass(names);
+    const { invalid, direct } = parseHarnessPass(names);
     if (invalid.length > 0) ctx.addIssue({ code: "custom", message: `${invalid.map((name) => JSON.stringify(name)).join(", ")} ${invalid.length === 1 ? "is not a variable name" : "are not variable names"}.` });
+    if (direct.length > 0) ctx.addIssue({ code: "custom", message: `${direct.join(", ")} ${direct.length === 1 ? "is a key" : "are keys"} for direct model calls, which no coding agent is handed. Remove ${direct.length === 1 ? "it" : "them"}: a coding agent runs on its own sign-in or its own key, set in Settings under Harnesses.` });
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 
-/** One model for a type of work. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
-const workModel = z.string().trim().regex(/^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/, "write it as maker/model, such as openai/gpt-6.1-sol");
+/** One model, by its id. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
@@ -44,7 +45,9 @@ export const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
+    models: z.array(z.string().trim().min(1)).optional().describe("The models offered wherever a model is picked, in place of the ones Teammates ships. Unset: the shipped ones, which each release updates."),
+    modelsOff: z.array(workModel).optional().describe("Models of that list this install doesn't offer. Settings writes it."),
+    modelsAdded: z.array(workModel).optional().describe("Models offered beside that list. Settings writes it."),
     routeOrder: z
       .array(z.enum(ROUTES))
       .min(1)
@@ -52,7 +55,7 @@ export const configSchema = z
       .optional()
       .describe("Who is asked to serve a model, in order: `direct` (your own key with the model's maker), `openrouter`, `vercel`. One left out is never asked. Default all three, in that order."),
     backupModels: z
-      .array(z.string().trim().regex(/^(?!intent\/)[\w-]+\/[^\s/]+$/, "write each as maker/model, such as openai/gpt-6.1-sol"))
+      .array(z.string().trim().regex(BACKUP_MODEL_ID, "write each as maker/model, such as openai/gpt-6.1-sol"))
       .optional()
       .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
     utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),
@@ -66,6 +69,7 @@ export const configSchema = z
     checks: trustedOnly(z.array(command)).optional().describe("The commands a coding run must pass before its task is done."),
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),
     claudeUserSettings: trustedOnly(z.boolean()).optional().describe("Whether Claude Code coding runs also load the operator's own Claude Code settings (`~/.claude`: their CLAUDE.md, skills, agents, plugins, MCP servers), as `claude` does in a terminal. Their hooks stay off. Default off."),
+    codexSandbox: trustedOnly(z.boolean()).optional().describe("Whether Codex coding runs are sandboxed: they can read everything but write only their checkout, its git directories and temp folders. The network stays open. Default off: they reach what the server's user can, as Claude Code runs do."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),

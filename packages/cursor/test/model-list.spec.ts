@@ -69,6 +69,11 @@ describe("listCursorModels", () => {
     });
   });
 
+  it("asks without a key for direct model calls, as a run starts", async () => {
+    const list = await listCursorModels({ env: { ...ENV, OPENAI_API_KEY: "direct" }, sdkModule: sdk(`return [{ id: "openai-" + process.env.OPENAI_API_KEY, displayName: "x" }];`) });
+    expect(list).toMatchObject({ models: [{ id: "openai-undefined" }] });
+  });
+
   it("asks with the run's key, so the list is the account the run signs in as", async () => {
     const list = await listCursorModels({
       env: { ...ENV, CURSOR_API_KEY: "run-key" },

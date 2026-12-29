@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3430, part 1 (order and backup models)
 **Outcome:** When the account paying for a model runs out of budget, the turn goes on: the same model is asked of the next account in the app's order, then a backup model answers. The answer records who was passed over and why. A request a provider refused is not sent to anyone else.
-**Input:** Stand-ins for Anthropic, OpenAI, OpenRouter and Vercel's gateway (`providers.mts`) on one free loopback port, each answering in its own format over HTTP. The app (`app/host.mts`) uses the real provider packages at their real addresses; the run rewrites the host of each outgoing call. A turn is a helper call (not streamed), then a streamed answer that may call a tool. Every answer carries the account's name and a nonce new each run.
+**Input:** Stand-ins for Anthropic, OpenAI, OpenRouter and Vercel's gateway (`../providers.mts`) on one free loopback port, each answering in its own format over HTTP. The app (`app/host.mts`) uses the real provider packages at their real addresses; the run rewrites the host of each outgoing call. A turn is a helper call (not streamed), then a streamed answer that may call a tool. Every answer carries the account's name and a nonce new each run.
 
 **Signal:** three readings: the calls the stand-ins got (account and model, as sent), the stored answer's text, and the `gateway` and `fellBackFrom` on the stored answer.
 - **healthy**: the helper, the tool step and the answer all go to Anthropic. Nothing says it moved.

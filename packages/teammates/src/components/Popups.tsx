@@ -454,7 +454,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       })}
       {/* The live line ends the feed while it runs: until its first step, the line above says it is starting; a task waiting on you isn't working. */}
       {task && status === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
-        <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
+        // The timer holds the line's end: the words change with every command, and it would jump with them.
+        <div className="[&_[data-testid=run-timer]]:ml-auto">
+          <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
+        </div>
       ) : null}
     </>
   );

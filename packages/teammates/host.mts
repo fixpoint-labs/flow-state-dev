@@ -38,7 +38,8 @@ const LAB_ORG = "teammates-lab";
 export interface TeammatesOptions {
   store: string;
   model: string;
-  models?: readonly string[];
+  /** The models a teammate may be given beside `model`. A function is asked each time, for a list that changes while the server runs. */
+  models?: readonly string[] | (() => readonly string[]);
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
   /** The folder the team works in: the repository's top when one holds it, else the folder Teammates opened. */
   workdir: string;
@@ -77,6 +78,8 @@ export interface TeammatesOptions {
   agentGitHub?: GitHubAccount; /** Names of the server's keys every coding run gets (`teammates.pass` / `TEAMMATES_PASS`). */ pass?: readonly string[];
   /** Claude Code runs also load the operator's own `~/.claude` settings (`teammates.claudeUserSettings`). Default off. */
   claudeUserSettings?: boolean;
+  /** Codex runs write only their checkout, its git directories and temp folders (`teammates.codexSandbox`). Default off. */
+  codexSandbox?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
@@ -119,11 +122,11 @@ export async function openTeammates(options: TeammatesOptions) {
   const team = await openBuiltInTeam(tree, folders, { ...options.pluginManager, model: options.model }, coding);
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
-  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, options.claudeUserSettings === true) : undefined;
+  const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  const models = [...new Set([options.model, ...(options.models ?? [])])];
+  const models = () => [...new Set([options.model, ...(typeof options.models === "function" ? options.models() : (options.models ?? []))])];
   const routeOrder = options.routeOrder ?? ROUTES;
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
@@ -185,7 +188,7 @@ export async function openTeammates(options: TeammatesOptions) {
     kits: [...kits, ui.kit],
     folders,
     fill,
-    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models, routeOrder, delegates: team.delegates, plugins: team.plugins, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
+    flows: [appContextFlow(async () => ({ folder: coding.repository === null ? null : workdir, folderProblem: await folderProblem, coding: coding.on ? { on: true } : { on: false, reason: coding.reason, remedy: coding.remedy }, githubProblem: await githubProblem, setup: options.setup?.command.join(" ") ?? null, checks: [...checks.commands], model: options.model, models: models(), routeOrder, delegates: team.delegates, plugins: team.plugins, pinned: [...(options.pinned ?? [])] })), ...(options.flows ?? [])],
     stores: { default: { primary: sqliteStores({ filename: options.store }) } },
     durable: true,
     ...(options.dataRoot === undefined ? {} : { dataRoot: options.dataRoot }),

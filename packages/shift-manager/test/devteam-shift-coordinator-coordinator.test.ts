@@ -222,7 +222,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
     // What each one does (its WORKER.md description) and takes: both flows take a conversation's
     // tasks (FIX-1866, FIX-2083). What the Shift Coordinator picks a routed task and a filing by.
     // On this projects workspace a coding task needs a project, which the coder's input schema says (FIX-2894),
-    // beside the mode, issue and model a filer writes; the coding agent is the coder's own, so it is no field (FIX-3351).
+    // beside the mode, issue, model and pull request a filer writes; the coding agent is the coder's own, so it is no field (FIX-3351).
     expect(listed.output.delegates).toEqual([
       { worker: "eng.em", description: EM_DESCRIPTION, takes: "tasks", inputSchema: null },
       {
@@ -238,6 +238,7 @@ describe("the Shift Coordinator as a coordinator (S10)", () => {
               mode: { type: "string", minLength: 1, description: expect.stringContaining("one of this app's modes") },
               issue: { type: "string", description: expect.stringContaining("tracker issue") },
               model: expect.objectContaining({ description: expect.any(String) }),
+              pullRequest: expect.objectContaining({ type: "integer", description: expect.stringContaining("open pull request") }),
             },
             additionalProperties: true,
           },
