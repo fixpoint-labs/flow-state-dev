@@ -6,8 +6,8 @@
  * scripted (`host.mts`). The scripted model logs each turn's prompt; every leg
  * reads that prompt and the roster, never the adapter's calls.
  *
- *   a  Alice renames Chief of Staff and gives it new instructions: its next
- *      turn is told the new name and the new text, not the file's; researcher's
+ *   a  Alice renames Chief of Staff and adds instructions: its next turn is
+ *      told the new name, and the file's text with hers after it; researcher's
  *      next turn lists it by the new name.
  *   b  Alice's roster, read fresh: the same id, the new name, marked edited,
  *      listed once; the conversation is the same session, and the next turn
@@ -127,12 +127,12 @@ await goal("teammates-lab › a standard teammate takes your edits", { model: "n
     return { as, alice, bob: as("bob"), turn, first, seen, edited: { said: "" } };
   })
   .leg("a", "the edit reaches the next turn, and researcher lists it by the new name", async ({ alice, turn, edited, seen, fail }) => {
-    await alice.workforce.edit({ id: CHIEF, name: NEW_NAME, instructions: NEW_LINE });
+    await alice.workforce.edit({ id: CHIEF, name: NEW_NAME, additionalInstructions: NEW_LINE });
     edited.said = (await turn(alice, CHIEF, "What do you do?")).said;
     seen.edited = identity(edited.said);
     if (identity(edited.said) !== NEW_NAME) fail("identity", `the next turn said "You are ${identity(edited.said)}", not ${NEW_NAME}`);
-    if (!edited.said.includes(NEW_LINE)) fail("instructions", "the next turn's prompt doesn't hold the new instructions");
-    if (edited.said.includes(FILE_LINE)) fail("instructions", "the next turn's prompt still holds the file's instructions");
+    if (!edited.said.includes(NEW_LINE)) fail("instructions", "the next turn's prompt doesn't hold the added instructions");
+    if (!edited.said.includes(FILE_LINE)) fail("instructions", "the next turn's prompt lost the file's instructions");
     const peer = await turn(alice, RESEARCHER, "Who is on the team?");
     if (!peer.said.includes(`- ${NEW_NAME} (${CHIEF})`)) fail("roster", `researcher's roster doesn't list ${CHIEF} as ${NEW_NAME}`);
   })
