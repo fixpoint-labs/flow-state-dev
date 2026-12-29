@@ -46,7 +46,7 @@ import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
 import { archiveName, archivePlugin, escapeControls, pluginFiles } from "../host/plugins/pack";
 import { bundleEntry } from "../ui/bundle-entry";
-import type { ReadFrom, SettingsScope } from "../where";
+import type { ReadFrom, SettingsScope, Where } from "../where";
 import { PLUGIN_PACK_EXTENSION, pluginReach, type AppliedAnswer, type DraftChange, type PluginReach, type PreviewAnswer, type TurnOnAnswer } from "./contract";
 import { checkPluginReach, UnreadablePluginCode } from "./plugin-reach";
 
@@ -286,13 +286,14 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
   if (slot === undefined) return { ok: false, reason: NOTHING_STAGED };
   try {
     const { files, hash, manifest } = await inspectPluginTree(slot.tree, "The staged plugin");
+    const start = startWhere(from.workingRoot, from.principals);
     const replaces: { user?: string; folder?: string } = {};
-    for (const { path, scope } of resolveScopes(from)) {
+    for (const { path, scope } of resolveScopes(start)) {
       const enabled = (await readEnables(path))[manifest.name];
       if (enabled !== undefined) replaces[scope] = enabled.hash;
     }
     const scope = slot.scope ?? "folder";
-    const resolved = await stageDependencies(from, manifest, scope);
+    const resolved = await stageDependencies(start, manifest, scope);
     const shown = await showLibraries({ tree: slot.tree, files, hash, manifest, label: "The staged plugin" }, resolved.dependencies, { workingRoot: from.workingRoot, scope });
     const icon = shownPluginIcon(slot.tree, manifest.flowState.icon);
     const answer = {
@@ -333,15 +334,16 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
 }
 
 /**
- * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, fetching each tree
- * into the slot's `dependencies/` (emptied first), and write the plan Apply installs from.
+ * Resolve what the staged plugin (`manifest`) pulls in for a `scope` install, counting the plugins
+ * the start `where` names reads, fetching each tree into the slot's `dependencies/` (emptied
+ * first), and write the plan Apply installs from.
  */
-async function stageDependencies(from: ReadFrom, manifest: PluginManifest, scope: SettingsScope): Promise<ResolvedDependencies> {
-  const slot = stageSlot(from.workingRoot);
+async function stageDependencies(where: Where, manifest: PluginManifest, scope: SettingsScope): Promise<ResolvedDependencies> {
+  const slot = stageSlot(where.workingRoot);
   const work = join(slot, DEPENDENCIES);
   await rm(work, { recursive: true, force: true });
   await rm(join(slot, PLAN_FILE), { force: true });
-  const resolved = await resolvePluginDependencies(manifest, { where: startWhere(from.workingRoot, from.principals), scope, work });
+  const resolved = await resolvePluginDependencies(manifest, { where, scope, work });
   await writeFile(join(slot, PLAN_FILE), JSON.stringify({ scope, dependencies: resolved.dependencies }));
   return resolved;
 }
@@ -518,7 +520,7 @@ export async function turnOff(from: ReadFrom, principals: Principals, scope: Set
  *   when absent, so a caller asking for many plugins reads them once.
  */
 export async function removalOffer(from: ReadFrom, scope: SettingsScope, name: string, all?: readonly InstalledPlugin[]): Promise<{ stopsLoading: string[]; offers: string[] }> {
-  all ??= await installedPlugins(from, "folder");
+  all ??= await installedPlugins(startWhere(from.workingRoot, from.principals), "folder");
   const needs = (plugin: InstalledPlugin) => (plugin.manifest === undefined ? [] : pluginNeeds(plugin.manifest).map((need) => need.name));
   const others = all.filter((plugin) => !(plugin.name === name && plugin.scope === scope));
   const enabled = others.filter((plugin) => plugin.enabled !== undefined);

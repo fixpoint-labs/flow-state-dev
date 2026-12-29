@@ -24,6 +24,7 @@ import { installedPlugins } from "../host/plugins/add";
 import type { InstalledPlugin } from "../host/plugins/dependencies";
 import { shownPluginIcon } from "../host/plugins/icon";
 import { startSources } from "../host/plugins/sources";
+import { startWhere } from "../scopes";
 import { getAt, readSettingsFile } from "../settings";
 import { readEnables } from "../trust";
 import type { ReadFrom } from "../where";
@@ -66,8 +67,13 @@ function readShown(pluginDir: string): { config: Record<string, unknown> | null;
   return { config: config as Record<string, unknown>, ...shown };
 }
 
-/** Every plugin in `from`'s scopes, user scope first, each with where it stands and, once `ready`, its `config` and saved value. */
-export async function listPlugins(from: ReadFrom): Promise<ListedPlugin[]> {
+/**
+ * Every plugin a start over `reader`'s folder reads, user scope first, each with where it stands
+ * and, once `ready`, its `config` and saved value. A server for many reads no person's own folder,
+ * so `reader`'s own isn't listed there: a plugin in it never loads.
+ */
+export async function listPlugins(reader: ReadFrom): Promise<ListedPlugin[]> {
+  const from: ReadFrom = { ...reader, ...startWhere(reader.workingRoot, reader.principals) };
   const sources = startSources(from);
   const verdict = await pluginVerdicts(sources);
   const listed: ListedPlugin[] = [];
