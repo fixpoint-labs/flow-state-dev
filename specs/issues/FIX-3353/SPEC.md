@@ -73,7 +73,8 @@ One slot replaces the option. It takes any number of reviewers, and each of them
 + teammates add pull-request-reviewer.fsd-plugin
 ```
 
-**What a plugin author writes.** `judge` is one block: a diff in, a summary and findings out.
+**What a plugin author writes.** `judge` is one block: a diff in, a summary and findings out, each finding
+with a priority from P0 to P3.
 
 ```diff
 + export default defineKit({
@@ -100,7 +101,7 @@ FIX-3309 adds, from the changesets. `docs/architecture/kits.md` names the slot i
 flowchart LR
   H["a new head"] --> D["read the diff · capped"]
   D --> J["every plugin's judge, side by side · one model call each"]
-  J --> B["one review body · each finding names its file, line and reviewer"]
+  J --> B["one review body · most urgent findings first<br/>each names its priority, file, line and reviewer"]
   B --> S{"head unchanged?"}
   S -->|"no"| N["post nothing · review the new head"]
   S -->|"yes"| R["save the body's digest, then post"]
