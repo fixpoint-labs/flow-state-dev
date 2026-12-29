@@ -1689,6 +1689,8 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         place: placeFor(location),
         branch: state.branch!,
         ignored: ASK_MARKER_IGNORED,
+        // Nothing pinned yet: an attempt that cut the branch may have failed before it recorded where.
+        ...(state.remote == null ? { cutUnrecorded: true } : {}),
         ...(recorded !== undefined ? { recorded } : {}),
         ...(holding ? { progress: (reported: "lost" | "restoring") => recordPlace(ctx, before!, reported) } : {}),
         onSetup: () => ctx.emit.status("Setting up the worktree…"),
@@ -2355,7 +2357,14 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         if (state.filesOnly === true) return null;
         const head = await headCommit(state.workspacePath);
         const changed = await flowStateChangeProblem(state.workspacePath, head, [state.baseCommit ?? null, await settleCut()]);
-        if (changed !== undefined) throw new HarnessAttemptFailed(changed);
+        if (changed !== undefined) {
+          // The run finished, so its work exists: say where, or the person reads a failed task as nothing done.
+          const urls = (await workedPullRequests(ctx, state)).flatMap((pr) => (pr.url === null ? [] : [pr.url]));
+          throw new HarnessAttemptFailed(
+            `${changed} The run did finish: its work is on branch ${state.branch}, in ${state.workspacePath}` +
+              (urls.length === 0 ? "." : `, and on ${urls.join(" and ")}.`),
+          );
+        }
         return head;
       };
 

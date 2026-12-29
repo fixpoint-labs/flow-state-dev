@@ -368,6 +368,13 @@ export interface PlaceRequest {
    */
   existing?: boolean;
   /**
+   * The run's record holds no base for `branch`: an earlier provision may have
+   * cut it and failed before the caller could record where. A branch or
+   * checkout found already made then reports its `repo.baseRef` and
+   * `repo.baseCommit` as a new one does. Never read beside `existing`.
+   */
+  cutUnrecorded?: boolean;
+  /**
    * A directory inside the checkout that the repository must keep out of git.
    * A checkout whose repository tracks the caller's files there, or does not
    * ignore the directory, is refused before it is handed over, and one this
@@ -1218,7 +1225,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const clone = join(root, CLONES_DIR, `${remote.cloneKey}.git`);
     const shown = redactRemote(remote.url);
@@ -1235,6 +1242,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
         env,
         deadline,
         now,
+        cutUnrecorded: cutUnrecorded && !existing,
         ...(ignored !== undefined ? { ignored } : {}),
         prepare: async (left) => {
           made = await ensureClone(remote, clone, left);
@@ -1294,7 +1302,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     branch: string,
     ignored: IgnoredDirectory | undefined,
     deadline: number,
-    existing = false,
+    { existing = false, cutUnrecorded = false }: Pick<PlaceRequest, "existing" | "cutUnrecorded"> = {},
   ): Promise<NonNullable<WorkspacePlace["repo"]>> {
     const worktree = await provisionWorktree({
       repo,
@@ -1305,6 +1313,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       branch,
       deadline,
       now,
+      cutUnrecorded: cutUnrecorded && !existing,
       ...(ignored !== undefined ? { ignored } : {}),
       // Read before anything is made, so a ref the repository doesn't have,
       // or a base that has split from its upstream, fails naming it and
@@ -1799,7 +1808,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
             branch,
             request.ignored,
             deadline,
-            request.existing === true,
+            request,
           );
           const place: WorkspacePlace = { kind: "repo", dir, cwd: dir, repo, origin: repo.created ? "new" : "live" };
           const placed = await withSetup(place, `${dir}${LOCAL_SETUP_SUFFIX}`, request, deadline);
@@ -1820,7 +1829,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           branch,
           request.ignored,
           deadline,
-          request.existing === true,
+          request,
         );
         oweSetup(repo, join(dir, SETUP_MARKER));
         writeFileSync(join(await git(join(dir, CHECKOUT_DIR), ["rev-parse", "--absolute-git-dir"], remainingBudget(deadline, now)), NESTED_LAYOUT_MARKER), "");
@@ -1873,7 +1882,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           ...(made.heldDir !== undefined ? { heldDir: made.heldDir } : {}),
         };
       } else {
-        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+        repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
         origin = repo.created ? "new" : "live";
       }
       oweSetup(repo, join(dir, SETUP_MARKER));
@@ -1976,7 +1985,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     // holding was on.
     const live = isLive(dir);
     if (recorded?.host == null || (recorded.host === hostId() && live)) {
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       const base =
         repo.baseCommit ?? held?.base ?? (await mergeBase(checkout, recorded?.baseRef ?? answer.baseRef, left));
       return { repo, origin: repo.created ? "new" : "live", base };
@@ -1993,7 +2002,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
       // Nothing held, or held work its owner has answered for: start again
       // from the base, and lay the snapshot out beside the checkout.
       if (existsSync(clone)) await locked(cloneLock, deadline, () => branchAside(clone, branch, [], left));
-      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request.existing === true);
+      const repo = await provisionClonedCheckout(remote, answer.baseRef, dir, branch, request.ignored, deadline, request);
       let heldDir: string | undefined;
       if (held !== null) {
         // A pack that cannot be read, or is not the one recorded, leaves no
