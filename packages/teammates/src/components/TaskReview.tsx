@@ -26,12 +26,13 @@
  */
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { ReviewDetail } from "@flow-state-dev/harness-manager/browser";
-import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
-import { pullRequestLabel } from "../lib/pull-requests";
+import { ChevronRightIcon } from "lucide-react";
+import { pullRequestLabel, safePullRequestUrl } from "../lib/pull-requests";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "@flow-state-dev/ui/components/message-response.tsx";
 import { LandFailure, landLabel, orderedLands, roundCount, shortBranch, type ReviewAnswer, type ReviewLand } from "@flow-state-dev/ui/components/review-hold.tsx";
 import { CommitTimeline } from "./CommitTimeline";
+import { PullRequestLink } from "./PullRequestLink";
 import { RunChanges, type RunChangesPatch } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { RunScreenshots, type ReadScreenshot } from "@flow-state-dev/ui/components/run-screenshots.tsx";
 import { isOpenCheck, ReportChanged, ReportChecks, reportCheckLines, RunReportView, type ReportCheckLine, type ReportCheckState } from "@flow-state-dev/ui/components/run-report.tsx";
@@ -256,10 +257,13 @@ export function ReviewSkeleton() {
   );
 }
 
+/** A pull request's link in the popup's own words. */
+const PULL_REQUEST_LINK = "inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline";
+
 /**
  * A coding task's line under the title, its parts "·"-joined: what it ran on, what it spent, the
  * current attempt's time so far (waits included) and, while its run waits for review, its commits and
- * branch; then each pull request, a link once its address is known. `on` is "Claude Code ·
+ * branch; then each pull request, a link once its github.com address is known. `on` is "Claude Code ·
  * claude-opus-5-5"; `tokens` is "1.3M tokens". `loading`: the review is still being read, so a placeholder holds
  * the place of its commits and branch. Nothing to say: no line.
  */
@@ -277,7 +281,7 @@ export function RunMeta({
   tokens?: string;
   /** The current attempt's time so far, waits included ("2d 3h"). */
   total?: string;
-  pullRequests?: ReadonlyArray<{ number: number; url?: string }>;
+  pullRequests?: ReadonlyArray<{ number: number; url: string | null }>;
 }) {
   const prs = pullRequests ?? review?.pullRequests ?? [];
   const commits = review?.commits == null ? null : `${review.commits} commit${review.commits === 1 ? "" : "s"}`;
@@ -304,18 +308,11 @@ export function RunMeta({
         {shortBranch(review.branch)}
       </span>
     ),
-    ...prs.map((pr) =>
-      pr.url === undefined ? (
-        <span key={pr.number} data-meta-pull-request>
-          #{pr.number}
-        </span>
-      ) : (
-        <a key={pr.number} href={pr.url} target="_blank" rel="noreferrer" data-meta-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
-          #{pr.number}
-          <ArrowUpRightIcon aria-hidden className="size-3" />
-        </a>
-      ),
-    ),
+    ...prs.map((pr) => (
+      <PullRequestLink key={pr.number} url={pr.url} arrow data-meta-pull-request linkClassName={PULL_REQUEST_LINK}>
+        #{pr.number}
+      </PullRequestLink>
+    )),
   ].filter((part) => part !== null);
   if (parts.length === 0) return null;
   return (
@@ -612,10 +609,9 @@ export function ReviewFooter({
         {linked === null ? null : (
           <>
             {" "}
-            <a href={linked.url} target="_blank" rel="noreferrer" data-open-pull-request className="inline-flex items-center gap-0.5 font-medium text-brand underline-offset-2 hover:underline">
-              {on === null ? `View PR #${linked.number}` : pullRequestLabel(on.number, on.state)}
-              <ArrowUpRightIcon aria-hidden className="size-3" />
-            </a>
+            <PullRequestLink url={linked.url} arrow data-open-pull-request linkClassName={PULL_REQUEST_LINK}>
+              {on === null && safePullRequestUrl(linked.url) !== null ? `View PR #${linked.number}` : pullRequestLabel(linked.number, on?.state)}
+            </PullRequestLink>
           </>
         )}
         {waitsOn === null ? null : (

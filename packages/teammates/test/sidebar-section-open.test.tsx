@@ -33,3 +33,11 @@ describe("a section's remembered fold", () => {
     expect(screen.getByRole("button", { name: "Beta" }).getAttribute("aria-expanded")).toBe("false");
   });
 });
+
+describe("a section's header button", () => {
+  it("names the section's body as what it opens, not itself", () => {
+    render(<SidebarSection sectionId="a" title="Alpha">the body</SidebarSection>);
+    const body = document.getElementById(screen.getByRole("button", { name: "Alpha" }).getAttribute("aria-controls")!);
+    expect(body?.textContent).toBe("the body");
+  });
+});

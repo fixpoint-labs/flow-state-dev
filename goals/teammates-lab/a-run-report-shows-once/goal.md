@@ -3,8 +3,8 @@
 **Issue:** FIX-3019
 
 **Outcome:** A coding run's report reads one way on every Teammates surface: the review popup, the
-ended popup's Result, the conversation's "Needs you" card, the conversation's result line unfolded,
-and the registry review card Shift Manager draws. Each draws the answer's own parts (lead, What
+ended popup's Result, the conversation's result line unfolded, and the registry review card Shift
+Manager draws. Each draws the answer's own parts (lead, What
 changed, each check, each note, any other section such as Next steps) in the answer's order; only
 density differs. A task's popup shows its own work: its latest round's report once, on top, each
 earlier round one line that unfolds to its report, and each earlier task of the same run one line
@@ -29,12 +29,14 @@ accepted. The surfaces are the lab's components drawn over the live lab in happy
 `../screen.mts` (`drawInLab`); the registry card is `ReviewSuspension` with `reviewDetail` of the
 stop, as Shift Manager's `AskCard` draws it.
 
-- **one-way**: while round two waits on you, the review popup (full), the "Needs you" card
-  (compact) and the registry card each draw round two's parts in order; once ended, the root's
+- **one-way**: while round two waits on you, the review popup (full) and the registry card each
+  draw round two's parts in order; once ended, the root's
   Result, the follow-up's Result and the conversation's result line unfolded draw theirs; the
   root's Round 1 line, unfolded, draws round one's. Parts are read off `[data-run-report]`: each
   fixture part's text, white space aside, after the one before it, and the `data-report-part`
   sequence equal to the answer's.
+- **one-line**: in the conversation the waiting review is one line, `Review: <title>`, that draws
+  none of the report; pressing Open opens the review.
 - **shown-once**: with every round line unfolded, the latest What changed shows exactly once on the
   review popup, the ended root popup (and round one's once, in its line) and the follow-up's popup;
   neither of the root's rounds shows in the follow-up's popup, nor the follow-up's in the root's.
@@ -56,8 +58,8 @@ coder writes the fixture's.
 
 **Model:** none.
 
-**Run:** `pnpm tsx --tsconfig "$PWD/packages/teammates/tsconfig.json" goals/teammates-lab/a-run-report-shows-once/run.mts`
-(the lab's tsconfig resolves its `@/` imports). Needs the lab's pages built
+**Run:** `pnpm tsx --tsconfig "$PWD/goals/teammates-lab/tsconfig.screen.json" goals/teammates-lab/a-run-report-shows-once/run.mts`
+(it resolves the lab's `@/` imports). Needs the lab's pages built
 (`pnpm --filter @flow-state-dev/teammates build`). About 70 seconds.
 
 **Controls:** on the same command, each a scratch patch printed at the start:
@@ -67,7 +69,7 @@ coder writes the fixture's.
 - `GOAL_CONTROL=split-by-request`: rounds split where the request changes, not at review stops.
   Must FAIL *shown-once* (the revise runs in the same request, so round one is never its own round); *reachable* goes red too (no earlier-round line).
 - `GOAL_CONTROL=head-cut`: a long answer is cut to its head, as before this change. Must FAIL
-  *one-way*.
+  *one-way*; *shown-once* goes red too (the cut takes What changed with it).
 
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
@@ -76,3 +78,4 @@ coder writes the fixture's.
 | 2026-12-01 | same | none | FAIL (expected, `whole-session-feed`) | shown-once: round two's What changed 2 times on the root popup; both root rounds drawn in the follow-up's popup. reachable: 2 earlier-round lines |
 | 2026-12-01 | same | none | FAIL (expected, `split-by-request`) | shown-once: round one's What changed 0 times on the root popup. reachable: 0 earlier-round lines |
 | 2026-12-01 | same | none | FAIL (expected, `head-cut`) | one-way: the review popup lost the What changed, checks, notes and Next steps; the Needs you card, registry card, Result and conversation line drew no report |
+| 2026-12-23 | 1c5ea52281 (PR 6817) + this change | none (scripted coder) | PASS | Surfaces 1, 2 (root, follow-up), 5, 6, the Round 1 line and the old record drew their answer's parts in order; the conversation's review is one line that opens the review. Red before: the old word `completed`, a tsconfig that didn't cover the registry's files, and the Needs you card, one line since FIX-3075 |

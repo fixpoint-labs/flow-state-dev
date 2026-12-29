@@ -38,7 +38,7 @@ const waiting = (id: string, startedAgo: number): CodingBoardTask =>
 const TWO_WAITING = [waiting("w1", 1), waiting("w2", 2)];
 
 const inputs = (over: Partial<StatusInputs> = {}): StatusInputs => ({ activity: { running: false, lastActiveAt: NOW - MIN }, lines: [], tasks: TWO_WAITING, now: NOW, ...over });
-const status = (over?: Partial<StatusInputs>) => statusOf("chief", inputs(over), (id) => id, () => false);
+const status = (over?: Partial<StatusInputs>) => statusOf(inputs(over), (id) => id, () => false);
 
 describe("the status line with two tasks waiting on you", () => {
   it("counts them in a short line, never their prompt, and leaves the bot its own look", () => {
