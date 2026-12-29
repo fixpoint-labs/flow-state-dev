@@ -175,4 +175,18 @@ describe("writeResourceContentTool", () => {
     ).rejects.toThrow("Writable resource not found for uri: session/artifacts/memo-1");
     expect(writes).toEqual([]);
   });
+
+  it("refuses to put text over a file, so the agent doesn't replace a picture it couldn't read", async () => {
+    const writes: WriteCall[] = [];
+    const ctx = makeCtx(
+      [{ path: "shot", content: null, llmReadable: true, llmWritable: true }],
+      [],
+      writes,
+    );
+    (ctx.resources.list()[0] as any)[RESOURCE_FILE_SEAM] = () => ({ mediaType: "image/png", size: 12 });
+    await expect(runForTest(writeTool, { uri: "session/shot", content: "x" }, ctx)).rejects.toThrow(
+      "session/shot is a file (image/png), which text can't replace.",
+    );
+    expect(writes).toEqual([]);
+  });
 });

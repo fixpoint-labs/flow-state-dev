@@ -1755,7 +1755,7 @@ export async function createExecutionContext<
   };
 
   // What the session's own content is read through: a file another incarnation of its id saved reads as none.
-  const storedContent = contentForIncarnation(stores.content, sessionRecord.incarnationToken);
+  const storedContent = contentForIncarnation(stores.content, () => sessionRecord.incarnationToken);
 
   const loadScopeContentByBuckets = async (
     scope: ContentScopeType,
@@ -2110,7 +2110,10 @@ export async function createExecutionContext<
     deletedContent: deletedContentKeys[scope],
     scopeIdOf: (storageKey) => resolveResourceStorageScopeId(scope, storageKey),
     storageScopeOf: (scopeId) => storageScopeOf(scope, scopeId),
-    incarnation: sessionRecord.incarnationToken
+    // Read on use, at session scope only: a view with no session refuses a read of the record.
+    get incarnation() {
+      return sessionRecord.incarnationToken;
+    }
   });
 
   // FIX-688 Slice 3: per-scope on-demand loaders backing lazy collection
@@ -2119,7 +2122,7 @@ export async function createExecutionContext<
   const makeLazyLoad = (cell: ResourceCell): ScopeLazyLoad | undefined => {
     if (scopeIdentityId(cell.scope) === undefined) return undefined; // scope absent this request (org)
     const { stateRef, contentRef, versionRef } = cell;
-    const cellContent = contentForIncarnation(stores.content, cell.incarnation);
+    const cellContent = contentForIncarnation(stores.content, () => cell.incarnation);
     return {
       async getInstance(storageKey: string): Promise<LazyLoadOutcome> {
         if (storageKey in stateRef.current) return { fetched: false, durationMs: 0 }; // already loaded
@@ -2446,7 +2449,9 @@ export async function createExecutionContext<
     const { stateRef, versionRef, contentRef } = cell;
     const contentAddress = (key: string): ContentAddress | undefined => {
       const scopeId = cell.scopeIdOf(key);
-      return scopeId === undefined ? undefined : { scopeType: cell.storageScopeOf(scopeId), scopeId, key, incarnation: cell.incarnation };
+      if (scopeId === undefined) return undefined;
+      const scopeType = cell.storageScopeOf(scopeId);
+      return { scopeType, scopeId, key, ...(scopeType === "session" ? { incarnation: cell.incarnation } : {}) };
     };
     return {
       // FIX-663; FIX-992 (D10).

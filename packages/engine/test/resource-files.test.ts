@@ -239,6 +239,31 @@ describe("one content, and what takes it away", () => {
     }
   });
 
+  it("a save stands when the file it replaces can't be dropped yet, and that file goes with the entry", async () => {
+    const { run, stored, failNextDelete } = setup();
+    const at = (fn: (ref: any) => Promise<unknown>) => run(async (ctx) => fn(await ctx.resources.mine.getOrCreate("a.png")));
+    await at((ref) => ref.writeFile(PNG));
+    failNextDelete();
+    await at((ref) => ref.writeFile({ ...PNG, filename: "two.png" }));
+    expect(await at((ref) => ref.readFile())).toMatchObject({ filename: "two.png" });
+    failNextDelete();
+    await at((ref) => ref.writeContent("now a note"));
+    expect(await at((ref) => ref.readContent())).toBe("now a note");
+    expect(await stored()).toBe(2);
+    await run((ctx) => ctx.resources.mine.delete("a.png"));
+    expect(await stored()).toBe(0);
+  });
+
+  it("an entry's delete the blob store fails leaves the file named, so the session's delete takes it", async () => {
+    const { run, call, stored, stores, failNextDelete } = setup();
+    await run(async (ctx) => (await ctx.resources.files.getOrCreate("a.png")).writeFile(PNG));
+    failNextDelete();
+    await expect(run((ctx) => ctx.resources.files.delete("a.png"))).rejects.toThrow("the blob store is away");
+    expect(await stores.content.get("session", "s1", "files/a.png")).toBeDefined();
+    expect((await call("DELETE", "sessions/s1")).status).toBe(204);
+    expect(await stored()).toBe(0);
+  });
+
   it("goes with an entry a full collection evicts", async () => {
     const { run, stored } = setup();
     await run(async (ctx) => (await ctx.resources.few.create("one")).writeFile(PNG));

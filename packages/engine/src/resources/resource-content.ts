@@ -14,6 +14,7 @@
  * deleted session saves late is never read in the next one. Content shared with
  * child sessions lives at the lineage address and carries none.
  */
+import type { ResourceFileInfo } from "@flow-state-dev/core/internal";
 import type { ResourceFile } from "@flow-state-dev/core/types";
 import { ATTACHMENT_LIMITS, isBlobId, normalizeMediaType } from "@flow-state-dev/core/attachments";
 import { putOwned } from "../blobs/attachments";
@@ -34,11 +35,8 @@ export type ContentAddress = {
   incarnation?: string;
 };
 
-/** What a stored reference says about its file, without its bytes. */
-export type ContentFile = { mediaType: string; filename?: string; size: number };
-
 /** A stored reference: the file, its blob, and the session incarnation that saved it. */
-type FileReference = ContentFile & { blob: string; incarnation?: string };
+type FileReference = ResourceFileInfo & { blob: string; incarnation?: string };
 
 type ContentStores = Pick<StoreRegistry, "content" | "blobs">;
 
@@ -66,7 +64,7 @@ function parseReference(raw: string | undefined): FileReference | undefined {
 }
 
 /** The file a stored content row names, or `undefined` for text and for no row. */
-export function contentFileOf(raw: string | undefined): ContentFile | undefined {
+export function contentFileOf(raw: string | undefined): ResourceFileInfo | undefined {
   const reference = parseReference(raw);
   if (reference === undefined) return undefined;
   const { mediaType, filename, size } = reference;
@@ -79,9 +77,9 @@ export function contentTextOf(raw: string | undefined): string | undefined {
 }
 
 /** Stored content rows, as the text each holds and the file each names. */
-export function splitStoredContent(stored: Record<string, string>): { content: Record<string, string>; files: Record<string, ContentFile> } {
+export function splitStoredContent(stored: Record<string, string>): { content: Record<string, string>; files: Record<string, ResourceFileInfo> } {
   const content = ownKeyRecord<string>();
-  const files = ownKeyRecord<ContentFile>();
+  const files = ownKeyRecord<ResourceFileInfo>();
   for (const [key, raw] of Object.entries(stored)) {
     const file = contentFileOf(raw);
     if (file === undefined) content[key] = raw;
@@ -91,7 +89,7 @@ export function splitStoredContent(stored: Record<string, string>): { content: R
 }
 
 /** {@link contentFileOf} as one line of text, for a debug view or a log that shows content as text. */
-export function describeContentFile(file: ContentFile): string {
+export function describeContentFile(file: ResourceFileInfo): string {
   return `[file${file.filename !== undefined ? ` ${file.filename}` : ""}, ${file.mediaType}, ${file.size} bytes]`;
 }
 
@@ -112,11 +110,11 @@ function ownerOf(address: ContentAddress): string {
  */
 export function contentForIncarnation(
   content: ContentStore,
-  incarnation: string | undefined
+  incarnation: () => string | undefined
 ): Pick<ContentStore, "get" | "getAll" | "getByPrefix"> {
   const current = (scopeType: StorageScopeType, raw: string): boolean => {
     const reference = scopeType === "session" ? parseReference(raw) : undefined;
-    return reference === undefined || reference.incarnation === incarnation;
+    return reference === undefined || reference.incarnation === incarnation();
   };
   const kept = (scopeType: StorageScopeType, stored: Record<string, string>) => {
     const out = ownKeyRecord<string>();
@@ -141,7 +139,7 @@ const READ_ATTEMPTS = 3;
  * the content is text, or there is none, or its file is not this address's own.
  */
 export async function readContentFile(stores: ContentStores, address: ContentAddress): Promise<ResourceFile | undefined> {
-  const stored = contentForIncarnation(stores.content, address.incarnation);
+  const stored = contentForIncarnation(stores.content, () => address.incarnation);
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     const reference = parseReference(await stored.get(address.scopeType, address.scopeId, address.key));
     if (reference === undefined) return undefined;
@@ -202,12 +200,15 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
     const own = addressOwner(address);
     if (owner === own || owner?.startsWith(`${own}|`) === true) await blobs.delete(reference.blob);
   };
-  /** Store `raw`, then drop the file it replaces. With no blob store there is none. */
+  /**
+   * Store `raw`, then drop the file it replaces. With no blob store there is
+   * none. The save stands when that drop fails: `delete` takes the file later.
+   */
   const replace = async (address: ContentAddress, raw: string): Promise<string> => {
     const { scopeType, scopeId, key } = address;
     const prior = blobs === undefined ? undefined : await content.get(scopeType, scopeId, key);
     await content.set(scopeType, scopeId, key, raw);
-    await dropFile(address, prior);
+    await dropFile(address, prior).catch(() => undefined);
     return raw;
   };
 
@@ -252,10 +253,11 @@ export function resourceContentWriter(stores: ContentStores, hostDisk?: HostDisk
     delete: async (address) => {
       const { scopeType, scopeId, key } = address;
       const prior = blobs === undefined ? undefined : await content.get(scopeType, scopeId, key);
-      await content.delete(scopeType, scopeId, key);
-      // The file the row named, and any a crash or two saves at once left unnamed.
+      // The file the content names, and any a crash or two saves at once left
+      // unnamed. The content last: while it names the file, a later delete finds it.
       await dropFile(address, prior);
       await blobs?.deleteOwner(ownerOf(address));
+      await content.delete(scopeType, scopeId, key);
     },
     deleteSession: async (sessionKey, incarnation, keys) => {
       if (blobs !== undefined) {

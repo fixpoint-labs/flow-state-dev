@@ -62,7 +62,7 @@ export function writeResourceContentTool() {
   return handler({
     name: "writeResourceContent",
     description:
-      "Overwrite resource content for an llmWritable resource, addressed by its scope-qualified uri (e.g. 'session/artifacts/memo-1').",
+      "Overwrite resource content for an llmWritable resource, addressed by its scope-qualified uri (e.g. 'session/artifacts/memo-1'). A resource that is a file and not text is refused.",
     inputSchema: z.object({ uri: z.string(), content: z.string() }),
     outputSchema: z.object({ uri: z.string(), ok: z.literal(true) }),
     execute: async (input, ctx) => {
@@ -71,6 +71,8 @@ export function writeResourceContentTool() {
         throw new Error(`Writable resource not found for uri: ${input.uri}`);
       }
 
+      const file = resourceFileInfo(ref);
+      if (file !== undefined) throw new Error(`${input.uri} is a file (${file.mediaType}), which text can't replace.`);
       await ref.writeContent(input.content);
       return { uri: input.uri, ok: true as const };
     }

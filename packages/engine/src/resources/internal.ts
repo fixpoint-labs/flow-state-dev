@@ -12,6 +12,7 @@
  * FSD's own packages: they are deliberately not part of the public API.
  */
 import { isValidOrgId } from "@flow-state-dev/core";
+import type { ResourceFileInfo } from "@flow-state-dev/core/internal";
 import { requireAttributedOrg } from "../context/org-attribution";
 import type {
   ProjectedResourceCollectionConfig,
@@ -36,7 +37,7 @@ import { isResourceConfig } from "../routes/route-utils";
 import { isCollectionConfig } from "./is-collection-config";
 import { resourceStorageKeys } from "./storage-keys";
 import { readSessionScopeWithLineage, sessionKeyScopeId, sessionStorageScope } from "./lineage-scope";
-import { readContentFile, contentForIncarnation, splitStoredContent, type ContentFile } from "./resource-content";
+import { readContentFile, contentForIncarnation, splitStoredContent } from "./resource-content";
 import {
   isResourceTemplate,
   parseResourceTemplate,
@@ -77,7 +78,7 @@ export type ResourceOwnerFlow = ResourceFlowLike & { id: string };
 export type PersistedScope = {
   resources: Record<string, JsonObject>;
   content: Record<string, string>;
-  files: Record<string, ContentFile>;
+  files: Record<string, ResourceFileInfo>;
 };
 
 /** Context required for persisted-data lookups (mirrors what the route handlers carry). */
@@ -219,7 +220,7 @@ export async function getPersistedData(
   // from the request's — a key collision must never read across tenants.
   if (!tenantMatches(session.tenantId, tenantId)) return undefined;
 
-  const storedContent = contentForIncarnation(ctx.stores.content, session.incarnationToken);
+  const storedContent = contentForIncarnation(ctx.stores.content, () => session.incarnationToken);
   if (scope === "session") {
     // FIX-1068: a resource declared `sharedToLineage` lives at the lineage
     // root, so the scope this session reads is its own rows with the shared
