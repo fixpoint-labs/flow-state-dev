@@ -20,13 +20,14 @@ export const APP_ADMIN_SETTINGS_VIEW = "settings";
 export const APP_ADMIN_KEYS_VIEW = "keys";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
- * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key.
+ * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
+ * saved through the guarded one, a change to only the app's live settings applies with no restart.
  */
 export const APP_ADMIN_SAVE = "saveSettings";
 /** The action that forgets the last failed start once it has been read. */
 export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
 /**
- * The app kit's guarded admin flow: restart and every plugin change. Each of its actions, and
+ * The app kit's guarded admin flow: restart, a save that applies at once, and every plugin change. Each of its actions, and
  * the upload and export routes, needs the operator *and* the secret made at this start, sent as
  * {@link APP_START_SECRET_HEADER}; a host on the development-default resolver, which trusts the
  * body's `userId`, refuses them all.
@@ -154,7 +155,10 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the file was copied, after the old child exited and before the new one existed: the text put back is the file as it was then. */
+  /**
+   * When the text put back was copied: as the failed restart began, or, when settings were all
+   * that had changed, at the last start that worked.
+   */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
   failedCopy: z.string().nullable(),

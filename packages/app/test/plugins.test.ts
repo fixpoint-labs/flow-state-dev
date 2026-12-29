@@ -38,11 +38,14 @@ afterEach(() => {
 const box = useSandbox();
 const APP = resolve(import.meta.dirname, "..");
 
+/** The version of the `@flow-state-dev/<name>` this host has installed: what a range is judged against, so a release never dates these tests. */
+const installedVersion = (name: string): string => (JSON.parse(readFileSync(join(APP, "node_modules/@flow-state-dev", name, "package.json"), "utf8")) as { version: string }).version;
+
 /** A plugin folder, as its author lays it out, under the working root: `pkg` overrides its `package.json`'s top-level keys. */
 function plugin(files: Record<string, string> = {}, pkg: Record<string, unknown> = {}): string {
   const dir = join(box.root, "release-notes");
   box.plant(dir, {
-    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {}, ...pkg }),
+    "package.json": JSON.stringify({ name: "release-notes", version: "1.2.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {}, ...pkg }),
     "notes/hello.md": "hello from the plugin\n",
     ...files,
   });
@@ -73,7 +76,7 @@ const allow = () => true;
 
 describe("package.json, as the walk's gate asks about it", () => {
   it("fills for a range that holds this FSD, and hands back what flowState requires", async () => {
-    const dir = plugin({}, { flowState: { required: ["notes/hello.md"] } });
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": `>=${installedVersion("core")} <9.0.0` }, flowState: { required: ["notes/hello.md"] } });
     expect(await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).toEqual({ fills: true, required: ["notes/hello.md"], needs: [] });
   });
 
@@ -81,26 +84,26 @@ describe("package.json, as the walk's gate asks about it", () => {
     const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } });
     const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
     expect(answer.fills).toBe(false);
-    expect(answer.reason).toMatch(/not compatible.*>=9\.0\.0.*0\.7\.\d/);
+    expect(answer.reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev >=9.0.0, and this is ${installedVersion("core")}`);
   });
 
   // FIX-3337 "Host kits": a peer on another @flow-state-dev/* package is the host's, checked against the version installed.
   it("checks a peer on another @flow-state-dev/* package against the host's installed version, and refuses one the host doesn't ship", async () => {
-    const core = { "@flow-state-dev/core": ">=0.7.0 <0.8.0" };
-    const holds = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": ">=0.7.0 <0.8.0" } });
+    const core = { "@flow-state-dev/core": ">=0.0.0" };
+    const holds = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": `>=${installedVersion("engine")} <9.0.0` } });
     expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
     const outside = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/engine": ">=9.0.0" } });
-    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toMatch(/not compatible: plugin "release-notes" needs @flow-state-dev\/engine >=9\.0\.0, and this host has 0\.7\.\d/);
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" needs @flow-state-dev/engine >=9.0.0, and this host has ${installedVersion("engine")}`);
     const absent = plugin({}, { peerDependencies: { ...core, "@flow-state-dev/not-shipped": "*" } });
     expect((await checkPlugin({ name: "release-notes", path: absent, scope: "folder" })).reason).toMatch(/plugin "release-notes" needs @flow-state-dev\/not-shipped, which this host doesn't ship/);
   });
 
   // FIX-3337 "Version choice": the host range is npm's grammar, as an author writes any peer range.
   it("reads the host range as npm does: a caret range holds this FSD, and a caret on another minor doesn't", async () => {
-    const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.7.0 || ^1.0.0" } });
+    const holds = plugin({}, { peerDependencies: { "@flow-state-dev/core": `^${installedVersion("core")} || ^9.0.0` } });
     expect((await checkPlugin({ name: "release-notes", path: holds, scope: "folder" })).fills).toBe(true);
     const outside = plugin({}, { peerDependencies: { "@flow-state-dev/core": "^0.6.0" } });
-    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toMatch(/not compatible.*\^0\.6\.0.*0\.7\.\d/);
+    expect((await checkPlugin({ name: "release-notes", path: outside, scope: "folder" })).reason).toContain(`not compatible: plugin "release-notes" runs on flow-state-dev ^0.6.0, and this is ${installedVersion("core")}`);
   });
 
   it("reads package.json as npm's own file: its other keys and peer dependencies are the author's", async () => {
@@ -108,7 +111,7 @@ describe("package.json, as the walk's gate asks about it", () => {
       scripts: { test: "vitest run" },
       files: ["notes"],
       devDependencies: { vitest: "^4.0.0" },
-      peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" },
+      peerDependencies: { "@flow-state-dev/core": ">=0.0.0", tally: "^2.1.0" },
       type: "module",
       license: "MIT",
     });
@@ -125,7 +128,7 @@ describe("package.json, as the walk's gate asks about it", () => {
 // FIX-3337 D1: a plugin.json is refused by name, never read as a fallback (pre-1.0, BP-034).
 describe("a folder still on plugin.json", () => {
   it("fills nothing, naming plugin.json and where its fields go, even beside a package.json that would read", async () => {
-    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const answer = await checkPlugin({ name: "release-notes", path: dir, scope: "folder" });
     expect(answer.fills).toBe(false);
     expect(answer.reason).toMatch(/plugin\.json.*package\.json.*flowState.*pack/s);
@@ -133,7 +136,7 @@ describe("a folder still on plugin.json", () => {
 
   it("fills nothing with plugin.json alone: no package.json is made up from it", async () => {
     const dir = join(box.root, "old");
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "old", version: "1.0.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "old", version: "1.0.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     expect((await checkPlugin({ name: "old", path: dir, scope: "folder" })).reason).toMatch(/plugin\.json.*flowState/s);
   });
 });
@@ -143,7 +146,7 @@ describe("package.json's plugin dependencies, as the gate's answer names them", 
   it("names each peer that is not a host package, with how it was written, and no @flow-state-dev/* package", async () => {
     const dir = plugin({}, {
       peerDependencies: {
-        "@flow-state-dev/core": ">=0.7.0 <0.8.0",
+        "@flow-state-dev/core": ">=0.0.0",
         "@flow-state-dev/engine": "*",
         tally: "^2.1.0",
         board: "git+https://github.com/acme/board.git#v1",
@@ -158,7 +161,7 @@ describe("package.json's plugin dependencies, as the gate's answer names them", 
   });
 
   it("fills nothing for a scoped plugin dependency, naming it: a plugin's name is never scoped", async () => {
-    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", "@acme/tally": "^2.1.0" } });
+    const dir = plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=0.0.0", "@acme/tally": "^2.1.0" } });
     expect((await checkPlugin({ name: "release-notes", path: dir, scope: "folder" })).reason).toMatch(/"@acme\/tally" can't name a plugin/);
   });
 });
@@ -198,7 +201,7 @@ describe("pack", () => {
   it("leaves an import of a plugin dependency an import, never a bundled copy, and loads the kit against the author's installed one", async () => {
     hostLibraries();
     const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", requires: [tally], install: () => ({ flows: [], tally: tally.kitName }) });\n`;
-    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.0.0", tally: "^2.1.0" } });
     // tally in plugin form, where the author's npm install put it.
     box.plant(join(dir, "node_modules/tally"), {
       "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, flowState: {} }),
@@ -215,15 +218,15 @@ describe("pack", () => {
   it("loads the kit against a plugin dependency that needs another, each resolved from where the author's npm install put it", () => {
     hostLibraries();
     const kit = `import tally from "tally";\nimport { defineKit } from "@flow-state-dev/core";\nexport default defineKit({ name: "release-notes", requires: [tally], install: () => ({ flows: [] }) });\n`;
-    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", tally: "^2.1.0" } });
+    const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.0.0", tally: "^2.1.0" } });
     const kitOf = (name: string, imports: string, requires: string) => `${imports}export default Object.assign(() => ({ kitName: "${name}" }), { kitName: "${name}", slots: {}, requires: [${requires}] });\n`;
     // As npm installs peers: flat, beside the plugin, each in plugin form.
     box.plant(join(dir, "node_modules/tally"), {
-      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", board: "^1.0.0" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.0.0", board: "^1.0.0" }, flowState: {} }),
       "kit/bundle.mjs": kitOf("tally", `import board from "board";\n`, "board"),
     });
     box.plant(join(dir, "node_modules/board"), {
-      "package.json": JSON.stringify({ name: "board", version: "1.0.0", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, flowState: {} }),
+      "package.json": JSON.stringify({ name: "board", version: "1.0.0", type: "module", exports: { ".": "./kit/bundle.mjs" }, peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, flowState: {} }),
       "kit/bundle.mjs": kitOf("board", "", ""),
     });
     const packed = runPack(dir);
@@ -236,7 +239,7 @@ describe("pack", () => {
     /** A release-notes plugin whose kit is `kit`, needing `peers`, with tally's kit where the author's npm install put it. */
     function withTally(kit: string, peers: Record<string, string>): string {
       hostLibraries();
-      const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers } });
+      const dir = plugin({ "kit/index.ts": kit }, { peerDependencies: { "@flow-state-dev/core": ">=0.0.0", ...peers } });
       box.plant(join(dir, "node_modules/tally"), {
         "package.json": JSON.stringify({ name: "tally", version: "2.1.3", type: "module", exports: { ".": "./kit/bundle.mjs" }, flowState: {} }),
         "kit/bundle.mjs": `export default Object.assign(() => ({ kitName: "tally" }), { kitName: "tally", slots: {}, requires: [] });\n`,
@@ -310,7 +313,7 @@ describe("pack", () => {
         name: "release-notes",
         version: "1.2.0",
         description: "Notes for each release",
-        host: { "flow-state-dev": ">=0.7.0 <0.8.0" },
+        host: { "flow-state-dev": ">=0.0.0" },
         required: ["notes/hello.md"],
       }),
       "package.json": JSON.stringify({ name: "old-name", scripts: { test: "vitest run" }, peerDependencies: { base: "file:../base" } }),
@@ -323,7 +326,7 @@ describe("pack", () => {
       version: "1.2.0",
       description: "Notes for each release",
       scripts: { test: "vitest run" },
-      peerDependencies: { base: "file:../base", "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      peerDependencies: { base: "file:../base", "@flow-state-dev/core": ">=0.0.0" },
       flowState: { required: ["notes/hello.md"] },
     });
     expect(packed.moved).toMatch(/plugin\.json.*package\.json/);
@@ -335,12 +338,12 @@ describe("pack", () => {
 
   it("moves a plugin.json with no package.json beside it into a new one", async () => {
     const dir = join(box.root, "release-notes");
-    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    box.plant(dir, { "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     await packPlugin(dir, join(box.root, "out"));
     expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))).toEqual({
       name: "release-notes",
       version: "1.2.0",
-      peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" },
+      peerDependencies: { "@flow-state-dev/core": ">=0.0.0" },
       flowState: {},
     });
   });
@@ -387,7 +390,7 @@ describe("pack", () => {
 
   // Pack moves plugin.json before it lists the folder; a link there must not write or read outside it.
   it("refuses a package.json that is a link before the move writes through it, and leaves the target as it was", async () => {
-    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const outside = join(box.root, "outside.json");
     writeFileSync(outside, '{"keep":true}');
     rmSync(join(dir, "package.json"));
@@ -432,7 +435,7 @@ describe("pack", () => {
   });
 
   it("refuses an archive that still carries plugin.json, naming it, before anything is shown", async () => {
-    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.7.0 <0.8.0" } }) });
+    const dir = plugin({ "plugin.json": JSON.stringify({ name: "release-notes", version: "1.2.0", host: { "flow-state-dev": ">=0.0.0" } }) });
     const tgz = join(box.root, "hand.fsd-plugin");
     execFileSync("tar", ["czf", tgz, "-C", dir, "package.json", "plugin.json", "notes"]);
     let shown = false;
@@ -508,7 +511,7 @@ describe("add", () => {
 
   it("refuses a plugin for another FSD version, naming both", async () => {
     const { file } = await packPlugin(plugin({}, { peerDependencies: { "@flow-state-dev/core": ">=9.0.0" } }), join(box.root, "out"));
-    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(/>=9\.0\.0.*0\.7\.\d/);
+    await expect(addPlugin(file, { workingRoot: box.root, principals: "single", scope: "user", allow })).rejects.toThrow(`runs on flow-state-dev >=9.0.0, and this is ${installedVersion("core")}`);
   });
 
   it("refuses a kit/ with no bundle: add never builds", async () => {
@@ -829,7 +832,7 @@ describe("a plugin's import of a plugin it needs, under plain node", () => {
   async function installed(name: string, bundle: string, peers: Record<string, string> = {}): Promise<void> {
     const dir = join(box.home, ".flow-state/plugins", name);
     box.plant(dir, {
-      "package.json": JSON.stringify({ name, version: "2.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0", ...peers }, flowState: {} }),
+      "package.json": JSON.stringify({ name, version: "2.1.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0", ...peers }, flowState: {} }),
       "kit/bundle.mjs": bundle,
     });
     await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", name, await treeHash(dir));
@@ -856,7 +859,7 @@ describe("a plugin's import of one of its libraries, under plain node", () => {
   async function installed(bundle: string, dependencies: Record<string, string>, modules: Record<string, string>): Promise<void> {
     const dir = join(box.home, ".flow-state/plugins/notes-extra");
     box.plant(dir, {
-      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.7.0 <0.8.0" }, dependencies, flowState: {} }),
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0" }, dependencies, flowState: {} }),
       "kit/bundle.mjs": bundle,
       ...Object.fromEntries(Object.entries(modules).map(([file, text]) => [`node_modules/${file}`, text])),
     });
@@ -893,10 +896,39 @@ describe("a plugin's import of one of its libraries, under plain node", () => {
   });
 });
 
-/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME`. */
-function runInstalled(): { status: number | null; stdout: string; stderr: string } {
+describe("a plugin's import of a host library only the app depends on, under plain node", () => {
+  /** An app with a kit of its own that this package doesn't depend on, and a plugin that imports it. */
+  async function installed(): Promise<string> {
+    const app = join(box.root, "an-app");
+    box.plant(app, {
+      "server.js": "",
+      "node_modules/@flow-state-dev/only-the-app/package.json": JSON.stringify({ name: "@flow-state-dev/only-the-app", version: "1.0.0", type: "module", exports: "./index.js" }),
+      "node_modules/@flow-state-dev/only-the-app/index.js": `export const from = "the app";\n`,
+    });
+    const dir = join(box.home, ".flow-state/plugins/notes-extra");
+    box.plant(dir, {
+      "package.json": JSON.stringify({ name: "notes-extra", version: "1.0.0", peerDependencies: { "@flow-state-dev/core": ">=0.0.0", "@flow-state-dev/only-the-app": "^1.0.0" }, flowState: {} }),
+      "kit/bundle.mjs": `import { from } from "@flow-state-dev/only-the-app";\nexport default Object.assign(() => ({}), { kitName: "notes-extra", values: { from } });\n`,
+    });
+    await enablePlugin({ workingRoot: box.root, trust: { trusted: false } }, "user", "notes-extra", await treeHash(dir));
+    return pathToFileURL(join(app, "server.js")).href;
+  }
+
+  it("loads from the app that named itself, its declared peer included, and doesn't load when none did", async () => {
+    const appUrl = await installed();
+    const host = runInstalled({ APP_URL: appUrl });
+    expect(host.stderr).toBe("");
+    expect(JSON.parse(host.stdout)).toEqual([{ name: "notes-extra", imports: {}, values: { from: "the app" } }]);
+    // Unnamed, the host doesn't ship the peer the plugin declares, so the plugin isn't loaded.
+    expect(JSON.parse(runInstalled().stdout)).toEqual([]);
+    // It starts node twice, which alone is about 4 s.
+  }, 20_000);
+});
+
+/** Run `fixtures/installed-plugins-host.mts` under node, from the working root, with the test's `$HOME` and `env`. */
+function runInstalled(env: Record<string, string> = {}): { status: number | null; stdout: string; stderr: string } {
   const tsx = pathToFileURL(createRequire(join(APP, "../../package.json")).resolve("tsx")).href;
-  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home }, encoding: "utf8" });
+  const run = spawnSync(process.execPath, ["--import", tsx, join(APP, "test/fixtures/installed-plugins-host.mts")], { cwd: box.root, env: { ...process.env, HOME: box.home, ...env }, encoding: "utf8" });
   return { status: run.status, stdout: run.stdout, stderr: run.stderr };
 }
 

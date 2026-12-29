@@ -33,13 +33,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DATA_DIR, FLOW_STATE_DIR, PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES, PLUGINS_DIR } from "@flow-state-dev/core/flow-state-dir";
 import { errorText, segmentNameProblem } from "@flow-state-dev/core/helpers";
-import { readPluginTree } from "@flow-state-dev/engine/folder";
+import { readPluginTree as readGateTree } from "@flow-state-dev/engine/folder";
 import { MAX_PATCH_CHARS } from "@flow-state-dev/workspace";
 import { scratchDiff } from "@flow-state-dev/workspace/internal";
 import { dataFolder, resolveScopes, scopeFolderOf } from "../scopes";
 import { disablePlugin, readEnables } from "../trust";
 import { addPlugin, installedPlugins, resolvePluginDependencies, showLibraries } from "../host/plugins/add";
-import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree } from "../host/plugins/fetch-tree";
+import { admittedRemote, checkPluginLimits, fetchPluginTree, inspectPluginTree, readPluginTree } from "../host/plugins/fetch-tree";
 import type { InstalledPlugin, PlannedDependency, ResolvedDependencies } from "../host/plugins/dependencies";
 import { readPluginIcon, shownPluginIcon } from "../host/plugins/icon";
 import { PLUGIN_BUNDLE, pluginNeeds, readPluginManifest, type PluginManifest } from "../host/plugins/manifest";
@@ -325,7 +325,8 @@ export async function previewStage(from: ReadFrom): Promise<PreviewAnswer> {
     const reach = pluginReach.parse(JSON.parse(await readFile(join(stageSlot(from.workingRoot), REACH_FILE), "utf8")));
     const scopePath = scopeFolderOf(from, slot.scope);
     const baseDir = scopePath === undefined ? undefined : join(scopePath, PLUGINS_DIR, manifest.name);
-    const base = baseDir !== undefined && existsSync(baseDir) ? await inspectPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
+    // Only the diff's base, being replaced: read it, don't judge it.
+    const base = baseDir !== undefined && existsSync(baseDir) ? await readPluginTree(baseDir, `"${manifest.name}"`, workingRootFor(from, slot.scope)) : undefined;
     const changes = await draftChanges(slot.tree, files, baseDir, base?.files ?? []);
     return { ...answer, draft: { name: slot.draft, scope: slot.scope, base: base?.hash ?? null, changes, reach } };
   } catch (error) {
@@ -591,7 +592,7 @@ export async function exportPlugin(from: ReadFrom, principals: Principals, scope
     shown = await inspectPluginTree(dir, `"${name}"`, at);
     // The enable is of the installed tree, its libraries included, and the working-root files it reads, as the gate reads it;
     // the archive is the tree as fetched, without them.
-    installedHash = (await readPluginTree(dir, at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot })).hash;
+    installedHash = (await readGateTree(dir, at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot })).hash;
   } catch (error) {
     throw new PluginChangeRefused(errorText(error), 409);
   }

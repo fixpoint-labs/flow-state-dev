@@ -19,7 +19,7 @@ import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { OBSERVED_PULL_REQUESTS, pullRequestKey, writePullRequests, type PullRequestCollection } from "@flow-state-dev/core/harness";
 import type { BlockContext } from "@flow-state-dev/core/types";
-import { readClosedPullRequest, readPullRequestStates, waitedPullRequests } from "../src/await-pull-requests";
+import { readClosedPullRequest, readPullRequestStates, refreshOpenPullRequests, waitedPullRequests } from "../src/await-pull-requests";
 
 const PATH = process.env.PATH;
 let bin: string;
@@ -247,6 +247,83 @@ describe("readPullRequestStates, a task's wait reading its pull requests", () =>
 
     expect(prs).toHaveLength(1);
     expect(read).toEqual({ unreadable: expect.stringContaining("evil.example") });
+    expect(ghReads()).toEqual([]);
+  });
+});
+
+/**
+ * The user's run sessions, each with its own record, as `ctx.resources` reaches
+ * them across sessions (`acrossSessions().list`, one page per session) and by one
+ * session (`at({ session })`).
+ */
+function userRecords(sessions: readonly string[]) {
+  const records = new Map(sessions.map((session) => [session, recordCollection()] as const));
+  const resources = {
+    acrossSessions: () => ({
+      [OBSERVED_PULL_REQUESTS]: {
+        async list(query: { after?: string } = {}) {
+          const at = query.after === undefined ? 0 : sessions.indexOf(query.after) + 1;
+          const session = sessions[at]!;
+          const entries = [...records.get(session)!.entries.entries()].map(([key, value]) => ({ session, key, value }));
+          return { entries, ...(at + 1 < sessions.length ? { next: session } : {}) };
+        },
+      },
+    }),
+    at: ({ session }: { session: string }) => records.get(session)!.ctx.resources,
+  };
+  return { records, ctx: { resources } as unknown as Pick<BlockContext, "resources"> };
+}
+
+// FIX-3442: a close the follow heard but couldn't deliver (or one nothing heard) left the entry `open` for good,
+// and the Teammates list said *open* for a pull request merged days before. Restart and Refresh run this pass.
+describe("refreshOpenPullRequests, every one of the user's still-open pull requests read again", () => {
+  it("writes each session's missed merge or close back to that session's own record", async () => {
+    const { records, ctx } = userRecords(["run-a", "run-b"]);
+    await seen(records.get("run-a")!.collection, 6524, "open");
+    await seen(records.get("run-b")!.collection, 6606, "open");
+    await seen(records.get("run-b")!.collection, 6933, "open");
+    setGh({ states: { 6524: "merged", 6606: "closed", 6933: "open" } });
+
+    const done = await refreshOpenPullRequests(ctx, OPTIONS);
+
+    expect(done).toEqual({ read: 3, unreadable: 0 });
+    expect(records.get("run-a")!.entries.get(key(6524))).toMatchObject({ state: "merged", requestId: "req-1" });
+    expect(records.get("run-b")!.entries.get(key(6606))).toMatchObject({ state: "closed" });
+    expect(records.get("run-b")!.entries.get(key(6933))).toMatchObject({ state: "open" });
+    // Nothing crosses sessions: each record holds only what it held.
+    expect([...records.get("run-a")!.entries.keys()]).toEqual([key(6524)]);
+  });
+
+  it("never asks GitHub about an entry already merged or closed", async () => {
+    const { records, ctx } = userRecords(["run-a"]);
+    await seen(records.get("run-a")!.collection, 1, "merged");
+    await seen(records.get("run-a")!.collection, 2, "closed");
+    await seen(records.get("run-a")!.collection, 3, "open");
+    setGh({ states: { 3: "merged" } });
+
+    await refreshOpenPullRequests(ctx, OPTIONS);
+
+    expect(ghReads()).toEqual(["repos/acme/app/pulls/3"]);
+  });
+
+  it("counts one GitHub can't read and still writes the others", async () => {
+    const { records, ctx } = userRecords(["run-a"]);
+    await seen(records.get("run-a")!.collection, 4, "open");
+    await seen(records.get("run-a")!.collection, 5, "open");
+    setGh({ states: { 5: "merged" }, fail: [4] });
+
+    const done = await refreshOpenPullRequests(ctx, OPTIONS);
+
+    expect(done).toEqual({ read: 1, unreadable: 1 });
+    expect(records.get("run-a")!.entries.get(key(4))).toMatchObject({ state: "open" });
+    expect(records.get("run-a")!.entries.get(key(5))).toMatchObject({ state: "merged" });
+  });
+
+  it("never asks a host other than GitHub's", async () => {
+    const { records, ctx } = userRecords(["run-a"]);
+    await seenOn(records.get("run-a")!.collection, "evil.example", 7);
+
+    expect(await refreshOpenPullRequests(ctx, OPTIONS)).toEqual({ read: 0, unreadable: 1 });
     expect(ghReads()).toEqual([]);
   });
 });

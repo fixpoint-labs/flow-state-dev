@@ -117,6 +117,23 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
+### Moving to the next account or model
+
+A list of models (an array, an intent, or the routes and `backupModels` of a resolver with ordered routing) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
+
+| The failure | What happens |
+|---|---|
+| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
+| 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
+| Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
+
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+
+`allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
+
 ## Rescue Boundaries
 
 Rescue handlers catch failures from prior steps in a sequencer and route them to recovery blocks:
@@ -248,6 +265,27 @@ Wiring details:
 - On the catch paths the heartbeat deliberately outlives the drain and is cleared immediately after it, before the terminal patch. Clearing it first (as the catch prologue used to) would let the request go stale during its own unbounded drain, and `detectInterruptedRequests` would write `interrupted` over a live request with no version guard.
 - The catch paths patch the record *before* publishing the terminal status event, matching the success path. A client closes its stream on that event and re-reads the record, so publishing first can permanently cache `in_progress`.
 - An abort accepted during the drain overrides a `failed`/`interrupted` branch already chosen: the terminal branch is selected before a wait that now lasts as long as the background work, and `/abort` keeps being accepted for all of it because the record is still `in_progress`.
+
+### Tool limits abort the attempt (FIX-3432)
+
+A tool's `timeoutMs` (the tool's own, else `tools.defaults.timeoutMs`) stops the tool, not only the wait for it. Each attempt runs in its own execution scope, with its own signal:
+
+```
+runAttempts                     ← retry loop, outside any attempt's scope;
+                                  waits on the call-level ctx.signal
+  runAttempt(i)
+    withDeadline(run, { signal: ctx.signal, timeoutMs, label: 'tool "<name>"' })
+      attemptSignal = AbortSignal.any([ctx.signal, deadline])
+      _withExecutionScope(parent, execute, attemptSignal)   ← signalOverride only
+        instance id ends with the attempt index
+        _requestSideChainSignal inherited unchanged
+```
+
+- At the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (`1s`, `1.5s`, `60s`, `5m`). The error is named `TimeoutError`, so it is retryable and not abort-like; a person's stop still rejects with its own reason, abort-like, and starts no retry.
+- A retry starts only after the attempt before it was aborted. A result that arrives after its attempt timed out is dropped; it never answers the call.
+- A `.sideChain()` the tool started keeps `_requestSideChainSignal`, so a tool limit does not abort background work. Only an explicit cancellation of the request does.
+- `withDeadline` (`core/helpers/with-timeout.ts`) is the one helper: it joins the caller's signal with the deadline, races work that ignores its signal, and clears its timer and listener on every path. `false`, `undefined`, `Infinity` or `<= 0` sets no deadline and passes the signal through. `onTimeout` lets a caller throw its own error type. `withTimeout` stays for a wait that has nothing to abort.
+- Tools that talk to the outside set their own limit inside the tool, and the shorter of the two fires first: MCP tool calls (60s, per server `timeoutMs`; the connect and listing are bounded by the same value, and a server that misses it is marked errored while the others' tools are kept), `fetch` (30s) and `search` (60s). Each passes the signal to its HTTP call, so a stop or a limit cancels the request on the wire.
 
 ## Generator Repair
 
@@ -481,7 +519,7 @@ It runs on a self-re-arming timer (`setTimeout` + `unref`, an `inFlight` guard, 
 
 Each tick takes a single-holder sentinel lease (reusing `LeaseStore`) so co-located hosts serialize, then:
 
-- enforces suspension expiry: `pending` past `expiresAt` → `expired` (resolved by `durability-sweeper`), written under the request's lease after re-reading the gate there (`expireUnderLease`, which the resume route's own expiry write shares), so a resume that resolved it first is never overwritten; a wait gate whose deadline is its expiry (parked before FIX-2082) is instead resumed with `wait_timed_out`, since nothing else may resume it. A current wait gate's deadline is a wake: when it falls due the sweep resumes the wait with the work still running, cancelling nothing (`resumeDueWaits`);
+- enforces suspension expiry: `pending` past `expiresAt` → `expired` (resolved by `durability-sweeper`), written under the request's lease after re-reading the gate there (`expireUnderLease`, which the resume route's own expiry write shares), so a resume that resolved it first is never overwritten. A wait gate has no expiry: its deadline is a wake, and when it falls due the sweep resumes the wait with the work still running, cancelling nothing (`resumeDueWaits`);
 - re-drives each parked (`suspended` or `interrupted`) request whose last gate on its log is resolved: a wait's answer, ending or stop continues the turn with the recorded outcome, a stopped approval ends it `aborted`, a person's resolution of any other gate (`approved`, `rejected`, `submitted`, `skipped`) continues it with that action and its recorded `resumeData`, all under the request's lease. A setup failure of that continuation (before its handle is returned) releases the lease and leaves the gate resolved for the next sweep (`continueUnderLease`); only a live resume's setup failure reopens the person's gate to `pending`, so they can answer again (`resumeUnderLease`). **Waiting for the turn on the session's concurrency key is not setup** (FIX-2062): it runs after the handle is returned, inside `finished`, so the resolution is already accepted. A live resume or a re-drive whose wait fails (the `queue` budget runs out, or the backend fails) releases only its own lease (the `leaseId` its caller passed to `host.continueRequest`, never one another process took after it lapsed), keeps the gate resolved, and stays parked; the next sweep re-drives it. An **expired approval** (a non-wait gate whose `allow` includes `reject`) is re-driven too, in the same tick that expired it: the turn continues with a `reject` resume that names the expiry itself (`ResumeContext.resolution: "expired"`, honoured only with `reject`; never read back from the gate, whose status an expiry write could race), and `ctx.suspend()` throws `SuspensionRejectedError` with `expired: true`. A gated tool call turns that into a completed denial result telling the model the approval is no longer valid, so the tool never runs and the model carries on. The `suspension_resume` item records `expired`, and the replay log reads it back as a rejection. The `expired` record is the obligation: a crash before the continuation runs is finished by the next sweep, and a setup failure leaves it `expired` rather than reopening it. A stop recorded on the turn still wins: its first abort poll ends it `aborted`. A gate that allows no `reject` is only marked `expired`, unless it waits for a user (`isUserSuspension`, FIX-2129): a review's or an input's is re-driven the same way, and `ctx.suspend()` throws `SuspensionTimeoutError` into its block;
 - carries a stop recorded on a parked request (`abortRequested`, accepted while the turn was being written parked) onto its gate, as a stop of a parked turn does;
 - fires every other due wake (FIX-2078 D1): moved one `WAKE_RETRY_MS` (30 s) out, then its internal entry dispatched in its session as its owner (`fireWakeThrough`), so a fire or a pass that dies leaves it to fire again; only a pass in that session clears it. A run refused at its start for good (an error whose `code`, or its `cause`'s, is `worker-turn-refused`: Workforce's turn on a session whose worker was fired or can no longer run there) clears the wake it fired, at the version the fire read, and logs once: that session refuses every run, so its pass never runs (FIX-2849). A debt owed since the fire keeps its wake, and so does one whose fire began inside its fence (`landBy`), however late its run ends: it fires once more past the fence, so a writer landing its debt late keeps a wake. Workforce's refused turn runs its board's repairs before it throws: notices are settled undeliverable, every other debt is paid by `payBoardDebts`, and messages by the pass's message step. Whether the wake stays is what those payers answer (`payBoardDebts`' next due time, with `leases: false`: a claimed row's lease end holds no wake). With a next due time, the wake is kept to it and the turn throws an ordinary error instead (`conversation-board/refused-session.ts`). Any other failure is retried;

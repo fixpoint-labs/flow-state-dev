@@ -10,7 +10,7 @@ import { HARNESS_BASE_PASS } from "@flow-state-dev/core/harness";
  *
  * Core's `HARNESS_BASE_PASS` and this harness's own names: `PATH` (its shell commands and git are found through it), `HOME`, `USER`
  * and `SHELL` (its sign-in, git identity and Bash tool), `TMPDIR`, the two
- * ways it can be given a credential (`ANTHROPIC_API_KEY`,
+ * ways it can be given a credential (`CLAUDE_CODE_API_KEY`,
  * `CLAUDE_CODE_OAUTH_TOKEN`), and the proxy and CA settings a proxied network
  * needs. The proxy names come in both cases because the tools a run shells out
  * to disagree: curl reads only lowercase `http_proxy`, git and most others
@@ -22,4 +22,4 @@ import { HARNESS_BASE_PASS } from "@flow-state-dev/core/harness";
  * `listClaudeCodeModels` and `readClaudeCodeUsage`, so they see the account the run
  * sees. A host that needs more passes its own list.
  */
-export const CLAUDE_CODE_PASS = [...HARNESS_BASE_PASS, "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "NODE_EXTRA_CA_CERTS"] as const;
+export const CLAUDE_CODE_PASS = [...HARNESS_BASE_PASS, "CLAUDE_CODE_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "NODE_EXTRA_CA_CERTS"] as const;

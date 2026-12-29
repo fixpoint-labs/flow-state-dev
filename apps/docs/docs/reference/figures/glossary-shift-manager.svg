@@ -42,7 +42,7 @@
 <text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="310" y="280">TASKS</text>
 <text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="310" y="296">ORCHESTRATION</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="280">Every task not done on your boards, grouped by</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="297">state, worker or workstream.</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="297">state, worker or stream.</text>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="248" y1="278" x2="295" y2="278" marker-end="url(#ah)"/>
 <rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="28" y="316" width="220" height="60"/>
 <text class="nm" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="15px" font-weight="500" x="42" y="343">Roster</text>
@@ -60,9 +60,9 @@
 <rect fill="url(#hatch)" x="296" y="384" width="560" height="10"/><line class="thin" fill="none" stroke="#1b1a15" stroke-width="1" x1="296" y1="394.5" x2="856" y2="394.5"/>
 <rect class="solid" fill="none" stroke="#1b1a15" stroke-width="1.4" x="296" y="384" width="560" height="60"/>
 <text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="310" y="416">PROJECT</text>
-<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="310" y="432">WORKFORCE</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="416">Its workstreams and their progress, your own</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="433">boards, and your own project coordinator to talk to it.</text>
+<text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="310" y="432">PROJECTS</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="416">The project's brief, and the git repository</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="446" y="433">its code lives in.</text>
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="248" y1="414" x2="295" y2="414" marker-end="url(#ah)"/>
 <path class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" d="M880 414 V74 H857" marker-end="url(#ah)"/><line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="856" y1="142" x2="880" y2="142"/><line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="856" y1="210" x2="880" y2="210"/><line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="856" y1="278" x2="880" y2="278"/><line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="856" y1="346" x2="880" y2="346"/><line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="856" y1="414" x2="880" y2="414"/><rect class="ground" fill="#f0ece1" x="866.8" y="101" width="26.4" height="15"/><text class="plate" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10.5px" font-weight="500" letter-spacing="1px" x="880" y="112" text-anchor="middle">01</text>
 <line class="hi" fill="none" stroke="rgba(27, 26, 21, 0.25)" stroke-width="1" x1="0" y1="468" x2="920" y2="468"/>
@@ -70,7 +70,7 @@
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="494">Shift Manager stores nothing of its own. Every screen is a read of the Lab: each source here is read through</text>
 <text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="511">the Lab's routes.</text>
 <text class="n" fill="#1b1a15" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="11px" font-weight="500" x="28" y="536">02</text>
-<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="536">The second label on each source names where it comes from: Workforce, Orchestration, Core or the Engine.</text>
+<text class="t" fill="#3d3a32" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="12px" font-weight="500" x="60" y="536">The second label on each source names where it comes from: Workforce, Projects, Orchestration, Core or the Engine.</text>
 <g id="key">
 <line class="ln" fill="none" stroke="#1b1a15" stroke-width="1.3" x1="28" y1="564" x2="54" y2="564" marker-end="url(#ah)"/>
 <text class="lb" fill="#57544a" font-family="'IBM Plex Mono', ui-monospace, monospace" font-size="10px" font-weight="500" letter-spacing="1.5px" x="62" y="568">READS</text>

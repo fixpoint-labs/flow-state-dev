@@ -289,7 +289,7 @@ await runGoal(async (failures) => {
     const logs = join(SCRATCH, "part3");
     mkdirSync(logs, { recursive: true });
     const env: Record<string, string> = { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? "/opt/pw-browsers" };
-    if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY!;
+    if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") env.CLAUDE_CODE_API_KEY = process.env.MY_ANTHROPIC_API_KEY!;
     p3 = await runManifest(manifest(), logs, env, Number(process.env.GOAL_PARALLEL ?? 3));
     for (const r of p3) if (r.verdict === "FAIL" || r.verdict === "PASS (control NOT red)" || r.verdict === "FAIL (not at its named assertion)" || r.verdict === "BLOCKED") failures.push(`part 3 ${r.id} ${r.path}${r.control === null ? "" : ` GOAL_CONTROL=${r.control}`}: ${r.verdict}: ${r.tail.slice(0, 400)}`);
   }

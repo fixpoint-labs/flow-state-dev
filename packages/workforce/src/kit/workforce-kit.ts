@@ -33,14 +33,10 @@
  *   a builder handed the installation; the kit serves what it returns beside
  *   its worker flows. Workforce ships none of its own.
  * - `sessionFields` (keyed by field name): values on every worker session
- *   that only the server writes, each `{ schema, written }`. `written: "open"`
- *   is written once, when the user's conversation opens
- *   (`setSessionFields`), and carried down each hand-over; `written: "turn"`
- *   is written again by each of the user's turns (the door's `fields`) and
- *   never carried; `written: "server"` is written only by the app's own code,
- *   never by a request, and reaches each task filed below the session that
- *   wrote it. A create that seeds one is refused, naming it, and the
- *   client reads it off the session. Every field is visible to the session's
+ *   that only the server writes, each `{ schema }`: written once, when the
+ *   user's conversation opens (`setSessionFields`), and carried down each
+ *   hand-over. A create that seeds one is refused, naming it, and the client
+ *   reads it off the session. Every field is visible to the session's
  *   browser: never put a secret here.
  * - `hooks` (one key per point): blocks to run at `requestStarted`,
  *   `requestFinished` and `taskSettled` (`orchestration.taskSettled`) on
@@ -83,14 +79,14 @@ import { hireWorkersMixin } from "../workers/roster-tools";
 import { createWorkerInstallation, type WorkerInstallation } from "../workers/installation";
 import { reassertRoutineIndexes } from "../routines/reassert-indexes";
 import { hireWorkforce } from "../workers/register";
-import { workerFlow } from "../workers/worker-flow";
+import { workerFlow, type RetiredSetting } from "../workers/worker-flow";
 
 /** The built-in agent flow's options, as the kit's config takes them. */
 export type WorkforceAgentOptions = Omit<AgentWorkerFlowOptions, "installation"> & {
   /** The settings a user sees on a worker's roster row (`icon`, `color`). */
   showSettings?: readonly string[];
-  /** Settings the app no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. */
-  retiredSettings?: readonly string[];
+  /** Settings the app no longer takes: a stored worker that set one reads without it, and a hire or an edit naming one is refused. A {@link RetiredSetting} retires only the values it `drops`. */
+  retiredSettings?: readonly (string | RetiredSetting)[];
 };
 
 /** The coordinator flow's options, as the kit's config takes them. */

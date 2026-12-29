@@ -122,13 +122,14 @@ answer on it shows in full below.
 
 A code change is a coding task, not a teammate's job. Coding runs in the background, the way a
 coding agent's job does: you watch it, you don't talk to it. Ask Lead for a code change
-and Lead starts a coding task in the working folder, on one of three coding agents:
-Claude Code, Codex or Cursor. **Code with**, under the message box, picks which, and one of its
-models when you want one; the conversation keeps the pick, and every coding task it files runs
-there. Pick none and Cursor does, with no question first. Naming an agent in words ("have Codex do
-it") picks nothing: the task still runs on the conversation's pick. Cursor runs with its sandbox
-off: a run on an untrusted repository can read your files and act as you. One worker, Coder, off
-the list and never messaged, runs them all; its `WORKER.md` names no harness, and the rest of that
+and Lead starts a coding task in the working folder, on one of three coders, one per coding agent:
+Claude Code, Codex and Cursor. Name one ("have Codex do it") and it goes there. Name none and it goes
+to Lead's **Preferred coder**, set in *Edit teammate*; with none set, to the only one ready, and with
+several ready Lead asks which. A coder that can't run here is never swapped: Lead says what to run.
+**Can hand coding to**, in the same form, ticks the coders a teammate may use, and the server refuses
+the others. Ask for a model or an effort in words and Lead sets it on the task. Cursor runs with its
+sandbox off: a run on an untrusted repository can read your files and act as you. The coders are off
+the list and never messaged; each one's `WORKER.md` names its agent (`harness:`), and the rest of that
 file is its instructions: every run is told them before the task. A line in Lead's conversation and a
 row in Lead's panel show the task, tagged with the agent it runs on (and the model, once the
 run reports one), and open its run in a popup. Once the run reports what it spent, the line adds its
@@ -141,10 +142,9 @@ or use the task's buttons.
 A task's popup has its buttons, which act on the task with no turn of Lead's in
 between. While the task runs: **Cancel**, which asks once, and a **Steer** line whose words reach
 the run. Once it failed or was cancelled: **Retry**, which runs it again as the same task, and, for
-a coding task, one **Re-run on …** per other coding agent. A re-run moves the conversation's
-**Code with** to that agent, then files a new task, its brief the old one plus a line naming the
-task it re-runs; the old task stays as it was, the conversation's next coding tasks run on that
-agent too, and the result lands in Lead's conversation like any other. When the board refuses a
+a coding task, one **Re-run on …** per coder Lead can use. A re-run files a new task
+for that coder, its brief the old one plus a line naming the task it re-runs; the old task stays as it was,
+and the result lands in Lead's conversation like any other. When the board refuses a
 press (the same work is already open, say), its words show in place. A failed task's reason
 shows as an error at the top of its popup.
 
@@ -271,8 +271,7 @@ only from where the server was started (never from a key file), are read over th
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
-| `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
-| `TEAMMATES_HARNESS` | the lab's default coder: a conversation with no *Code with* pick runs its coding tasks on this harness, and *Code with* starts there: `claude-code`, `codex` or `cursor` | `cursor` |
+| `TEAMMATES_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Teammates ships (the `models` setting) | the shipped list |
 | `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -280,9 +279,22 @@ only from where the server was started (never from a key file), are read over th
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
 | `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
-| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start. Codex runs `contained`, so it can read a named key but reaches no service but GitHub | none: each coder gets only its own keys |
+| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key | none: each coder gets only its own keys |
+| `TEAMMATES_CODEX_SANDBOX` | `true` sandboxes Codex runs: they read everything but write only their checkout, its git directories and temp folders, with the network open. The same as `teammates.codexSandbox` in the folder's settings (*Sandbox Codex* under Settings → Coding), which this wins over; there, on applies unconfirmed and off once `teammates init` confirms it; restart to apply it | off: Codex reaches what your account can, as Claude Code does |
 | `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `packages/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
+
+The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthesize`, `intent/code`, `intent/reason`)
+has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
+`synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
+
+Only the *Enabled models* in Settings run, and every model field offers them. Core ships that list
+(`MODEL_LIST`) with every model on. To write the list yourself, set `teammates.models`: it takes the shipped
+list's place, and a release no longer changes it. Settings never rewrites that list. On top of either, it saves
+only what you changed: `teammates.modelsOff`, which wins, `teammates.modelsAdded` for a model the list doesn't
+have, and `teammates.routeFirst` for the account a model asks first. A call for any other model is refused by
+name. The team's own model is always on. Each choice says where its calls go (a maker's key, Vercel AI Gateway
+or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 
@@ -311,7 +323,7 @@ once you are on the trusted-reviewers list.
    followed as; one opened after it is followed as the agents'.
 
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
-own sign-in: Claude Code signed in, or `ANTHROPIC_API_KEY`; Codex signed in (`codex login`), or
+own sign-in or key: Claude Code signed in, or `CLAUDE_CODE_API_KEY`; Codex signed in (`codex login`), or
 `CODEX_API_KEY`; Cursor signed in, or `CURSOR_API_KEY`. Cursor runs on `composer-2.5`. researcher's web
 search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
 `@flow-state-dev/tools` takes); fetching a page needs none.
@@ -338,9 +350,8 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   its own. The flow's tool catalog holds web search and fetch, and the working folder's source
   reads; each worker's `tools:` line picks its own from them. Each teammate's `icon:`, `color:`
   and `suggestions:` lines ride on its roster row (`settings` and `showSettings`), so the page draws them.
-- **Coder** is the one coding worker, on the harness kit's coding worker flow (`coder`): it takes
-  the tasks a teammate files and runs each through the harness the server filled on it (the
-  conversation's *Code with* pick, else the default), in a worktree of the working folder. Before a task starts, the harness's
+- **Claude Code**, **Codex** and **Cursor** are the coding workers, on the harness kit's coding worker
+  flow (`coder`): each takes the tasks a teammate files for it and runs them on the harness its file names, in a worktree of the working folder. Before a task starts, the harness's
   readiness is checked; one this machine isn't set up for fails the task with a sentence that names
   it and says what to run. A run that committed waits for your review, and the working folder's
   checks pass first. A shutdown waits for a coding run still going, its checks included.
@@ -364,7 +375,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
-  model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
+  model must be one of the enabled models with a key or gateway set, on the page's form too; a taken
   id, an unlisted model or one with no key is refused before anything is written. It never takes an
   API key.
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a

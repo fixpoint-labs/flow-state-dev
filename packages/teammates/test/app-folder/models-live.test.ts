@@ -1,0 +1,69 @@
+/** The list of models a teammate may be given, changed in Settings while the team works: it applies with no restart. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { APP_START_SECRET_HEADER } from "@flow-state-dev/app/react";
+import { grantTrust, openAppFolder } from "@flow-state-dev/app/host";
+import { createClient } from "@flow-state-dev/client";
+import { createInProcessFetch } from "@flow-state-dev/engine";
+import { rosterView } from "@flow-state-dev/workforce/browser";
+import { appContextView } from "../../flows/lab-context-ref.mts";
+import { teammates } from "../../kit.mts";
+import { adminSettingsView } from "../../server/admin-ref.ts";
+import { teammatesApp } from "../../server/app.ts";
+import { canReply, startingModels } from "../../server/model-list.ts";
+
+const cleanups: (() => Promise<void> | void)[] = [];
+beforeEach(() => {
+  for (const name of Object.keys(process.env)) if (/^(FSDEV_|TEAMMATES_)|_API_KEY$/.test(name)) vi.stubEnv(name, undefined);
+  vi.stubEnv("OPENAI_API_KEY", "test-key");
+});
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.unstubAllEnvs();
+});
+
+it("gives a teammate a model saved a moment ago, and refuses one taken off the list", async () => {
+  const top = mkdtempSync(join(tmpdir(), "teammates-models-live-"));
+  cleanups.push(() => rmSync(top, { recursive: true, force: true }));
+  vi.stubEnv("HOME", join(top, "home")); // the trust granted below is recorded there
+  const root = join(top, "folder");
+  const file = join(root, ".flow-state", "settings.json");
+  mkdirSync(join(root, ".flow-state"), { recursive: true });
+  writeFileSync(file, JSON.stringify({ teammates: { coding: false, model: "openai/team" } }));
+  await grantTrust(root, [teammates]);
+  const opened = await openAppFolder({ app: "teammates", kit: teammates, workingRoot: root, principals: "single", write: () => {}, startSecret: "s3cret" });
+  const state = await teammatesApp(opened);
+  cleanups.push(() => state.dispose().catch(() => {}));
+  const inProcess = createInProcessFetch(state as never) as unknown as typeof fetch;
+  const fetcher = ((input, init) => inProcess(input, { ...init, headers: { ...Object.fromEntries(new Headers(init?.headers)), [APP_START_SECRET_HEADER]: "s3cret" } })) as typeof fetch;
+  const client = createClient({ userId: "you", baseUrl: "", fetcher });
+  const run = async (flow: string, action: string, input: Record<string, unknown>) => (await client.flow(flow).send(action, input, { sessionId: `s-${flow}-${action}` })).result();
+  const save = (modelsAdded: string[], modelsOff: string[] = [], flow = "app-admin-guarded") => run(flow, "saveSettings", { scope: "folder", value: { ...JSON.parse(readFileSync(file, "utf8")).teammates, modelsAdded, modelsOff } });
+  const give = (model: string) => run("workforce-roster", "edit", { id: "teammates.writer", settingsPatch: { model } });
+  const offered = async () => (await client.view(appContextView, {})).value!.models.map(({ id }) => id);
+
+  expect((await give("openai/new")).error?.message).toContain("isn't a model this app runs workers on");
+  expect((await save(["openai/new"])).status).toBe("completed");
+  const shipped = startingModels(undefined).filter(canReply);
+  expect(await offered()).toEqual(["openai/team", ...shipped, "openai/new"]);
+  expect((await give("openai/new")).status).toBe("completed");
+  expect((await client.view(rosterView, {})).value!.find(({ id }) => id === "teammates.writer")!.settings.model).toBe("openai/new");
+  expect(((await client.view(adminSettingsView, {} as never)).value as { changed: boolean }).changed).toBe(false);
+
+  await save([], [shipped[0]!]);
+  expect(await offered()).toEqual(["openai/team", ...shipped.slice(1)]);
+  expect((await give("openai/new")).status).toBe("failed");
+
+  // A list of the install's own, in place of the shipped one, applies at once too.
+  const saved = JSON.parse(readFileSync(file, "utf8")).teammates;
+  expect((await run("app-admin-guarded", "saveSettings", { scope: "folder", value: { ...saved, models: ["openai/own"], modelsOff: [] } })).status).toBe("completed");
+  expect(await offered()).toEqual(["openai/team", "openai/own"]);
+  expect((await client.view(adminSettingsView, {} as never)).value as { changed: boolean }).toMatchObject({ changed: false });
+  await run("app-admin-guarded", "saveSettings", { scope: "folder", value: { ...saved } });
+
+  // Saved through the settings flow, which asks for no start secret, it waits for a restart, which does.
+  expect((await save(["openai/new"], [], "app-admin")).status).toBe("completed");
+  expect(await offered()).toEqual(["openai/team", ...shipped.slice(1)]);
+}, 60_000);

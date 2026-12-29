@@ -2,21 +2,22 @@
  * Goal: shift-manager › its coder is the shared flow (FIX-2877, leg b).
  *
  * Shift Manager's coder is the harness kit's `coder` flow, and one value picks
- * the coder that runs. For each of two scripted harness ids, the Lab is opened
- * with that id as its `defaultHarness`, and the coordinator files one question
- * for `eng.coder`, whose `WORKER.md` names no harness. The task must run on
- * that id's agent and no other, in a `coder` flow session that reports that id.
- * The readiness view must list exactly the harnesses the coder runs, and a hire
- * naming an id outside them must be refused with exactly those ids.
+ * the agent the Lab's own coders run on. For each of two scripted harness ids,
+ * the Lab is opened with that id as its `coderHarness`, and the coordinator
+ * files one question for `eng.coder`, whose `WORKER.md` names no harness. The
+ * task must run on that id's agent and no other, in a `coder` flow session that
+ * reports that id. The readiness view must list exactly the harnesses the coder
+ * runs, and a hire naming an id outside them must be refused with exactly those
+ * ids.
  *
  * What ran is read from each scripted agent's own run log, the stored task and
  * the run's own session, never from a reply. The coordinator's judgment is
  * scripted (one `createTask` per message); no model.
  *
- * Control (`GOAL_CONTROL`; `--list` prints it): `default-ignored` patches the
- * kit so a worker naming no harness runs on the first one filled, whatever
- * `defaultHarness` says, a scratch patch the goal DSL applies in a child that
- * loads it. Must fail `b:ran-on-default`.
+ * Control (`GOAL_CONTROL`; `--list` prints it): `start-ignored` patches the
+ * Lab so its coders run on the first harness filled, whatever `coderHarness`
+ * says, a scratch patch the goal DSL applies in a child that loads it. Must fail
+ * `b:ran-on-its-harness`.
  *
  * Run: pnpm tsx goals/shift-manager/its-coder-is-the-shared-flow/run.mts
  */
@@ -41,7 +42,7 @@ import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/
 import { serveLab, type ServedLab } from "../../../packages/shift-manager/test/helpers/serve-lab.ts";
 
 interface Fixture {
-  /** Two scripted harness ids, each the Lab's default in turn. Any two distinct ids pass the same way. */
+  /** Two scripted harness ids, each the one the Lab's coders start on in turn. Any two distinct ids pass the same way. */
   ids: [string, string];
   /** An id the Lab doesn't run, for the hire that must be refused. */
   outsideId: string;
@@ -57,15 +58,15 @@ const STOREFRONT = { visibility: "shared", id: "storefront" } as const;
 // ---- control: a scratch patch the goal DSL applies in a child that loads it ------
 
 const CONTROLS: Record<string, { patches: ModulePatch[]; must: string[]; alsoRed?: string[] }> = {
-  "default-ignored": {
-    must: ["b:ran-on-default"],
-    // The run then reports the harness it ran on, not the default.
+  "start-ignored": {
+    must: ["b:ran-on-its-harness"],
+    // The run then reports the harness it ran on, not the one named.
     alsoRed: ["b:coder-flow-run"],
     patches: [
       {
-        module: "packages/harness-manager/src/kit/coder-flow.ts",
-        from: String.raw`\{ defaultHarness: options\.defaultHarness, defaultModel: \(\) => harnesses\[options\.defaultHarness!\]!\.defaultModel \}`,
-        to: "{ defaultHarness: ids[0], defaultModel: () => harnesses[ids[0]!]!.defaultModel }",
+        module: "packages/shift-manager/teams/devteam/host.mts",
+        from: String.raw`declared\.harness = options\.coderHarness;`,
+        to: "declared.harness = options.harnesses[0]!.id;",
       },
     ],
   },
@@ -133,7 +134,7 @@ async function within<T>(ms: number, check: () => Promise<T | undefined>): Promi
 let declared = goal("shift-manager › its coder is the shared flow", { model: "n/a", issue: "FIX-2877" });
 for (const [name, control] of Object.entries(CONTROLS)) declared = declared.control(name, { patches: control.patches, mustFail: control.must, alsoRed: control.alsoRed });
 
-await declared.it("the coder that runs is the one the Lab's default names, on the kit's coder flow", async ({ fail, over, evidence: passed }) => {
+await declared.it("the Lab's coder runs on the harness the Lab starts it on, through the kit's coder flow", async ({ fail, over, evidence: passed }) => {
   const evidence: string[] = [];
   for (const id of fixture.ids) {
     const stubs: Record<string, HarnessStub> = Object.fromEntries(fixture.ids.map((name) => [name, harnessStub({ finalMessage: `ran on ${name}` })]));
@@ -142,7 +143,7 @@ await declared.it("the coder that runs is the one the Lab's default names, on th
       modelResolver: filing(),
       stores: inMemoryStores(),
       harnesses: fixture.ids.map((name) => readyHarness(stubs[name]!.slot, name)),
-      defaultHarness: id,
+      coderHarness: id,
       runTimeoutMs: 30_000,
       workspace: { root: mkdtempSync(join(tmpdir(), "its-coder-is-the-shared-flow-")), remotes: { allow: ["file"] } },
       coderWorkerId: "eng.coder",
@@ -169,12 +170,12 @@ await declared.it("the coder that runs is the one the Lab's default names, on th
         fail(`b:${id}:settled`, "the coder's task did not settle in 30 s");
         continue;
       }
-      // The default ran the task, and no other harness did: each agent's own run log, and the stored answer.
+      // That harness ran the task, and no other harness did: each agent's own run log, and the stored answer.
       const ran = over(`b · ${id} · runs per harness`, Object.entries(stubs).filter(([, stub]) => stub.runs.length > 0).map(([name]) => name));
       if (task.status !== "done" || task.output?.answer !== `ran on ${id}` || ran.join() !== id) {
-        fail("b:ran-on-default", `with defaultHarness "${id}" the task ${task.status}, answered ${JSON.stringify(task.output?.answer)}, and ran on [${ran.join(", ")}]`);
+        fail("b:ran-on-its-harness", `with coderHarness "${id}" the task ${task.status}, answered ${JSON.stringify(task.output?.answer)}, and ran on [${ran.join(", ")}]`);
       } else {
-        evidence.push(`with defaultHarness "${id}", eng.coder (no harness line) ran its task on ${id} only`);
+        evidence.push(`with coderHarness "${id}", eng.coder (no harness line) ran its task on ${id} only`);
       }
       // A `coder` flow run: the run's own session is the kit's coder flow, and it reports the harness it runs.
       const session = (await (await lab.state.getRuntime()).stores.session.get(task.run.sessionId)) as { flowKind?: string; flow?: string } | null;
@@ -194,7 +195,7 @@ await declared.it("the coder that runs is the one the Lab's default names, on th
       const refusal = await workforce
         .hire({ id: `${fixture.outsideId}-coder`, flow: CODER_FLOW, settings: { document: "teams/eng/feature-brief", harness: fixture.outsideId } })
         .then(() => undefined, (error: Error) => error.message);
-      // The refusal lists the ids once per setting that takes one (`harness`, and the lock's), so each id is read once.
+      // The refusal may list an id more than once, so each is read once.
       const named = [...new Set([...(refusal ?? "").matchAll(/'([^']+)'/g)].map((match) => match[1]).filter((name) => name !== fixture.outsideId))];
       if (refusal === undefined) fail("b:hire-refused", `a hire on "${fixture.outsideId}" landed`);
       else if (JSON.stringify(named) !== JSON.stringify(entries)) fail("b:hire-refused", `the refusal names [${named.join(", ")}], readiness lists [${entries.join(", ")}]: ${refusal}`);

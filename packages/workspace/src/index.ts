@@ -136,6 +136,7 @@ export type {
   LocalWorkspaceHostOptions,
   PlaceOrigin,
   PlaceRequest,
+  PullRequestStart,
   RecordedPlace,
   RemovedWorktree,
   RemoveOptions,

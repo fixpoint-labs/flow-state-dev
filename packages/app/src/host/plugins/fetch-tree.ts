@@ -10,7 +10,7 @@ import { basename, join } from "node:path";
 import { extract, list } from "tar";
 import { PLUGIN_KIT_DIR, PLUGIN_MANIFEST, PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
-import { readPluginTree } from "@flow-state-dev/engine/folder";
+import { readPluginTree as readGateTree } from "@flow-state-dev/engine/folder";
 import { run } from "@flow-state-dev/workspace";
 import { HOST_REMOTE_PASS, NO_HOST_CONFIG, checkRemoteShape, isPublicIp, normalizeHostname, readCredentialHelpers, remoteCallConfig, resolvePublicAddresses, withoutCredential } from "@flow-state-dev/workspace/internal";
 import { PLUGIN_BUNDLE, RETIRED_PLUGIN_MANIFEST, checkPluginManifest, readPluginManifest, type PluginManifest } from "./manifest";
@@ -51,15 +51,10 @@ export async function fetchPluginTree(from: PluginSource, work: string, tree: st
 /**
  * The tree at `tree` as `add` shows it: one listing, and one pass over it, each file's size
  * checked before it is read, then read once for the hash, so a file past the cap is never read
- * and the hash is of exactly the files installed; `package.json` read and its host range held; a
- * `kit/` carrying its bundle. `label` names the tree in each refusal.
+ * and the hash is of exactly the files installed ({@link readPluginTree}); `package.json` read and
+ * its host range held; a `kit/` carrying its bundle. `label` names the tree in each refusal.
  *
- * The hash is the gate's (`readPluginTree`): with `flowState.workingRoot` in `package.json`, it
- * covers the named files of `at.workingRoot` too, under the same cap, each path on the gate's
- * allow-list.
- *
- * @param at.workingRoot The folder whose `.flow-state/` the plugin is for; `undefined` (the default)
- *   for the user scope, which refuses a plugin that names working-root paths.
+ * @param at.workingRoot As {@link readPluginTree} takes it.
  * @throws Error naming the rule the tree breaks.
  */
 export async function inspectPluginTree(
@@ -67,19 +62,8 @@ export async function inspectPluginTree(
   label: string,
   at: { readonly workingRoot: string | undefined } = { workingRoot: undefined },
 ): Promise<{ files: readonly string[]; workingRootFiles: readonly string[]; hash: string; manifest: PluginManifest }> {
-  const files = await pluginFiles(tree);
-  if (files.length > MAX_PLUGIN_FILES) throw tooManyFiles(label, files.length);
-  let read;
-  try {
-    read = await readPluginTree(tree, {
-      files,
-      ...(at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot }),
-      cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge(label) },
-    });
-  } catch (error) {
-    throw new Error(`${label}: ${errorText(error)}`, { cause: error });
-  }
-  const { hash, workingRootFiles } = read;
+  const read = await readPluginTree(tree, label, at);
+  const { files, workingRootFiles, hash } = read;
   refuseControls(workingRootFiles, at.workingRoot ?? tree);
   // Checked from the parse the hash was read with; a package.json that doesn't parse, or a retired plugin.json beside it, is read again only to name why.
   const manifest = read.manifest === undefined || files.includes(RETIRED_PLUGIN_MANIFEST) ? readPluginManifest(tree) : checkPluginManifest(read.manifest, join(tree, PLUGIN_MANIFEST));
@@ -87,6 +71,35 @@ export async function inspectPluginTree(
     throw new Error(`${label} has a kit/ with no ${PLUGIN_BUNDLE}. add never builds a plugin: its author packs it, which builds the bundle.`);
   }
   return { files, workingRootFiles, hash, manifest };
+}
+
+/**
+ * A plugin tree's files and their hash, held to the file and byte limits: each file's size checked
+ * before it is read, so one past the cap is never read. Nothing in them is judged but the
+ * working-root paths the gate reads (`readGateTree`): the hash is the gate's, so with
+ * `flowState.workingRoot` it covers the named files of `at.workingRoot` too, under the same cap.
+ *
+ * @param at.workingRoot The folder whose `.flow-state/` the plugin is for; `undefined` (the default)
+ *   for the user scope, which refuses a plugin that names working-root paths.
+ * @throws Error naming the limit the tree passes, or the working-root path the gate refuses.
+ */
+export async function readPluginTree(
+  tree: string,
+  label: string,
+  at: { readonly workingRoot: string | undefined } = { workingRoot: undefined },
+): Promise<{ files: readonly string[]; workingRootFiles: readonly string[]; hash: string; manifest: unknown }> {
+  const files = await pluginFiles(tree);
+  if (files.length > MAX_PLUGIN_FILES) throw tooManyFiles(label, files.length);
+  try {
+    const read = await readGateTree(tree, {
+      files,
+      ...(at.workingRoot === undefined ? {} : { workingRoot: at.workingRoot }),
+      cap: { maxBytes: PLUGIN_MAX_BYTES, tooLarge: () => tooLarge(label) },
+    });
+    return { files, workingRootFiles: read.workingRootFiles, hash: read.hash, manifest: read.manifest };
+  } catch (error) {
+    throw new Error(`${label}: ${errorText(error)}`, { cause: error });
+  }
 }
 
 /**

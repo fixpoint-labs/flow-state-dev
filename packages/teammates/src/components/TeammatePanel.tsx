@@ -26,6 +26,9 @@ import { Avatar } from "./Avatar";
 import { HarnessLogo } from "./HarnessLogo";
 import type { BotStatus, Look } from "../lib/looks";
 import { PanelSheetsProvider, SheetItem, type PanelSheets } from "./SheetItem";
+import { TabIcon } from "./TabIcon";
+import { useFillLinks } from "./fill-links";
+import type { TeammatesPanelTabProps } from "./fill-props";
 import { PANEL_TABS, usePanelTab, type PanelTab } from "../lib/panel-tab";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
 import { useOpenSections } from "../lib/task-sections";
@@ -146,7 +149,7 @@ function botState(task: CodingBoardTask, section: Section): BotStatus {
 /**
  * The right pane: three tabs, *Tasks*, *Routines* and *PRs*, each counted
  * (the open tasks, the routines, the open pull requests), then a tab for each
- * fill of the `panelTabs` slot, uncounted, its icon its title's first letter and
+ * fill of the `panelTabs` slot, uncounted, its icon the one it names (`TabIcon`) and
  * its body the fill drawn with this teammate (`TeammatesPanelTabProps`). The open
  * tab is kept per teammate in this browser. The tabs are icons on a rail at the far right;
  * clicking the open one folds the panel to that rail (`folded`), and any tab
@@ -237,12 +240,20 @@ export function TeammatePanel({
   const pluginTab = pluginTabs.find((fill) => fill.key === panelTab);
   // A kept plugin tab whose fill hasn't been listed yet is named once it is.
   const tabName = (id: string) => (isBuiltIn(id) ? PANEL_NAMES[id] : (pluginTabs.find((fill) => fill.key === id)?.title ?? ""));
-  // What a plugin tab is drawn with: `openSheet` opens a sheet, for an item or not, or closes it when it is the open one; `SheetItem` is a card that does it.
+  const tabIcon = (id: string) => {
+    const icon = pluginTabs.find((fill) => fill.key === id)?.fields?.icon;
+    return typeof icon === "string" ? icon : undefined;
+  };
+  // What a plugin tab is drawn with: `openSheet` closes the sheet it names when that is the open one; `SheetItem` is a card that does it.
   const sheets = useMemo<PanelSheets>(
     () => ({ opened: openedSheet, open: (sheet, item) => onOpen({ kind: "sheet", sheet, ...(item === undefined ? {} : { item }) }) }),
     [openedSheet, onOpen],
   );
-  const pluginProps = useMemo(() => ({ workerId: worker.id, sessionId, openSheet: sheets.open, SheetItem }), [worker.id, sessionId, sheets.open]);
+  const links = useFillLinks();
+  const pluginProps = useMemo(
+    () => ({ workerId: worker.id, sessionId, ...links, openSheet: sheets.open, SheetItem }) satisfies TeammatesPanelTabProps,
+    [worker.id, sessionId, links, sheets.open],
+  );
   // The rail shows once there is more than one tab to pick, or as the way back into a folded panel; with one tab its header folds it.
   const rail = visibleTabs.length > 1 || folded;
   // Set by a fold from the header, which hides itself, or a click on the open tab, which needn't focus it.
@@ -522,9 +533,7 @@ export function TeammatePanel({
               )}
             >
               {Icon === undefined ? (
-                <span aria-hidden data-tab-icon={id} className="font-mono text-sm font-semibold">
-                  {tabName(id).trim().charAt(0).toUpperCase()}
-                </span>
+                <TabIcon icon={tabIcon(id)} title={tabName(id)} />
               ) : (
                 <Icon aria-hidden data-tab-icon={id} className="size-4 shrink-0" />
               )}
