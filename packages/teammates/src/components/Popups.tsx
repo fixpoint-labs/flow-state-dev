@@ -18,9 +18,9 @@ import { coderLabel, useDelegates } from "../lib/coders";
 import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
 import { runPatchReader } from "../lib/run-patch";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
-import { useNow } from "../lib/use-watch";
+import { useNow, useStale } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
 import { taskPresentation } from "../lib/task-presentation";
 import { cn } from "../lib/utils";
@@ -329,7 +329,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   const total = tokenTotal(task?.spend);
   const spent = total === undefined ? undefined : `${total} tokens`;
   // The current attempt's time, stopped where it began to wait on you; the live line counts only its reply.
+  const stale = useStale(popup.sessionId) || detail.stale || board.stale;
   const now = useNow(undefined, status === "running");
+  // The live line describes this run, not a descendant that may still be working.
+  const runStanding = task === undefined ? undefined : taskStanding({ ...task, filedWork: null }, now, { stale });
   const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
@@ -453,7 +456,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
         );
       })}
       {/* The live line ends the feed while it runs: until its first step, the line above says it is starting; a task waiting on you isn't working. */}
-      {task && status === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
+      {task && task.status !== "queued" && runStanding === "running" && holdOf(task) === undefined && !pullRequestOpen && task.run?.sessionId !== undefined && steps.length > 0 ? (
         // The timer holds the line's end: the words change with every command, and it would jump with them.
         <div className="[&_[data-testid=run-timer]]:ml-auto">
           <StreamingIndicator message={workingStatus({ ...work.working, note: task.statusNote })} since={work.replyStartedAt} />
