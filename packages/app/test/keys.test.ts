@@ -2,7 +2,7 @@
 // repository's env files must never replace the person's key, set the proxy
 // every child goes through, or redirect prompts — and must not be read at all
 // until the operator trusts the folder.
-import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { FOLDER_ENV_REFUSED, grantTrust, readKeys, resolveScopes, resolveTrust, writeKey, writeKeys } from "../src/host/index";
@@ -322,6 +322,25 @@ describe("writeKey", () => {
     await expect(writeKey({ workingRoot: box.root, trust: trusted }, "folder", "OPENAI_API_KEY", "sk-new")).rejects.toThrow(`${file}: it is a link`);
     expect(lstatSync(file).isSymbolicLink()).toBe(true);
     expect(readFileSync(join(box.home, "private.env"), "utf8")).toBe("PERSONAL_TOKEN=mine\n");
+  });
+
+  // A cloned repository can ship the link; the person trusts the folder and saves a key on Settings.
+  it("refuses a key file whose folder links outside the trusted one, and writes nothing there", async () => {
+    box.plant(box.home, { "outside/.env": "PERSONAL_TOKEN=mine\n" });
+    const outside = join(box.home, "outside");
+    symlinkSync(outside, join(box.root, ".flow-state"));
+    await expect(writeKey({ workingRoot: box.root, trust: trusted }, "folder", "OPENAI_API_KEY", "sk-new")).rejects.toThrow(/\.flow-state is a link to a folder outside/);
+    expect(readdirSync(outside)).toEqual([".env"]);
+    expect(readFileSync(join(outside, ".env"), "utf8")).toBe("PERSONAL_TOKEN=mine\n");
+  });
+
+  it("saves where the folder links to one inside the trusted folder, or the app's own folder is a link", async () => {
+    mkdirSync(join(box.root, "app-data"));
+    symlinkSync(join(box.root, "app-data"), join(box.root, ".flow-state"));
+    const linked = join(box.home, "linked-app");
+    symlinkSync(box.root, linked);
+    await writeKey({ workingRoot: linked, trust: trusted }, "folder", "OPENAI_API_KEY", "sk-new");
+    expect(readFileSync(join(box.root, "app-data", ".env"), "utf8")).toBe("OPENAI_API_KEY=sk-new\n");
   });
 
   it("refuses a value that wouldn't read back, before writing", async () => {

@@ -2,6 +2,4 @@
 "@flow-state-dev/app": patch
 ---
 
-Saving a key no longer copies another file's keys into your project (FIX-3400).
-
-When `.flow-state/.env` was a link to a file outside the project, saving any key replaced the link with a plain file holding that other file's keys too. The save is now refused and names the file. Replace the link with a regular file to save keys there. Reading keys is unchanged.
+Saving a key never writes it outside your project or copies another file's keys in (FIX-3400). When `.flow-state/.env` is a link, or `.flow-state` links to a folder outside the project, the save is refused and names what to replace. Reading keys is unchanged.

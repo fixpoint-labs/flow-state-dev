@@ -204,8 +204,7 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
   const ignored = holdsKeys(home) ? [home] : [];
   const installFile = installKeyFile(from);
 
-  // Only files inside the folder the trust covers: `resolveTrust`'s real `root`, or the working root.
-  const root = from.trust.root ?? realOrResolved(from.workingRoot);
+  const root = trustedRoot(from);
   const contained = (file: string): boolean => inside(root, realOrResolved(file));
   const discovered = (installFile === undefined ? [] : [installFile]).filter((file) => existsSync(file) && contained(file));
   const walked = options.walkUp === true ? walkUp(from.workingRoot, root).filter(contained) : [];
@@ -231,6 +230,11 @@ export async function readKeys(from: ReadFrom, options: ReadKeysOptions = {}): P
 export function installKeyFile(from: Pick<ReadFrom, "workingRoot">): string | undefined {
   const install = join(from.workingRoot, FLOW_STATE_DIR);
   return realOrResolved(install) === realOrResolved(hostUserFolder()) ? undefined : join(install, ENV_FILE);
+}
+
+/** The real path of the folder the trust covers: `resolveTrust`'s `root`, or the working root. Keys are read and saved only inside it. */
+function trustedRoot(from: ReadFrom): string {
+  return from.trust.root ?? realOrResolved(from.workingRoot);
 }
 
 /** Whether `file` exists and sets at least one name. */
@@ -290,7 +294,8 @@ export async function writeKey(from: ReadFrom, scope: SettingsScope, name: strin
  * @throws Error naming the user scope for a `"user"` write, and the install's file to use instead.
  * @throws Error for an app opened on the home folder: `~/.flow-state/` is the personal layer, never keys.
  * @throws Error naming the folder and `init --trust` for a write to an untrusted install.
- * @throws Error naming the install's file when it is a link: its target may be outside the folder.
+ * @throws Error naming the install's file when it is a link, or when its `.flow-state` folder is one
+ *   to somewhere outside the trusted folder: the key would leave it.
  * @throws Error naming a key that isn't a variable name, or whose value
  *   wouldn't read back as written; nothing is written.
  */
@@ -312,6 +317,10 @@ export async function writeKeys(from: ReadFrom, entries: Readonly<Record<string,
   // Every value is checked before the file is touched.
   const lines = new Map(names.map((name) => [name, entries[name] === null ? undefined : envLine(name, entries[name] as string)]));
   await mkdir(dirname(file), { recursive: true });
+  // Before the lock, which is a file in that folder too.
+  if (!inside(trustedRoot(from), realOrResolved(dirname(file)))) {
+    throw new Error(`Not writing ${file}: ${dirname(file)} is a link to a folder outside ${trustedRoot(from)}. Replace it with a regular folder to save keys here.`);
+  }
   const lease = await acquireLock(`${file}.lock`, KEY_LOCK_BOUNDS, { owner: "writeKeys", what: file });
   try {
     // The rename would replace the link with a plain file holding its target's other keys.
