@@ -537,25 +537,26 @@ describe("a coding task started on a pull request that is already open", () => {
   const BRANCH = "feat/earlier";
   const PR_9 = { number: 9, url: "https://github.com/acme/app/pull/9", branch: BRANCH, baseRef: `origin/${BRANCH}` };
 
-  /** Task t1 names pull request 9; `step` is its run, which may push there itself as its brief says. */
-  async function startedLab(step: HarnessStep): Promise<Lab> {
+  /** Task t1 names pull request 9; `step` is its run, handed its checkout's git, which may push there itself as its brief says. */
+  async function startedLab(step: Omit<HarnessStep, "during"> & { during?: (git: (...args: string[]) => string, ctx: BlockContext) => unknown }, reviewed = true): Promise<Lab> {
     // The run's own branch has no pull request, so the branch check finds none.
     setGh({ listed: [], states: { 9: "open" } });
-    const lab = claimHost({
+    const { during, ...rest } = step;
+    const lab: Lab = claimHost({
       mode: "claim",
       upstream: true,
       durable: true,
-      script: [step],
+      script: [{ ...rest, ...(during === undefined ? {} : { during: async (ctx) => await during(gitIn(lab.seen.at(-1)!.cwd), ctx) }) }],
       manager: {
         awaitPullRequests: true,
-        reviewChanges: true,
+        reviewChanges: reviewed,
         pullRequestOf: (input: unknown) => (input as { pullRequest?: number }).pullRequest,
       },
       workspace: (host) => ({
         ...host,
         pullRequestStart: async (at) => {
-          execFileSync("git", ["push", "-q", "origin", `HEAD:refs/heads/${BRANCH}`], { cwd: at });
-          execFileSync("git", ["fetch", "-q", "origin"], { cwd: at });
+          gitIn(at)("push", "-q", "origin", `HEAD:refs/heads/${BRANCH}`);
+          gitIn(at)("fetch", "-q", "origin");
           return PR_9;
         },
         landWays: async () => ["pull-request"],
@@ -566,8 +567,12 @@ describe("a coding task started on a pull request that is already open", () => {
     return lab;
   }
 
+  const gitIn = (cwd: string) => (...args: string[]) =>
+    execFileSync("git", ["-c", "user.email=me@example.test", "-c", "user.name=Me", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const push = (git: (...args: string[]) => string, what = "HEAD") => git("push", "-q", "origin", `${what}:refs/heads/${BRANCH}`);
+
   it("waits on that pull request when the run pushed there itself, rather than completing while it is open", async () => {
-    const lab = await startedLab({ commits: 1 });
+    const lab = await startedLab({ commits: 1, during: (git) => push(git) });
     await run(lab);
     const waiting = await row(lab);
     expect(waiting.status, waiting.feedback ?? undefined).toBe("waiting");
@@ -577,7 +582,8 @@ describe("a coding task started on a pull request that is already open", () => {
   it("waits on it when an earlier task of the session recorded it first", async () => {
     const lab = await startedLab({
       commits: 1,
-      during: async (ctx) => {
+      during: async (git, ctx) => {
+        push(git);
         const recorded = (ctx.resources as Record<string, unknown>)[OBSERVED_PULL_REQUESTS] as PullRequestCollection;
         await writePullRequests(recorded, [{ host: "github.com", owner: "acme", name: "app", number: 9, url: PR_9.url, state: "open" }], {
           source: "tool",
@@ -587,6 +593,23 @@ describe("a coding task started on a pull request that is already open", () => {
     });
     await run(lab);
     expect(waitedOn(await row(lab))).toEqual([9]);
+  }, 60_000);
+
+  it("waits on it when only some of the run's commits were pushed", async () => {
+    const lab = await startedLab({ commits: 2, during: (git) => push(git, "HEAD~1") }, false);
+    await run(lab);
+    expect(waitedOn(await row(lab))).toEqual([9]);
+  }, 60_000);
+
+  it("completes when none of its commits reached the pull request, even one that moved on: its merge would not be this task's work", async () => {
+    const lab = await startedLab(
+      { commits: 1, during: (git) => push(git, git("commit-tree", "HEAD~1^{tree}", "-p", "HEAD~1", "-m", "Someone else's")) },
+      false,
+    );
+    await run(lab);
+    const done = await row(lab);
+    expect(done.status, JSON.stringify(done.holds)).toBe("done");
+    expect(done.output).toMatchObject({ commits: 1, pullRequests: null });
   }, 60_000);
 
   it("completes when the run changed nothing: a question about a pull request doesn't wait for its merge", async () => {

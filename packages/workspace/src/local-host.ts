@@ -95,7 +95,7 @@ import {
 import { createHostPlace } from "./host-place";
 import { acquireLock, HOST_LOCK_BOUNDS, releaseLock, tryAcquireLock } from "./lock";
 import { assertScope, createProjection, type Projection } from "./projection";
-import { existingPullRequest, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
+import { existingPullRequest, ghTokenOf, landRun, landWays, pullRequestRepository, repoOf, type ExistingPullRequest, type Landed, type LandRequest, type LandTarget } from "./land";
 import { allowedProtocols, checkRemote, checkRemoteShape, redactRemote, withoutCredential, type AllowedRemote } from "./remotes";
 import type { RepoRunSource, RunFiles, RunSource, RunSourceAnswer } from "./run-source";
 import { effectiveCut, readRunCommits } from "./run-commits";
@@ -2640,7 +2640,9 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
     const [forge, owner, name] = named.split("/") as [string, string, string];
     const repository = `${owner}/${name}`;
-    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(gh === undefined ? {} : { gh }) });
+    // Read as the account it is pushed as, which may be the only one here that can see it.
+    const { GH_TOKEN: token } = ghTokenOf(options, named);
+    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(token === undefined ? {} : { token }), ...(gh === undefined ? {} : { gh }) });
     if (read.merged || read.state !== "open") {
       throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
     }

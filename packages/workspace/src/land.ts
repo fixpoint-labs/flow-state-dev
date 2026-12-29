@@ -339,7 +339,11 @@ export async function existingPullRequest(
  * A pull request already open from the branch into its base is the
  * landing: the branch is pushed to it, and no second one is opened.
  *
- * @throws WorkspaceRefusedError `branch-gone`, `off-branch`, `branch-checked-out`, `no-commits`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
+ * A run started on an open pull request (`target.pullRequest`) lands only
+ * there: its `baseRef` is that pull request's branch, which its commits are
+ * pushed to, and a merge is refused.
+ *
+ * @throws WorkspaceRefusedError `pull-request-run`, `branch-gone`, `off-branch`, `branch-checked-out`, `no-commits`, `base-unknown`, `no-push-remote`, `no-pull-request-repo`,
  *   `remote-repointed`, `base-gone`, `foreign-pull-request`, `foreign-branch`, `push-failed`, `pull-request-failed`, `pull-request-gone`, `pull-request-host`,
  *   `moved-branch`, `base-not-checked-out`, `checkout-dirty`, `checkout-busy`, `merge-conflict` or
  *   `merge-failed`, each saying what happened.
@@ -1670,7 +1674,7 @@ function agentGitHubRepo(repo: string): string {
  * gh's token for a landing in `repo`: the account's with `host.pullRequestsAs`
  * (refused off github.com, before gh starts), else none set here (the host's own is passed).
  */
-function ghTokenOf(host: LandHost, repo: string): Record<string, string> {
+export function ghTokenOf(host: Pick<LandHost, "pullRequestsAs">, repo: string): Record<string, string> {
   if (host.pullRequestsAs === undefined) return {};
   agentGitHubRepo(repo);
   return { GH_TOKEN: host.pullRequestsAs.token };

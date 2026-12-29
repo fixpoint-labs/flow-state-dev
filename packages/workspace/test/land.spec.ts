@@ -1690,6 +1690,22 @@ describe("a run started on an open pull request", () => {
     expect(upstream.rev(`refs/heads/${HEAD}`)).toBe(git(other, "rev-parse", "HEAD"));
   });
 
+  it("reads it as the account it pushes as, which may be the only one that can see it", async () => {
+    vi.stubEnv("GH_TOKEN", "gh_person");
+    ghWith();
+    writeFileSync(gh, readFileSync(gh, "utf8").replace("#!/bin/sh\n", `#!/bin/sh\n[ "$GH_TOKEN" = ghp_agents ] || { echo 'HTTP 404' >&2; exit 1; }\n`));
+    const h = localWorkspaceHost({
+      root,
+      remotes: { allow: [] },
+      localRepositories: [repo],
+      source: () => ({ kind: "repo", repo }),
+      pullRequestRepo: () => GITHUB_REPO,
+      pullRequestsAs: { token: "ghp_agents" },
+    });
+    expect(await h.pullRequestStart!(repo, 42, { gh })).toMatchObject({ number: 42, branch: HEAD });
+    await expect(host().pullRequestStart!(repo, 42, { gh })).rejects.toMatchObject({ reason: "pull-request-unreadable" });
+  });
+
   it("refuses to start on one that is merged, closed or from a fork", async () => {
     const h = host();
     ghWith({ state: "closed", merged: true });

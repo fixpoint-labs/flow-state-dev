@@ -91,6 +91,8 @@ import {
 import { z } from "zod";
 import { notHeldNote } from "./access-held";
 import {
+  mergedBaseOf,
+  headInBase,
   CHECKOUT_CLEANUP_TIMEOUT_MS,
   checkoutGitDirs,
   GIT_TIMEOUT_MS,
@@ -995,7 +997,7 @@ function openPullRequestOf(open: ExistingPullRequest | null): ReviewPullRequest 
 }
 
 /** The pull request a review names, as a task pull request: what its stop is ended by, and what that end reads. */
-function reviewedPullRequest(open: ExistingPullRequest | null): TaskPullRequest | null {
+function reviewedPullRequest(open: { readonly url: string } | null): TaskPullRequest | null {
   const link = open === null ? null : pullRequestRefFromUrl(open.url);
   if (link === null) return null;
   return { key: pullRequestKey(link), host: link.host, repository: `${link.owner}/${link.name}`, number: link.number, url: link.url, title: null };
@@ -1042,18 +1044,16 @@ function hasWork(commits: { readonly verified: boolean; readonly count: number }
 }
 
 /**
- * The pull requests the task's work is on: those its requests recorded, and the
- * one its run was started on once the run has commits. That one is read by key,
- * because an earlier task of the session may have recorded it first, and an
- * entry keeps its first recorder's stamp.
+ * The pull requests the task's work is on or goes to: those its requests
+ * recorded, and the one its run was started on once the run has commits. That
+ * one comes from the run's own state: an earlier task of the session may have
+ * recorded it first, and an entry keeps its first recorder's stamp.
  */
 async function workedPullRequests(ctx: ManagerContext, state: ManagerState): Promise<TaskPullRequest[]> {
   const requestIds = (await readRunRecord(ctx, state.topic!))?.requestIds ?? [ctx.request.identity.id];
   const recorded = await taskPullRequests(ctx, requestIds);
-  const link = state.pullRequest === null || !hasWork(state.decided?.changes) ? null : pullRequestRefFromUrl(state.pullRequest.url);
-  const key = link === null ? null : pullRequestKey(link);
-  if (key === null || recorded.some((pr) => pr.key === key)) return recorded;
-  return [...recorded, ...(await waitedPullRequests(ctx, [key]))];
+  const started = hasWork(state.decided?.changes) ? reviewedPullRequest(state.pullRequest) : null;
+  return started === null || recorded.some((pr) => pr.key === started.key) ? recorded : [...recorded, started];
 }
 
 /** Record the pull request a run's work goes on, on the session's record. Never throws: a failure is a status note. */
@@ -2393,10 +2393,6 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             : null;
         // So a file's patch read later reads as the review's files did.
         await fenced(writeRunRecord(ctx, identity, { effectiveCut: await settleCut() }), "the cut the run was read against was recorded");
-        // The run may push to the pull request it was started on itself, and the branch check asks only about the
-        // run's own branch: recorded here, once there is work for it, so the review and the settle both see it.
-        // No state: a turn after it merged must not write it open again.
-        if (state.pullRequest !== null && hasWork(commits)) await recordLandedPullRequest(ctx, state.pullRequest, null);
         await ctx.sequencer!.patchState({ decided: { settle, output, changes: commits, diff, round, reviewed: null, landed: null, closed: false, checks, screenshots, checked } });
         return null;
       };
@@ -2965,6 +2961,43 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
   });
 
   /**
+   * Whether any of the run's work is on the pull request it was started on: a
+   * landing put it there, or the pull request's branch, fetched now, has
+   * commits the run's branch made since its cut (the run pushed them itself).
+   * One that can't be fetched counts, so a merged or closed pull request whose
+   * branch is gone still settles the task.
+   */
+  const reachedStartedPullRequest = async (state: ManagerState & { workspacePath: string }): Promise<boolean> => {
+    if (!hasWork(state.decided?.changes)) return false;
+    if (state.decided?.landed?.kind === "pull-request") return true;
+    const { workspacePath: cwd, baseCommit: cut } = state;
+    const tip = await Promise.resolve()
+      .then(() => host.baseTip?.({ cwd, baseRef: state.pullRequest!.baseRef }))
+      .catch(() => undefined);
+    if (tip === undefined || cut == null) return true;
+    return (await headInBase(cwd, tip)) !== null || (await mergedBaseOf(cwd, cut, "HEAD", tip)) !== null;
+  };
+
+  /**
+   * The pull requests the settle waits on. The one the run was started on is
+   * left out while none of the run's work is on it (accepted without landing,
+   * or the review's deadline passed): its merge would say nothing of this task.
+   */
+  const settlingPullRequests = async (ctx: ManagerContext, state: ManagerState & { workspacePath: string }): Promise<TaskPullRequest[]> => {
+    const prs = await workedPullRequests(ctx, state);
+    const started = reviewedPullRequest(state.pullRequest);
+    if (state.pullRequest === null || started === null || !prs.some((pr) => pr.key === started.key)) return prs;
+    if (!(await reachedStartedPullRequest(state))) return prs.filter((pr) => pr.key !== started.key);
+    // The wake its merge owes reads it from the session's record, and a landing recorded its own.
+    // No state: a turn after it merged must not write it open again.
+    if (state.decided?.landed?.kind !== "pull-request") {
+      followRecordedPullRequests(ctx, onPullRequestRecorded, followingRun(ctx));
+      await recordLandedPullRequest(ctx, state.pullRequest, null);
+    }
+    return prs;
+  };
+
+  /**
    * Settle what `decide` decided. A task held on the run's question has
    * nothing left to settle. A run that passed its check completes. With
    * `awaitPullRequests`, a run that opened a pull request settles on it
@@ -2991,7 +3024,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const identity = identityOf(ctx, state);
       // **A task whose work is a pull request is done when it merges**:
       // a run that opened one settles on it, not on a reading of its last message.
-      const prs = awaitPullRequests ? await workedPullRequests(ctx, state) : [];
+      const prs = awaitPullRequests ? await settlingPullRequests(ctx, state) : [];
       // A turn that only answered a person on a merged or closed pull request settles on it.
       if (state.wakeNews !== null && prs.length > 0) {
         return settleOnPullRequests(ctx, prs, { ...decision.output, review: null, landed: decision.landed ?? null });
