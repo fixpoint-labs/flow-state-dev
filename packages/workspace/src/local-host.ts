@@ -186,6 +186,12 @@ const HOLDER_SUFFIX = ".holder";
  * whose directory has gone missing.
  */
 const NESTED_LAYOUT_MARKER = "fsd-nested-place";
+/** How many uncommitted paths a `live-dirty` refusal names. */
+const MAX_DIRTY_NAMED = 5;
+
+/** The paths `git status --porcelain` lists, as it prints them (a trimmed first line included). */
+const uncommittedPaths = (porcelain: string): string[] => porcelain.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim().replace(/^\S+\s+/, "")]));
+
 /** The branches `./preview` builds (`preview/<user>`): a live checkout on one is refused. */
 const PREVIEW_PREFIX = "preview/";
 /** This host's identity, in its root. Dot-prefixed, so no place is named over it. */
@@ -342,6 +348,15 @@ export interface LeftBehind {
 
 /** Which place a run gets, named by its caller. */
 export interface PlaceRequest {
+  // FIX-3110.
+  /**
+   * What a run in the repository's own checkout (`RepoRunSource.live`) needs
+   * of it, checked before anything runs there. `clean`: no uncommitted change,
+   * else refused `live-dirty`, so a run never starts over the user's edits.
+   * `branch`: the branch the run began on, else refused `live-moved`. Read for
+   * a live run alone; absent, neither is checked.
+   */
+  live?: { clean?: boolean; branch?: string };
   // FIX-2997.
   /**
    * How far a run in this place reaches. Absent: the host's `access`, else
@@ -490,7 +505,7 @@ export interface WorkspacePlace {
      * named). Only when `created`.
      */
     baseRef?: string;
-    /** The commit it was cut at. Only when `created`. */
+    /** The commit it was cut at, when `created`; the commit a live checkout is on. */
     baseCommit?: string;
     /**
      * The branch `baseRef` named when the run's branch was cut: for `"HEAD"`,
@@ -1785,7 +1800,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           "one without the other has no key prefix to keep them under.",
       );
     }
-    if (answer.live === true) return await provisionLive(answer, dir, deadline);
+    if (answer.live === true) return await provisionLive(answer, dir, deadline, request);
     const branch = request.branch;
     if (branch === undefined || !isPlainBranch(branch)) {
       throw new Error(`a repository run needs a plain branch name to cut; got ${JSON.stringify(branch)}.`);
@@ -1902,9 +1917,10 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
    * A live checkout (`RepoRunSource.live`): the listed repository's own
    * checkout, as it stands, with any kept files in the place's `project/`.
    * Refused for a repository the host does not list, and while the checkout
-   * is on a preview branch (`./preview`) or on no branch.
+   * is on a preview branch (`./preview`) or on no branch, and as the request's
+   * `live` asks. Its `repo.baseCommit` is the commit it is on now.
    */
-  async function provisionLive(answer: RepoRunSource, dir: string, deadline: number): Promise<WorkspacePlace> {
+  async function provisionLive(answer: RepoRunSource, dir: string, deadline: number, request: PlaceRequest): Promise<WorkspacePlace> {
     const local = localRepository(answer.repo);
     if (local === undefined) {
       throw new WorkspaceRefusedError("live-unlisted", `a live checkout must be a repository this host lists in localRepositories; ${answer.repo} is not.`);
@@ -1918,7 +1934,29 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
           : `${local} is on the preview (${branch}), which a build rewrites. Switch it back to a branch of your own, then start again.`,
       );
     }
-    const place: WorkspacePlace = { kind: "repo", dir, cwd: local, repo: { remote: answer.repo, clone: local, branch, created: false }, origin: "live" };
+    const wanted = request.live?.branch;
+    if (wanted !== undefined && branch !== wanted) {
+      throw new WorkspaceRefusedError("live-moved", `${local} is on ${branch}, and this work began on ${wanted}. Switch it back to ${wanted}, then try again.`);
+    }
+    const left = () => remainingBudget(deadline, now);
+    if (request.ignored !== undefined) {
+      const { ignored } = request;
+      await writeExcludeRule((args) => git(local, args, left()), local, ignored.rule);
+      const problem = await ignoredProblem(local, ignored, (args) => git(local, args, left()));
+      if (problem !== undefined) throw new WorkspaceRefusedError("live-not-ignored", problem);
+    }
+    if (request.live?.clean === true) {
+      const dirty = uncommittedPaths(await git(local, ["status", "--porcelain", "--untracked-files=normal"], left()));
+      if (dirty.length > 0) {
+        const more = dirty.length > MAX_DIRTY_NAMED ? ` and ${dirty.length - MAX_DIRTY_NAMED} more` : "";
+        throw new WorkspaceRefusedError(
+          "live-dirty",
+          `${local} has uncommitted changes (${dirty.slice(0, MAX_DIRTY_NAMED).join(", ")}${more}), and a run there would mix with them. Commit or stash them, then try again.`,
+        );
+      }
+    }
+    const baseCommit = await git(local, ["rev-parse", "HEAD"], left());
+    const place: WorkspacePlace = { kind: "repo", dir, cwd: local, repo: { remote: answer.repo, clone: local, branch, created: false, baseCommit }, origin: "live" };
     if (answer.projectId !== undefined && answer.files !== undefined) {
       const { projectId, files } = answer;
       await locked(join(dir, LOCK_SUFFIX), deadline, () => provisionFiles(dir, PROJECT_DIR, projectId, files));
