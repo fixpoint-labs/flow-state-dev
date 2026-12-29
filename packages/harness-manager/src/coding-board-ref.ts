@@ -3,7 +3,7 @@
  * flow's address and view name, typed by the view through a type import.
  * Hold no block, so they are safe in a browser bundle.
  */
-import { viewRef, type Client } from "@flow-state-dev/client";
+import { ClientHttpError, viewRef, type Client } from "@flow-state-dev/client";
 import { oneOffSessionId } from "@flow-state-dev/core/helpers";
 import { CODER_FLOW } from "./coder-flow-name";
 import type { CodingBoardView } from "./kit/coding-board";
@@ -32,13 +32,20 @@ const REFRESH_WAIT_MS = 75_000;
 /**
  * Read every pull request the caller's run sessions still record as open again
  * from GitHub ({@link REFRESH_PULL_REQUESTS}), in a run of its own. Resolves to
- * how many were read and how many GitHub couldn't be asked about; the coding
- * board view hears each write, so a screen reading it updates by itself.
- * Rejects with the server's words when the pass fails, and with a 409
- * `ClientHttpError` while another of the caller's passes still runs.
+ * how many were read and how many GitHub couldn't be asked about, or `null`
+ * when another of the caller's passes (another tab's) is already running; the
+ * coding board view hears each write, so a screen reading it updates by itself.
+ * Rejects when the pass fails.
  */
-export async function refreshPullRequests(client: Pick<Client, "flow">): Promise<{ read: number; unreadable: number }> {
-  const sent = await client.flow(HARNESSES_FLOW).send(REFRESH_PULL_REQUESTS, {}, { sessionId: oneOffSessionId() });
+export async function refreshPullRequests(client: Pick<Client, "flow">): Promise<{ read: number; unreadable: number } | null> {
+  const sent = await client
+    .flow(HARNESSES_FLOW)
+    .send(REFRESH_PULL_REQUESTS, {}, { sessionId: oneOffSessionId() })
+    .catch((error: unknown) => {
+      if (error instanceof ClientHttpError && error.status === 409) return null;
+      throw error;
+    });
+  if (sent === null) return null;
   const settled = await sent.result({ timeoutMs: REFRESH_WAIT_MS });
   if (settled.status !== "completed") throw new Error(settled.error?.message ?? `The pull requests' refresh ended ${settled.status}.`);
   return settled.output as { read: number; unreadable: number };

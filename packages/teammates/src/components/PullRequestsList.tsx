@@ -9,13 +9,15 @@
  * links to the pull request on GitHub (plain text when its link isn't a
  * github.com address), gives its state as its run last saw it, and names its
  * task, which opens in the task popup. *Refresh* reads every one still open
- * again from GitHub (`usePullRequestsRefresh`), for a merge or close the
- * server missed; the page does it once as it starts too. {@link PullRequestBadge}
+ * again from GitHub (harness-manager's `refreshPullRequests`), for a merge or
+ * close the server missed; the page does it once as it starts too (`App`). {@link PullRequestBadge}
  * draws one on a task card.
  */
-import { Fragment, useState } from "react";
+import { Fragment, useCallback, useState } from "react";
 import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, RefreshCwIcon } from "lucide-react";
-import { usePullRequestsRefresh } from "../app";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { refreshPullRequests } from "@flow-state-dev/harness-manager/browser";
+import { useAppClient } from "../app";
 import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
 import { useOpenSections } from "../lib/task-sections";
 import { cn } from "../lib/utils";
@@ -76,6 +78,26 @@ export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
       {section("ended", "Merged or closed pull requests", "Merged or closed", rows.filter((r) => !isOpenPullRequest(r)))}
     </div>
   );
+}
+
+// FIX-3442.
+/**
+ * *Refresh*: `refresh()` reads every still-open pull request again from GitHub,
+ * `refreshing` while it runs, and `failure` when the last one failed. One
+ * already running (another tab's, or the page's start-up one) is no failure.
+ */
+function usePullRequestsRefresh(): { refresh: () => void; refreshing: boolean; failure: string | undefined } {
+  const { client } = useAppClient();
+  const [refreshing, setRefreshing] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    setFailure(undefined);
+    refreshPullRequests(client)
+      .catch((error: unknown) => setFailure(errorText(error)))
+      .finally(() => setRefreshing(false));
+  }, [client]);
+  return { refresh, refreshing, failure };
 }
 
 /** How many pull requests a section shows at first, and how many more each *Load more* adds. */

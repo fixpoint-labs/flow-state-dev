@@ -7,13 +7,11 @@
  * its direct read for a run's files. The board's actions and
  * your answers go through orchestration's Inbox client (`useTaskActions`).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ClientHttpError } from "@flow-state-dev/client";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { useEffect, useMemo, useState } from "react";
 import { useRequestStream, useSessionFeed, useView, type RendererRegistry } from "@flow-state-dev/react";
 import type { OutputItem } from "@flow-state-dev/core/items";
 import { createInboxClient } from "@flow-state-dev/orchestration/inbox";
-import { CODER_FLOW, codingBoardViewRef, readRecordedWork, refreshPullRequests, type CodingBoardTask, type RecordedWork } from "@flow-state-dev/harness-manager/browser";
+import { CODER_FLOW, codingBoardViewRef, readRecordedWork, type CodingBoardTask, type RecordedWork } from "@flow-state-dev/harness-manager/browser";
 import { teammatesRenderers } from "../components/lines";
 import { useTaskPlan } from "../lib/task-plan";
 import type { PlanRowNow } from "@flow-state-dev/ui/components/working-status.ts";
@@ -32,48 +30,6 @@ export function useTasks(sessionId: string | undefined): { value: CodingBoardTas
   const { client, pollIntervalMs } = useAppClient();
   const read = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined });
   return { value: sessionId === undefined ? undefined : read.value, stale: read.stale };
-}
-
-// FIX-3442.
-/** The clients whose start-up refresh was sent: once a page, however many screens mount or remount. */
-const refreshedAtStart = new WeakSet<object>();
-
-/**
- * When the page starts, read every pull request the user's tasks recorded as
- * still open again from GitHub, once (harness-manager's `refreshPullRequests`):
- * a merge or close the server missed otherwise reads open for good. The coding
- * board view hears each write, so the lists update by themselves. A failure is
- * the Refresh button's to show; this one stays quiet.
- */
-export function useRefreshPullRequestsAtStart(): void {
-  const { client } = useAppClient();
-  useEffect(() => {
-    if (refreshedAtStart.has(client)) return;
-    refreshedAtStart.add(client);
-    refreshPullRequests(client).catch(() => {});
-  }, [client]);
-}
-
-/**
- * The Pull Requests tab's *Refresh*: `refresh()` reads every still-open pull
- * request again from GitHub, `refreshing` while it runs, and `failure`, the
- * server's words, when the last one failed. A refresh already running (another
- * tab's, or the start-up one) is not a failure.
- */
-export function usePullRequestsRefresh(): { refresh: () => void; refreshing: boolean; failure: string | undefined } {
-  const { client } = useAppClient();
-  const [refreshing, setRefreshing] = useState(false);
-  const [failure, setFailure] = useState<string>();
-  const refresh = useCallback(() => {
-    setRefreshing(true);
-    setFailure(undefined);
-    refreshPullRequests(client)
-      .catch((error: unknown) => {
-        if (!(error instanceof ClientHttpError && error.status === 409)) setFailure(errorText(error));
-      })
-      .finally(() => setRefreshing(false));
-  }, [client]);
-  return { refresh, refreshing, failure };
 }
 
 /**

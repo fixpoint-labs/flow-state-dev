@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
-import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
+import { harnessReadinessViewRef, refreshPullRequests } from "@flow-state-dev/harness-manager/browser";
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
-import { ConversationFollower, useAppClient, useConversationCalls, useRefreshPullRequestsAtStart } from "../app";
+import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
@@ -99,11 +99,18 @@ function failureOf(error: unknown): ConnectionFailure {
   return typeof status === "number" ? { httpStatus: status, message } : { message };
 }
 
+/** The clients whose start-up pull-request refresh was sent: once a page, however often `App` mounts. */
+const refreshedAtStart = new WeakSet<object>();
+
 export function App() {
   const calls = useConversationCalls();
   const { client, pollIntervalMs } = useAppClient();
-  // A merge or close the server missed reads open until something reads it again: once, as the page starts.
-  useRefreshPullRequestsAtStart();
+  // FIX-3442: a merge or close the server missed reads open until something reads it again: once, as the page starts.
+  useEffect(() => {
+    if (refreshedAtStart.has(client)) return;
+    refreshedAtStart.add(client);
+    refreshPullRequests(client).catch(() => {});
+  }, [client]);
   const workforce = useWorkforce();
   // The registry a conversation's lines are decided with: plugins' cards under Teammates' own (`PluginCards`, around the page).
   const lineRenderers = useLineRenderers();
