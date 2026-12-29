@@ -88,7 +88,7 @@ export function BackupModels({ label, disabled, routes, enabled, ids, onChange }
 }
 
 /** What an install changed from the shipped list. */
-export interface ModelChoices {
+interface ModelChoices {
   readonly off: readonly string[];
   readonly added: readonly string[];
   /** Who is asked for a model first, by model. */
