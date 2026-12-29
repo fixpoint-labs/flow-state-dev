@@ -62,20 +62,20 @@ too; the field on the reply stays.
 
 ## Decided, not asked
 
-- **The convergence point.** Every model call the AI SDK adapter settles passes through one
-  finish check, beside FIX-3375's error-part check (`stream`'s settled finish, and `generate`'s
-  result, though only a stream reports `interrupted` today). The producers: `generate`,
-  `generateStep`, `stream` and `streamStep`; a fallback list's calls reach the provider through
-  the same adapter.
+- **The convergence point.** Every streamed call the AI SDK adapter settles passes through one
+  finish check, beside FIX-3375's error-part check (`stream`'s settled finish). The producers:
+  `stream` and `streamStep`; a fallback list's calls reach the provider through the same
+  adapter. `generate` and `generateStep` are not checked: only a stream reports `interrupted`
+  today, and the one retry lives in `streamStepWithRetry` (Leaves).
 - **Before or after output.** The rule does not wait for output: OpenAI's packages report
   `interrupted` for a stream that closed with nothing in it, too. An interrupted `streamStep` is
   retried once whether or not text had shown; `step_reset` with nothing shown is harmless.
 - **The retry gate.** The new error joins `midAnswerErrors` even when no text had shown, since the gate reads it; the wait before the retry is the adapter's 2 s default. A cut-off never says a retry-after.
-- **No parity claim.** Whether FIX-3375's own mid-answer errors classify as `provider_unavailable_error` is not this spec's: the classifier checks the AI SDK marker on the top-level error only. The cut-off gets its own marker, so it classifies either way.
+- **One classification rule for both mid-answer failures.** D1 says a cut-off is the same event as an error part mid-answer, so both end with the same code. `classifyProviderError` reads through `ModelStreamError` to its cause, as `isRetryableError` already does, and through a fallback list's `AggregateError` to its attempts, as `modelStallOf` does. FIX-3375's mid-answer error then classifies by its cause (a 529 is `provider_unavailable_error`, `retryable: true`) where today it is `execution_error`, `retryable: false`. Only error parts that carry a status or a timeout message change. That changes an existing failure's code, so the build PR carries a changeset and the docs line names `reference/errors.md`.
 - **Retryable by its cause.** The `ModelStreamError` carries a cause marked retryable, so
   `isRetryableError` says yes with no new branch, and FIX-3379's module move carries it.
-- **Classification.** `classifyProviderError` reads a core marker off the cause chain, as it
-  reads `modelStallOf`, and returns `ProviderUnavailableError`. Its message is fixed text the
+- **Classification.** `classifyProviderError` reads the cut-off's core marker beside the
+  read-through above, as it reads `modelStallOf`, and returns `ProviderUnavailableError`. Its message is fixed text the
   goal check pins: *The provider stopped the answer before it finished (finish reason:
   interrupted).*
 - **Usage.** The cut-off attempt's usage is counted, as FIX-3375 counts a failed attempt's.
@@ -133,10 +133,19 @@ middleware, with probes for the checks that have no red state.
 
 ## Notes from review
 
-None yet.
+- **One failed-attempt helper (second look, for the implementer).** The adapter's settled-finish
+  path builds a failed attempt twice today (the settle rejection, and the `error` finish): wrap
+  as `ModelStreamError`, record usage, add to the retry set, `markNoRestart` if something ran
+  inside. The cut-off would be a third copy, and a missed `markNoRestart` can run a provider tool
+  twice. Fold the three into one local helper. Rename `midAnswerErrors` to say what it now holds
+  (a failure the SDK has not already retried, e.g. `stepRetryable`) and fix its doc comment.
+- **Not done if, by decision (Cursor).** Kept as one list: D1 and D2 ship in one build PR.
 
 ## How it got here
 
 - **Draft** — framed as "FSD reads no finish reason", from the AI SDK 7.1 review; the cut-off
   joins FIX-3375's mid-answer failure path, and a limit-stopped reply is marked on its message
   item; both are the coordinator's picks of the earlier recommendation, not Jake's approval.
+- **Second look** — one classification rule for both mid-answer failures (the classifier reads
+  through `ModelStreamError`), in place of a marker for the cut-off only; the finish check is on
+  the stream path only.
