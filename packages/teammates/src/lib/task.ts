@@ -261,13 +261,16 @@ export function attemptRunningMs(task: Pick<CodingBoardTask, "asks" | "run" | "s
 /**
  * What a re-run sets over the task it copies: its brief (read whole,
  * `context`) with one line added naming the task it re-runs, by title, so the
- * old brief is kept and the link shows, and the `coder` it goes to.
+ * old brief is kept and the link shows, the `coder` it goes to, and where the
+ * task worked and landed: filed without it, work asked for on a pull request would open another.
  */
-export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness">, context: string | undefined, coder: string): RefileOverrides {
+export function rerunOverrides(task: Pick<CodingBoardTask, "status" | "title" | "harness" | "destination">, context: string | undefined, coder: string): RefileOverrides {
   const ended = task.status === "cancelled" ? "was cancelled" : "failed";
   const on = harnessOf(task);
   const line = `This re-runs the task "${task.title}", which ${ended}${on === undefined ? "" : ` on ${on}`}.`;
-  return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}` };
+  const to = task.destination;
+  const input = to == null ? undefined : to.pullRequest !== null ? { pullRequest: to.pullRequest } : { workIn: to.workIn, ...(to.landOn === null ? {} : { landOn: to.landOn }) };
+  return { assignee: coder, context: context === undefined || context === "" ? line : `${context}\n\n${line}`, ...(input === undefined ? {} : { input }) };
 }
 
 /**
