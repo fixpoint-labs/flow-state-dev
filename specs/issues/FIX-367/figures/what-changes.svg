@@ -1,0 +1,85 @@
+<svg viewBox="0 0 940 400" role="img" aria-label="Today: UX Studio keeps files in its own folder, Questionnaires as base64 text in a record, Document Table in a hidden conversation. After: all three save to a resource whose content is text or a file. The bytes go to the app’s blob store, which is a local disk today and a hosted store later." xmlns="http://www.w3.org/2000/svg">
+<style>
+    :root { --surface:#FCFCFA; --surface-2:#E8E8E1; --ink:#191C21; --ink-2:#4C535B; --ink-3:#7A828B;
+            --rule:#D5D4CB; --accent:#3E4E8C; --accent-soft:#E0E3F0; --code:#2C7C69; --code-soft:#DCEDE7;
+            --gone:#A9544F; }
+    @media (prefers-color-scheme: dark) {
+      :root { --surface:#181C1F; --surface-2:#202528; --ink:#E6E8E5; --ink-2:#A4ACB1; --ink-3:#737B81;
+              --rule:#2B3135; --accent:#8B9BD8; --accent-soft:#1B2140; --code:#5DBBA1; --code-soft:#14302A;
+              --gone:#DE8A84; } }
+    .bg     { fill:var(--surface); }
+    .ask    { fill:var(--surface-2); }
+    .chosen { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .lost   { fill:var(--surface); stroke:var(--rule); stroke-width:1.4; stroke-dasharray:5 4; }
+    .decide { fill:var(--accent-soft); }
+    .bar    { fill:var(--accent); }
+    .row    { stroke:var(--rule); stroke-width:1; }
+    .foot   { fill:var(--surface-2); }
+    .t-lbl  { fill:var(--ink-3); font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; }
+    .t-tag  { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:9.5px; letter-spacing:.1em; font-weight:600; }
+    .t-q    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:15px; }
+    .t-h    { font-family:system-ui,-apple-system,sans-serif; font-weight:600; font-size:14px; }
+    .t-b    { fill:var(--ink); font-family:system-ui,-apple-system,sans-serif; font-size:12.5px; }
+    .t-s    { fill:var(--ink-2); font-family:system-ui,-apple-system,sans-serif; font-size:11px; }
+    .mark   { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:16px; font-weight:700; }
+    .plus   { fill:var(--code); }
+    .minus  { fill:var(--gone); }
+    .tie    { fill:var(--ink-3); }
+    .c-code { fill:var(--code); }
+    .c-mute { fill:var(--ink-3); }
+    .c-lost { fill:var(--ink-2); }
+    .c-acc  { fill:var(--accent); }
+  .card { fill:var(--surface); stroke:var(--rule); stroke-width:1.2; }
+    .new  { fill:var(--code-soft); stroke:var(--code); stroke-width:1.6; }
+    .later { fill:var(--surface); stroke:var(--ink-3); stroke-width:1.2; stroke-dasharray:5 4; }
+    .arr  { stroke:var(--ink-3); stroke-width:1.5; fill:none; marker-end:none; }
+    .head { fill:var(--ink-3); }
+  </style>
+<rect class="bg" x="0" y="0" width="940" height="400"/>
+<text class="t-lbl" x="16" y="26">TODAY</text>
+<rect class="card" x="16" y="38" width="292" height="92" rx="6"/>
+<text class="t-h c-lost" x="30" y="62">Its own folder</text>
+<text class="t-s" x="30" y="80">on this server’s disk</text>
+<text class="t-b" x="30" y="112">UX Studio</text>
+<rect class="card" x="324" y="38" width="292" height="92" rx="6"/>
+<text class="t-h c-lost" x="338" y="62">Base64 text in a record</text>
+<text class="t-s" x="338" y="80">a third bigger, read with the record</text>
+<text class="t-b" x="338" y="112">Questionnaires</text>
+<rect class="card" x="632" y="38" width="292" height="92" rx="6"/>
+<text class="t-h c-lost" x="646" y="62">A hidden conversation</text>
+<text class="t-s" x="646" y="80">one per table, only to own the uploads</text>
+<text class="t-b" x="646" y="112">Document Table</text>
+<line class="row" x1="16" y1="152" x2="924" y2="152"/>
+<text class="t-lbl" x="16" y="180">AFTER</text>
+<rect class="card" x="16" y="196" width="180" height="46" rx="6"/>
+<text class="t-b" x="30" y="224">UX Studio</text>
+<path class="arr" d="M196 219 L261 281"/>
+<path class="head" d="M268 281 l-9 -4.5 v9 z"/>
+<rect class="card" x="16" y="258" width="180" height="46" rx="6"/>
+<text class="t-b" x="30" y="286">Questionnaires</text>
+<path class="arr" d="M196 281 L261 281"/>
+<path class="head" d="M268 281 l-9 -4.5 v9 z"/>
+<rect class="card" x="16" y="320" width="180" height="46" rx="6"/>
+<text class="t-b" x="30" y="348">Document Table</text>
+<path class="arr" d="M196 343 L261 281"/>
+<path class="head" d="M268 281 l-9 -4.5 v9 z"/>
+<rect class="new" x="268" y="236" width="260" height="90" rx="6"/>
+<text class="t-h c-code" x="282" y="260">A resource</text>
+<text class="t-s" x="282" y="278">its content is text or a file</text>
+<text class="t-s" x="282" y="310">one rule for access and delete</text>
+<path class="arr" d="M528 281 L593 281"/>
+<path class="head" d="M600 281 l-9 -4.5 v9 z"/>
+<rect class="card" x="600" y="236" width="132" height="90" rx="6"/>
+<text class="t-h c-lost" x="614" y="260">Blob store</text>
+<text class="t-s" x="614" y="278">one choice per app</text>
+<path class="arr" d="M732 281 L769 225"/>
+<path class="head" d="M776 225 l-9 -4.5 v9 z"/>
+<path class="arr" d="M732 281 L769 337"/>
+<path class="head" d="M776 337 l-9 -4.5 v9 z"/>
+<rect class="card" x="776" y="196" width="148" height="58" rx="6"/>
+<text class="t-h c-lost" x="790" y="220">Local disk</text>
+<text class="t-s" x="790" y="238">the default today</text>
+<rect class="later" x="776" y="308" width="148" height="58" rx="6"/>
+<text class="t-h c-lost" x="790" y="332">Hosted store</text>
+<text class="t-s" x="790" y="350">later, not here</text>
+</svg>
