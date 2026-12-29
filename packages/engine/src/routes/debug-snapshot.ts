@@ -141,7 +141,7 @@ function describeClientConfig(
  * model-write door to describe, so the key stays absent rather than inventing
  * an answer.
  */
-function describePermissions(
+export function describePermissions(
   config: ResourceConfig | ResourceCollectionConfig
 ): { writable?: boolean; llmWritable?: boolean } {
   if (isProjectedResourceCollection(config)) {
@@ -214,7 +214,7 @@ function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
  * it. A run in the same session sees exactly these keys through the resource
  * handle.
  */
-function collectionKeyVisible(
+export function collectionKeyVisible(
   config: ResourceCollectionConfig,
   storageKey: string,
   userId: string
@@ -253,7 +253,7 @@ function countMatchingKeys(
  * fall back to `text/plain` otherwise. Refined further by per-content
  * sniffing in the future if needed.
  */
-function deriveContentType(
+export function deriveContentType(
   config: ResourceConfig | ResourceCollectionConfig
 ): string {
   const declared = (config as { contentType?: unknown }).contentType;
@@ -461,7 +461,6 @@ export async function buildDebugCollectionResources(opts: {
     return { ok: false, kind: "not_collection" };
   }
   const config = group.config;
-  const pattern = config.pattern;
 
   const persisted = await getPersistedData(
     ctx,
@@ -478,18 +477,42 @@ export async function buildDebugCollectionResources(opts: {
     };
   }
 
-  const allKeys = Object.keys(persisted.resources)
-    .filter((k) => collectionKeyVisible(config, k, session.userId))
-    .sort();
+  const data = pageDebugRecords({
+    config,
+    keys: Object.keys(persisted.resources).filter((k) => collectionKeyVisible(config, k, session.userId)),
+    persisted,
+    topicOf: (storageKey) => extractBareTopic(config.pattern, storageKey),
+    matches: (topic) => topic.includes(opts.topicFilter ?? ""),
+    limit,
+    after
+  });
+  return { ok: true, data };
+}
+
+/**
+ * One page of stored records, in key order, as the debug listings send them:
+ * `secret` fields left out, content by size only. The one record shape of the
+ * session listing above and of the no-session listing (`debug-stored.ts`).
+ */
+export function pageDebugRecords(opts: {
+  config: ResourceConfig | ResourceCollectionConfig;
+  keys: string[];
+  persisted: { resources: Record<string, JsonObject>; content: Record<string, string> };
+  topicOf: (storageKey: string) => string;
+  matches: (topic: string) => boolean;
+  limit: number;
+  after: string | null;
+}): DebugCollectionResourcesResponse {
+  const { config, persisted, limit, after } = opts;
+  const allKeys = [...opts.keys].sort();
   const startIdx =
     after === null ? 0 : findCursorIndex(allKeys, after);
-  const filter = opts.topicFilter ?? "";
   const items: DebugCollectionResource[] = [];
   let scanned = startIdx;
   for (; scanned < allKeys.length && items.length < limit; scanned++) {
     const storageKey = allKeys[scanned]!;
-    const topic = extractBareTopic(pattern, storageKey);
-    if (filter.length > 0 && !topic.includes(filter)) continue;
+    const topic = opts.topicOf(storageKey);
+    if (!opts.matches(topic)) continue;
     const rawState = persisted.resources[storageKey];
     const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
     const state = raw === null ? null : omitSecretFields(config, raw);
@@ -511,10 +534,11 @@ export async function buildDebugCollectionResources(opts: {
 
   const nextCursor =
     scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null;
-  return { ok: true, data: { items, nextCursor } };
+  return { items, nextCursor };
 }
 
-function clampLimit(raw: number | null): number | null {
+/** A page size within the debug listings' bounds, the default when absent, `null` when out of them. */
+export function clampLimit(raw: number | null): number | null {
   if (raw === null) return DEFAULT_PAGE_LIMIT;
   if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_PAGE_LIMIT) return null;
   return Math.floor(raw);
@@ -535,7 +559,7 @@ const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
  * ignores invalid characters rather than throwing, so try/catch is not enough
  * to enforce a well-formed cursor.
  */
-function decodeCursor(raw: string | null): string | null | undefined {
+export function decodeCursor(raw: string | null): string | null | undefined {
   if (raw === null) return null;
   if (raw.length === 0 || !BASE64URL_RE.test(raw)) return undefined;
   return Buffer.from(raw, "base64url").toString("utf-8");

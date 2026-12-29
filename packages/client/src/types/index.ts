@@ -546,7 +546,10 @@ export type {
   DebugCollectionResourcesResponse,
   DebugResourceClientConfig,
   DebugResourceEntry,
-  DebugResourcesResponse
+  DebugResourcesResponse,
+  DebugStoredResource,
+  DebugStoredResourcesResponse,
+  DebugUndeclaredRecord
 } from "@flow-state-dev/contracts/types/debug-resources";
 
 /**

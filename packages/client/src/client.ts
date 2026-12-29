@@ -34,6 +34,7 @@ import type {
   DebugCollectionResourcesResponse,
   DebugResourcesResponse,
   DebugStorageResponse,
+  DebugStoredResourcesResponse,
   DebugSuspensionsResponse,
   ExecuteActionRequestBody,
   ExecuteActionResponse,
@@ -603,6 +604,12 @@ export interface Client {
   debug: {
     /** How much space the host's store takes, or `storage: null` when it can't measure itself. */
     storage(): Promise<DebugStorageResponse>;
+    /** Every user and org resource stored for the caller, across all flows, by count and size, and the records no flow declares any more. */
+    listStored(): Promise<DebugStoredResourcesResponse>;
+    /** A page of one stored resource's records, addressed by its entry's `flow` and `ref`. `topic` keeps names that contain it, in any case. */
+    listStoredRecords(flow: string, ref: string, options?: ListDebugCollectionResourcesOptions): Promise<DebugCollectionResourcesResponse>;
+    /** The text of one stored record, by its `storageKey`. */
+    fetchStoredContent(flow: string, ref: string, storageKey: string): Promise<string>;
   };
   /**
    * One user or org resource or collection, by its definition: read by scope
@@ -820,6 +827,9 @@ export function createClient(options: CreateClientOptions): Client {
   const capabilities = (): Promise<FlowCapabilities> => t.json<FlowCapabilities>("/api/flows/capabilities");
   const push = createPushHub({ transport: t, userId, capabilities });
 
+  const storedPath = (flow: string, ref: string): string =>
+    `/api/flows/debug/resources/${seg(requireValue(flow, "flow"))}/${seg(requireValue(ref, "ref"))}`;
+
   const client: Client = {
     userId,
     flows: async () => (await t.json<{ flows: FlowListEntry[] }>("/api/flows")).flows,
@@ -828,7 +838,17 @@ export function createClient(options: CreateClientOptions): Client {
     sessions,
     resources,
     debug: {
-      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage")
+      storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage"),
+      listStored: () => t.json<DebugStoredResourcesResponse>("/api/flows/debug/resources", undefined, { userId }),
+      listStoredRecords: (flow, ref, listOptions) =>
+        t.json<DebugCollectionResourcesResponse>(`${storedPath(flow, ref)}/items`, undefined, {
+          userId,
+          limit: listOptions?.limit,
+          cursor: listOptions?.cursor ?? undefined,
+          topic: listOptions?.topic
+        }),
+      fetchStoredContent: async (flow, ref, storageKey) =>
+        (await t.raw(`${storedPath(flow, ref)}/content`, undefined, { userId, key: storageKey })).text()
     },
     resource: (def, resourceOptions) =>
       scopeResourceHandle(
