@@ -13,6 +13,7 @@ import { APICallError } from "ai";
 import type { GeneratorModel, GeneratorModelStreamChunk } from "../../src/types";
 import { wrapAiSdkModel } from "../../src/models";
 import { createFallbackModel, type FallbackModelEntry } from "../../src/models/fallbackModel";
+import { Rests } from "../../src/models/move-on";
 import { LIST_CALL } from "../../src/models/prepared-model";
 import { attemptUsageOf, markNoRestart, setAttemptUsage } from "../../src/models/step-attempt";
 import { z } from "zod";
@@ -411,6 +412,26 @@ describe("a list inside a list", () => {
     const second = scripted(before503, 0);
     const result = await settled(nested(first, second).generate({ messages }));
     expect(first.doGenerateCalls).toHaveLength(3);
+    expect(result.text).toBe("Second model answer.");
+  });
+
+  it("an inner ordered list that fails as its one model would alone is not asked again either", async () => {
+    // With one failure in it, an ordered list rethrows that model's own error, a retryable 503.
+    const first = scripted(before503);
+    const second = scripted(before503, 0);
+    const inner = createFallbackModel({
+      groupName: "openai/first",
+      models: [entry("openai/first", wrapAiSdkModel(first))],
+      retryPolicy: policy(1),
+      rests: new Rests()
+    });
+    const outer = createFallbackModel({
+      groupName: "array",
+      models: [entry("openai/first", inner), entry("openai/second", wrapAiSdkModel(second))],
+      retryPolicy: policy(2)
+    });
+    const result = await settled(outer.generate({ messages }));
+    expect(first.doGenerateCalls).toHaveLength(1);
     expect(result.text).toBe("Second model answer.");
   });
 
