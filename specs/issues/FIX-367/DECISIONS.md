@@ -48,7 +48,7 @@ It comes down to an org member opening a shared resource: they'd see the record 
 
 | Question | Answer |
 |---|---|
-| **Who owns the value?** | The resource: its scope, that scope's id, and its key |
+| **Who owns the value?** | The resource, by the exact address its content is stored under: scope kind, the store's own scope id (which already carries the tenant, org or flow), and key. A session's file adds that session's birth |
 | **Where is it persisted?** | Bytes in the profile's blob store; a one-line reference in the content store |
 | **Who can change it?** | Whoever can write that resource's content on the server |
 | **Which apps read it?** | Every flow that declares the resource; browsers, with `client.content.read` |
@@ -91,8 +91,10 @@ with no volume can't be told apart, and still loses files.
   reference's form. A forged one would reach only files the same resource owns.
 - **`readFile` on text, or on nothing, is refused by name. `readContent` on a file answers null,** and `…/content` adds the file's type, name and size.
   A viewer can then tell which to ask for.
-- **Files are served as attachments are:** images inline, all else a download, never sniffed. A
-  stored page can't run as the app.
+- **Only PNG, JPEG, WebP and GIF open in the browser.** Everything else is a download, SVG and HTML
+  included, and nothing is sniffed. An SVG can carry a script. The attachment route
+  shows any `image/*` today, safe for uploads, which allow just those four, but not for files a
+  block keeps. Both routes take this one rule.
 - **No blob store, no files.** The save is refused by name.
 - **Runs learn the host's disk state** from the same record the upload route reads. A BullMQ
   worker has no such record and can't refuse.
@@ -149,5 +151,7 @@ From the analysis, not design:
   become a kind of content, stored through the attachments' blob store.
 - **Analysis** — one content reader joined the one writer; session rebirth and the agent workspace
   were added to what the change must cover.
+- **Review 1** — a file's owner is the content's own stored address, never a bare id, so two orgs or
+  tenants can't share one. Only four picture types open in the browser.
 
 **Open: none.**

@@ -41,7 +41,7 @@ The check compares bytes that came back over HTTP from a server that never wrote
 | How we verify | |
 |---|---|
 | **Goal check** | `goals/resource-files/kept-read-and-gone/` · model n/a · run by the implementer at completion · verdict in the implementation PR |
-| **Signal** | `same-bytes` every file returns over HTTP byte for byte, with its media type · `who` an org member reads an org file they didn't save; another user is refused a file its owner gets with the same request · `replaced` after a second save the new bytes read back and one file is stored · `gone` files were stored, then a second flow deletes the entry, or the session goes, and none is · `refused` a router declared as wiped-disk, with a local store, fails the save by its named error and adds nothing to either store · `seen` in a page using the shipped client, a PNG entry decodes, and a text entry saved by today's code still reads |
+| **Signal** | `same-bytes` every file returns over HTTP byte for byte, with its media type · `who` an org member reads an org file they didn't save; a file its owner gets is refused, on the same request, to another user, to the same user id in another org, and, for a session's file, to the same session id in another tenant · `safe` a saved SVG and HTML page arrive as downloads · `replaced` after a second save the new bytes read back and one file is stored · `gone` files were stored, then a second flow deletes the entry, or the session goes, and none is · `refused` a router declared as wiped-disk, with a local store, fails the save by its named error and adds nothing to either store · `seen` in a page using the shipped client, a PNG entry decodes, and a text entry saved by today's code still reads |
 | **Input** | Random bytes per run, one file near 20 MB. Two server processes share one SQLite file and a blob store that runs as a third process, reached only through the `BlobStore` interface. Any type or size up to the limit must pass |
 | **Anti-game** | Hollow passes: reading back in the process that wrote, bytes that happen to be valid text, or counting references instead of stored files. Counts what the blob store holds |
 | **Controls that must fail** | `GOAL_CONTROL=as-text` (saved with today's `writeContent`) must fail `same-bytes`. `GOAL_CONTROL=kept-by-hand` (saved with today's `keepBytesForUser`, its reference put in the resource) must fail `who` and `gone`. `GOAL_CONTROL=no-disk-check` must fail `refused`. Signals that go red alongside are listed as `alsoRed` |
@@ -97,7 +97,7 @@ pictures loads no pictures. The route finds the resource first and the file seco
 - Text content: its calls, routes, templates and stored rows.
 - Attachments on a message, `fsd-blob:` references and their route. A block can save an
   attachment's bytes to a resource, which makes a copy with its own life.
-- The 20 MB limit. How files are served: images inline, everything else as a download.
+- The 20 MB limit. Every picture type a message can carry still shows inline.
 - Models. Tools that read content say a resource is a file and what kind; none sends its bytes.
 
 ## What's already here, and the debt
