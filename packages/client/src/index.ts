@@ -132,6 +132,8 @@ export type {
   DebugResourceClientConfig,
   DebugResourceEntry,
   DebugResourcesResponse,
+  DebugStoredRecord,
+  DebugStoredRecordsResponse,
   DebugStoredResource,
   DebugStoredResourcesResponse,
   DebugUndeclaredRecord,

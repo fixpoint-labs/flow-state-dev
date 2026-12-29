@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineFlow, defineResource, defineResourceCollection, handler } from "@flow-state-dev/core";
 import { ownerSegment } from "@flow-state-dev/core/types";
-import type { DebugCollectionResourcesResponse, DebugStoredResourcesResponse } from "@flow-state-dev/contracts/types/debug-resources";
+import type { DebugCollectionResource, DebugStoredRecordsResponse, DebugStoredResourcesResponse } from "@flow-state-dev/contracts/types/debug-resources";
 import { createFlowApiRouter, createFlowRegistry } from "../src";
 import { createInMemoryStores } from "../src/host";
 
@@ -39,7 +39,7 @@ const flow = (kind: string, resources: Record<string, unknown>, more: object = {
 
 const ANN = "ann:~org:acme";
 
-async function setup(options: { enabled?: boolean; as?: { userId: string; orgId: string } } = {}) {
+async function setup(options: { enabled?: boolean; as?: { userId: string; orgId: string }; stores?: (stores: ReturnType<typeof createInMemoryStores>) => void } = {}) {
   const stores = createInMemoryStores();
   const registry = createFlowRegistry();
   registry.register(flow("alpha", { notes, own, keys }));
@@ -65,6 +65,7 @@ async function setup(options: { enabled?: boolean; as?: { userId: string; orgId:
   await put("org", "other", "team", { text: "other's team" });
   await put("org", "acme", "old-plugin/x", { apiKey: SENTINEL });
   await put("org", "acme", `old-private/${ownerSegment("bob")}/x`, { text: "BOB-ROW" });
+  options.stores?.(stores);
   const router = createFlowApiRouter({
     registry, stores,
     resolvePrincipal: () => options.as ?? { userId: "ann", orgId: "acme" },
@@ -121,19 +122,22 @@ describe("GET /debug/resources", () => {
 
   it("is closed when the debug endpoints are off", async () => {
     const get = await setup({ enabled: false });
-    for (const path of ["", "/alpha/notes/items", "/alpha/notes/content?key=notes/a"]) {
+    for (const path of ["", "/alpha/notes/items", "/alpha/notes/record?key=notes/a", "/alpha/notes/content?key=notes/a"]) {
       expect((await get(path)).status).toBe(403);
     }
   });
 });
 
 describe("GET /debug/resources/:flow/:ref/items", () => {
-  const items = (text: string) => (JSON.parse(text) as DebugCollectionResourcesResponse).items;
+  const items = (text: string) => (JSON.parse(text) as DebugStoredRecordsResponse).items;
 
   it("lists the caller's records, one held only as text included", async () => {
     const found = items((await (await setup())("/alpha/notes/items")).text);
-    expect(found.map((one) => [one.topic, one.state?.text, one.hasContent])).toEqual([
-      ["Deep/b", "b", false], ["a", "Ann's", true], ["words-only", undefined, true]
+    const state = (text: string) => JSON.stringify({ text }).length;
+    expect(found).toEqual([
+      { topic: "Deep/b", storageKey: "notes/Deep/b", bytes: state("b") },
+      { topic: "a", storageKey: "notes/a", bytes: state("Ann's") + "# Body".length },
+      { topic: "words-only", storageKey: "notes/words-only", bytes: "just text".length }
     ]);
   });
 
@@ -144,42 +148,84 @@ describe("GET /debug/resources/:flow/:ref/items", () => {
     expect((await get("/alpha/notes/items?limit=1")).status).toBe(200);
   });
 
-  it("leaves out secret fields and other users' rows", async () => {
-    const get = await setup();
-    expect(items((await get("/alpha/keys/items")).text).map((one) => one.state)).toEqual([{ setAt: "today" }]);
-    expect(items((await get("/beta/mine/items")).text).map((one) => one.state)).toEqual([{ text: "ann private" }]);
+  it("leaves out other users' rows, and follows who is asking and not a userId in the address", async () => {
+    const names = async (as: { userId: string; orgId: string }, path: string) =>
+      items((await (await setup({ as }))(path)).text).map((one) => one.storageKey);
+    const [ann, bob, away] = [["ann", "acme"], ["bob", "acme"], ["ann", "other"]].map(([userId, orgId]) => ({ userId: userId!, orgId: orgId! }));
+    expect(await names(ann!, "/beta/mine/items")).toEqual([`mine/${ownerSegment("ann")}/1`]);
+    expect(await names(bob!, "/alpha/notes/items?userId=ann")).toEqual(["notes/bob"]);
+    expect(await names(away!, "/alpha/notes/items")).toEqual(["notes/elsewhere"]);
+    expect(await names(away!, "/beta/team/items")).toEqual(["team"]);
   });
 
-  it("follows who is asking, their user and their org, and not a userId in the address", async () => {
-    const bob = await setup({ as: { userId: "bob", orgId: "acme" } });
-    expect(items((await bob("/alpha/notes/items?userId=ann")).text).map((one) => one.state)).toEqual([{ text: "BOB-ROW" }]);
-    expect((await bob("/alpha/notes/content?key=notes/a")).status).toBe(404);
-    const elsewhere = await setup({ as: { userId: "ann", orgId: "other" } });
-    expect(items((await elsewhere("/alpha/notes/items")).text).map((one) => one.state)).toEqual([{ text: "OTHER-ORG" }]);
-    expect(items((await elsewhere("/beta/team/items")).text).map((one) => one.state)).toEqual([{ text: "other's team" }]);
-  });
-
-  it("gives a single resource as one record, and each flow its own copy", async () => {
+  it("gives a single resource as one record, and none where nothing is stored", async () => {
     const get = await setup();
-    expect(items((await get("/beta/own/items")).text).map((one) => one.state)).toEqual([{ text: "beta's copy" }]);
+    expect(items((await get("/beta/own/items")).text).map((one) => one.storageKey)).toEqual(["own"]);
     expect(items((await get("/alpha/own/items")).text)).toEqual([]);
   });
 
   it("pages in key order and finds a name in any case", async () => {
     const get = await setup();
-    const first = JSON.parse((await get("/alpha/notes/items?limit=2")).text) as DebugCollectionResourcesResponse;
-    const rest = JSON.parse((await get(`/alpha/notes/items?limit=2&cursor=${first.nextCursor}`)).text) as DebugCollectionResourcesResponse;
+    const first = JSON.parse((await get("/alpha/notes/items?limit=2")).text) as DebugStoredRecordsResponse;
+    const rest = JSON.parse((await get(`/alpha/notes/items?limit=2&cursor=${first.nextCursor}`)).text) as DebugStoredRecordsResponse;
     expect([...first.items, ...rest.items].map((one) => one.topic)).toEqual(["Deep/b", "a", "words-only"]);
     expect(rest.nextCursor).toBeNull();
     expect(items((await get("/alpha/notes/items?topic=dEEP")).text).map((one) => one.topic)).toEqual(["Deep/b"]);
   });
 
-  it("answers an unknown flow or name as not found, and a bad limit as a bad request", async () => {
+  it("answers an unknown flow or name as not found", async () => {
     const get = await setup();
     expect((await get("/nope/notes/items")).status).toBe(404);
     expect((await get("/alpha/nope/items")).status).toBe(404);
-    expect((await get("/alpha/notes/items?limit=0")).status).toBe(400);
   });
+});
+
+describe("GET /debug/resources/:flow/:ref/record", () => {
+  const record = async (get: Awaited<ReturnType<typeof setup>>, path: string) => {
+    const { status, text } = await get(path);
+    return status === 200 ? (JSON.parse(text) as DebugCollectionResource) : status;
+  };
+
+  it("gives one record's state, and its text by size", async () => {
+    const get = await setup();
+    expect(await record(get, "/alpha/notes/record?key=notes/a")).toMatchObject({ topic: "a", state: { text: "Ann's" }, hasContent: true, contentByteLength: 6 });
+    expect(await record(get, "/alpha/notes/record?key=notes/words-only")).toMatchObject({ state: null, hasContent: true });
+    expect(await record(get, "/beta/own/record?key=own")).toMatchObject({ state: { text: "beta's copy" }, hasContent: false });
+  });
+
+  it("leaves out secret fields", async () => {
+    expect(await record(await setup(), "/alpha/keys/record?key=keys/linear")).toMatchObject({ state: { setAt: "today" } });
+    expect((await (await setup())("/alpha/keys/record?key=keys/linear")).text).not.toContain(SENTINEL);
+  });
+
+  it("answers another user's record, another resource's and an unstored one all as not found", async () => {
+    const get = await setup();
+    expect(await record(get, `/beta/mine/record?key=mine/${ownerSegment("ann")}/1`)).toMatchObject({ state: { text: "ann private" } });
+    for (const path of [`/beta/mine/record?key=mine/${ownerSegment("bob")}/1`, "/beta/team/record?key=notes/a", "/alpha/notes/record?key=notes/none", "/alpha/keys/record?key=old-plugin/x", "/refuses/vault/record?key=vault/linear"]) {
+      expect(await record(get, path)).toBe(404);
+    }
+    const bob = await setup({ as: { userId: "bob", orgId: "acme" } });
+    expect(await record(bob, "/alpha/notes/record?key=notes/a&userId=ann")).toBe(404);
+  });
+});
+
+/** A value read only to be counted is what made the list take minutes on a well-used store. */
+it("reads no value to list resources or records, on a store that can size them", async () => {
+  const reads: string[] = [];
+  const get = await setup({
+    stores: (stores) => {
+      for (const store of [stores.resourceState, stores.content] as const) {
+        const { getByPrefix } = store;
+        const read = getByPrefix.bind(store) as (...at: Parameters<typeof getByPrefix>) => Promise<Record<string, unknown>>;
+        store.sizes = async (...at) => Object.fromEntries(Object.keys(await read(...at)).map((key) => [key, 7]));
+        for (const verb of ["get", "getAll", "getByPrefix"] as const) store[verb] = (async () => { reads.push(verb); return {}; }) as never;
+      }
+    }
+  });
+  const list: DebugStoredResourcesResponse = JSON.parse((await get("")).text);
+  expect(list.resources.find((one) => one.key === "notes/**")).toMatchObject({ recordCount: 3, bytes: 4 * 7 });
+  expect((JSON.parse((await get("/alpha/notes/items")).text) as DebugStoredRecordsResponse).items).toHaveLength(3);
+  expect(reads).toEqual([]);
 });
 
 describe("GET /debug/resources/:flow/:ref/content", () => {

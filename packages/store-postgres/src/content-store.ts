@@ -65,6 +65,16 @@ export function createPostgresContentStore(executor: QueryExecutor): ContentStor
       return entries;
     },
 
+    async sizes(scopeType: StorageScopeType, scopeId: string, keyPrefix: string): Promise<Record<string, number>> {
+      const range = keyPrefixRange(keyPrefix, 3);
+      const result = await executor.query(
+        "SELECT resource_key, octet_length(content) AS bytes FROM resource_content " +
+          `WHERE scope_type = $1 AND scope_id = $2 AND ${range.sql}`,
+        [scopeType, scopeId, ...range.values]
+      );
+      return Object.fromEntries(result.rows.map((row) => [row.resource_key as string, Number(row.bytes)]));
+    },
+
     async deleteAll(scopeType: StorageScopeType, scopeId: string): Promise<void> {
       await executor.query(
         "DELETE FROM resource_content WHERE scope_type = $1 AND scope_id = $2",

@@ -338,6 +338,13 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
       ref: p.ref
     }))
   ],
+  debug_get_stored_record: [
+    entry("GET", "/debug/resources/:flowKind/:ref/record", (p) => ({
+      kind: "debug_get_stored_record",
+      flowKind: p.flowKind,
+      ref: p.ref
+    }))
+  ],
   debug_get_stored_content: [
     entry("GET", "/debug/resources/:flowKind/:ref/content", (p) => ({
       kind: "debug_get_stored_content",

@@ -19,16 +19,19 @@ describe("client.debug stored reads", () => {
 
     await client.debug.listStored();
     await client.debug.listStoredRecords("hired/one", "my notes", { limit: 5, cursor: "abc", topic: "a&b" });
+    await client.debug.fetchStoredRecord("alpha", "notes", "notes/a & b");
     await client.debug.fetchStoredContent("alpha", "notes", "notes/a & b");
 
     expect(seen.map((url) => url.pathname)).toEqual([
       "/api/flows/debug/resources",
       "/api/flows/debug/resources/hired%2Fone/my%20notes/items",
+      "/api/flows/debug/resources/alpha/notes/record",
       "/api/flows/debug/resources/alpha/notes/content"
     ]);
     expect(seen.map((url) => Object.fromEntries(url.searchParams))).toEqual([
       { userId: "ann" },
       { userId: "ann", limit: "5", cursor: "abc", topic: "a&b" },
+      { userId: "ann", key: "notes/a & b" },
       { userId: "ann", key: "notes/a & b" }
     ]);
   });

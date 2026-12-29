@@ -31,9 +31,11 @@ import type {
   ClientFetch,
   CollectionResourceState,
   CollectionListPage,
+  DebugCollectionResource,
   DebugCollectionResourcesResponse,
   DebugResourcesResponse,
   DebugStorageResponse,
+  DebugStoredRecordsResponse,
   DebugStoredResourcesResponse,
   DebugSuspensionsResponse,
   ExecuteActionRequestBody,
@@ -606,8 +608,10 @@ export interface Client {
     storage(): Promise<DebugStorageResponse>;
     /** Every user and org resource stored for the caller, across all flows, by count and size, and the records no flow declares any more. */
     listStored(): Promise<DebugStoredResourcesResponse>;
-    /** A page of one stored resource's records, addressed by its entry's `flow` and `ref`. `topic` keeps names that contain it, in any case. */
-    listStoredRecords(flow: string, ref: string, options?: ListDebugCollectionResourcesOptions): Promise<DebugCollectionResourcesResponse>;
+    /** A page of one stored resource's records by name and size, addressed by its entry's `flow` and `ref`. `topic` keeps names that contain it, in any case. */
+    listStoredRecords(flow: string, ref: string, options?: ListDebugCollectionResourcesOptions): Promise<DebugStoredRecordsResponse>;
+    /** One stored record, by its `storageKey`: its state, and its text by size only. */
+    fetchStoredRecord(flow: string, ref: string, storageKey: string): Promise<DebugCollectionResource>;
     /** The text of one stored record, by its `storageKey`. */
     fetchStoredContent(flow: string, ref: string, storageKey: string): Promise<string>;
   };
@@ -841,12 +845,14 @@ export function createClient(options: CreateClientOptions): Client {
       storage: () => t.json<DebugStorageResponse>("/api/flows/debug/storage"),
       listStored: () => t.json<DebugStoredResourcesResponse>("/api/flows/debug/resources", undefined, { userId }),
       listStoredRecords: (flow, ref, listOptions) =>
-        t.json<DebugCollectionResourcesResponse>(`${storedPath(flow, ref)}/items`, undefined, {
+        t.json<DebugStoredRecordsResponse>(`${storedPath(flow, ref)}/items`, undefined, {
           userId,
           limit: listOptions?.limit,
           cursor: listOptions?.cursor ?? undefined,
           topic: listOptions?.topic
         }),
+      fetchStoredRecord: (flow, ref, storageKey) =>
+        t.json<DebugCollectionResource>(`${storedPath(flow, ref)}/record`, undefined, { userId, key: storageKey }),
       fetchStoredContent: async (flow, ref, storageKey) =>
         (await t.raw(`${storedPath(flow, ref)}/content`, undefined, { userId, key: storageKey })).text()
     },

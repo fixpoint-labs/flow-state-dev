@@ -192,6 +192,7 @@ export function routeSubject(route: ParsedFlowRoute): RouteSubject {
     // cells to read (`debug-stored.ts`), behind the debug gate.
     case "debug_list_stored":
     case "debug_list_stored_records":
+    case "debug_get_stored_record":
     case "debug_get_stored_content":
     // A view resolves its principal on the flow's path in its handler, as a
     // read does, never from the body, query or headers (BP-031). A session

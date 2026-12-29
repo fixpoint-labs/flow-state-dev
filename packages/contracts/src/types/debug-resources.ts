@@ -122,12 +122,26 @@ export type DebugStoredResource = {
   projected?: true;
   /** How many records are stored: 0 or 1 for a single resource. */
   recordCount: number;
-  /** Bytes of the records' state as JSON, secret fields left out, plus their content. */
+  /** Bytes the store holds for the records: their state as JSON plus their content. */
   bytes: number;
   /** Fields the definition marks secret. No read sends their values. */
   secret: string[];
   writable?: boolean;
   llmWritable?: boolean;
+};
+
+/** One record in a stored resource's listing: its name and size. Its value is a read of its own. */
+export type DebugStoredRecord = {
+  topic: string;
+  storageKey: string;
+  /** Bytes the store holds for it: its state as JSON plus its content. */
+  bytes: number;
+};
+
+/** One page of a stored resource's records, in key order. */
+export type DebugStoredRecordsResponse = {
+  items: DebugStoredRecord[];
+  nextCursor: string | null;
 };
 
 /** A stored record no running flow declares, such as a removed plugin's. Its value isn't sent: nothing says which fields are secret. */

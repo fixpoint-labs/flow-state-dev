@@ -1,7 +1,10 @@
 /**
  * Debug reads of everything stored for a caller at user and org scope, with no
  * session: which resources the running flows declare, how much each holds, the
- * records of one, and the records nothing declares any more.
+ * records of one, one record's value, and the records nothing declares any more.
+ *
+ * Both listings read keys and sizes and no value (`storedSizes`), so they stay
+ * quick over a store of any size; a value is read one record at a time.
  *
  * The session debug reads (`debug-routes.ts`) show what one session's flow
  * declares. These span every flow, behind the same gate, and keep the same two
@@ -14,13 +17,12 @@
  */
 import type {
   FlowInstance,
-  JsonObject,
   ResourceCollectionConfig,
   ResourceConfig
 } from "@flow-state-dev/core/types";
-import { extractBareTopic, isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
-import { omitSecretFields } from "@flow-state-dev/core/helpers";
+import { extractBareTopic, getPatternPrefix, isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
 import type {
+  DebugStoredRecordsResponse,
   DebugStoredResource,
   DebugStoredResourcesResponse,
   DebugUndeclaredRecord
@@ -30,7 +32,7 @@ import { isCollectionConfig } from "../resources/is-collection-config";
 import { ownerKeyMaySeed } from "../resources/owner-private";
 import { resolveFlowCaller, type AddressCaller, type AddressScope } from "../resources/scope-address";
 import { resolveResourceIsolation, resolveResourceScopeId } from "../stores/scope-keys";
-import { toBareStates } from "../stores/resource-state-views";
+import { storedSizes } from "../stores/stored-sizes";
 import type { StoreRegistry } from "../stores/types";
 import type { InboundTransportHost, PrincipalResolver } from "../transports/types";
 import { assertDebugAllowed, type ResolvedDebugConfig } from "./debug-routes";
@@ -39,9 +41,10 @@ import {
   collectionKeyVisible,
   decodeCursor,
   deriveContentType,
+  describeDebugRecord,
   describePermissions,
   groupResources,
-  pageDebugRecords,
+  pageDebugKeys,
   type ResourceGroup
 } from "./debug-snapshot";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
@@ -67,9 +70,6 @@ type Declaration = {
   cellId: string;
   userId: string;
 };
-
-/** What one cell holds. */
-type Cell = { resources: Record<string, JsonObject>; content: Record<string, string> };
 
 /** The caller at `flow`'s own door, or `undefined` when it refuses them. */
 async function callerAt(request: Request, flow: FlowInstance, action: string, ctx: StoredContext): Promise<AddressCaller | undefined> {
@@ -101,19 +101,6 @@ function declarationsOf(flow: FlowInstance, caller: AddressCaller): Declaration[
   });
 }
 
-async function readCell(stores: StoreRegistry, scope: AddressScope, cellId: string): Promise<Cell> {
-  const [resources, content] = await Promise.all([
-    stores.resourceState.getAll(scope, cellId).then(toBareStates),
-    stores.content.getAll(scope, cellId)
-  ]);
-  return { resources, content };
-}
-
-/** The keys of the records a cell holds: a state, some content, or both. */
-function recordKeys(cell: Cell): string[] {
-  return [...new Set([...Object.keys(cell.resources), ...Object.keys(cell.content)])];
-}
-
 /** Whether the record at `storageKey` belongs to `declared` and its user may see it. */
 function belongsTo(declared: Declaration, storageKey: string): boolean {
   const { config, key, userId } = declared;
@@ -125,14 +112,8 @@ function belongsTo(declared: Declaration, storageKey: string): boolean {
 const holdsKey = ({ config, storageKey: own }: ResourceGroup, storageKey: string): boolean =>
   isCollectionConfig(config) ? matchesPattern(config.pattern, storageKey) : own === storageKey;
 
-const keysOf = (declared: Declaration, cell: Cell): string[] => recordKeys(cell).filter((key) => belongsTo(declared, key));
-
-function sizeOf(state: JsonObject | undefined, content: string | undefined): number {
-  return (
-    (state === undefined ? 0 : Buffer.byteLength(JSON.stringify(state), "utf-8")) +
-    (content === undefined ? 0 : Buffer.byteLength(content, "utf-8"))
-  );
-}
+const topicOf = ({ config }: Declaration, storageKey: string): string =>
+  isCollectionConfig(config) ? extractBareTopic(config.pattern, storageKey) : storageKey;
 
 /** `GET /debug/resources`: every user and org resource the caller has here, by size and count, no values. */
 export async function handleDebugListStored(request: Request, ctx: StoredContext): Promise<Response> {
@@ -163,7 +144,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
 
   const held = new Map(
     await Promise.all(
-      [...cells].map(async ([at, cell]) => [at, await readCell(ctx.stores, cell.scope, cell.cellId)] as const)
+      [...cells].map(async ([at, cell]) => [at, await storedSizes(ctx.stores, cell.scope, cell.cellId)] as const)
     )
   );
 
@@ -176,8 +157,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
       if (!known.declaredBy.includes(one.flow.id)) known.declaredBy.push(one.flow.id);
       continue;
     }
-    const cell = held.get(cellKey(one.scope, one.cellId))!;
-    const keys = keysOf(one, cell);
+    const stored = [...held.get(cellKey(one.scope, one.cellId))!].filter(([key]) => belongsTo(one, key));
     entries.set(at, {
       flow: one.flow.id,
       ref: one.ref,
@@ -187,11 +167,8 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
       declaredBy: [one.flow.id],
       isolated: one.isolated,
       ...(isProjectedResourceCollection(one.config) ? { projected: true as const } : {}),
-      recordCount: keys.length,
-      bytes: keys.reduce((sum, key) => {
-        const state = cell.resources[key];
-        return sum + sizeOf(state === undefined ? undefined : omitSecretFields(one.config, state), cell.content[key]);
-      }, 0),
+      recordCount: stored.length,
+      bytes: stored.reduce((sum, [, bytes]) => sum + bytes, 0),
       secret: [...(one.config.secret ?? [])],
       ...describePermissions(one.config)
     });
@@ -200,13 +177,12 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
   const undeclared: DebugUndeclaredRecord[] = [];
   for (const [at, cell] of cells) {
     const here = declared.filter((one) => one.scope === cell.scope && one.cellId === cell.cellId);
-    const { resources, content } = held.get(at)!;
-    for (const storageKey of recordKeys({ resources, content })) {
+    for (const [storageKey, bytes] of held.get(at)!) {
       if (here.some((one) => belongsTo(one, storageKey))) continue;
       if (refused.some((one) => one.scope === cell.scope && holdsKey(one, storageKey))) continue;
       // Another user's row: absent, as every read has it.
       if (!ownerKeyMaySeed(storageKey, cell.userId)) continue;
-      undeclared.push({ scope: cell.scope, storageKey, bytes: sizeOf(resources[storageKey], content[storageKey]) });
+      undeclared.push({ scope: cell.scope, storageKey, bytes });
     }
   }
   undeclared.sort((a, b) => (a.scope === b.scope ? (a.storageKey < b.storageKey ? -1 : 1) : a.scope < b.scope ? 1 : -1));
@@ -236,7 +212,7 @@ async function addressed(
 
 /**
  * `GET /debug/resources/:flow/:ref/items?limit=&cursor=&topic=`: a page of one
- * resource's records, in key order. `topic` keeps the records whose name
+ * resource's records, in key order, by name and size. `topic` keeps the records whose name
  * contains it, in any case. A single resource is a page of one, or of none
  * before anything is stored.
  */
@@ -256,19 +232,43 @@ export async function handleDebugListStoredRecords(
 
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
-  const { config } = found;
-  const persisted = await readCell(ctx.stores, found.scope, found.cellId);
+  const prefix = isCollectionConfig(found.config) ? getPatternPrefix(found.config.pattern) : found.key;
+  const sizes = await storedSizes(ctx.stores, found.scope, found.cellId, prefix);
   const wanted = (params.get("topic") ?? "").toLowerCase();
-  const page = pageDebugRecords({
-    config,
-    keys: keysOf(found, persisted),
-    persisted,
-    topicOf: (storageKey) => (isCollectionConfig(config) ? extractBareTopic(config.pattern, storageKey) : storageKey),
+  const { page, nextCursor } = pageDebugKeys({
+    keys: [...sizes.keys()].filter((key) => belongsTo(found, key)),
+    topicOf: (storageKey) => topicOf(found, storageKey),
     matches: (topic) => topic.toLowerCase().includes(wanted),
     limit,
     after
   });
-  return jsonResponse(200, page);
+  const body: DebugStoredRecordsResponse = {
+    items: page.map((one) => ({ ...one, bytes: sizes.get(one.storageKey)! })),
+    nextCursor
+  };
+  return jsonResponse(200, body);
+}
+
+/** `GET /debug/resources/:flow/:ref/record?key=`: the record stored at `key`, `secret` fields left out, its text by size only. */
+export async function handleDebugGetStoredRecord(
+  request: Request,
+  route: Extract<ParsedFlowRoute, { kind: "debug_get_stored_record" }>,
+  ctx: StoredContext
+): Promise<Response> {
+  const denied = assertDebugAllowed(request, ctx.debug);
+  if (denied !== null) return denied;
+  const key = new URL(request.url).searchParams.get("key");
+  if (key === null) return jsonResponse(400, { error: "bad_request", details: "key is required" });
+  const found = await addressed(request, route, ctx);
+  if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
+  const [row, content] = belongsTo(found, key)
+    ? await Promise.all([
+        ctx.stores.resourceState.get(found.scope, found.cellId, key),
+        ctx.stores.content.get(found.scope, found.cellId, key)
+      ])
+    : [];
+  if (row === undefined && content === undefined) return jsonResponse(404, { error: "record_not_found", ref: route.ref });
+  return jsonResponse(200, describeDebugRecord(found.config, { topic: topicOf(found, key), storageKey: key }, row?.state, content));
 }
 
 /** `GET /debug/resources/:flow/:ref/content?key=`: the text of the record stored at `key`. */

@@ -50,6 +50,7 @@ export type ParsedFlowRoute =
   | { kind: "debug_storage" }
   | { kind: "debug_list_stored" }
   | { kind: "debug_list_stored_records"; flowKind: string; ref: string }
+  | { kind: "debug_get_stored_record"; flowKind: string; ref: string }
   | { kind: "debug_get_stored_content"; flowKind: string; ref: string }
   | { kind: "debug_list_resources"; sessionId: string }
   | { kind: "debug_list_suspensions"; sessionId: string }

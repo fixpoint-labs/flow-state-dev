@@ -477,64 +477,58 @@ export async function buildDebugCollectionResources(opts: {
     };
   }
 
-  const data = pageDebugRecords({
-    config,
+  const { page, nextCursor } = pageDebugKeys({
     keys: Object.keys(persisted.resources).filter((k) => collectionKeyVisible(config, k, session.userId)),
-    persisted,
     topicOf: (storageKey) => extractBareTopic(config.pattern, storageKey),
     matches: (topic) => topic.includes(opts.topicFilter ?? ""),
     limit,
     after
   });
-  return { ok: true, data };
+  const items = page.map((one) =>
+    describeDebugRecord(config, one, persisted.resources[one.storageKey], persisted.content[one.storageKey])
+  );
+  return { ok: true, data: { items, nextCursor } };
 }
 
-/**
- * One page of stored records, in key order, as the debug listings send them:
- * `secret` fields left out, content by size only. The one record shape of the
- * session listing above and of the no-session listing (`debug-stored.ts`).
- */
-export function pageDebugRecords(opts: {
-  config: ResourceConfig | ResourceCollectionConfig;
+/** One page of `keys` in key order, each with its topic, for either debug listing. */
+export function pageDebugKeys(opts: {
   keys: string[];
-  persisted: { resources: Record<string, JsonObject>; content: Record<string, string> };
   topicOf: (storageKey: string) => string;
   matches: (topic: string) => boolean;
   limit: number;
   after: string | null;
-}): DebugCollectionResourcesResponse {
-  const { config, persisted, limit, after } = opts;
+}): { page: Array<{ topic: string; storageKey: string }>; nextCursor: string | null } {
+  const { limit, after } = opts;
   const allKeys = [...opts.keys].sort();
-  const startIdx =
-    after === null ? 0 : findCursorIndex(allKeys, after);
-  const items: DebugCollectionResource[] = [];
-  let scanned = startIdx;
-  for (; scanned < allKeys.length && items.length < limit; scanned++) {
+  const page: Array<{ topic: string; storageKey: string }> = [];
+  let scanned = after === null ? 0 : findCursorIndex(allKeys, after);
+  for (; scanned < allKeys.length && page.length < limit; scanned++) {
     const storageKey = allKeys[scanned]!;
     const topic = opts.topicOf(storageKey);
-    if (!opts.matches(topic)) continue;
-    const rawState = persisted.resources[storageKey];
-    const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
-    const state = raw === null ? null : omitSecretFields(config, raw);
-    const rawContent = persisted.content[storageKey];
-    const hasContent = typeof rawContent === "string";
-    items.push({
-      topic,
-      storageKey,
-      state,
-      clientView: computeClientView(config, raw),
-      hasContent,
-      contentByteLength: hasContent
-        ? Buffer.byteLength(rawContent!, "utf-8")
-        : undefined,
-      contentType: hasContent ? deriveContentType(config) : undefined,
-      contentVisibleToClient: config.client?.content?.read === true
-    });
+    if (opts.matches(topic)) page.push({ topic, storageKey });
   }
+  return { page, nextCursor: scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null };
+}
 
-  const nextCursor =
-    scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null;
-  return { items, nextCursor };
+/** One stored record as the debug reads send it: `secret` fields left out, content by size only. */
+export function describeDebugRecord(
+  config: ResourceConfig | ResourceCollectionConfig,
+  { topic, storageKey }: { topic: string; storageKey: string },
+  rawState: JsonObject | undefined,
+  rawContent: string | undefined
+): DebugCollectionResource {
+  const raw: JsonObject | null = isJsonObject(rawState) ? rawState : null;
+  const hasContent = typeof rawContent === "string";
+  return {
+    topic,
+    storageKey,
+    state: raw === null ? null : omitSecretFields(config, raw),
+    clientView: computeClientView(config, raw),
+    hasContent,
+    contentByteLength: hasContent ? Buffer.byteLength(rawContent, "utf-8") : undefined,
+    contentType: hasContent ? deriveContentType(config) : undefined,
+    contentVisibleToClient: config.client?.content?.read === true
+  };
 }
 
 /** A page size within the debug listings' bounds, the default when absent, `null` when out of them. */

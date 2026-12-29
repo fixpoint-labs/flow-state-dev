@@ -80,7 +80,7 @@ import {
   resolveDebugConfig,
   type ResolvedDebugConfig
 } from "./debug-routes";
-import { handleDebugGetStoredContent, handleDebugListStored, handleDebugListStoredRecords } from "./debug-stored";
+import { handleDebugGetStoredContent, handleDebugGetStoredRecord, handleDebugListStored, handleDebugListStoredRecords } from "./debug-stored";
 import type { InboundTransportHost, PrincipalResolver } from "../transports/types";
 import { createInboundTransportHost } from "../transports/host/createInboundTransportHost";
 import { createDispatchOperation } from "../context/dispatch-operation";
@@ -863,6 +863,7 @@ export function createFlowRouteHandlers(options: CreateFlowRouteHandlersOptions)
       const stored = { host, registry: options.registry, stores, hostResolver, debug: debugConfig };
       if (route.kind === "debug_list_stored") return await handleDebugListStored(request, stored);
       if (route.kind === "debug_list_stored_records") return await handleDebugListStoredRecords(request, route, stored);
+      if (route.kind === "debug_get_stored_record") return await handleDebugGetStoredRecord(request, route, stored);
       if (route.kind === "debug_get_stored_content") return await handleDebugGetStoredContent(request, route, stored);
 
       if (route.kind === "debug_list_resources") {
