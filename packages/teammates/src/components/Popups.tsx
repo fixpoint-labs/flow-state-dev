@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { waitsForRelease } from "@flow-state-dev/orchestration/tasks";
-import { ArrowUpRightIcon, ChevronRightIcon, EllipsisIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronRightIcon, GitPullRequestArrowIcon, SquareTerminalIcon } from "lucide-react";
 import { conversationLines, useSessionFeed, useView, type ItemLine } from "@flow-state-dev/react";
 import type { ToolOutputItem } from "@flow-state-dev/core/items";
 import { followsOfTask, routinesOfView, routinesView, type RosterEntry, type WorkerMessageResourceState } from "@flow-state-dev/workforce/browser";
@@ -18,7 +18,7 @@ import { coderLabel, useDelegates } from "../lib/coders";
 import { takesTasks } from "../lib/roster";
 import { imageReader } from "../lib/files";
 import { runPatchReader } from "../lib/run-patch";
-import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
+import { waitsFor, waitsOnPullRequest, holdOf, attemptDurationMs, attemptRunningMs, elapsedText, harnessOf, isStuck, modelOf, taskStanding, taskStatus, workerOf } from "../lib/task";
 import { useCopy } from "../lib/use-copy";
 import { useNow, useStale } from "../lib/use-watch";
 import { exchangeOf, useTalk } from "../lib/talk";
@@ -200,9 +200,9 @@ function SheetPopup({ sheet, item, onClose }: { sheet: string; item: string | un
 /**
  * A task's run session and its result (or, done with none written, a line
  * saying so). Every action on it stays out of the scrolling body: the
- * header's menu holds **Abandon task…** while it is open, and the pinned foot
- * holds the rest, Release while held, Retry and a Re-run per other coder
- * the conversation can hand work to, once it failed or was cancelled. A Re-run
+ * header holds **Stop** while it is open, and the pinned foot holds the rest:
+ * Release while held, Try again when its run stopped partway, and Retry and a
+ * Re-run per other coder the conversation can hand work to, once it failed or was cancelled. A Re-run
  * files the task again for that coder. The board decides each; the buttons show its words.
  *
  * Its foot holds one compose box: while the task is open it steers it; while
@@ -334,6 +334,8 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
   // The live line describes this run, not a descendant that may still be working.
   const runStanding = task === undefined ? undefined : taskStanding({ ...task, filedWork: null }, now, { stale });
   const totalMs = status === "running" && task !== undefined ? attemptRunningMs(task, now) : undefined;
+  // Open, with no run on it and nothing it waits for: it says so, and offers Try again.
+  const stuck = task !== undefined && isStuck(task, now, { stale });
   // The header's status, read once: its words, and the pill's tone and mark.
   const badge: { label: ReactNode; tone: "neutral" | "info" | "success"; icon?: ReactNode } =
     // What waits on you is the highlighter's pill (`styles.css` reads `data-needs-you`); everything else keeps the overlay's tones.
@@ -343,10 +345,10 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
         ? { label: <span data-needs-you>Waiting on you</span>, tone: "info" }
         : pullRequestOpen
           ? { label: "PR open", tone: "success", icon: <GitPullRequestArrowIcon aria-hidden /> }
-          : { label: status, tone: "neutral" };
+          : { label: stuck ? "stopped partway" : status, tone: "neutral" };
   const hold = task === undefined ? undefined : holdOf(task);
-  // Release, Retry and Re-run; Cancel is the header menu's Abandon task….
-  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} actions={actions} rerun={rerun} cancel={false} />;
+  // Release, Try again, Retry and Re-run; Cancel is the header's Stop.
+  const taskButtons = task === undefined ? null : <TaskActions key={`${task.id}:actions`} id={task.id} status={task.status} held={waitsForRelease(task)} stuck={stuck} actions={actions} rerun={rerun} cancel={false} />;
   const answering =
     task && waiting === "review" ? (
       <ReviewFooter
@@ -373,13 +375,14 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
         key={task.id}
         words={words}
         setWords={setWords}
-        steer={(message) => actions.steer(task.id, message)}
+        steer={async (message) => (await actions.steer(task.id, message)) ?? (stuck ? STUCK_STEER_NOTE : undefined)}
         placeholder={pullRequestOpen ? PULL_REQUEST_HINT : undefined}
         quickReplies={pullRequestOpen ? PULL_REQUEST_REPLIES : undefined}
       />
     ) : null;
   const footer = taskButtons === null && answering === null ? null : (
     <div className="flex flex-col gap-2">
+      {stuck ? <p data-task-stuck className="text-sm text-text-2">{STUCK_LINE}</p> : null}
       {taskButtons}
       {answering}
     </div>
@@ -486,7 +489,7 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
       status={badge.label}
       statusTone={badge.tone}
       {...(badge.icon ? { statusIcon: badge.icon } : {})}
-      {...(task !== undefined && OPEN.has(task.status) ? { actions: <TaskMenu key={task.id} id={task.id} cancel={actions.cancel} /> } : {})}
+      {...(task !== undefined && OPEN.has(task.status) ? { actions: <StopTask key={task.id} id={task.id} cancel={actions.cancel} /> } : {})}
       onClose={onClose}
       footer={footer}
     >
@@ -516,44 +519,44 @@ function TaskPopup({ popup, nameOf, lookOf, isCoding, filer, workers, followUp, 
 /** The board statuses a task can still be steered in. */
 const OPEN = new Set(["queued", "running", "waiting"]);
 
-/** What Abandon task… asks before it cancels: what it stops, what it keeps, and what goes with it. */
-export const ABANDON_CONFIRM =
+/** What Stop asks before it cancels: what it stops, what it keeps, and what goes with it. */
+export const STOP_CONFIRM =
   "Stops the run and closes the task as abandoned. The branch and any PR stay as they are. Tasks waiting on it are cancelled too.";
 
+/** Told in the foot of a task whose run stopped partway, beside Try again. */
+export const STUCK_LINE = "Nothing is working on this task: its run stopped partway.";
+/** Told when words are sent to one: the board keeps them, and nothing reads them until it runs again. */
+export const STUCK_STEER_NOTE = "Kept for its next run. Nothing is working on this task now: press Try again to start it.";
+
 /**
- * The header's menu (…) on an open task: **Abandon task…**, which asks once
- * ({@link ABANDON_CONFIRM}) before the board's cancel. A refusal shows in the
- * menu, in the board's words; once the task is cancelled the menu is gone.
- * The open menu sits in a dialog, so the popup leaves Esc to it: Esc closes
- * the menu (or its confirm) and focus goes back to the … button.
+ * **Stop** in an open task's header, in view until the task ends. It asks once
+ * ({@link STOP_CONFIRM}) before the board's cancel. A refusal shows under the
+ * question, in the board's words; once the task is cancelled the button is gone.
+ * The question sits in a dialog, so the popup leaves Esc to it: Esc closes it
+ * and focus goes back to Stop.
  */
-function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
-  const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+function StopTask({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
+  const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
-  const shut = () => {
-    setOpen(false);
-    setConfirming(false);
-  };
+  const button = useRef<HTMLButtonElement>(null);
   // A press outside closes it.
   useEffect(() => {
-    if (!open) return;
+    if (!asking) return;
     const away = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) shut();
+      if (!root.current?.contains(event.target as Node)) setAsking(false);
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [open]);
-  const abandon = async () => {
+  }, [asking]);
+  const stop = async () => {
     if (busy) return;
     setBusy(true);
     setRefusal(null);
     try {
       await cancel(id);
-      shut();
+      setAsking(false);
     } catch (error) {
       setRefusal(errorText(error));
     } finally {
@@ -566,58 +569,44 @@ function TaskMenu({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
       className="relative"
       // A Tab away closes it. Only a move to somewhere else counts: a click doesn't focus a button in Safari, so a
       // blur with nowhere to go is left to the outside-pointerdown check, or it would close before the click lands.
-      onBlur={(event) => open && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && shut()}
+      onBlur={(event) => asking && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && setAsking(false)}
     >
       <button
-        ref={more}
+        ref={button}
         type="button"
-        aria-label="More for this task"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => (open ? shut() : (setRefusal(null), setOpen(true)))}
-        className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        aria-haspopup="dialog"
+        aria-expanded={asking}
+        onClick={() => {
+          setRefusal(null);
+          setAsking(!asking);
+        }}
+        className="h-8 shrink-0 rounded-md border border-border-strong px-2.5 text-sm font-medium text-danger transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
-        <EllipsisIcon aria-hidden className="size-4" />
+        Stop
       </button>
-      {open ? (
+      {asking ? (
         <div
           role="dialog"
-          aria-label={confirming ? "Abandon task?" : "Task"}
+          aria-label="Stop task?"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
-            shut();
-            more.current?.focus();
+            setAsking(false);
+            button.current?.focus();
           }}
-          className="absolute top-full right-0 z-20 mt-1 w-72 rounded-lg border border-border bg-card p-1 shadow-(--shadow-card)"
+          className="absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)"
         >
-          {confirming ? (
-            <div data-abandon-confirm className="flex flex-col gap-2 px-2.5 py-2 text-sm">
-              <p>{ABANDON_CONFIRM}</p>
-              <div className="flex justify-end gap-2">
-                <button type="button" autoFocus disabled={busy} onClick={shut} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
-                  Keep it
-                </button>
-                <button type="button" disabled={busy} onClick={() => void abandon()} className="h-8 rounded-md border border-danger px-3 text-sm font-semibold text-danger hover:bg-accent disabled:opacity-50">
-                  {busy ? "Abandoning…" : "Abandon task"}
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div role="menu" aria-label="Task">
-              <button
-                type="button"
-                role="menuitem"
-                autoFocus
-                onClick={() => setConfirming(true)}
-                className="flex w-full rounded-md px-2.5 py-1.5 text-left text-sm text-danger hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                Abandon task…
-              </button>
-            </div>
-          )}
+          <p>{STOP_CONFIRM}</p>
+          <div className="flex justify-end gap-2">
+            <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
+              Keep it
+            </button>
+            <button type="button" disabled={busy} onClick={() => void stop()} className="h-8 rounded-md border border-danger px-3 text-sm font-semibold text-danger hover:bg-accent disabled:opacity-50">
+              {busy ? "Stopping…" : "Stop task"}
+            </button>
+          </div>
           {refusal === null ? null : (
-            <p role="alert" data-testid="task-menu-refusal" className="px-2.5 pb-2 text-xs text-destructive">
+            <p role="alert" data-testid="task-stop-refusal" className="text-xs text-destructive">
               {refusal}
             </p>
           )}

@@ -285,8 +285,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
   });
 
   // FIX-3023: Cancel sat at the top of the scrolling body and scrolled out of view, and Done hid in a menu. Every
-  // action now sits in the pinned foot or the header's menu: none in the body that scrolls.
-  it("a review's actions are all out of the scrolling body: Done in the foot, Abandon task… in the header's menu", async () => {
+  // action now sits in the pinned foot or the header: none in the body that scrolls.
+  it("a review's actions are all out of the scrolling body: Done in the foot, Stop in the header", async () => {
     const { popup: opened, server } = playRun();
     const popup = await opened;
     const review = await reviewCard(popup, server, 1);
@@ -294,9 +294,8 @@ describe("a coding task's popup answers what its run waits on you for", () => {
     expect(within(review).getByRole("button", { name: "Done" })).toBeTruthy();
     const body = popup.querySelector("[data-review-body]")!.closest(".overflow-y-auto") as HTMLElement;
     expect(body.contains(review)).toBe(false);
-    expect(within(body).queryByRole("button", { name: /Cancel|Abandon|Done|Retry/ })).toBeNull();
-    fireEvent.click(within(popup).getByRole("button", { name: "More for this task" }));
-    expect(within(within(popup).getByRole("menu", { name: "Task" })).getByRole("menuitem", { name: "Abandon task…" })).toBeTruthy();
+    expect(within(body).queryByRole("button", { name: /Cancel|Stop|Done|Retry/ })).toBeNull();
+    expect(within(popup).getByRole("button", { name: "Stop" })).toBeTruthy();
   });
 
   it("control: a run with nothing to ask and no review shows no box and no card, and completes on its own", async () => {

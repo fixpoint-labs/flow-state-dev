@@ -2123,13 +2123,13 @@ export function buildTaskTools(resolve: TaskCollectionResolver, options: BuildTa
   if (!claimless) return [createTask, getTask, listTasks, updateTask];
 
   /**
-   * Retry a failed or cancelled task: back to waiting with its id, history and spend, one more
+   * Retry a failed, cancelled or stuck task: back to waiting with its id, history and spend, one more
    * attempt counted. A person's or app's move, so only an action offers it.
    */
   const retryTask = defineTool({
     name: named("retryTask"),
     description:
-      "Retry a task that failed or was cancelled: the same task goes back to waiting and runs again, " +
+      "Retry a task that failed, was cancelled, or is stuck (open, with no run working on it): the same task goes back to waiting and runs again, " +
       "keeping its id, its messages, its output so far and what it has spent, with one more try. " +
       "A completed task isn't retried: file a follow-up. A refusal names the rule.",
     inputSchema: z.object({ id: z.string() }),
@@ -2182,7 +2182,7 @@ function retryDeclinedError(task: Task, reason: TaskWriteDeclineReason, lookup: 
       if (task.status === "done") {
         return refuse("task_finished", `task "${task.id}" completed, and a completed task's output never changes. File a follow-up with createTask({ followUpOf: "${task.id}" }) for more work.`);
       }
-      return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed or was cancelled is retried. Cancel it, or send it a message, while it is open.`);
+      return refuse("not_finished", `task "${task.id}" is ${task.status}: only a task that failed, was cancelled, or has no run working on it is retried. Cancel it, or send it a message, while it is open.`);
   }
 }
 
