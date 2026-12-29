@@ -53,6 +53,8 @@ const SETTING_VARIABLES = {
 export interface PinnedSetting {
   readonly setting: keyof typeof SETTING_VARIABLES;
   readonly variable: string;
+  /** What the variable says, as the setting would hold it. */
+  readonly value: unknown;
 }
 
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
@@ -98,11 +100,9 @@ class VariableError extends Error {
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
-  const pinned: PinnedSetting[] = [];
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();
     if (value === undefined || value === "") continue;
-    pinned.push({ setting, variable });
     overrides[setting] = variableValue(setting, value);
   }
   // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
@@ -110,6 +110,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   if (!pins.success) {
     throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof typeof SETTING_VARIABLES] ?? issue.path.join(".")}: ${issue.message}`));
   }
+  const pinned = (Object.keys(overrides) as (keyof typeof SETTING_VARIABLES)[]).map((setting): PinnedSetting => ({ setting, variable: SETTING_VARIABLES[setting], value: pins.data[setting] }));
   const s: TeammatesConfig = { ...settings, ...pins.data };
   const model = s.model ?? DEFAULT_MODEL;
   return {

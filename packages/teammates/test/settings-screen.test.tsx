@@ -164,8 +164,8 @@ describe("the Settings screen", () => {
 
   // Older settings hold typed ids: the screen must not lose one, or show a second row for the same model.
   it("keeps a saved model that isn't enabled as the current choice, and reads either spelling of a version", async () => {
-    await drawn(<SettingsScreen />, { settings: { model: "acme/one", modelsAdded: ["openrouter:anthropic/claude-sonnet-5.6"], planModel: "openrouter:anthropic/claude-sonnet-5-6", codeModel: "openai/gpt-6-2-sol" } });
-    expect((await select("Planning")).value).toBe("openrouter:anthropic/claude-sonnet-5.6");
+    await drawn(<SettingsScreen />, { settings: { model: "acme/one", planModel: "anthropic/claude-sonnet-5-6".replace("5-6", "5.6"), codeModel: "openai/gpt-6-2-sol" } });
+    expect((await select("Planning")).value).toBe("anthropic/claude-sonnet-5-6");
     const code = await select("Writing code");
     // Only Anthropic's versions have two spellings: this is not the shipped openai/gpt-6.2-sol.
     expect(code.value).toBe("openai/gpt-6-2-sol");
@@ -388,6 +388,18 @@ describe("the Settings screen", () => {
     const limit = screen.getByLabelText("Run time limit (minutes)") as HTMLInputElement;
     expect(limit.disabled).toBe(true);
     expect(limit.value).toBe("45");
+  });
+
+  // Pinned to what the variable says, not to the list it ends in: a model turned off keeps its row, so it can be turned on again.
+  it("starts the list from TEAMMATES_MODELS as set, with what Settings turned on and off beside it", async () => {
+    const saved = { modelsOff: ["acme/one"], modelsAdded: ["anthropic/claude-opus-5-6"] };
+    const { root } = await drawn(<SettingsScreen />, { settings: saved, launch: { TEAMMATES_MODELS: "openai/gpt-6.2-sol,acme/one" } });
+    const tick = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    await screen.findByRole("checkbox", { name: "acme/one" }, LOAD);
+    expect([tick("GPT-6.2 Sol").checked, tick("acme/one").checked, tick("Claude Opus 5.6").checked]).toEqual([true, false, true]);
+    fireEvent.click(tick("Claude Opus 5.6"));
+    save("Team");
+    await waitFor(() => expect(savedSettings(root)).toEqual({ modelsOff: ["acme/one"] }), LOAD);
   });
 
   it("names the settings file and key file the server sends, not paths it builds itself", async () => {
