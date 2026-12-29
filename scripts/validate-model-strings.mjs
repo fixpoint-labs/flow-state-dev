@@ -134,6 +134,9 @@ const REJECTION_IMPL_FILES = new Set([
   // Anthropic's ids with a dot: these tests' input is those lists as they come.
   "packages/teammates/test/example-models-gallery-plugin.test.ts",
   "packages/teammates/test/example-models-gallery-ui.test.tsx",
+  // Pins that a gateway model, which reports the dotted Anthropic id, still
+  // gets the thinking binding, so it has to quote the dotted form as its input.
+  "packages/core/test/models/thinking-binding.test.ts",
 ]);
 
 /**
