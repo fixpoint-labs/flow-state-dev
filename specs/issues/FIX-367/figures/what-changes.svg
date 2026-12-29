@@ -36,6 +36,7 @@
     .head { fill:var(--ink-3); }
   </style>
 <rect class="bg" x="0" y="0" width="940" height="400"/>
+<g id="today">
 <text class="t-lbl" x="16" y="26">TODAY</text>
 <rect class="card" x="16" y="38" width="292" height="92" rx="6"/>
 <text class="t-h c-lost" x="30" y="62">Its own folder</text>
@@ -49,7 +50,9 @@
 <text class="t-h c-lost" x="646" y="62">A hidden conversation</text>
 <text class="t-s" x="646" y="80">one per table, only to own the uploads</text>
 <text class="t-b" x="646" y="112">Document Table</text>
+</g>
 <line class="row" x1="16" y1="152" x2="924" y2="152"/>
+<g id="after-plugins">
 <text class="t-lbl" x="16" y="180">AFTER</text>
 <rect class="card" x="16" y="196" width="180" height="46" rx="6"/>
 <text class="t-b" x="30" y="224">UX Studio</text>
@@ -63,10 +66,14 @@
 <text class="t-b" x="30" y="348">Document Table</text>
 <path class="arr" d="M196 343 L261 281"/>
 <path class="head" d="M268 281 l-9 -4.5 v9 z"/>
+</g>
+<g id="after-resource">
 <rect class="new" x="268" y="236" width="260" height="90" rx="6"/>
 <text class="t-h c-code" x="282" y="260">A resource</text>
 <text class="t-s" x="282" y="278">its content is text or a file</text>
 <text class="t-s" x="282" y="310">one rule for access and delete</text>
+</g>
+<g id="after-blob-store">
 <path class="arr" d="M528 281 L593 281"/>
 <path class="head" d="M600 281 l-9 -4.5 v9 z"/>
 <rect class="card" x="600" y="236" width="132" height="90" rx="6"/>
@@ -82,4 +89,5 @@
 <rect class="later" x="776" y="308" width="148" height="58" rx="6"/>
 <text class="t-h c-lost" x="790" y="332">Hosted store</text>
 <text class="t-s" x="790" y="350">later, not here</text>
+</g>
 </svg>
