@@ -66,6 +66,8 @@ type Declaration = {
   scope: AddressScope;
   /** A single resource's storage key, or a collection's pattern. */
   key: string;
+  /** The start every one of its records' keys shares: rules most of a large cell out before the pattern is tried. */
+  prefix: string;
   isolated: boolean;
   cellId: string;
   userId: string;
@@ -94,6 +96,7 @@ function declarationsOf(flow: FlowInstance, caller: AddressCaller): Declaration[
       config,
       scope,
       key: isCollectionConfig(config) ? config.pattern : storageKey,
+      prefix: isCollectionConfig(config) ? getPatternPrefix(config.pattern) : storageKey,
       isolated,
       cellId: resolveResourceScopeId(caller, flow, scope, isolated),
       userId: caller.userId
@@ -103,8 +106,8 @@ function declarationsOf(flow: FlowInstance, caller: AddressCaller): Declaration[
 
 /** Whether the record at `storageKey` belongs to `declared` and its user may see it. */
 function belongsTo(declared: Declaration, storageKey: string): boolean {
-  const { config, key, userId } = declared;
-  if (isProjectedResourceCollection(config)) return false;
+  const { config, key, prefix, userId } = declared;
+  if (!storageKey.startsWith(prefix) || isProjectedResourceCollection(config)) return false;
   return isCollectionConfig(config) ? collectionKeyVisible(config, storageKey, userId) : key === storageKey;
 }
 
@@ -150,6 +153,8 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
 
   // Flows that share a stored resource are one entry, addressed through the first.
   const entries = new Map<string, DebugStoredResource>();
+  /** The keys the entries count, by cell. */
+  const counted = new Map([...cells.keys()].map((at) => [at, new Set<string>()]));
   for (const one of declared) {
     const at = JSON.stringify([one.scope, one.cellId, isCollectionConfig(one.config), one.key]);
     const known = entries.get(at);
@@ -157,7 +162,9 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
       if (!known.declaredBy.includes(one.flow.id)) known.declaredBy.push(one.flow.id);
       continue;
     }
-    const stored = [...held.get(cellKey(one.scope, one.cellId))!].filter(([key]) => belongsTo(one, key));
+    const cell = cellKey(one.scope, one.cellId);
+    const stored = [...held.get(cell)!].filter(([key]) => belongsTo(one, key));
+    for (const [key] of stored) counted.get(cell)!.add(key);
     entries.set(at, {
       flow: one.flow.id,
       ref: one.ref,
@@ -178,7 +185,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
   for (const [at, cell] of cells) {
     const here = declared.filter((one) => one.scope === cell.scope && one.cellId === cell.cellId);
     for (const [storageKey, bytes] of held.get(at)!) {
-      if (here.some((one) => belongsTo(one, storageKey))) continue;
+      if (counted.get(at)!.has(storageKey) || here.some((one) => belongsTo(one, storageKey))) continue;
       if (refused.some((one) => one.scope === cell.scope && holdsKey(one, storageKey))) continue;
       // Another user's row: absent, as every read has it.
       if (!ownerKeyMaySeed(storageKey, cell.userId)) continue;
@@ -232,8 +239,7 @@ export async function handleDebugListStoredRecords(
 
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
-  const prefix = isCollectionConfig(found.config) ? getPatternPrefix(found.config.pattern) : found.key;
-  const sizes = await storedSizes(ctx.stores, found.scope, found.cellId, prefix);
+  const sizes = await storedSizes(ctx.stores, found.scope, found.cellId, found.prefix);
   const wanted = (params.get("topic") ?? "").toLowerCase();
   const { page, nextCursor } = pageDebugKeys({
     keys: [...sizes.keys()].filter((key) => belongsTo(found, key)),
