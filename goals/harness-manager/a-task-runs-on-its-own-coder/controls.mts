@@ -15,25 +15,27 @@ const LEDGER = "packages/workforce/src/task-input/checked-ledger.ts";
 
 /** Each named control, by its `GOAL_CONTROL` name. */
 export const PATCHES: Record<string, ModulePatch[]> = {
-  // Inherit: a filing from inside a coding run carries nothing, so its worker's own harness runs.
-  "worker-only": [{ module: INPUT, from: String.raw`if \(run !== undefined\) return run;`, to: "if (run !== undefined) return {};" }],
+  // Coder: every task runs on the first agent filled, whatever its worker's file names.
+  "first-harness": [{ module: INPUT, from: String.raw`return typeof config\.harness === "string" \? config\.harness : `, to: "return filled.length > 0 ? filled[0] : " }],
+  // Refused: an agent, a plan setting or the old feature marker on a filing or an edit is taken.
+  "accept-fields": [{ module: INPUT, from: String.raw`if \(Object\.hasOwn\(sent, field\)\)`, to: "if (false)" }],
+  // Model: a model the coder's agent doesn't list is filed.
+  "unchecked-model": [{ module: INPUT, from: String.raw`if \(instead !== undefined\) \{`, to: "if (false) {" }],
+  // Model: the model a task names never reaches its run.
+  "ignore-model": [{ module: FLOW, from: String.raw`model: \(?input\.model[^?]*\?\? `, to: "model: " }],
+  // Freeze, Default, Review: each claim settles its task again.
+  "claim-re-resolves": [{ module: FLOW, from: String.raw`\? frozen\.settings`, to: "? await checkedSettings(resolveSettings(input, worker), ctx.signal)" }],
   // Freeze: a line in a run's session re-reads its worker instead of what the first claim froze.
-  "re-resolve": [{ module: FLOW, from: String.raw`if \(frozen !== undefined\) return frozen;`, to: "if (frozen !== undefined) return resolveSettings({}, worker);" }],
+  "re-resolve": [{ module: FLOW, from: String.raw`if \(frozen !== undefined\) return frozen\.settings;`, to: "" }],
   // Default: a task with no model freezes none, so each attempt runs whatever the harness's default is then.
   "null-default": [{ module: MODELS, from: String.raw`if \(model === null\) return \{ model: await fallback\(\), refused: null \};`, to: "if (model === null) return { model: null, refused: null };" }],
   // Review: each attempt reads the worker's review line now, not the frozen one.
-  "live-review": [{ module: FLOW, from: String.raw`const runSettings = frozen \?\? `, to: "const runSettings = frozen !== undefined ? { ...frozen, review: options.review === true || worker.config.review === true } : " }],
-  // Legacy: an unmarked stored row's run settings are honoured.
+  "live-review": [{ module: FLOW, from: String.raw`\? frozen\.settings`, to: "? { ...frozen.settings, review: options.review === true || worker.config.review === true }" }],
+  // Outdated: a task the filing check never stamped is read as if it were.
   "trust-stored": [
     { module: "packages/workforce/src/task-input/filing-check.ts", from: String.raw`if \(!stampMatches\(task, flow, declaration\) && declaration\.serverOwned\.length > 0\) \{`, to: "if (false) {" },
     { module: INPUT, from: String.raw`if \(stamped\) return raw;`, to: "return raw;" },
   ],
-  // Plan: the task's own plan setting decides, not the harness.
-  "filer-plan": [{ module: INPUT, from: String.raw`return onPlanHarness \|\| input\.plan === true;`, to: "return input.plan === true;" }],
-  // Lock, No-pick: no worker's lock is read.
-  "no-lock": [{ module: INPUT, from: String.raw`if \(lock === undefined\) return undefined;`, to: "return undefined;" }],
-  // Lock: a locked value compares by reference, so a model with params never equals its lock.
-  "lock-by-reference": [{ module: INPUT, from: String.raw`if \(pinned === undefined \|\| deepEqual\(pinned, asked\)\) continue;`, to: "if (pinned === undefined || pinned === asked) continue;" }],
   // Postcheck: a plan run's writes are never checked.
   "no-postcheck": [{ module: POSTCHECK, from: String.raw`export async function planRunWrote\(run[^)]*\)[^{]*\{`, to: "$& return undefined;" }],
   // Postcheck: the check reads every ref in the repository, not only the run's own.
@@ -59,52 +61,34 @@ export const PATCHES: Record<string, ModulePatch[]> = {
   "no-claim-requires": [{ module: FLOW, from: String.raw`if \(problem !== undefined\) throw new Error\(`, to: "if (false) throw new Error(" }],
   // Mode: a filing naming no mode skips the required-input check.
   "raw-mode-requires": [{ module: INPUT, from: String.raw`const mode = modeProblem\(checked, resolved\);`, to: "const mode = input.mode === undefined ? undefined : modeProblem(checked, resolved);" }],
-  // Mode: a child filed from inside a coding run carries its parent's mode.
-  "inherit-mode": [
-    { module: FLOW, from: String.raw`harness: chosen\.id,`, to: "mode: settings.mode, harness: chosen.id," },
-    { module: INPUT, from: String.raw`check: \(input, \{ worker \}\) => \{`, to: "check: (input, { worker, ctx }) => {" },
-    { module: INPUT, from: String.raw`const checked[^=]*= \{ \.\.\.input, mode: modeIn\(input, resolved\) \};`, to: "const checked = { ...input, mode: input.mode ?? runSettingsOf(ctx.session)?.mode ?? modeIn(input, resolved) };" },
-  ],
+  // Mode: a filing that names an issue and no mode is taken as feature work.
+  "issue-is-implement": [{ module: INPUT, from: String.raw`input\.mode : resolved\.defaultMode;`, to: 'input.mode : input.issue !== undefined ? "implement" : resolved.defaultMode;' }],
   // Mode: the registry lookup reaches through the prototype, so `constructor` reads as a mode.
   "inherited-key-mode": [{ module: INPUT, from: String.raw`if \(!Object\.hasOwn\(resolved\.modes, mode\)\) \{`, to: "if (!(mode in resolved.modes)) {" }],
-  // Mode lock: the lock compares the filer's raw `input.mode`, not the resolved one.
-  "raw-mode-lock": [
-    { module: INPUT, from: String.raw`const locked = taskLockProblem\(worker, checked, options\);`, to: "const locked = taskLockProblem(worker, input, options);" },
-    { module: INPUT, from: String.raw`mode: modeIn\(input, options\.modes\),`, to: "mode: input.mode," },
-  ],
-  // Mode lock: a lock's mode is never compared.
-  "no-mode-lock": [{ module: INPUT, from: String.raw`for \(const field of \["mode", `, to: "for (const field of [" }],
-  // Mode lock: the claim compares the lock with the stored row, not the mode it resolved.
-  "lock-reads-row": [{ module: FLOW, from: String.raw`\{ \.\.\.runs, harness: runSettings\.harness, `, to: "{ ...task.input, mode: undefined, harness: runSettings.harness, " }],
-  // Legacy write: a filing or update that sends `harnessFeature` is taken.
-  "accept-legacy-write": [{ module: INPUT, from: String.raw`if \(Object\.hasOwn\(sent, LEGACY_MARKER\)\) \{`, to: "if (false) {" }],
   // Mode update: an edit of a task's input is written unchecked.
   "unchecked-update": [{ module: LEDGER, from: String.raw`if \(patch\.input === undefined && patch\.assignee === undefined\) return write\(id, patch\);`, to: "return write(id, patch);" }],
 };
 
 /** The tags each control must turn red, and the co-failures it is allowed. */
 export const GRADES: Record<string, { mustFail: string[]; alsoRed?: string[] }> = {
-  "worker-only": { mustFail: ["Inherit:filed"] },
+  "first-harness": { mustFail: ["Coder:child-own", "Coder:child-frozen", "Coder:assigned", "Coder:moved", "Plan:planner"], alsoRed: ["Freeze:door-talk", "Freeze:retry", "Postcheck:by-name"] },
+  "accept-fields": { mustFail: ["Refused:filing", "Refused:update", "Refused:nothing-filed"] },
+  "unchecked-model": { mustFail: ["Model:unlisted"] },
+  "ignore-model": { mustFail: ["Model:runs"] },
+  "claim-re-resolves": { mustFail: ["Freeze:retry", "Default:retry-frozen", "Review:frozen"] },
   "re-resolve": { mustFail: ["Freeze:door-talk"] },
-  "null-default": { mustFail: ["Default:retry-frozen", "Default:moved"], alsoRed: ["Inherit:harness-model", "Inherit:frozen", "No-pick:runs-alpha"] },
+  "null-default": { mustFail: ["Default:retry-frozen", "Default:moved"] },
   "live-review": { mustFail: ["Review:frozen"] },
-  "trust-stored": { mustFail: ["Legacy:inert"] },
-  "filer-plan": { mustFail: ["Plan:planner"] },
-  "no-lock": { mustFail: ["Lock:move-refused", "Lock:claim-refused", "Lock:params"], alsoRed: ["Mode lock:filing", "Mode lock:claim", "Mode update:refused", "Mode lock:default"] },
-  "lock-by-reference": { mustFail: ["Lock:exact"] },
+  "trust-stored": { mustFail: ["Outdated:refused"] },
   "no-postcheck": { mustFail: ["Postcheck:by-name"] },
   "unscoped-postcheck": { mustFail: ["Postcheck:others-move"] },
   "match-by-source": { mustFail: ["Resume:door-refused", "Resume:fresh-session"] },
   "unchecked-mode": { mustFail: ["Mode:unknown", "Mode:needs-issue", "Mode:nothing-filed", "Mode:default-needs-issue"], alsoRed: ["Mode update:refused"] },
-  "live-mode": { mustFail: ["Mode:held-keeps", "Mode:claimed-keeps", "Mode:requires-gained"], alsoRed: ["Mode lock:claim", "Review:frozen"] },
+  "live-mode": { mustFail: ["Mode:held-keeps", "Mode:claimed-keeps", "Mode:requires-gained"], alsoRed: ["Review:frozen"] },
   "claim-default": { mustFail: ["Mode:held-keeps"] },
   "no-claim-requires": { mustFail: ["Mode:requires-gained"] },
   "raw-mode-requires": { mustFail: ["Mode:default-needs-issue"] },
-  "inherit-mode": { mustFail: ["Mode:child-default"] },
+  "issue-is-implement": { mustFail: ["Mode:child-default"] },
   "inherited-key-mode": { mustFail: ["Mode:unknown"] },
-  "raw-mode-lock": { mustFail: ["Mode lock:agrees"], alsoRed: ["Mode lock:default"] },
-  "no-mode-lock": { mustFail: ["Mode lock:filing", "Mode lock:claim", "Mode lock:default"], alsoRed: ["Mode update:refused"] },
-  "lock-reads-row": { mustFail: ["Mode lock:claim"] },
-  "accept-legacy-write": { mustFail: ["Legacy write:filing", "Legacy write:update"] },
-  "unchecked-update": { mustFail: ["Mode update:refused"], alsoRed: ["Lock:move-refused", "Legacy write:update"] },
+  "unchecked-update": { mustFail: ["Mode update:refused"], alsoRed: ["Refused:update"] },
 };

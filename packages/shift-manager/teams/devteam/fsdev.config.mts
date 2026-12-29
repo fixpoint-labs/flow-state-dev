@@ -28,7 +28,7 @@
  * The harness is picked by `DEVFORCE_LAB_HARNESS` (see `harness.mts`): the
  * lab's scripted run by default (this profile's; the `fsd` profile's is Claude Code), no model, which says what it is doing in the
  * run's session and commits one file so the row settles; or `claude-code`, a
- * real coding agent. That is the coder a worker naming no harness runs on: a
+ * real coding agent. The Lab writes it as `harness:` on its coder and reviewer; a
  * coder hired with `settings: { harness: "cursor" }` (or `codex`, or
  * `claude-code`) runs its tasks on that one instead. All four are the harness
  * kit's one list, which its readiness view reports.
@@ -165,11 +165,10 @@ const harness = await startHarness("stub");
 const lab = await openLab({
   stores: sqliteStores({ filename: STORE }),
   // Every harness a coder runs on, the one readiness lists; a coder hired with
-  // `settings: { harness: "cursor" }` runs on Cursor, any other on the default.
+  // `settings: { harness: "cursor" }` runs on Cursor. The Lab's own coders run on the one it started with.
   harnesses: harness.harnesses,
-  defaultHarness: harness.name,
+  coderHarness: harness.name,
   runTimeoutMs: harness.runTimeoutMs,
-  coderHarness: harness.label,
   // Runs' places and the host's clones, beside the store; only `file://` remotes are reached.
   workspace: { root: join(dirname(STORE), "devteam-runs"), remotes: { allow: ["file"] }, ...(setup === undefined ? {} : { setup }) },
   coderWorkerId,

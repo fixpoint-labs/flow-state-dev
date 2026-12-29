@@ -149,5 +149,6 @@ A sequencer's steps are fixed when you write it, and it runs inside one turn. A 
 
 - [Generators and tools](./generators-and-tools.md): the model-driven alternative, where a model chooses which blocks to call.
 - [Flows and actions](./flows-and-actions.md): how a sequencer becomes something a client can call.
+- [Hooks](./hooks.md): a named point in a pipeline that other blocks plug into.
 - [Background work](./background-work.md): work that outlives the turn.
 - [Sequencer methods](../reference/sequencer-methods.md): every join, loops, and the options each takes.

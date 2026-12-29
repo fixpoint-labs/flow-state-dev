@@ -21,10 +21,10 @@
  *      holds no `SCRIPTED-RUN.md`. Needs a real model: the Shift Coordinator's
  *      key and a Claude credential. The checkout's worktrees and branches the
  *      leg made are removed after it, pass or fail.
- *   c  no credential (no ANTHROPIC_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN, an empty
+ *   c  no credential (no CLAUDE_CODE_API_KEY, no CLAUDE_CODE_OAUTH_TOKEN, an empty
  *      home), as `start` and as `dev` (`--dev`) run it: the Lab still listens
  *      with Claude Code as its coder, its log has a not-ready Claude Code row
- *      naming `ANTHROPIC_API_KEY`, and the harness kit's `readiness` view,
+ *      naming `CLAUDE_CODE_API_KEY`, and the harness kit's `readiness` view,
  *      read with no session, returns Claude Code not ready with that remedy (FIX-2391).
  *
  * On the goal DSL: `GOAL_LEGS=a,c` runs only those legs (default: all three);
@@ -179,7 +179,7 @@ await goal("shift-manager › it opens on FSD and Shift Manager", { model: devte
     const started = await startScript(legEnv("a"));
     try {
       if (started.origin === undefined) {
-        throw new Error(`setup: leg a needs a Claude credential (sign in, or set ANTHROPIC_API_KEY); the script exited:\n${started.log().slice(-1500)}`);
+        throw new Error(`setup: leg a needs a Claude credential (sign in, or set CLAUDE_CODE_API_KEY); the script exited:\n${started.log().slice(-1500)}`);
       }
       const user = await pageUser(started.origin);
       const api = labApi(started.origin, user.bearerToken);
@@ -228,7 +228,7 @@ await goal("shift-manager › it opens on FSD and Shift Manager", { model: devte
     const started = await startScript(env);
     try {
       if (started.origin === undefined) {
-        throw new Error(`setup: leg b needs a Claude credential (sign in, or set ANTHROPIC_API_KEY); the script exited:\n${started.log().slice(-1500)}`);
+        throw new Error(`setup: leg b needs a Claude credential (sign in, or set CLAUDE_CODE_API_KEY); the script exited:\n${started.log().slice(-1500)}`);
       }
       const user = await pageUser(started.origin);
       const http = labRoutes(started.origin, { userId: user.userId, bearer: user.bearerToken ?? "" });
@@ -314,7 +314,7 @@ await goal("shift-manager › it opens on FSD and Shift Manager", { model: devte
     for (const form of ["start", "dev"] as const) {
       const home = mkdtempSync(join(SCRATCH, "empty-home-"));
       const env = legEnv(`c-${form}`, { HOME: home });
-      delete env.ANTHROPIC_API_KEY;
+      delete env.CLAUDE_CODE_API_KEY;
       delete env.CLAUDE_CODE_OAUTH_TOKEN;
       const started = await startScript(env, form);
       try {
@@ -330,7 +330,7 @@ await goal("shift-manager › it opens on FSD and Shift Manager", { model: devte
         const rowOf = () => started.log().split("\n").find((l) => l.includes("✗ Claude Code"));
         for (const until = Date.now() + 45_000; rowOf() === undefined && Date.now() < until; ) await new Promise((resolve) => setTimeout(resolve, 250));
         const row = rowOf() ?? "";
-        if (!row.includes("ANTHROPIC_API_KEY")) note(`logs-what-to-set (${form})`, `no not-ready Claude Code row naming ANTHROPIC_API_KEY: ${JSON.stringify(row || started.log().slice(-600))}`);
+        if (!row.includes("CLAUDE_CODE_API_KEY")) note(`logs-what-to-set (${form})`, `no not-ready Claude Code row naming CLAUDE_CODE_API_KEY: ${JSON.stringify(row || started.log().slice(-600))}`);
         const user = await pageUser(started.origin);
         const person = { userId: user.userId, bearer: user.bearerToken ?? "" };
         // The harness kit's readiness view, read with no session.
@@ -341,7 +341,7 @@ await goal("shift-manager › it opens on FSD and Shift Manager", { model: devte
             (error: unknown) => ({ rows: [], error: String(error) }),
           );
         const claude = read.rows.find((r) => r.harness === "claude-code");
-        if (read.error !== undefined || claude?.ready !== false || !String(claude.remedy).includes("ANTHROPIC_API_KEY")) {
+        if (read.error !== undefined || claude?.ready !== false || !String(claude.remedy).includes("CLAUDE_CODE_API_KEY")) {
           note(`read-says-what-to-set (${form})`, JSON.stringify(claude ?? read.error ?? null));
         }
         said(`${form}: listened; "${coderLine}"; ${row.trim().slice(0, 200)}; read ${JSON.stringify(claude ?? null).slice(0, 200)}`);

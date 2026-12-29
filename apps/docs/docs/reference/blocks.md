@@ -10,7 +10,7 @@ A block is one named piece of work with a declared input and output. You write t
 
 There are five kinds. A handler runs your code. A generator asks a model to write. An evaluator asks a model a typed question. A sequencer runs blocks in order. A router picks one block to run. [Blocks](../concepts/blocks.md) builds the model. This page is the lookup.
 
-The examples use a support desk. `handleTicket` is a sequencer that runs `cleanMessage`, a handler, then `pickReplier`, a router. `autoReply` and `escalate` are handlers in their own files beside them, shown first. Each takes `{ text, truncated }` and returns `{ reply }`.
+The examples use a support desk. `handleTicket` is a sequencer that runs `cleanMessage`, a handler, then `pickReplier`, a router. `autoReply` and `escalate` are handlers in their own files beside them, shown first. Each takes `{ text, truncated }` and returns `{ reply }`. `logEscalationFailure`, which `escalate` runs when it throws, is a block in its own file.
 
 ```ts title="src/flows/support/blocks/auto-reply.ts"
 import { handler } from "@flow-state-dev/core";
@@ -29,13 +29,14 @@ export const autoReply = handler({
 import { handler } from "@flow-state-dev/core";
 import { z } from "zod";
 import { queueForHuman } from "../../../lib/queue";
+import { logEscalationFailure } from "./log-escalation-failure";
 
 export const escalate = handler({
   name: "escalate",
   inputSchema: z.object({ text: z.string(), truncated: z.boolean() }),
   outputSchema: z.object({ reply: z.string() }),
   sequencerStateSchema: z.object({ trimmedChars: z.number().default(0) }),
-  onErrored: (error) => console.warn("escalate failed", error.message),
+  hooks: { blockErrored: [logEscalationFailure] },
   execute: async (input, ctx) => {
     const trimmedChars = ctx.sequencer?.state.trimmedChars ?? 0;
     await queueForHuman({ text: input.text, trimmedChars });
@@ -138,7 +139,7 @@ These fields apply to some kinds only.
 | `retry` | `RetryPolicy` | none | handler, generator, router | Applies when the block is the action's root block. A block used as a step, a route or a tool runs once whatever its `retry` says. To retry, give the root a policy, which reruns the whole root, sequencer included, or catch the failure with `rescue`. A sequencer takes no `retry` field, so a sequencer root's policy is the `retry` option of `runAction`. See [Errors](./errors.md#retry). |
 | `rescue` | `RescueHandlerSpec[]` | none | handler, generator, evaluator, router | A recovery block. See [Errors](./errors.md#rescue). A sequencer uses the `.rescue()` method. |
 | `cacheable` | `true` or `BlockCacheableConfig` | off | handler, generator, router | Caches the block's result when it is a tool. See [Tools](./tools.md#caching-a-tools-result). |
-| `onCompleted`, `onErrored` | hooks | none | handler, generator, evaluator, router | See [Errors](./errors.md#oncompleted-and-onerrored). A sequencer has neither. |
+| `hooks` | `{ [hookName]: BlockDefinition[] }` | none | all | Blocks that fill the block's `blockCompleted` and `blockErrored`, and the hooks it places. See [Hooks](./hooks.md). |
 | `resources` | map | none | handler, generator, evaluator, router | Resources the block declares. They reach the flow without being repeated there. Resources from mixins in a sequencer's `uses` reach the flow. |
 | `requestStateSchema`, `sessionStateSchema`, `userStateSchema`, `orgStateSchema` | Zod | none | handler, generator, evaluator, router | Type `ctx.request.state`, `ctx.session.state`, `ctx.user.state` and `ctx.org.state`. They type the handles. What is stored comes from the flow's own state schemas, and from [blocks that declare the same field](./flows.md#state-a-block-declares). |
 | `sequencerStateSchema` | Zod object | none | handler, generator, evaluator, router | What the block expects of `ctx.sequencer`. Merged into the nearest sequencer's state when that sequencer is built. |
@@ -184,7 +185,7 @@ An evaluator asks an evaluation model typed questions about one state and return
 | `questions` | map of id to `choice`, `score` or `boolean`, or `(input, ctx) => map` | required | The ids become the keys of `answers`. |
 | `state` | `(input, ctx) => string \| array \| plain object` | the block's input | What the model reads. |
 
-An evaluator also takes `onCompleted`, `onErrored`, `rescue`, `connectInput`, `resources`, `uses`, the scope state schemas, `parentInputSchema`, `parentStateSchema`, `targetStateSchemas`, `stateSchema` and `flowConfigSchema`, as a handler does. It takes no `outputSchema`, `retry` or `cacheable`.
+An evaluator also takes `hooks`, `rescue`, `connectInput`, `resources`, `uses`, the scope state schemas, `parentInputSchema`, `parentStateSchema`, `targetStateSchemas`, `stateSchema` and `flowConfigSchema`, as a handler does. It takes no `outputSchema`, `retry` or `cacheable`.
 
 Question builders:
 
@@ -226,7 +227,7 @@ The output schema is a type only. Answers are not checked against it at run time
 | `container` | object | none | Emits a `container` item around the sequencer's items. |
 | `flowConfigSchema` | Zod | none | |
 
-A sequencer takes no `retry`, `rescue`, `cacheable`, `onCompleted`, `onErrored` or `resources` field. `.rescue()` is a method.
+A sequencer takes `hooks`, and no `retry`, `rescue`, `cacheable` or `resources` field. `.rescue()` is a method.
 
 What a checkpoint holds, when a write is skipped and how long checkpoints are kept are on [Pause, resume and replay](./durable-execution.md#sequencer-checkpoints). The failure of the `outputSchema` check is on [Errors](./errors.md#the-shapes-by-failure).
 
@@ -268,7 +269,7 @@ A handler, generator, evaluator or router runs these steps in order. A sequencer
 | 2 | `inputSchema` check on the connector's output | `Block "<name>" input validation failed at "<path>": <message>` |
 | 3 | `execute(input, ctx)` | |
 | 4 | `outputSchema` check on the return | `Block "<name>" output validation failed at "<path>": <message>` |
-| 5 | `onCompleted(output, ctx[, meta])` | A throw fails the block, and `onErrored` then runs. |
+| 5 | [`blockCompleted`](./hooks.md#built-in-points) fills, with the output | A throw fails the block, and `blockErrored` then runs. |
 
 - With a schema left off, nothing is checked: `z.any()` for handler, router and evaluator input and output, `z.string()` for a generator's output, and nothing for a sequencer's.
 - `step(block)` takes a block whose input type is `any`, so TypeScript does not compare a step's input with the previous step's output. A mismatch fails at run time, at check 2.
@@ -280,7 +281,7 @@ A connector is `(input, ctx) => next | Promise<next>`. On a block it is `connect
 | Method | What it does |
 |---|---|
 | `.connectInput(fn)` | Returns a block whose connector runs first. The original `inputSchema` checks the connector's output. |
-| `.connectOutput(fn)` | Maps the block's result before it is returned. The returned block has `outputSchema: z.any()`, no `onCompleted` and no model-output mapper: the original `outputSchema` and `onCompleted` are dropped. |
+| `.connectOutput(fn)` | Maps the block's result before it is returned. The returned block has `outputSchema: z.any()` and no model-output mapper: the original `outputSchema` is dropped. `blockCompleted` fills get the output before the mapper. |
 | `.mapModelOutput(fn)` | Sets the string a model reads as a tool's result. See [Tools](./tools.md). |
 | `.rescue(handlers)` | Replaces the block's rescue handlers. Available on every kind. On a sequencer it recovers the whole sequencer. |
 | `.as({ name?, description? })` | A copy under a new name or description. A blank `name` is refused when the copy is built. |
@@ -292,10 +293,9 @@ These fields are read on the block's config. Their rules are on the pages that o
 
 | Field or method | Where |
 |---|---|
-| `onCompleted`, `onErrored` | [Errors](./errors.md#oncompleted-and-onerrored): when each fires and what a throw from it does. |
+| `hooks` | [Hooks](./hooks.md): the points, the order fills run in and what a failed fill does. |
 | `rescue`, `.rescue()` | [Errors](./errors.md#rescue): which handler runs, and how it orders against retry. |
 | `retry` | [Errors](./errors.md#retry): fields, defaults, backoff and what is retried. |
-| `onToolStarted`, `onToolCompleted`, `onToolErrored` | [Tools](./tools.md#tool-hooks): when each fires and the event shape. |
 | `cacheable` | [Tools](./tools.md#caching-a-tools-result): config fields, cache key and stores. |
 
 ## What a block may return

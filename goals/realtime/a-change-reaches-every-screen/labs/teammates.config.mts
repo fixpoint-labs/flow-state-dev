@@ -14,6 +14,6 @@ import { labModels } from "./scripts.mts";
 const opened = await openTeammatesFolder();
 
 export default await teammatesApp(opened, {
-  modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.coder"),
+  modelResolver: labModels(/You are (Chief of Staff|chief-of-staff)[,.]/i, "teammates.cursor"),
   scriptedHarnessStepMs: 50,
 });

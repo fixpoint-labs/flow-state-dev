@@ -16,7 +16,7 @@ import { UNRESOLVED_INTENT_CODE } from "@flow-state-dev/core/errors/unresolved-i
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve, isAbsolute } from "node:path";
 import type { Command } from "commander";
-import type { OutputItem } from "@flow-state-dev/core/items";
+import type { Content, OutputItem } from "@flow-state-dev/core/items";
 import {
   runAction,
   resolveDurabilityProvider,
@@ -59,6 +59,8 @@ export type FlowEvent =
   | { type: "item_updated"; itemId: string; patch: Record<string, unknown> }
   | { type: "item_done"; item: OutputItem }
   | { type: "content_delta"; itemId: string; delta: string }
+  /** A content part opens, or is re-placed: a reader joining `content_delta` lines starts the part over from `content`. */
+  | { type: "content_added"; itemId: string; contentIndex: number; content: Content }
   | { type: "state_change"; scope: string; resourcePath: string; changeType: string }
   | { type: "flow_complete"; output: unknown; durationMs: number; items: number }
   | ({ type: "suspended" } & RunSuspension)
@@ -685,7 +687,7 @@ function describeHeldStop(stop: RunSuspension): string {
  * Maps a ResponseEmitter stream event to a CLI-friendly NDJSON event.
  * Returns undefined for events we don't surface in the CLI.
  */
-function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | undefined {
+export function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | undefined {
   switch (event.type) {
     case "item.added": {
       const item = (event as any).item as OutputItem | undefined;
@@ -708,6 +710,16 @@ function mapStreamEventToNdjson(event: RequestStreamEventWithId): FlowEvent | un
       const item = (event as any).item as OutputItem | undefined;
       if (item !== undefined) {
         return { type: "item_done", item };
+      }
+      return undefined;
+    }
+
+    case "content.added": {
+      const itemId = (event as any).itemId as string | undefined;
+      const contentIndex = (event as any).contentIndex as number | undefined;
+      const content = (event as any).content as Content | undefined;
+      if (itemId !== undefined && contentIndex !== undefined && content !== undefined) {
+        return { type: "content_added", itemId, contentIndex, content };
       }
       return undefined;
     }

@@ -183,6 +183,9 @@ export type CodexThreadEvent =
 // ---------------------------------------------------------------------------
 
 // BP-031.
+/** How hard a Codex run thinks, as the SDK names the levels. */
+export type CodexEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
+
 /**
  * The SDK's `ThreadOptions`, forwarded verbatim and typed locally.
  *
@@ -196,15 +199,7 @@ export interface CodexThreadOptions {
   threadSource?: string;
   sandboxMode?: "read-only" | "workspace-write" | "danger-full-access";
   skipGitRepoCheck?: boolean;
-  modelReasoningEffort?:
-    | "minimal"
-    | "low"
-    | "medium"
-    | "high"
-    | "xhigh"
-    | "max"
-    | "ultra"
-    | "persistent";
+  modelReasoningEffort?: CodexEffort;
   networkAccessEnabled?: boolean;
   webSearchMode?: "disabled" | "cached" | "live";
   webSearchEnabled?: boolean;
@@ -216,7 +211,8 @@ export interface CodexThreadOptions {
  * The SDK's `CodexOptions`, forwarded verbatim to the client constructor.
  *
  * Leave `env` unset and the CLI process inherits the server's **entire**
- * `process.env`, every secret in it included. Setting it REPLACES that
+ * `process.env`, every secret in it included but the keys for direct model
+ * calls (core's `DIRECT_API_KEY_NAMES`), which no value here hands over. Setting it REPLACES that
  * environment rather than adding to it — the SDK's own rule. To pass only
  * named variables, use `harnessEnv` from `@flow-state-dev/core/harness`, exactly as
  * for the Claude Code adapter's `env`.

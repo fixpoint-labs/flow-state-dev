@@ -24,13 +24,14 @@ export const APP_ADMIN_SETTINGS_VIEW = "settings";
 export const APP_ADMIN_KEYS_VIEW = "keys";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
- * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key.
+ * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
+ * saved through the guarded one, a change to only the app's live settings applies with no restart.
  */
 export const APP_ADMIN_SAVE = "saveSettings";
 /** The action that forgets the last failed start once it has been read. */
 export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
 /**
- * The app kit's guarded admin flow: restart and every plugin change. Each of its actions, and
+ * The app kit's guarded admin flow: restart, a save that applies at once, and every plugin change. Each of its actions, and
  * the upload and export routes, needs the operator *and* the secret made at this start, sent as
  * {@link APP_START_SECRET_HEADER}; a host on the development-default resolver, which trusts the
  * body's `userId`, refuses them all.
@@ -132,6 +133,8 @@ const listedPlugin = z.object({
   /** Its settings' key in `settings.json`: `plugins.<name>`. */
   key: z.string(),
   state: z.enum(["ready", "untrusted", "refused", "unreadable"]),
+  /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none, or isn't `ready`. */
+  icon: z.string().optional(),
   /** Why it isn't `ready`. */
   problem: z.string().nullable(),
   config: z.record(z.string(), z.unknown()).nullable(),
@@ -156,7 +159,10 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the file was copied, after the old child exited and before the new one existed: the text put back is the file as it was then. */
+  /**
+   * When the text put back was copied: as the failed restart began, or, when settings were all
+   * that had changed, at the last start that worked.
+   */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
   failedCopy: z.string().nullable(),
@@ -315,6 +321,8 @@ export const previewAnswer = z.discriminatedUnion("ok", [
     ok: z.literal(true),
     name: z.string(),
     version: z.string(),
+    /** Its icon, as a `data:` address to draw in an `<img>`. Absent: it has none. */
+    icon: z.string().optional(),
     files: z.array(z.string()),
     hash: z.string(),
     source: z.string(),
@@ -358,7 +366,7 @@ export const previewAnswer = z.discriminatedUnion("ok", [
 export const appliedAnswer = z.object({ ok: z.literal(true), name: z.string(), hash: z.string(), scope: z.enum(["user", "folder"]) });
 
 /** What turning a plugin on answers: the tree shown (`enabled: false`), or enabled at `hash`. */
-export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), files: z.array(z.string()), hash: z.string() });
+export const turnOnAnswer = z.object({ enabled: z.boolean(), name: z.string(), icon: z.string().optional(), files: z.array(z.string()), hash: z.string() });
 
 /** One library a plugin's lockfile installs, as a preview shows it. */
 export type PluginLibraryAnswer = z.infer<typeof pluginLibrary>;

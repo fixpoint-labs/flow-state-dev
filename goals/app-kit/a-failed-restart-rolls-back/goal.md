@@ -26,3 +26,5 @@
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (review fixes, pre-push) | n/a | FAIL (expected) | `no-rollback`: a:answers · `rollback-cold`: d:untouched (patches now target `const undo = afterRestart && `) |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (records per scope, pre-push) | n/a | PASS | a, e (page names `failed-settings.folder.json`), b, c, d as above; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held |
 | 2026-12-12 | fix/FIX-3191-failed-restart-rollback (architect pass, pre-push) | n/a | PASS | a, e, b, c, d as above, Teammates' own undo gone; controls `no-rollback` (a:answers) and `rollback-cold` (d:untouched) held, patches now on `const undo = afterRestart ? ` |
+| 2026-12-23 | 963b5a73f7 (main) | n/a | FAIL | *a:answers*: since FIX-3227 the parent's copy of the settings is taken after the bad save, so nothing went back and the command ended |
+| 2026-12-23 | 7c8dbc3aab (settings fall back to the last ready when nothing else went back) | n/a | PASS | a, e, b, c, d. The install goal's leg b passes on the same commit, and plugins-from-the-page passes: a setting saved beside a broken plugin is still kept |

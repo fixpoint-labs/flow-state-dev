@@ -49,6 +49,7 @@ export default defineKit({
     [TEAMMATES_KIT.slots.panelTabs]: {
       decisions: {
         title: "Decisions",
+        icon: "scale",
         entry: uiEntry("decisions-tab.tsx"),
       },
     },

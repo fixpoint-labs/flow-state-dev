@@ -36,6 +36,8 @@ Written by `docs-writer` (sonnet), 1020 words. Scenario: The lead worker desk.le
 
 - After the release docs pass for 2026-12-07, page sha256 1ca44f03c76c: exit 0.
 
+- After the release docs pass for 2026-12-23, page sha256 ccc40b13ab82: exit 0.
+
 ## 5 · Fact check
 
 Checked against the code: the page as pass 4 read it after the draft, sha256 a4fccf78ad7d, and the 13 Reference row(s) pass 6 moved.
@@ -43,6 +45,8 @@ Checked against the code: the page as pass 4 read it after the draft, sha256 a4f
 - The session that filed a task hears it end once ... "It hears when a task completes, fails for good, stops on a question, or is cancelled." (a cancel always raises the ending line) Untrue: A cancel does not always raise a notice. It owes none when the filer made the cancel itself in its own request, through a model's task tool inside its own turn, because the call's result already told it. It also owes none for a dependent cancelled by a cascade from a failed or cancelled row that shares its filer, because that row's notice names it. A cancel from a public `_tasks` action, a user's cancel from a screen, or a cascade from above the filer does owe one. A routed task's cancel also says nothing. (/home/user/flow-state-dev/packages/orchestration/src/tasks/notice/task-notice.ts:23-32 (also /home/user/flow-state-dev/packages/workforce/README.md:2241-2242); page line 85)
 
 - Re-run on the release docs pass for 2026-12-07 (page sha256 1ca44f03c76c): every line the pass added or changed was checked against packages/ by a read-only code reader, about 12 claims. None untrue. No untrue claim remains open.
+
+- Re-run on the release docs pass for 2026-12-23 (page sha256 ccc40b13ab82): the lines the pass added or changed were checked against packages/ by a read-only code reader, about 20 claims. 1 untrue, corrected. The corrected lines were not given a second read.
 
 ## 6 · Depth pass
 

@@ -12,7 +12,7 @@ The handle has the same shape for Claude Code and Cursor, the other coding agent
 
 ## What you get
 
-- Codex as one of the harnesses a worker can choose, so a worker moves onto it by changing one line.
+- Codex as one of the harnesses a worker can name, so a worker moves onto it by changing one line.
 - Codex as a block you step in your own flow, with a prompt in and a handle out.
 - A sandbox built for each run: it writes its own checkout and can commit and push from it.
 - A conversation you can pick up again, even after a run was cancelled or crashed.
@@ -31,15 +31,20 @@ The SDK brings the `codex` program, and the block refuses any other SDK version.
 `codexHarness()` is a plain value, not a kit. Put it in the `harnesses` slot of the harness kit with `fill`, which puts values into a slot another kit opened:
 
 ```ts title="fsdev.config.ts"
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { codexHarness } from "@flow-state-dev/codex";
 import { createFlowState } from "@flow-state-dev/engine";
 import { harnesses } from "@flow-state-dev/harness-manager/kit";
 import { localRepoWorkspaceHost } from "@flow-state-dev/workspace";
 import { workforce } from "@flow-state-dev/workforce/kit";
 
+const appRoot = dirname(fileURLToPath(import.meta.url));
+
 const workspace = localRepoWorkspaceHost({ root: "./runs", repo: "/work/acme-shop" });
 
 export default createFlowState({
+  folders: { scopes: [{ path: appRoot, scope: "folder" }], trusted: (root) => root === appRoot },
   kits: [
     workforce({ agent: { model: "openai/gpt-6-luna" } }),
     harnesses({ workspace }),
@@ -62,7 +67,7 @@ Do what the task describes. Keep the change small.
 
 The kit supplies the directory, the conversation to resume and the progress feed. A run starts with only the environment variables Codex needs, so a server secret not on that list is left out. `extraEnv` sets more on every run, such as the [GitHub account](../../concepts/coding-harnesses.md#whose-name-is-on-the-commits) from `gitHubAccountEnv(account)` in `@flow-state-dev/core/harness`. That list limits what the run starts with, not what it can read.
 
-A run uses the model its task or session picked. With none picked, it uses the one you name, as in `codexHarness({ thread: { model: "gpt-6" } })`, or else Codex's default. `codexHarness({ recordPlan: true })` writes Codex's to-do list into the run's plan record, `observed-plan`, whenever Codex updates the list. Read it through the kit's `recordedWork` view, covered in [Harness runs](../../reference/harness-runs.md#what-a-run-records).
+A run uses the model its task names. With none named, it uses the one you give, as in `codexHarness({ model: "gpt-6-luna" })`, or else Codex's default. A task can name a reasoning effort too, `{ id, params: { effort: "high" } }`, and Codex's model list says which efforts each model takes. Set a default with the `effort` option. `codexHarness({ recordPlan: true })` writes Codex's to-do list into the run's plan record, `observed-plan`, whenever Codex updates the list. Read it through the kit's `recordedWork` view, covered in [Harness runs](../../reference/harness-runs.md#what-a-run-records).
 
 To move a worker off Codex, change its `harness:` line. A worker that names a harness nobody filled is refused when the app starts; the [Kits reference](../../reference/kits.md) says what the error names.
 
@@ -109,7 +114,7 @@ export const tidyImports = codexAgent({
 // Step it in a flow with { prompt: "Tidy the imports in src/." }
 ```
 
-The input is the prompt, plus optional `attachments`; the directory, the conversation and the model are configuration, so a model that calls the block as a tool cannot set them. `cwd` points Codex at a directory without fencing it in; `sandboxMode` is the fence. `writableDirectories` adds directories that depend on the run, and `access: () => "contained"` gives the block one of the levels above. The [Harness runs reference](../../reference/harness-runs.md) lists the options, including `model`, `client`, `runConfig` and the Codex options in `thread: { ... }`.
+The input is the prompt, plus optional `attachments`; the directory, the conversation, the model and the effort are configuration, so a model that calls the block as a tool cannot set them. `cwd` points Codex at a directory without fencing it in; `sandboxMode` is the fence. `writableDirectories` adds directories that depend on the run, and `access: () => "contained"` gives the block one of the levels above. The [Harness runs reference](../../reference/harness-runs.md) lists the options, including `model`, `client`, `runConfig` and the Codex options in `thread: { ... }`.
 
 A run Codex itself fails returns a handle with `status: "errored"` and Codex's message on `failureMessage`, and does not throw. A run stopped by a deadline throws and returns no handle. Token counts are on the handle's `usage`, with Codex's own counters on `codexUsage`.
 

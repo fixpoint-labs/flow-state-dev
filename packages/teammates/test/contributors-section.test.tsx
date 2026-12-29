@@ -27,9 +27,9 @@ const names = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[da
 const shown = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>("[data-worker]")].filter((el) => el.closest("[hidden]") === null).map((el) => el.dataset.worker);
 const teamList = () => within(sidebar()).getByRole("list", { name: "Team" });
 
-function renderApp() {
+function renderApp(server = scriptedServer({ speed: 0.05 })) {
   render(
-    <TestProvider server={scriptedServer({ speed: 0.05 })} client={stubServer({}).client}>
+    <TestProvider server={server} client={stubServer({}).client}>
       <App />
     </TestProvider>,
   );
@@ -58,6 +58,19 @@ describe("the sidebar Experts section", () => {
     const writer = section().querySelector<HTMLElement>('[data-worker="Writer"]')!;
     fireEvent.click(writer);
     await waitFor(() => expect(writer.getAttribute("aria-current")).toBe("true"));
+    expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
+  });
+
+  it("is walked after the team list by Alt+↓, whatever the roster's own order", async () => {
+    // The roster reads Lead, Researcher, Writer. Writer hands work on too, so it is drawn in the team list, above Researcher.
+    renderApp(scriptedServer({ speed: 0.05, delegates: { "teammates.chief-of-staff": "all", "teammates.writer": "all" } }));
+    await waitFor(() => expect(names(sidebar())).toEqual(["Lead", "Writer", "Researcher"]));
+    fireEvent.click(teamList().querySelector<HTMLElement>('[data-worker="Lead"]')!);
+    for (const name of ["Writer", "Researcher"]) {
+      fireEvent.keyDown(document.body, { key: "ArrowDown", altKey: true });
+      expect(await screen.findByLabelText(`Message ${name}`)).toBeTruthy();
+    }
+    fireEvent.keyDown(document.body, { key: "ArrowUp", altKey: true });
     expect(await screen.findByLabelText("Message Writer")).toBeTruthy();
   });
 
