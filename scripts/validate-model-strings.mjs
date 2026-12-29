@@ -131,9 +131,8 @@ const REJECTION_IMPL_FILES = new Set([
   // serves, so it has to quote the dotted form as its input.
   "packages/teammates/test/app-folder/direct-providers.test.ts",
   // The Models Gallery reads OpenRouter's and Vercel's public lists, which spell
-  // Anthropic's ids with a dot: these tests' input is those lists as they come.
+  // Anthropic's ids with a dot: this test's input is those lists as they come.
   "packages/teammates/test/example-models-gallery-plugin.test.ts",
-  "packages/teammates/test/example-models-gallery-ui.test.tsx",
   // Pins that a gateway model, which reports the dotted Anthropic id, still
   // gets the thinking binding, so it has to quote the dotted form as its input.
   "packages/core/test/models/thinking-binding.test.ts",

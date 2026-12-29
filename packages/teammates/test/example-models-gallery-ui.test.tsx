@@ -27,7 +27,7 @@ const model = (id: string, name: string, score: number, price: string) => ({
   supported_parameters: ["tools"],
   benchmarks: { artificial_analysis: { intelligence_index: score } },
 });
-const LIST = { data: [model("openai/gpt-6-luna", "OpenAI: GPT-6 Luna", 24, "0.0000001"), model("anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", 65, "0.000004"), model("x/plain", "X: Plain", 20, "0.000004")] };
+const LIST = { data: [model("openai/gpt-6-luna", "OpenAI: GPT-6 Luna", 24, "0.0000001"), model("google/gemini-3.1-pro", "Google: Gemini 3.1 Pro", 65, "0.000004"), model("x/plain", "X: Plain", 20, "0.000004")] };
 
 type Props = { item?: string; openPage: (key: string, item?: string) => void };
 async function openGallery(answer: () => Response, models?: readonly string[]) {
@@ -56,15 +56,15 @@ describe("models-gallery screens", () => {
     expect(within(cards).queryByText("GPT-6 Luna")).toBeNull();
     // No key reaches it, so it says so where it would offer to add it.
     fireEvent.click(within(cards).getAllByRole("button", { name: "Needs a key" })[0]!);
-    expect(await screen.findByRole("heading", { name: "Claude Opus 5.6" })).toBeTruthy();
-    expect(screen.getByText(/None of your keys reach Claude Opus 5.6. An Anthropic, OpenRouter or Vercel AI Gateway key would/)).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Gemini 3.1 Pro" })).toBeTruthy();
+    expect(screen.getByText(/None of your keys reach Gemini 3.1 Pro. A Google, OpenRouter or Vercel AI Gateway key would/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "← All models" }));
 
     fireEvent.click(await screen.findByRole("checkbox", { name: "Only ones I don't have" }));
     const ranked = () => screen.getAllByRole("listitem").map((one) => one.querySelector(".mg-name b")?.textContent).filter(Boolean);
     // Hiding yours doesn't move the others up: the rank is among all.
-    expect(ranked()).toEqual(["Claude Opus 5.6", "Plain"]);
+    expect(ranked()).toEqual(["Gemini 3.1 Pro", "Plain"]);
     expect(screen.getAllByText("3").length).toBe(1);
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "nothing like it" } });
     expect(screen.getByText("No model here matches “nothing like it”.")).toBeTruthy();
@@ -76,11 +76,11 @@ describe("models-gallery screens", () => {
 
   it("puts a teammate back on the team's model with Undo, without pinning that model", async () => {
     vi.stubEnv("OPENAI_API_KEY", "made-up");
-    vi.stubEnv("ANTHROPIC_API_KEY", "made-up");
-    const { app } = await openGallery(() => Response.json(LIST), ["openai/gpt-6-luna", "anthropic/claude-opus-5.6"]);
+    vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "made-up");
+    const { app } = await openGallery(() => Response.json(LIST), ["openai/gpt-6-luna", "google/gemini-3.1-pro"]);
     const chosen = async () => ((await app.client().view(viewRef("workforce-roster", "roster"), {} as never)).value as { settings: { model?: unknown } }[]).flatMap((one) => one.settings.model ?? []);
     const before = await chosen();
-    fireEvent.click((await screen.findAllByRole("button", { name: /^Claude Opus 5.6/ }, { timeout: 5_000 }))[0]!);
+    fireEvent.click((await screen.findAllByRole("button", { name: /^Gemini 3.1 Pro/ }, { timeout: 5_000 }))[0]!);
     fireEvent.click((await screen.findAllByRole("checkbox"))[0]!);
     fireEvent.click(screen.getByRole("button", { name: /^Give it to / }));
     const undo = await screen.findByRole("button", { name: "Undo" }, { timeout: 5_000 });
