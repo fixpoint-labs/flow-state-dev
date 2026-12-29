@@ -271,7 +271,7 @@ only from where the server was started (never from a key file), are read over th
 | Variable | What it sets | Default |
 |---|---|---|
 | `TEAMMATES_MODEL` | the model Lead, researcher and writer answer on | `openai/gpt-6-luna` |
-| `TEAMMATES_MODELS` | the models a teammate may reply with, comma-separated, for the *Model* field of *Edit teammate* and *Hire a teammate*; each shows where its calls go (a provider's key, Vercel AI Gateway or OpenRouter) or why it can't run, and a pick is saved to that teammate | `TEAMMATES_MODEL` alone |
+| `TEAMMATES_MODELS` | the models offered wherever a model is picked, comma-separated, in place of the ones Teammates ships (the `models` setting) | the shipped list |
 | `TEAMMATES_CODING` | whether the team codes, `true` or `false`: off, the start banner says so and why | `true`, when git runs and a repository holds the folder |
 | `TEAMMATES_USER` | who the page acts as | `you` |
 | `TEAMMATES_RUN_TIMEOUT_MS` | the wall-clock budget for one coding run, in milliseconds | none: the harness-manager's 4-hour cap applies, and a run that goes quiet for 20 minutes stops; set this to cap runs tighter |
@@ -279,9 +279,20 @@ only from where the server was started (never from a key file), are read over th
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
 | `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
-| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start. Codex runs `contained`, so it can read a named key but reaches no service but GitHub | none: each coder gets only its own keys |
+| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key. Codex runs `contained`, so it can read a named key but reaches no service but GitHub | none: each coder gets only its own keys |
 | `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `packages/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
+
+The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthesize`, `intent/code`, `intent/reason`)
+has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
+`synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
+
+Every model field offers the *Enabled models* in Settings. Teammates ships that list (`SHIPPED_MODELS` in
+`packages/teammates/server/model-list.ts`) with every model on. To write the list yourself, set
+`teammates.models`: it takes the shipped list's place, and a release no longer changes it. Settings never
+rewrites that list. On top of either, it saves only what you changed: `teammates.modelsOff`, which wins, and
+`teammates.modelsAdded` for a model the list doesn't have. The team's own model is always on. Each choice says where
+its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 
@@ -310,7 +321,7 @@ once you are on the trusted-reviewers list.
    followed as; one opened after it is followed as the agents'.
 
 The model needs a credential the gateway takes (`AI_GATEWAY_API_KEY`). Each coding agent needs its
-own sign-in: Claude Code signed in, or `ANTHROPIC_API_KEY`; Codex signed in (`codex login`), or
+own sign-in or key: Claude Code signed in, or `CLAUDE_CODE_API_KEY`; Codex signed in (`codex login`), or
 `CODEX_API_KEY`; Cursor signed in, or `CURSOR_API_KEY`. Cursor runs on `composer-2.5`. researcher's web
 search needs one search provider's key (`TAVILY_API_KEY`, `EXA_API_KEY`, `BRAVE_API_KEY`, or another
 `@flow-state-dev/tools` takes); fetching a page needs none.
@@ -362,7 +373,7 @@ that changes `.flow-state/` is refused when the run settles. The checkout's own 
   mixin), so you can ask it for a teammate or to let one go. They are the roster's own hire and
   fire, the same as the page's. A hire you ask for lands at once; a fire waits for your Approve in
   Inbox. Only your own message can start either. A hire's
-  model must be one of `TEAMMATES_MODELS` with a key or gateway set, on the page's form too; a taken
+  model must be one of the enabled models with a key or gateway set, on the page's form too; a taken
   id, an unlisted model or one with no key is refused before anything is written. It never takes an
   API key.
 - **Routines:** Lead, researcher and writer hold the routine tools, so you can ask one to follow a

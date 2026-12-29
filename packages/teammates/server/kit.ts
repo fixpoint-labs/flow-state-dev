@@ -9,10 +9,10 @@
 import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
+import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
+import { enabledModels } from "./model-list.ts";
 
-/** The model a new folder answers on. */
-const DEFAULT_MODEL = "openai/gpt-6-luna";
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
 
@@ -53,6 +53,8 @@ const SETTING_VARIABLES = {
 export interface PinnedSetting {
   readonly setting: keyof typeof SETTING_VARIABLES;
   readonly variable: string;
+  /** What the variable says, as the setting would hold it. */
+  readonly value: unknown;
 }
 
 /** The settings the server is built from: the kit's, the variables over them, the defaults under both. */
@@ -60,6 +62,12 @@ export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
   readonly models: readonly string[];
+  /** Who is asked to serve a model, in order. */
+  readonly routeOrder: readonly string[];
+  /** The models that answer when nobody can serve the one asked for. */
+  readonly backupModels: readonly string[];
+  /** The model chosen for each type of work, by intent (`intent/<name>`); an intent nobody chose is absent. */
+  readonly workModels: Readonly<Record<string, string>>;
   /** Whether coding is on by the setting; git and the repository decide too (`codingState`). */
   readonly coding: boolean;
   readonly setup: string | undefined;
@@ -92,11 +100,9 @@ class VariableError extends Error {
 export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<Record<string, string | undefined>>): ResolvedSettings {
   if ((launchEnv.TEAMMATES_HARNESS ?? "").trim() !== "") throw new VariableError([`TEAMMATES_HARNESS ${HARNESS_SETTING_GONE}`]);
   const overrides: Record<string, unknown> = {};
-  const pinned: PinnedSetting[] = [];
   for (const [setting, variable] of Object.entries(SETTING_VARIABLES) as [keyof typeof SETTING_VARIABLES, string][]) {
     const value = launchEnv[variable]?.trim();
     if (value === undefined || value === "") continue;
-    pinned.push({ setting, variable });
     overrides[setting] = variableValue(setting, value);
   }
   // The variables are checked on their own first, so a problem is put to the variable, never the folder's file.
@@ -104,12 +110,21 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
   if (!pins.success) {
     throw new VariableError(pins.error.issues.map((issue) => `${SETTING_VARIABLES[issue.path[0] as keyof typeof SETTING_VARIABLES] ?? issue.path.join(".")}: ${issue.message}`));
   }
+  const pinned = (Object.keys(overrides) as (keyof typeof SETTING_VARIABLES)[]).map((setting): PinnedSetting => ({ setting, variable: SETTING_VARIABLES[setting], value: pins.data[setting] }));
   const s: TeammatesConfig = { ...settings, ...pins.data };
   const model = s.model ?? DEFAULT_MODEL;
   return {
     name: s.name ?? "Teammates",
     model,
-    models: [...new Set([model, ...(s.models ?? [])])],
+    models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
+    routeOrder: s.routeOrder ?? ROUTES,
+    backupModels: s.backupModels ?? [],
+    workModels: Object.fromEntries(
+      Object.entries(WORK_MODELS).flatMap(([setting, intent]) => {
+        const chosen = s[setting as WorkModelSetting];
+        return chosen === undefined ? [] : [[intent, chosen]];
+      }),
+    ),
     coding: s.coding ?? true,
     setup: s.setup,
     checks: s.checks ?? [],
@@ -142,19 +157,20 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
 }
 
 /**
- * The team's name for `workingRoot`, as `start` resolves it: the kit's settings (the person's, then
- * the folder's), with `TEAMMATES_NAME` from `launchEnv` over them, as of when `serve` started.
- * Settings that don't read leave the variable, or the default: `start` refuses them, and says why,
- * right after.
+ * `workingRoot`'s settings as `start` resolves them: the kit's (the person's, then the folder's once
+ * trusted), with the `TEAMMATES_*` variables in `launchEnv` over them. For what runs before the
+ * server is built: the sign-in page's name, the start banner, `init` and `doctor`. Settings that
+ * don't read count as unset: `start` refuses them, and says why, on its own.
  *
  * @throws VariableError when a `TEAMMATES_*` variable in `launchEnv` isn't valid, as `start` refuses it.
  */
-export async function teamName(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<string> {
+export async function folderSettings(workingRoot: string, launchEnv: Readonly<Record<string, string | undefined>>): Promise<ResolvedSettings> {
+  let settings: TeammatesConfig = {};
   try {
-    const settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
-    return resolveSettings(settings, launchEnv).name;
+    settings = await kitSettings(teammates).read({ workingRoot, trust: await resolveTrust(workingRoot, [teammates]) });
   } catch {
-    return resolveSettings({}, launchEnv).name;
+    // Unread: the defaults, under the variables.
   }
+  return resolveSettings(settings, launchEnv);
 }
 

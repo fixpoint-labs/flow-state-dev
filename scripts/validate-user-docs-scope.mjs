@@ -82,7 +82,8 @@ function prContext() {
 }
 
 function main() {
-  const base = process.env.GITHUB_BASE_REF ? `origin/${process.env.GITHUB_BASE_REF}` : "origin/main";
+  // CI passes `HEAD^1`: see BASE in validate-changeset-refs.mjs.
+  const base = process.argv[2] ?? "origin/main";
   const blocked = findBlocked(changedFiles(base), prContext());
   if (blocked.length === 0) {
     console.log("User docs untouched, or this is the release docs PR / a docs-fix.");

@@ -9,6 +9,7 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
+import { BACKUP_MODEL_ID, MODEL_ID, MODEL_ID_PROBLEM, ROUTES } from "./work-models.ts";
 
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
@@ -23,14 +24,18 @@ const command = z
     if (problem !== undefined) ctx.addIssue({ code: "custom", message: problem });
   });
 
-/** The names of the server's variables every coding run is handed: each a variable name, refused where it was written. */
+/** The names of the server's variables every coding run is handed: each a variable name and none a key for direct model calls, refused where it was written. */
 const pass = z
   .array(z.string())
   .superRefine((names, ctx) => {
-    const { invalid } = parseHarnessPass(names);
+    const { invalid, direct } = parseHarnessPass(names);
     if (invalid.length > 0) ctx.addIssue({ code: "custom", message: `${invalid.map((name) => JSON.stringify(name)).join(", ")} ${invalid.length === 1 ? "is not a variable name" : "are not variable names"}.` });
+    if (direct.length > 0) ctx.addIssue({ code: "custom", message: `${direct.join(", ")} ${direct.length === 1 ? "is a key" : "are keys"} for direct model calls, which no coding agent is handed. Remove ${direct.length === 1 ? "it" : "them"}: a coding agent runs on its own sign-in or its own key, set in Settings under Harnesses.` });
   })
   .transform((names) => [...parseHarnessPass(names).names]);
+
+/** One model, by its id. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
@@ -38,9 +43,26 @@ const pass = z
  */
 export const configSchema = z
   .object({
-    name: z.string().trim().min(1).max(60).optional().describe("The name in the page's title and the sidebar."),
+    name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
+    models: z.array(z.string().trim().min(1)).optional().describe("The models offered wherever a model is picked, in place of the ones Teammates ships. Unset: the shipped ones, which each release updates."),
+    modelsOff: z.array(workModel).optional().describe("Models of that list this install doesn't offer. Settings writes it."),
+    modelsAdded: z.array(workModel).optional().describe("Models offered beside that list. Settings writes it."),
+    routeOrder: z
+      .array(z.enum(ROUTES))
+      .min(1)
+      .refine((order) => new Set(order).size === order.length, "names the same one twice")
+      .optional()
+      .describe("Who is asked to serve a model, in order: `direct` (your own key with the model's maker), `openrouter`, `vercel`. One left out is never asked. Default all three, in that order."),
+    backupModels: z
+      .array(z.string().trim().regex(BACKUP_MODEL_ID, "write each as maker/model, such as openai/gpt-6.1-sol"))
+      .optional()
+      .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
+    utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),
+    planModel: workModel.optional().describe("The model for planning (`intent/plan`). Unset: `model`."),
+    synthesizeModel: workModel.optional().describe("The model for combining several texts into one (`intent/synthesize`). Unset: `model`."),
+    codeModel: workModel.optional().describe("The model for code written outside a coding task (`intent/code`). Unset: `model`."),
+    reasonModel: workModel.optional().describe("The model for hard questions (`intent/reason`). Unset: `model`."),
     coding: trustedOnly(z.boolean()).optional().describe("Whether the team codes: coding agents, worktrees and coding tasks. Off, the team still talks, researches and writes. Default on."),
     harness: z.undefined({ invalid_type_error: `\`harness\` ${HARNESS_SETTING_GONE}` }),
     setup: trustedOnly(command).optional().describe("A command each fresh coding worktree runs first, such as `pnpm install --frozen-lockfile`."),

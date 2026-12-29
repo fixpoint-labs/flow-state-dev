@@ -111,7 +111,7 @@ A binding is the value under `webhooks[provider].on[eventType]`. `defineWebhookB
 | `input` | Required. `(event) => unknown`, may be async. Maps the event to the block's input. The result is validated against the binding's `inputSchema`, falling back to the block's own schema, as an HTTP body is. A throw answers `500 route_failed`. |
 | `sessionId` | Optional. `(event) => string \| undefined`, may be async. Omitted, or returning `undefined`, the delivery runs in a fresh session. Given, the session is found or created, so events with the same id share one. A throw answers `500 route_failed`. |
 | `when` | Optional. `(event) => boolean`, synchronous. A falsy result is a non-match: the delivery is answered `202 ignored` and nothing runs. A throw is logged as a warning and treated as a non-match. |
-| Action policy | The binding also takes the rest of an action's policy: `inputSchema`, `durable`, `tokenBudget`, `onCompleted`, `onErrored`. A flow-level `tools` setting applies to a webhook block as it does to a caller's action. |
+| Action policy | The binding also takes the rest of an action's policy: `inputSchema`, `durable`, `tokenBudget`, `hooks`. A flow-level `tools` setting applies to a webhook block as it does to a caller's action. |
 
 The event passed to `input`, `sessionId` and `when`:
 

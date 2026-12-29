@@ -5,6 +5,7 @@
  * is what the harness hands it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DIRECT_API_KEY_NAMES } from "@flow-state-dev/core/harness";
 
 const seen = vi.hoisted(() => ({ claude: undefined as any, codex: undefined as any, cursor: undefined as any }));
 vi.mock("../../../packages/claude-code/src/sdk/agent", async (importOriginal) => ({
@@ -42,6 +43,16 @@ describe("Teammates' coding agents", () => {
       expect(env, coder).not.toHaveProperty("UNNAMED_SERVER_KEY");
     }
     for (const [coder, env] of Object.entries(await envs([]))) expect(env, coder).not.toHaveProperty("LINEAR_API_KEY");
+  });
+
+  // Codex's and Cursor's own start drops a direct key; that each names none of its own is pinned here.
+  it("start with the coder's own key and no key for direct model calls", async () => {
+    const own = { claude: "CLAUDE_CODE_API_KEY", codex: "CODEX_API_KEY", cursor: "CURSOR_API_KEY" } as const;
+    for (const name of [...DIRECT_API_KEY_NAMES, ...Object.values(own)]) vi.stubEnv(name, `value-of-${name}`);
+    for (const [coder, env] of Object.entries(await envs([]))) {
+      const keys = Object.keys(env).filter((name) => name.endsWith("_API_KEY"));
+      expect(keys, coder).toEqual([own[coder as keyof typeof own]]);
+    }
   });
 
   it("let the GitHub account's variables win over a named key of the same name", async () => {

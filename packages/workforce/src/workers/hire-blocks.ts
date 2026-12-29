@@ -22,6 +22,7 @@
  * has no key or gateway in this server's environment.
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
+import { sameModel } from "@flow-state-dev/core/helpers";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
@@ -119,6 +120,8 @@ export interface HireChecks {
    * to a model resolver in code isn't seen. Omitted: any model the flow takes.
    */
   models?: readonly string[];
+  /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
+  routeOrder?: readonly string[];
 }
 
 /** The hire input after the action or tool applies schema defaults. */
@@ -131,10 +134,10 @@ export type HireInput = z.output<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
-  if (!checks.models.includes(model)) {
+  if (!checks.models.some((listed) => sameModel(listed, model))) {
     return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
   }
-  const route = describeModelRoute(model, { ...process.env });
+  const route = describeModelRoute(model, { ...process.env }, checks.routeOrder);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;
 }
 

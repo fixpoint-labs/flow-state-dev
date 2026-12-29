@@ -167,3 +167,4 @@ function Support() {
 - [Auth and tenancy](../concepts/auth-and-tenancy.md) is what to set before anyone else can reach the route.
 - [Choose where to deploy](../build/deploy.md) puts it on Vercel or a long-lived host.
 - [Runtime options](../reference/runtime.md) lists every option on `createFlowState`.
+- [Upgrading an existing app](../reference/upgrading/2026-12-23.md) lists what to change when you move to a newer release.

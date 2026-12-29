@@ -3,24 +3,28 @@
  * coder on the roster, one the user hired included, and which of the ticked ones a coding task goes to
  * when the user names none. The `coder` plugin's fill of `workerSettings` (`kit.mts`), which the page
  * supplies as the host library `@flow-state-dev/teammates/coder` (`main.tsx`). With no coder on the
- * roster, as when coding is off, it draws nothing.
+ * roster, as when coding is off, it draws nothing. Nor does it for a teammate whose flow takes no
+ * preferred coder, as Plugin Manager's: its turns are told of no coders, and its flow refuses the save.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { coderLabel } from "../lib/coders";
 import { canHandTo, settingsForCoders } from "../lib/coder-ticks";
-import { takesTasks, useWorkforce } from "../lib/roster";
+import { takesSetting, takesTasks, useWorkforce } from "../lib/roster";
 import type { TeammatesWorkerSettingsProps } from "./fill-props";
 import { Field, field } from "./TeammateForms";
 
 /** The ticks and the choice. A coder is a worker on the coding flow, never one id. */
-export function CodersSetting({ settings, setSetting }: TeammatesWorkerSettingsProps): ReactNode {
+export function CodersSetting({ workerId, settings, setSetting }: TeammatesWorkerSettingsProps): ReactNode {
   const workforce = useWorkforce();
-  const [coders, setCoders] = useState<readonly RosterEntry[]>([]);
-  useEffect(() => workforce.watchRoster((roster) => setCoders(roster.filter(takesTasks))), [workforce]);
+  const [roster, setRoster] = useState<readonly RosterEntry[]>([]);
+  useEffect(() => workforce.watchRoster(setRoster), [workforce]);
+  const coders = roster.filter(takesTasks);
+  // Unset while hiring: a hire runs on the team's own flow, which takes it.
+  const worker = roster.find((each) => each.id === workerId);
   // The settings the form opened with: a tick put back as it was leaves nothing to save.
   const [start] = useState(settings);
-  if (coders.length === 0) return null;
+  if (coders.length === 0 || (worker !== undefined && !takesSetting(worker, "preferredCoder"))) return null;
   const ids = coders.map((coder) => coder.id);
   const tick = (id: string, on: boolean) => {
     const next = settingsForCoders(start, ids, new Set(ids.filter((each) => (each === id ? on : canHandTo(settings, each)))));

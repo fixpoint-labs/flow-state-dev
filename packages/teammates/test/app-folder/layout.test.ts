@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { grantTrust, kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
 import { teammates } from "../../kit.mts";
-import { OLD_LAYOUT, resolveSettings, teamName } from "../../server/kit.ts";
+import { folderSettings, OLD_LAYOUT, resolveSettings } from "../../server/kit.ts";
 
 const BIN = fileURLToPath(new URL("../../bin/teammates.mjs", import.meta.url));
 const HOME = mkdtempSync(join(tmpdir(), "teammates-layout-home-"));
@@ -52,6 +52,21 @@ describe("the teammates kit's settings", () => {
     expect(() => resolveSettings({}, { TEAMMATES_HARNESS: "codex" })).toThrow(/TEAMMATES_HARNESS.*Preferred coder/);
   });
 
+  // The folder's own list takes the shipped one's place, and what Settings turns on and off still applies to it.
+  it("starts from the models setting or its variable when one is set, then takes modelsOff and modelsAdded", async () => {
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { models: ["openai/gpt-6.2-sol", "acme/one"], modelsOff: ["acme/one"], modelsAdded: ["acme/two"] } }) });
+    const saved = await kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect(resolveSettings(saved, {}).models).toEqual(["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/two"]);
+    expect(resolveSettings(saved, { TEAMMATES_MODELS: "acme/three, acme/one" }).models).toEqual(["openai/gpt-6-luna", "acme/three", "acme/two"]);
+    expect(resolveSettings({ models: [] }, {}).models).toEqual(["openai/gpt-6-luna"]);
+  });
+
+  it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {
+    const { models } = resolveSettings({ model: "openai/gpt-6-luna", modelsOff: ["openai/gpt-6-luna", "openai/gpt-6.2-sol"], modelsAdded: ["acme/one"] }, {});
+    expect(models).toEqual(expect.arrayContaining(["openai/gpt-6-luna", "acme/one", "anthropic/claude-sonnet-5-6"]));
+    expect(models).not.toContain("openai/gpt-6.2-sol");
+  });
+
   it("leaves a command an untrusted folder sets unread, and reads it once init confirmed it", async () => {
     const root = folder(CHECKS);
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
@@ -77,8 +92,8 @@ describe("the teammates kit's settings", () => {
     expect(resolved.model).toBe("anthropic/claude-sonnet-5-5");
     expect(resolved.checks).toEqual(["pnpm test", "pnpm lint"]);
     expect(resolved.pinned).toEqual([
-      { setting: "model", variable: "TEAMMATES_MODEL" },
-      { setting: "checks", variable: "TEAMMATES_CHECKS" },
+      { setting: "model", variable: "TEAMMATES_MODEL", value: "anthropic/claude-sonnet-5-5" },
+      { setting: "checks", variable: "TEAMMATES_CHECKS", value: ["pnpm test", "pnpm lint"] },
     ]);
     expect(() => resolveSettings({}, { TEAMMATES_RUN_TIMEOUT_MS: "soon" })).toThrow(/TEAMMATES_RUN_TIMEOUT_MS/);
   });
@@ -89,7 +104,7 @@ describe("the teammates kit's settings", () => {
     expect(resolveSettings({ claudeUserSettings: true }, {}).claudeUserSettings).toBe(true);
     const pinned = resolveSettings({ claudeUserSettings: true }, { TEAMMATES_CLAUDE_USER_SETTINGS: "false" });
     expect(pinned.claudeUserSettings).toBe(false);
-    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS" }]);
+    expect(pinned.pinned).toEqual([{ setting: "claudeUserSettings", variable: "TEAMMATES_CLAUDE_USER_SETTINGS", value: false }]);
     expect(() => resolveSettings({}, { TEAMMATES_CLAUDE_USER_SETTINGS: "yes" })).toThrow(/TEAMMATES_CLAUDE_USER_SETTINGS/);
     const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { claudeUserSettings: true } }) });
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
@@ -104,8 +119,10 @@ describe("the teammates kit's settings", () => {
     expect(resolveSettings({ pass: ["LINEAR_API_KEY"] }, {}).pass).toEqual(["LINEAR_API_KEY"]);
     const pinned = resolveSettings({ pass: ["LINEAR_API_KEY"] }, { TEAMMATES_PASS: "NOTION_TOKEN, SENTRY_TOKEN" });
     expect(pinned.pass).toEqual(["NOTION_TOKEN", "SENTRY_TOKEN"]);
-    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS" }]);
+    expect(pinned.pinned).toEqual([{ setting: "pass", variable: "TEAMMATES_PASS", value: ["NOTION_TOKEN", "SENTRY_TOKEN"] }]);
     expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,$(id)" })).toThrow(/TEAMMATES_PASS: .*"\$\(id\)"/);
+    // A key for direct model calls would bill a coding run to an account nobody chose for coding.
+    expect(() => resolveSettings({}, { TEAMMATES_PASS: "GOOD,OPENROUTER_API_KEY" })).toThrow(/TEAMMATES_PASS: OPENROUTER_API_KEY is a key for direct model calls/);
     // A folder nobody trusted can't name the server's keys; a trusted one can, and a bad name is refused where it was written.
     const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { pass: ["LINEAR_API_KEY", " LINEAR_API_KEY "] } }) });
     const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
@@ -120,8 +137,8 @@ describe("the teammates kit's settings", () => {
   // The sign-in page's name: a name pinned where serve was started still shows when the settings don't read.
   it("names the team from TEAMMATES_NAME when the folder's settings don't read", async () => {
     const root = folder({ ".flow-state/settings.json": "{ not json\n" });
-    expect(await teamName(root, { TEAMMATES_NAME: "Day shift" })).toBe("Day shift");
-    expect(await teamName(root, {})).toBe("Teammates");
+    expect((await folderSettings(root, { TEAMMATES_NAME: "Day shift" })).name).toBe("Day shift");
+    expect((await folderSettings(root, {})).name).toBe("Teammates");
   });
 
   // A trusted folder's .env reaches process.env at start, outside what init confirmed: a command there must not run.

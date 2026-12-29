@@ -32,10 +32,9 @@ export const taskSettledInputSchema = z
     boardId: z.string().min(1),
     taskId: z.string().min(1),
     attempt: z.number().int().nonnegative(),
-    ending: z.enum(["completed", "errored", "retried", "cancelled"]),
+    ending: z.enum(["completed", "errored", "cancelled"]),
     output: z.unknown().optional(),
     error: z.string().optional(),
-    question: z.string().optional(),
     waitedOn: z.literal(true).optional(),
     /** On a failure or a cancel: the dependents its ending cancelled that share its filer. */
     cancelled: z.array(z.string()).optional()

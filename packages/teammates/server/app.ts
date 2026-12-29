@@ -13,19 +13,24 @@
  * `GOAL_HARNESS_STEP_MS` apart, default 2000) is read for it; that read goes once every goal reaches the override.
  */
 import { join } from "node:path";
-import { kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
+import { hostLibrariesFrom, kitSettings, pluginKits, pluginSettingsKey, resolveScopes, startSources, type OpenedFolder } from "@flow-state-dev/app/host";
 import type { KitInstance } from "@flow-state-dev/core";
 import { gitHubAccountFrom } from "@flow-state-dev/core/harness";
 import { describeModelRoute } from "@flow-state-dev/core/models";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
-import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, UTILITY_MODEL, type TeammatesOptions } from "../host.mts";
+import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
+import { directProviders } from "./direct-providers.ts";
 import { resolveSettings, type TeammatesConfig } from "./kit.ts";
+import { helperModel } from "./work-models.ts";
+
+// A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
+hostLibrariesFrom(import.meta.url);
 
 /** Keys the Settings screen sets beyond every model provider's and gateway's: the coding agents' and GitHub's. */
-const APP_KEYS: readonly string[] = ["CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
+const APP_KEYS: readonly string[] = ["CLAUDE_CODE_API_KEY", "CODEX_API_KEY", "CURSOR_API_KEY", "GITHUB_TOKEN"];
 
 /**
  * What a test or a goal's own config swaps in, in process: never set from a folder or a request.
@@ -95,8 +100,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    // Each with the value it pins, as read: the Settings screen formats it as its field does.
-    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
+    pinned: settings.pinned,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),
@@ -106,14 +110,15 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     agentGitHub: gitHubAccountFrom(env, { token: "TEAMMATES_AGENT_GITHUB_TOKEN", name: "TEAMMATES_AGENT_GIT_NAME", email: "TEAMMATES_AGENT_GIT_EMAIL" }),
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
-    // Helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
-    utilityModel: reachable(UTILITY_MODEL) ? UTILITY_MODEL : settings.model,
-    ...(reachable(REVIEWERS_EDIT_MODEL) ? {} : { judgeModel: settings.model }),
-    modelResolver: overrides.modelResolver ?? opened.models(),
+    routeOrder: settings.routeOrder,
+    backupModels: settings.backupModels,
+    // Unless Settings choose otherwise, helper calls and the reviewers' check use their own models where this machine's keys reach them, else the team's.
+    workModels: { utility: helperModel(settings.routeOrder, process.env) ?? settings.model, ...settings.workModels },
+    ...(describeModelRoute(REVIEWERS_EDIT_MODEL, process.env, settings.routeOrder).available ? {} : { judgeModel: settings.model }),
+    providers: directProviders(process.env),
+    ...(overrides.modelResolver === undefined ? {} : { modelResolver: overrides.modelResolver }),
     ...(stepMs === undefined ? {} : { scriptedHarnessStepMs: stepMs }),
   });
 }
 
-/** Whether this process's keys (the ones start-up applied) reach `model`. */
-const reachable = (model: string) => describeModelRoute(model, process.env).available;
 

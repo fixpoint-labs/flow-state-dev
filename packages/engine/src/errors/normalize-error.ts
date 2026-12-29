@@ -124,15 +124,20 @@ const NORMALIZED_WRAPPERS = new WeakMap<FlowError, WrapperRecord>();
 
 /**
  * The cause's own layer as `serializeError` shows it, without the chain below
- * it. The layer is read through a view whose own `cause` is hidden, so the
- * chain below is never visited (serializing it can throw, for example on an
- * object with no prototype).
+ * it. The layer's fields are read off the cause itself into a plain object with
+ * no `cause`, so the chain below is never visited (serializing it can throw,
+ * for example on an object with no prototype), and getters that need the cause
+ * as `this` (a `DOMException`'s `name` and `message`) still work.
  */
 function causeLayer(cause: unknown): string {
-  const layer =
-    cause !== null && typeof cause === "object"
-      ? Object.create(cause, { cause: { value: undefined } })
-      : cause;
+  if (cause === null || typeof cause !== "object") return JSON.stringify(serializeError(cause, 0));
+  const own = cause as { name?: unknown; message?: unknown; code?: unknown; statusCode?: unknown };
+  const layer = {
+    name: own.name,
+    message: own.message,
+    code: own.code,
+    statusCode: own.statusCode,
+  };
   return JSON.stringify(serializeError(layer, 0));
 }
 

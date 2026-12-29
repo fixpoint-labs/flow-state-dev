@@ -9,6 +9,7 @@
         "$TURBO_ROOT$/labs/**",
         "$TURBO_ROOT$/apps/kitchen-sink/**",
         "$TURBO_ROOT$/examples/**",
+        "$TURBO_ROOT$/plugins/**",
         "$TURBO_ROOT$/scripts/**",
         "!$TURBO_ROOT$/**/node_modules/**",
         "!$TURBO_ROOT$/**/dist/**",

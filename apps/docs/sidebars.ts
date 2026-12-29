@@ -37,6 +37,7 @@ const sidebars: SidebarsConfig = {
         "concepts/blocks",
         "concepts/generators-and-tools",
         "concepts/composition",
+        "concepts/hooks",
         "concepts/flows-and-actions",
         "concepts/sessions-items-and-streaming",
         "concepts/state-and-scopes",
@@ -74,7 +75,14 @@ const sidebars: SidebarsConfig = {
       type: "category",
       label: "Starters",
       items: [
-        "catalog/starters/teammates",
+        {
+          type: "category",
+          label: "Teammates",
+          items: [
+            overview("catalog/starters/teammates"),
+            "catalog/starters/teammates-plugins",
+          ],
+        },
         "catalog/starters/claude-code-style",
         "catalog/starters/shift-manager",
       ],
@@ -109,6 +117,7 @@ const sidebars: SidebarsConfig = {
             "catalog/harnesses/cursor",
           ],
         },
+        "build/workstreams",
       ],
     },
     "catalog/community",
@@ -179,8 +188,19 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: "category",
+      label: "Apps and plugins",
+      items: ["build/app-from-a-folder", "build/plugins"],
+    },
+    {
+      type: "category",
       label: "Deploy",
-      items: ["build/deploy", "build/deploy/vercel", "build/deploy/railway", "build/deploy/docker"],
+      items: [
+        "build/deploy",
+        "build/deploy/vercel",
+        "build/deploy/railway",
+        "build/deploy/docker",
+        "build/deploy/teammates",
+      ],
     },
     {
       type: "category",
@@ -245,6 +265,7 @@ const sidebars: SidebarsConfig = {
         "reference/sequencer-methods",
         "reference/utility-blocks",
         "reference/flows",
+        "reference/hooks",
         "reference/type-helpers",
       ],
     },
@@ -308,12 +329,17 @@ const sidebars: SidebarsConfig = {
     {
       type: "category",
       label: "Tools for building",
-      items: ["reference/cli", "reference/ui-components"],
+      items: [
+        "reference/cli",
+        "reference/app-kit",
+        "reference/plugins",
+        "reference/ui-components",
+      ],
     },
     {
       type: "category",
       label: "The site's own pages",
-      items: ["reference/glossary", "reference/upgrading/2026-12-07"],
+      items: ["reference/glossary", "reference/upgrading/2026-12-23"],
     },
     {
       type: "category",

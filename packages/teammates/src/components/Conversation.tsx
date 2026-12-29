@@ -6,7 +6,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, useWorkforce } from "../lib/roster";
+import { displayName, settingOf, takesSetting, useWorkforce } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -253,8 +253,11 @@ export function Conversation({
           instructions={instructions.value}
           instructionsProblem={instructions.problem}
           name={displayName(worker)}
-          choices={{ models: context?.models }}
-          current={{ model, icon: lookOf(worker.id).face, color: lookOf(worker.id).color }}
+          choices={takesSetting(worker, "model") ? { models: context?.models } : {}}
+          current={{
+            ...(takesSetting(worker, "model") ? { model } : {}),
+            ...(takesSetting(worker, "icon") && takesSetting(worker, "color") ? { icon: lookOf(worker.id).face, color: lookOf(worker.id).color } : {}),
+          }}
           workerId={worker.id}
           settings={worker.settings}
           onSave={async (edit) => {

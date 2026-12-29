@@ -1,6 +1,6 @@
 {
   "name": "@flow-state-dev/workforce",
-  "version": "2.0.0",
+  "version": "0.6.0",
   "description": "The worker factory for flow-state-dev: worker records become configured workers.",
   "keywords": [
     "ai",
@@ -120,7 +120,7 @@
     "zod": "^3.24.1"
   },
   "peerDependencies": {
-    "@flow-state-dev/react": "workspace:*",
+    "@flow-state-dev/react": "workspace:>=0.0.0",
     "react": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {

@@ -21,7 +21,7 @@ The script copies:
 It does not copy these, each described under [Moving data between stores](../reference/stores.md#moving-data-between-stores) in the stores reference:
 
 - **Paused runs.** Answer or discard every stop before you start.
-- **Attachment bytes.** Copy the folder the `blobs` slot uses, `.fsdev/blobs/<profile>` by default.
+- **Attachment bytes.** Copy the folder the `blobs` slot uses, `.flow-state/data/app/blobs/<profile>` by default.
 - **Traces, leases and dynamic schedules.** Recreate schedules on the new store.
 - **In-memory data.** The in-memory store cannot be the source.
 - **Resource history.** Past versions and deletions aren't copied. A deleted key reads on the new store as if it was never written. Each resource restarts at version 1, so a writer holding an older version gets a conflict on its next write. Session, user and organization records keep their versions. See [Resources and collections](../reference/resources.md#what-gets-stored).

@@ -856,9 +856,9 @@ export const ENTRIES = [
   { term: "Connector", means: "An outside tool server a host offers its projects' runs, which each user holds their own key for.", decision: "FIX-2775 D3, a working name until FIX-2645", published: false, retires: [] },
   {
     term: "Project coordinator",
-    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. Published pages name it until the release's docs drop it; new code and prose don't. Never a room or a talk session.",
+    means: "Cut: no session stands for a project. A worker in any conversation works in one through `setWorkProject`. New code and prose don't name it. Never a room or a talk session.",
     decision: "FIX-3312 amendment (2026-12-21) cut it; the retired words stay retired",
-    published: true,
+    published: false,
     retires: [
       {
         id: "room",
@@ -1388,13 +1388,13 @@ const EXEMPTIONS = [
   },
   {
     // The docs-revamp pages that describe the Teammates lab name its worker as the lab does.
-    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/teammates|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/starters\/figures\/what-it-installs|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
+    path: /^(?:docs\/contributing\/docs-revamp\/pages|apps\/docs\/docs)\/(?:start\/(?:run-a-starter|what-flow-state-is)|catalog\/starters\/teammates|catalog\/workforce\/messaging)(?:\.facts|\.record)?\.md$|^apps\/docs\/docs\/(?:start\/figures\/what-just-started|catalog\/workforce\/figures\/messaging-two-ways)\.svg$/,
     rules: ["shift-coordinator-names", "shift-coordinator-prose"],
     why: "FIX-2696: pages about the Teammates lab, and the Messaging page whose example is that lab, name its Chief of Staff worker and its `teammates.chief-of-staff` id as the lab ships them; FIX-2244 retires the name for Shift Manager's coordinator, not for this lab",
   },
   {
     path: /^apps\/docs\/docs\/reference\/upgrading\/\d{4}-\d{2}-\d{2}\.md$/,
-    rules: ["board-partition-names"],
+    rules: ["board-partition-names", "ask-symbol-in-docs"],
     why: "a release's Upgrading page: it names each removed export beside what replaces it (docs/contributing/release-docs.md, The Upgrading page)",
   },
   {

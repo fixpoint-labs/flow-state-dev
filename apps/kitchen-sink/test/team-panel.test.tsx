@@ -31,6 +31,7 @@ const worker = (id: string, userSession: RosterEntry["userSession"] = "as-needed
   edited: false,
   userSession,
   settings: {},
+  shownSettings: [],
 });
 
 /** A workforce client whose roster watch the test drives: `show` reports a roster, `fail` a failed read. */
