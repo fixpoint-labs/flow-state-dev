@@ -28,7 +28,7 @@ import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.
 import { mainSessionMixin, mainSessionResolver } from "./server/main-session.ts";
 import { canReply, namesGateway } from "./server/model-list.ts";
 import { MODEL_NAME, ROUTES, UTILITY_MODEL } from "./server/work-models.ts";
-import { coder, devtool, teammates, teammatesSidebar } from "./kit.mts";
+import { coder, teammates, teammatesSidebar } from "./kit.mts";
 
 /** The evaluation model the trusted reviewers' edit check reads the operator's message on. */
 export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
@@ -83,12 +83,8 @@ export interface TeammatesOptions {
   claudeUserSettings?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`teammates.codexSandbox`). Default off. */
   codexSandbox?: boolean;
-  /**
-   * The DevTool's tab (`teammates.devtool`). `debugReads` opens the engine's debug reads, which show a caller
-   * everything the server holds: only for a server nobody but this machine reaches. Unset: no tab, and the
-   * reads stay as the `FSDEV_DEBUG_*` variables say.
-   */
-  devtool?: { debugReads: boolean };
+  /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Unset: as the `FSDEV_DEBUG_*` variables say. */
+  debugReads?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
@@ -185,7 +181,6 @@ export async function openTeammates(options: TeammatesOptions) {
     teammates(),
     options.sidebar ?? teammatesSidebar(),
     options.coder ?? coder(),
-    ...(options.devtool === undefined ? [] : [devtool()]),
     itemRenderers(), // a plugin's card for its own data type, in the conversation (`PluginCards`)
     ...(options.kits ?? []),
   ];
@@ -207,8 +202,7 @@ export async function openTeammates(options: TeammatesOptions) {
     ...(options.staleThresholdMs === undefined ? {} : { staleSweepThresholdMs: options.staleThresholdMs }),
     resolvePrincipal: (context) => ({ userId: options.user?.(context) ?? options.userId, orgId: LAB_ORG }),
     devtool: { userId: options.userId },
-    // A page's own GETs carry no Origin, so a server on this machine alone takes them without one, as `fsdev dev` does.
-    ...(options.devtool?.debugReads === true ? { debugEndpointsEnabled: true, debugAllowAnonymousLocal: true } : {}),
+    ...(options.debugReads === true ? { debugEndpointsEnabled: true, debugAllowAnonymousLocal: true } : {}), // a page's own GETs carry no Origin
     // What a flow with no model of its own names, a plugin's included: `intent/chat` is the team's model, the rest are the types of work in Settings.
     models: { default: options.model, routeOrder: [...routeOrder], backupModels: [...(options.backupModels ?? [])], routeFirst: { ...options.routeFirst }, ...(options.models === undefined ? {} : { allow: () => listed().map(modelKey).filter((id) => MODEL_NAME.test(id)) }), ...(options.providers === undefined ? {} : { providers: options.providers }), intents: Object.fromEntries(Object.entries({ utility: UTILITY_MODEL, ...options.workModels, chat: options.model }).map(([intent, model]) => [intent, [model].flat()])) },
     ...(options.modelResolver === undefined ? {} : { modelResolver: options.modelResolver }),

@@ -21,6 +21,7 @@ import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
 import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
+import { devtool } from "../kit.mts";
 import { codingState } from "./coding-state.ts";
 import { directProviders } from "./direct-providers.ts";
 import { keepFolderSandbox, resolveSettings, type TeammatesConfig } from "./kit.ts";
@@ -89,7 +90,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   }
   return openTeammates({
     folders,
-    kits: [...plugins, ...(overrides.moreKits ?? [])],
+    kits: [...plugins, ...(overrides.moreKits ?? []), ...(settings.devtool ? [devtool()] : [])],
+    debugReads: settings.devtool && opened.local,
     flows: [...admin.flows],
     adapters: [admin.adapter],
     ...(overrides.user === undefined ? {} : { user: overrides.user }),
@@ -118,7 +120,6 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
-    ...(settings.devtool ? { devtool: { debugReads: opened.local } } : {}),
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
     // The team's own stands behind the helper calls' model, for when Settings turns that one off while the server runs.

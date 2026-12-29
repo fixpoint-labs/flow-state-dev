@@ -43,11 +43,5 @@ export const coder = defineKit({
   install: () => ({ flows: [] }),
 });
 
-// FIX-3449.
-/** The DevTool as a page with a tab of its own, last on the rail. `openPage("devtool", sessionId)` opens it on one session. Installed only when the `devtool` setting is on. */
-export const devtool = defineKit({
-  name: "teammates-devtool",
-  requires: [teammates],
-  contributes: () => ({ [teammates.slots.pages]: { devtool: { title: "DevTool", icon: "wrench", entry: fill("page", "devtool-fills") } } }),
-  install: () => ({ flows: [] }),
-});
+/** The DevTool as a page with a tab of its own, installed when the `devtool` setting is on. `openPage("devtool", sessionId)` opens it on one session. */
+export const devtool = defineKit({ name: "teammates-devtool", requires: [teammates], contributes: () => ({ [teammates.slots.pages]: { devtool: { title: "DevTool", icon: "wrench", entry: fill("page", "devtool-fills") } } }), install: () => ({ flows: [] }) });
