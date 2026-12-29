@@ -271,7 +271,8 @@ export function createRequestSessions(inputs: RequestSessionsInputs): RequestSes
     sessionId: request.sessionId!,
     action: request.actionName,
     status: request.status,
-    source: request.source,
+    // A request stored before the field existed has none, and a view's schema wants a string.
+    source: request.source ?? "unknown",
     startedAtMs: request.startedAtMs,
     ...(request.completedAtMs != null ? { completedAtMs: request.completedAtMs } : {}),
     ...(terminalAtMs(request) != null ? { endedAtMs: terminalAtMs(request) } : {}),
