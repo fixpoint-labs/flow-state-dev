@@ -467,7 +467,7 @@ const report = defineWorkItemType({
 * **Each type declares its own,** with a schema that every write is checked against.
 * **The kit supplies** `priority`, from P0 to P3. It means the same on every type, so items of different types can be sorted together. Issue uses it now, and Feature will.
 
-**Jake:** plugins have to be able to add to a type before this ships ([choice G](SPEC.md#choice-g)), and a few high value slots are enough to start with. **Decided, three slots:**
+**Jake:** plugins have to be able to add to a type before this epic is done ([choice G](SPEC.md#choice-g)), and a few high value slots are enough to start with. **Decided, three slots:**
 
 * **When an item completes.** A plugin can act on every completed item, or only on one type’s. This is the `completed` hook point below.
 * **Instructions.** A plugin can add lines of instructions to a type that’s already there.

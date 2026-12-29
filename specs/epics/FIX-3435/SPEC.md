@@ -213,7 +213,7 @@ Neither starts before phase 1 is done.
 * **Phase 2:** 1, then the rest of 2, then 3. After that, 4 and the rest of 6 in either order, and then the rest of 7.
 * **Phase 3:** 8 and 9 don’t wait for each other. 10 comes last.
 
-**Plugins come late, but the epic isn’t done without them.** **Jake:** this doesn’t ship unless plugins can add to it, and building that part near the end is fine ([choice G](#choice-g)). **Still open:** phase 1 goes out with the Teammates release, before plugins can add anything to a work item. That only fits if Jake’s rule is about the whole epic and not about the core. Pieces 2 and 3 read a type’s settings in one place, so that plugins can add to them later without rework.
+**Plugins come late, but the epic isn’t done without them.** **Jake:** the core ships first, before plugins can add anything to a work item. Plugins stay in phase 3, and the epic isn’t done until they work ([choice G](#choice-g)). Pieces 2 and 3 read a type’s settings in one place, so that plugins can add to them later without rework.
 
 **Second proof, after this epic:** a Linear issue worked by Claude Cloud. It needs the hosted server, so it isn’t part of done here.
 
@@ -303,7 +303,7 @@ Seeing a feature across all its versions means following the links between them.
 
 ### G. Settled: plugins are part of this set
 
-**Jake:** the feature doesn’t ship if plugins can’t add to it. That part can be built near the end, and so can workgroups and notices. On Dec 28, he also cut what plugins get to three slots: when an item completes, instructions, and milestones.
+**Jake:** the feature doesn’t ship if plugins can’t add to it. That part can be built near the end, and so can workgroups and notices. On Dec 28, he also cut what plugins get to three slots: when an item completes, instructions, and milestones. On Dec 29, he settled that the core ships first: plugins hold up the end of the epic, not phase 1.
 
 So Plugins is a piece of its own, in phase 3, and the closing check needs it ([Decision 14](DECISIONS.md#d14)). The reviews of this draft suggested moving all of it to a later set. The three slots stay, because without them only our own code could extend a type.
 
