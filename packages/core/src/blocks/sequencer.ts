@@ -1,7 +1,6 @@
 import { z, type ZodTypeAny } from "zod";
-import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, GeneratorModelResultPayload, InternalBlockContext, RescueHandlerSpec } from "../types/block";
+import type { BlockContext, BlockDefinition, BlockOutputHint, ConnectorFn, InternalBlockContext, RescueHandlerSpec } from "../types/block";
 import { asRuntime } from "../types/block";
-import type { ModelIdentity } from "../types/model";
 import type { BlockTraceItem, BlockValue, BlockValueInternal, OutputItem, StructureShape } from "../items/types";
 import type { RuntimeItem } from "../items/internal";
 import { SuspensionError } from "../errors/suspension-error";
@@ -24,8 +23,7 @@ import { resolveMixins } from "./internal/resolve-mixins";
 import { absorbSequencerStateRequirement, foldSequencerStateRequirements } from "./internal/sequencer-state";
 import { resolveActiveStatusMessage } from "./internal/resolve-active-status-message";
 import { findBlockTraceIdByInstance } from "./internal/find-block-trace";
-import { stashEvaluatorModelResult } from "./internal/evaluator-model-result";
-import { cacheTokensOf } from "../helpers/cache-tokens";
+import { runRecordingModelResult } from "./internal/record-model-result";
 import { isInlineConfig, resolveCallShape } from "./internal/arg-shapes";
 import type { StepOutcome } from "./internal/arg-shapes";
 import { runSideChain, runChild } from "./internal/sequencer-kernel";
@@ -224,8 +222,6 @@ type WaitForSideChainOptions = {
   timeoutMs?: number;
 };
 
-type GeneratorModelUsageMeta = NonNullable<BlockTraceItem["modelUsage"]>;
-
 // FIX-401; FIX-406 6H; FIX-2444.
 /**
  * Emits a state_snapshot item at sequencer step boundaries.
@@ -357,8 +353,8 @@ async function emitStateSnapshot(
 // FIX-573: emitGeneratorBlockOutput is gone. The generator's output phase
 // is fired by `_withExecutionScope`'s post-execute path along with all
 // other block kinds; modelUsage flows via `_generatorModelUsage` on the
-// scoped ctx (set in executeBlock above) so the unified hook handler picks
-// it up when patching the trace row.
+// scoped ctx (set by `runRecordingModelResult`) so the unified hook handler
+// picks it up when patching the trace row.
 
 /**
  * Returns the current sequencer's path from ctx. Defaults to the root path
@@ -491,78 +487,15 @@ export async function executeBlock(
     scopedCtx._runtimeHooks?.onBlockStart?.(block.name, block.kind, input, block.transient);
     resolveActiveStatusMessage(block, input, scopedCtx);
 
-    // For generator and evaluator blocks, intercept onGeneratorModelResult to
-    // capture token usage. Evaluators also report the model identity that
-    // answered, which is stashed for the trace row alongside usage.
-    let modelUsage: GeneratorModelUsageMeta | undefined;
-    let evaluatorModelIdentity: ModelIdentity | undefined;
-    const execCtx = block.kind === "generator" || block.kind === "evaluator"
-      ? {
-          ...scopedCtx,
-          _runtimeHooks: {
-            ...scopedCtx._runtimeHooks,
-            onGeneratorModelResult: (payload: GeneratorModelResultPayload) => {
-              // A ledger-only report is not this block's row: forward it only.
-              if (block.kind === "evaluator" && payload.countsIn !== "ledger" && payload.identity !== undefined) {
-                evaluatorModelIdentity = payload.identity;
-              }
-              if (payload.usage && payload.countsIn !== "ledger") {
-                const cache = cacheTokensOf(payload.usage, payload.providerMetadata);
-                modelUsage = {
-                  model: payload.model,
-                  promptTokens: payload.usage.promptTokens,
-                  completionTokens: payload.usage.completionTokens,
-                  totalTokens: payload.usage.totalTokens,
-                  providerMetadata: payload.providerMetadata,
-                  cacheReadTokens: cache.read,
-                  cacheCreationTokens: cache.creation,
-                };
-              }
-              // Chain to original hook
-              scopedCtx._runtimeHooks?.onGeneratorModelResult?.(payload);
-            },
-          },
-        } as BlockContext
-      : scopedCtx;
-
     // FIX-573: nested-block trace emission is driven entirely by
     // `onBlockTraceCapture` firing the `added` phase from build-block.ts.
     try {
-      const output = await asRuntime(block).run(input, execCtx);
+      const output = await runRecordingModelResult(block, input, scopedCtx);
       scopedCtx._runtimeHooks?.onBlockComplete?.(block.name, block.kind, output, Date.now() - startedAt, block.transient);
-
-      // FIX-573: stash captured generator modelUsage on the scoped ctx so
-      // `_withExecutionScope`'s `output` phase capture picks it up. The
-      // unified trace lifecycle uses one row per block; the prior split
-      // (sequencer.ts emit + _withExecutionScope skip) is gone. Also forward
-      // the FIX-480 ref hint that streaming-text generators set on their own
-      // (separate) ctx up to the scoped ctx so the output phase reads it.
-      if (block.kind === "generator") {
-        if (modelUsage !== undefined) {
-          (scopedCtx as { _generatorModelUsage?: GeneratorModelUsageMeta })._generatorModelUsage = modelUsage;
-        }
-        const generatorHint = (execCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint;
-        if (generatorHint !== undefined) {
-          (scopedCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = generatorHint;
-        }
-      }
-      if (block.kind === "evaluator") {
-        stashEvaluatorModelResult(scopedCtx, modelUsage, evaluatorModelIdentity);
-      }
 
       return output;
     } catch (error) {
       scopedCtx._runtimeHooks?.onBlockError?.(block.name, block.kind, error, Date.now() - startedAt, block.transient, scopedCtx);
-
-      // FIX-573: forward partial modelUsage on the failure path too. The
-      // `output` phase in `_withExecutionScope` reads it and patches the
-      // shared block_trace row before emitting item.done.
-      if (block.kind === "generator" && modelUsage !== undefined) {
-        (scopedCtx as { _generatorModelUsage?: GeneratorModelUsageMeta })._generatorModelUsage = modelUsage;
-      }
-      if (block.kind === "evaluator") {
-        stashEvaluatorModelResult(scopedCtx, modelUsage, evaluatorModelIdentity);
-      }
 
       // FIX-742: block-level rescue for scoped (in-flow) child invocations — run
       // the first matching handler with this block's scoped context and return
@@ -577,11 +510,10 @@ export async function executeBlock(
           ? block.config.rescue
           : undefined;
       if (rescueHandlers !== undefined && rescueHandlers.length > 0 && !(error instanceof SuspensionError)) {
-        const rescued = await runRescue(execCtx, rescueHandlers, toError(error), path);
+        const rescued = await runRescue(scopedCtx, rescueHandlers, toError(error), path);
         if (rescued !== undefined) {
-          // Stamp the recovery on the SCOPED ctx (not `execCtx`, which is a
-          // spread copy for generators) so `_withExecutionScope` records
-          // `result.rescued` for `ctx.wasRescued(...)`.
+          // `_withExecutionScope` reads this and records `result.rescued` for
+          // `ctx.wasRescued(...)`.
           (scopedCtx as { _didRescue?: boolean })._didRescue = true;
           if (rescued.descriptor.kind !== "inline") {
             (scopedCtx as { _blockOutputHint?: BlockOutputHint })._blockOutputHint = rescued.descriptor;
