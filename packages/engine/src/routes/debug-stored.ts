@@ -267,14 +267,14 @@ export async function handleDebugGetStoredRecord(
   if (key === null) return jsonResponse(400, { error: "bad_request", details: "key is required" });
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
-  const [row, content] = belongsTo(found, key)
+  const [stateEntry, content] = belongsTo(found, key)
     ? await Promise.all([
         ctx.stores.resourceState.get(found.scope, found.cellId, key),
         ctx.stores.content.get(found.scope, found.cellId, key)
       ])
     : [];
-  if (row === undefined && content === undefined) return jsonResponse(404, { error: "record_not_found", ref: route.ref });
-  return jsonResponse(200, describeDebugRecord(found.config, { topic: topicOf(found, key), storageKey: key }, row?.state, content));
+  if (stateEntry === undefined && content === undefined) return jsonResponse(404, { error: "record_not_found", ref: route.ref });
+  return jsonResponse(200, describeDebugRecord(found.config, { topic: topicOf(found, key), storageKey: key }, stateEntry?.state, content));
 }
 
 /** `GET /debug/resources/:flow/:ref/content?key=`: the text of the record stored at `key`. */
