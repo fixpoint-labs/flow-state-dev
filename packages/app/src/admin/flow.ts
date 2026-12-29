@@ -106,9 +106,17 @@ export interface AppAdminOptions {
   readonly restart?: () => void;
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
-   * route needs it. Absent: they are all refused.
+   * route needs it, and so does a settings save and a key write unless {@link AppAdminOptions.signsIn}
+   * or the host serves many principals. Absent, as under `fsdev dev`: every guarded one is refused,
+   * and a settings save or a key write is left to the host's own resolver.
    */
   readonly startSecret?: string;
+  /**
+   * Whether the host signs callers in with a password. Without it every account on this computer
+   * that reaches the port is the operator, so a save needs the start secret too. The host decides
+   * it, never a request. Default `false`.
+   */
+  readonly signsIn?: boolean;
   /**
    * Whether a git address may be staged: the host decides it from where it listens, whom it serves
    * and its proxy setting (loopback, one principal, no trusted proxy), never from a request. Default `false`.
@@ -157,7 +165,11 @@ const GUARDED: ReadonlySet<string> = new Set([
  * read is left to the host's resolver alone.
  */
 function needsStartSecret(context: PrincipalResolutionContext): boolean {
-  if (GUARDED.has(context.envelope.action)) return true;
+  return GUARDED.has(context.envelope.action) || isWrite(context);
+}
+
+/** Whether a request to an admin flow is anything but a plain read. */
+function isWrite(context: PrincipalResolutionContext): boolean {
   const method = context.request?.method ?? "POST";
   return method !== "GET" && method !== "HEAD";
 }
@@ -229,8 +241,11 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     }),
   });
 
+  const { startSecret } = options;
+  const writesNeedSecret = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
   return defineFlow({
     kind: APP_ADMIN_FLOW,
+    ...(writesNeedSecret ? { authentication: saveAuthentication(state, startSecret) } : {}),
     actions: {
       [APP_ADMIN_SAVE]: saveAction(options, state),
       [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
@@ -425,16 +440,47 @@ const DEFAULT_RESOLVER_REFUSED =
  * plain read is the host resolver's alone.
  */
 async function guardResolver(state: AdminState, secret: string | undefined, context: PrincipalResolutionContext) {
-  const host = state.hostResolver;
-  if (host === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  const host = boundResolver(state);
   if (isDefaultBodyUserIdPrincipalResolver(host)) throw new PrincipalResolutionError(DEFAULT_RESOLVER_REFUSED, { status: 403 });
   if (needsStartSecret(context)) {
     if (secret === undefined) throw new PrincipalResolutionError("This server was started without a start secret, so it takes no restart or plugin change. Start it with its app's start command.", { status: 403 });
-    if (!carriesStartSecret(context.request?.headers, secret)) {
-      throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
-    }
+    requireStartSecret(secret, context);
   }
   return host(context);
+}
+
+/** The settings flow's views: read with POST, as every view is, and changing nothing. A view not named here needs the start secret. */
+const SETTINGS_VIEWS: ReadonlySet<string> = new Set([APP_ADMIN_SETTINGS_VIEW, APP_ADMIN_KEYS_VIEW]);
+
+// b′ (2026-12-14): a host on the development-default resolver keeps its settings saves as they are.
+/**
+ * The settings flow's authentication where the host signs nobody in: any write to the flow, a retry
+ * included, and the keys route need the start secret before the host's own resolver names the
+ * caller. A view or a plain read is the host resolver's alone. Read per request, so a host on the
+ * development-default resolver, known only once the routes are bound, stays on that resolver.
+ */
+function saveAuthentication(state: AdminState, secret: string) {
+  const resolvePrincipal: PrincipalResolver = (context) => {
+    if (isWrite(context) && !SETTINGS_VIEWS.has(context.envelope.action)) requireStartSecret(secret, context);
+    return boundResolver(state)(context);
+  };
+  return {
+    get resolvePrincipal() {
+      return isDefaultBodyUserIdPrincipalResolver(state.hostResolver) ? undefined : resolvePrincipal;
+    },
+  };
+}
+
+/** The host's own resolver. @throws PrincipalResolutionError (503) before the admin routes are bound. */
+function boundResolver(state: AdminState): PrincipalResolver {
+  if (state.hostResolver === undefined) throw new PrincipalResolutionError("This server's admin routes aren't bound, so it takes no change.", { status: 503 });
+  return state.hostResolver;
+}
+
+/** Refuse a request that doesn't carry `secret`. @throws PrincipalResolutionError (401). */
+function requireStartSecret(secret: string, context: PrincipalResolutionContext): void {
+  if (carriesStartSecret(context.request?.headers, secret)) return;
+  throw new PrincipalResolutionError("This change needs the start secret: open the app from the address its start command opened or printed.", { status: 401 });
 }
 
 /** Where each of `names` is set for this read, highest source first; never a value. */
