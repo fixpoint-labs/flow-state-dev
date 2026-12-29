@@ -7,7 +7,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { DevToolPanel, readBasePath, readBearerToken, readSessionAddress, readUserId } from "@flow-state-dev/devtool/react";
 import "@flow-state-dev/devtool/react/styles.css";
+import { shareKeysWith } from "./lib/keys";
 import { initialTheme } from "./lib/theme";
+
+if (window.parent !== window) shareKeysWith(window.parent);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -1,7 +1,7 @@
 ---
-"@flow-state-dev/teammates": minor
+"@flow-state-dev/teammates": patch
 "@flow-state-dev/app": minor
-"@flow-state-dev/devtool": minor
+"@flow-state-dev/devtool": patch
 ---
 
 Teammates can show the DevTool (FIX-3449). Turn on *Show the DevTool* under Settings, Developer (`teammates.devtool`, or `TEAMMATES_DEVTOOL`), and restart: it has a tab of its own on the left, and `openPage("devtool", sessionId)` opens it on one session. Off by default. Its Resources and Suspensions views read everything the server holds, so they work only on a loopback server with no sign-in and no proxy.

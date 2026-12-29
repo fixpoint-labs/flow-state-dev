@@ -366,7 +366,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
         try {
           // A git address is staged only where the server is this machine's own (open 1, decided): from
           // the host's own bind, principals and proxy setting, never a request (BP-031).
-          const gitSources = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
+          const ownMachine = isLoopbackHost(host) && principals === "single" && launched[signInVariables(app).trustProxy] !== "1";
           const opened = await openAppFolder({
             app,
             kit: options.kit,
@@ -375,9 +375,9 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             dotenv: values.dotenv ?? [],
             oldLayout: options.oldLayout ?? [],
             ...(startSecret === undefined ? {} : { startSecret }),
-            gitSources,
+            gitSources: ownMachine,
             // With a sign-in, a loopback bind may still sit behind a proxy others reach.
-            local: gitSources && signIn === undefined,
+            local: ownMachine && signIn === undefined,
           });
           const flowState = await options.start(opened);
           let flowNames: string[];

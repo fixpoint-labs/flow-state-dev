@@ -83,7 +83,7 @@ export interface TeammatesOptions {
   claudeUserSettings?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`teammates.codexSandbox`). Default off. */
   codexSandbox?: boolean;
-  /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Unset: as the `FSDEV_DEBUG_*` variables say. */
+  /** Opens the engine's debug reads, which show a caller everything the server holds: only for a server nobody but this machine reaches. Otherwise they are as the `FSDEV_DEBUG_*` variables of whoever started it say. */
   debugReads?: boolean;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;

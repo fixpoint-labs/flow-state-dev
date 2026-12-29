@@ -146,10 +146,12 @@ function PanelContent({ className, defaultTheme }: { className?: string; default
   } = useDevTool();
   const [navExpanded, setNavExpanded] = useState(true);
   const [navWidth, setNavWidth] = useState(NAV_EXPANDED_WIDTH);
-  // In a page narrower than the three columns, as inside another app, the detail column opens narrower, so the stream is never squeezed.
-  const [detailWidth, setDetailWidth] = useState(() =>
-    typeof window === "undefined" ? DETAIL_DEFAULT_WIDTH : Math.min(DETAIL_DEFAULT_WIDTH, Math.max(DETAIL_MIN_WIDTH, window.innerWidth - MAIN_MIN_WIDTH - NAV_EXPANDED_WIDTH)),
-  );
+  const [detailWidth, setDetailWidth] = useState(DETAIL_DEFAULT_WIDTH);
+  // In a page narrower than the three columns, as inside another app, the detail column opens narrower, so the stream
+  // isn't squeezed. Once mounted, not in the first render: a server-rendered page doesn't know the width.
+  useEffect(() => {
+    setDetailWidth(Math.min(DETAIL_DEFAULT_WIDTH, Math.max(DETAIL_MIN_WIDTH, window.innerWidth - MAIN_MIN_WIDTH - NAV_EXPANDED_WIDTH)));
+  }, []);
 
   // The session under the selected instance, and nothing else. The panel used
   // to fold in a second, locally-restored "sticky" session, which meant the
