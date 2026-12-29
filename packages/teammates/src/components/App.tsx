@@ -3,7 +3,7 @@ import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser
 import { useView } from "@flow-state-dev/react";
 import type { HireWorkerInput, RosterEntry } from "@flow-state-dev/workforce/browser";
 import { appContextView } from "../../flows/lab-context-ref.mts";
-import { ConversationFollower, useAppClient, useConversationCalls } from "../app";
+import { ConversationFollower, useAppClient, useConversationCalls, useRefreshPullRequestsAtStart } from "../app";
 import { Conversation } from "./Conversation";
 import { KeysSheet } from "@flow-state-dev/ui/components/keys-sheet.tsx";
 import { PopupView, type FollowUp, type Popup } from "./Popups";
@@ -102,6 +102,8 @@ function failureOf(error: unknown): ConnectionFailure {
 export function App() {
   const calls = useConversationCalls();
   const { client, pollIntervalMs } = useAppClient();
+  // A merge or close the server missed reads open until something reads it again: once, as the page starts.
+  useRefreshPullRequestsAtStart();
   const workforce = useWorkforce();
   // The registry a conversation's lines are decided with: plugins' cards under Teammates' own (`PluginCards`, around the page).
   const lineRenderers = useLineRenderers();
