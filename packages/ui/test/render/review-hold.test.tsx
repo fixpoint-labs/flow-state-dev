@@ -109,7 +109,7 @@ describe("the review card draws a coding run's review", () => {
   });
 
   it("keeps a long branch segment's start and end", () => {
-    expect(shortBranch("a/fix-2380-review-hold-in-teammates-popup")).toBe("…/fix-2380-r…ammates-popup");
+    expect(shortBranch("a/fix-2380-review-hold-in-workstation-popup")).toBe("…/fix-2380-r…ammates-popup");
     expect(shortBranch("main")).toBe("main");
   });
 });

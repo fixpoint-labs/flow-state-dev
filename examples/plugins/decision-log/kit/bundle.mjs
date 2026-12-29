@@ -399,11 +399,11 @@ function createDecisionLogFlow(config) {
 }
 
 // ../../examples/plugins/decision-log/kit/index.ts
-var TEAMMATES_KIT = {
-  kitName: "teammates",
+var WORKSTATION_KIT = {
+  kitName: "workstation",
   slots: {
-    panelTabs: "teammates.panelTabs",
-    sheets: "teammates.sheets"
+    panelTabs: "workstation.panelTabs",
+    sheets: "workstation.sheets"
   }
 };
 var WORKFORCE_KIT = {
@@ -418,17 +418,17 @@ function uiEntry(file) {
 var index_default = defineKit({
   name: "decision-log",
   config: decisionLogConfigSchema,
-  requires: [TEAMMATES_KIT, WORKFORCE_KIT],
+  requires: [WORKSTATION_KIT, WORKFORCE_KIT],
   contributes: ({ config }) => ({
     [WORKFORCE_KIT.slots.uses]: [createDecisionLogMixin(config)],
-    [TEAMMATES_KIT.slots.panelTabs]: {
+    [WORKSTATION_KIT.slots.panelTabs]: {
       decisions: {
         title: "Decisions",
         icon: "scale",
         entry: uiEntry("decisions-tab.tsx")
       }
     },
-    [TEAMMATES_KIT.slots.sheets]: {
+    [WORKSTATION_KIT.slots.sheets]: {
       "decision-log/ledger": {
         title: "Decision Log",
         entry: uiEntry("ledger-sheet.tsx")

@@ -1,0 +1,382 @@
+/**
+ * Background-work pipeline — the turn files the work and returns.
+ *
+ * Every other thinking style answers inside the turn. This one does not: it
+ * writes the request onto a durable board and hands it to a **child session** —
+ * one that outlives the request that started it — then replies and ends the
+ * turn while the work is still going. The reply a later turn gives is where
+ * the result shows up.
+ *
+ * ## The three declarations that make the dispatch legal
+ *
+ * - **`backgroundWorkLedger` is resource-backed.** A dispatched row
+ *   outlives the claiming request, so the board refuses anything but a durable
+ *   collection at construction.
+ * - **`sharedToLineage: true`.** The ledger is session-scoped, and a
+ *   child session is a different session — without this it would hydrate empty
+ *   inside the child and the child could not settle the row it was dispatched
+ *   for. The flag resolves a session-scoped resource against the lineage root,
+ *   so the conversation and every child session under it address one ledger.
+ * - **An explicit `boardId`.** It is hashed into the child session's id, so it
+ *   has to be stable and deliberate rather than an incidental string.
+ *
+ * ## What this pipeline can and cannot show you
+ *
+ * The parent's view of the ledger is the one it hydrated when the request
+ * started, and it never observes the child session's write. So {@link
+ * reportBackgroundWork} reports the *just-filed* row as running no matter how
+ * fast the child is, and results appear on the next turn. Polling for
+ * completion inside one turn would wait forever; the shape here is the one that
+ * works.
+ *
+ * A generator running in a child session also streams no in-flight text — a reader attaching to
+ * the child session sees completed items, not tokens arriving.
+ */
+import { dispatcher, generator, handler, sequencer } from "@flow-state-dev/core";
+import { taskSettledEntry } from "@flow-state-dev/orchestration";
+import { defineTaskCollection } from "@flow-state-dev/orchestration/tasks";
+import { taskBoard, taskWorkerInputSchema } from "@flow-state-dev/orchestration/task-board";
+import type { TaskWorkerInput } from "@flow-state-dev/orchestration/tasks";
+import { z } from "zod";
+import { userStateSchema } from "../../../shared/schemas";
+import { coalesceTestbedModel } from "../../../../../lib/models";
+
+/** Stable board id. Hashed into every child session this board starts — renaming it re-keys live ones. */
+const BOARD_ID = "testbed-background-work";
+
+/** The one assignee this board routes to, and the coordinate its child sessions are addressed by. */
+const ASSIGNEE = "brief";
+
+/** Longest display label we render for a filed row. Never used for routing. */
+const LABEL_MAX_LENGTH = 60;
+
+/** What a filed request carries to its worker. */
+const briefRequestSchema = z.object({ request: z.string() });
+
+/**
+ * The durable ledger the conversation and its child sessions share.
+ *
+ * Exported so the board's rows are addressable from a test or a debug read
+ * without rebuilding the declaration — `taskBoard` binds this exact object.
+ */
+export const backgroundWorkLedger = defineTaskCollection({
+  id: "background-work",
+  scope: "session",
+  sharedToLineage: true,
+  stateSchema: briefRequestSchema,
+});
+
+/**
+ * The flow's `onTaskSettled` entry: each ending of a background row is sent
+ * here, in the conversation that filed it. A board that hands rows out needs
+ * one. The conversation takes nothing from the notice: a later turn's report
+ * reads the finished row from the ledger.
+ */
+export const backgroundWorkSettled = taskSettledEntry({
+  block: handler({
+    name: "background-work-settled",
+    inputSchema: z.unknown(),
+    outputSchema: z.object({}),
+    execute: () => ({}),
+  }),
+});
+
+/**
+ * The child session's `topic` — a **routing identity**, not a label.
+ *
+ * Whitespace-normalized and otherwise complete. `deriveDispatchRunSessionId` hashes
+ * this together with the board's routing key, so it is the value that decides
+ * which child session a task lands in. Two turns asking the same thing land on
+ * the same child session and continue its history, which is the substrate's
+ * adoption path rather than an accident.
+ *
+ * **Never truncate this.** It used to be cut to 60 characters and reused as the
+ * display label, which meant two different prompts sharing their first 59
+ * characters derived the *same* child session and the panel showed one row mixing
+ * both jobs. The dispatch key an assignee derives is length-framed
+ * (`taskSessionKeyFor` in `core/src/types/dispatch.ts`) precisely so two distinct
+ * addresses can never alias; truncating the other half of the identity at the
+ * app layer gave that back. Display truncation belongs at the render edge —
+ * see {@link labelFor} and the panel's `truncate` class.
+ */
+function routingTopicFor(message: string): string {
+  return message.replace(/\s+/g, " ").trim();
+}
+
+/** One-line display label. Display only — never an input to routing. */
+function labelFor(topic: string): string {
+  return topic.length > LABEL_MAX_LENGTH
+    ? `${topic.slice(0, LABEL_MAX_LENGTH - 1)}…`
+    : topic;
+}
+
+/** Render one finished row's output, whatever shape the worker settled it with. */
+function renderOutput(output: unknown): string {
+  return typeof output === "string" ? output : JSON.stringify(output);
+}
+
+/**
+ * Session state this pipeline persists: which ledger rows this conversation
+ * filed, and which finished ones it has already announced.
+ */
+const reportAcknowledgementSchema = z.object({
+  filedSideChainTaskIds: z.array(z.string()).default([]),
+  reportedSideChainTaskIds: z.array(z.string()).default([]),
+});
+
+/**
+ * The dispatched worker.
+ *
+ * Deliberately bare — no mixins, no context bundle, no history. It runs
+ * in a child session whose session state and conversation are not the parent's,
+ * so anything it read from them would be empty rather than wrong, and a
+ * dispatched entry may not declare `sessionStateSchema` at all (`defineFlow`
+ * refuses one: rows sharing a child session under a `per-worker` or `key`
+ * policy would corrupt each other's state silently).
+ */
+const briefWorker = generator({
+  name: "background-brief",
+  userStateSchema: userStateSchema.pick({ selectedModel: true }),
+  model: (_input, ctx) => coalesceTestbedModel(ctx.user.state.selectedModel),
+  // The substrate's own worker-input shape, which is what `TaskWorker` is
+  // typed against. `input.input` is `unknown` there by design — the board
+  // carries heterogeneous payloads — so the parse below is reading an
+  // untyped value, not re-checking a typed one.
+  inputSchema: taskWorkerInputSchema,
+  outputSchema: z.string(),
+  prompt:
+    "You are writing a short briefing that someone will read later, away from the " +
+    "conversation that asked for it. Give the answer in at most six sentences, " +
+    "plain markdown, no preamble and no offer to help further.",
+  user: (input: TaskWorkerInput) => {
+    const payload = briefRequestSchema.safeParse(input.input);
+    return payload.success ? payload.data.request : input.goal;
+  },
+  // Without this a generator auto-emits nothing, and the child session's own
+  // history would hold block traces and no answer. `history: true` because
+  // these items ARE the child session's conversation — they never reach the
+  // parent's, which is a different session.
+  itemVisibility: { client: true, history: true },
+});
+
+/** The board, exported so a test can settle a row as its child session would. */
+export const backgroundWorkBoard = taskBoard({
+  name: "background-work",
+  boardId: BOARD_ID,
+  mode: "delegation",
+  collection: backgroundWorkLedger,
+  // Not the default (`"skip"`), and deliberately. `onError` decides what a
+  // worker failure does to the run executing it — and for a dispatched worker
+  // that run is the **child session's**, not the drain's. Under `"skip"` a
+  // worker that throws leaves the task `errored` while its child request
+  // still completes, so the panel renders the row green while the next turn
+  // reports the same work as failed: two surfaces disagreeing about one
+  // event, which is the defect this demo is supposed to help people avoid.
+  //
+  // `"skip"` exists so one failing task does not abandon its siblings. This
+  // board has a single worker and one task per turn, so there is no sibling
+  // for a failure to be skipped in favour of — the policy buys nothing here
+  // and costs the honest status.
+  onError: "fail",
+  workers: {
+    // The assignee is a dispatcher: it dispatches each row to the flow's
+    // `brief` task entry (`briefWorker`, declared below) instead of running
+    // anything in the drain. Keyed on the task's `metadata.topic`: two
+    // requests on one topic land in the same child session and continue its
+    // history, which is the point of the topic (see `routingTopicFor`). A
+    // row with no topic gets a child of its own.
+    [ASSIGNEE]: dispatcher<TaskWorkerInput>({
+      name: "background-work-dispatch",
+      action: ASSIGNEE,
+      session: {
+        key: (task) =>
+          typeof task.metadata?.topic === "string" ? task.metadata.topic : task.taskId,
+      },
+    }),
+  },
+});
+
+/** File this turn's message as a durable row for the board to dispatch. */
+export const fileSideChainTask = handler({
+  name: "file-background-task",
+  inputSchema: z.object({ message: z.string() }),
+  sessionStateSchema: reportAcknowledgementSchema,
+  uses: [backgroundWorkBoard.mixin],
+  execute: async (input, ctx) => {
+    const topic = routingTopicFor(input.message);
+    const task = await ctx.fns["background-work"].createTask({
+      goal: input.message,
+      // Display only. The full `topic` below is the routing identity.
+      title: labelFor(topic),
+      assignee: ASSIGNEE,
+      input: { request: input.message },
+      // `metadata.topic` is what the spawn seeds the child session's routing
+      // with — the value hashed into the child session id. Full, never
+      // truncated; see `routingTopicFor`.
+      metadata: { topic },
+    });
+    // Remembered so a later turn reads this row by id once it has finished:
+    // the board reads only its open rows when a request starts.
+    await ctx.session.patchState({ filedSideChainTaskIds: [...ctx.session.state.filedSideChainTaskIds, task.id] });
+    ctx.emit.status(`Filed background work: ${labelFor(topic)}`);
+  },
+});
+
+/**
+ * The turn's reply: what was just filed, plus anything that has landed since.
+ *
+ * Reads the ledger rather than the drain's output, because the rows a
+ * *previous* turn dispatched are the interesting ones — this turn's own row is
+ * still `in_progress` by construction.
+ */
+export const reportBackgroundWork = handler({
+  name: "report-background-work",
+  inputSchema: z.object({ message: z.string() }),
+  outputSchema: z.string(),
+  // "Which rows this conversation has already told the user about" is
+  // CONVERSATION state, not task state, and putting it in the right place is
+  // what keeps it out of the transcript.
+  //
+  // It lived on the task's `metadata` first, written with `patchMetadata`.
+  // That emits a client-visible `task-change` carrying the WHOLE row —
+  // `output` included — which the parent's `<TaskPlan />` then rendered
+  // inline. So the acknowledgement that a result had been delivered
+  // *republished that result into the transcript*, beside the explicit "Back
+  // from the background" message: precisely the folding-back-in this demo
+  // exists to argue against. Nothing about a delivery belongs to the task,
+  // and once it is held here the board publishes no completed row at all —
+  // the settle happens in the child, whose stream is its own.
+  sessionStateSchema: reportAcknowledgementSchema,
+  uses: [backgroundWorkBoard.mixin],
+  execute: async (input, ctx) => {
+    // One ref for several reads — the accessor sugar re-hydrates the durable
+    // collection per call, so `tasks()` once is the documented shape.
+    const ledger = await ctx.fns["background-work"].tasks();
+    const alreadyReported = new Set(ctx.session.state.reportedSideChainTaskIds);
+    // The durable ledger reads only its open rows when a request starts. The
+    // rows this conversation filed and has not reported yet are read by id,
+    // so one that finished since is in `list()` below; the rest of the
+    // ledger's history is never read.
+    await ledger.load?.(ctx.session.state.filedSideChainTaskIds.filter((id) => !alreadyReported.has(id)));
+    const handles = await ledger.list();
+
+    // Terminal rows this conversation has ALREADY told the user about are not
+    // news: a row read by id stays in `list()` for the rest of the request,
+    // so without this a reported row could be reported again. A row is marked
+    // below after being reported once.
+    const finished = handles.filter((row) => row.status === "done" && !alreadyReported.has(row.id));
+    const running = handles.filter(
+      (row) => row.status === "queued" || row.status === "running" || row.status === "waiting",
+    );
+    // A row that never reached a child session — the spawn was refused, or the
+    // worker threw. Reported by name: saying "filed as background work" over
+    // a row that failed inside this very turn is the one thing this reply
+    // must not do.
+    const broken = handles.filter(
+      (row) =>
+        (row.status === "failed" || row.status === "cancelled") && !alreadyReported.has(row.id),
+    );
+
+    // This turn's own row. Matched on goal and taken newest-first, because
+    // asking the same question twice is a legitimate second row on the board.
+    const filed = handles
+      .filter((task) => task.goal === input.message)
+      .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
+    // A spawn refused at dispatch settles the row `failed` inside THIS turn.
+    // Leading with "it runs in its own child session" over a row that never
+    // reached one, and then appending "did not run" below, hands the user two
+    // contradictory instructions in a single message.
+    const filedFailed =
+      filed !== undefined &&
+      (filed.status === "failed" || filed.status === "cancelled");
+
+    const label = labelFor(routingTopicFor(input.message));
+    const parts = [
+      filedFailed
+        ? `**${label}** could not be handed to a child session — it was refused before it ` +
+          `started (${filed.status}), so nothing is running for it. The Background work ` +
+          `panel will not show a row for this one.`
+        : // Deliberately does NOT invite another turn. "Ask me again in a
+          // moment" is a status check, and a status check on this style is
+          // not free: the next turn files ANOTHER job and drains again
+          // before it reports, so checking on work creates work and bills a
+          // model call for the privilege. The panel is the right surface —
+          // it is the whole point that background work lives outside the
+          // conversation — and finished work still arrives on the next real
+          // reply on its own, which is stated as a fact rather than as an
+          // instruction to go and trigger one.
+          `Filed **${label}** as background work. It runs in its own ` +
+          `child session, so this turn is done. Watch it in the Background work panel ` +
+          `beside this conversation, which has its own refresh — and anything that has ` +
+          `finished will come back with my next reply.`,
+    ];
+
+    if (running.length > 1) {
+      parts.push(`Still running: ${running.length} items.`);
+    }
+
+    for (const row of finished) {
+      parts.push(`---\n\n**Back from the background:** ${row.goal}\n\n${renderOutput(row.output)}`);
+    }
+
+    for (const row of broken) {
+      // The just-filed row, when it failed, is already the lead. Saying it
+      // again below the fold reads as two separate failures.
+      if (filedFailed && row.id === filed.id) continue;
+      parts.push(`---\n\n**Background work did not run:** ${row.goal} (${row.status}).`);
+    }
+
+    const reply = parts.join("\n\n");
+    // Every other style ends in a generator, and a generator is what emits the
+    // assistant message. This one answers without a model, so the message is
+    // emitted here — otherwise the turn returns a string nothing renders.
+    //
+    // **Emit BEFORE marking, never after.** `reportedAtMs` is an
+    // acknowledgement that the user has been told, so it must not become
+    // durable until the telling has actually happened. Marking first and
+    // emitting second means a `patchMetadata` that throws part-way leaves
+    // earlier rows marked delivered while the reply never went out — those
+    // results are then filtered from every later turn and the user never sees
+    // work that completed fine. Silent and permanent. This way round the
+    // worst case is a row marked late or not at all, which repeats a report
+    // next turn: visible, harmless, and self-correcting.
+    ctx.emit.message(reply);
+
+    // Now record what was just delivered — one session-state write, after
+    // the reply is out. Same ordering rule as before and for the same
+    // reason: this is an acknowledgement that the user has been told, so it
+    // must not become durable before the telling happened. Contained,
+    // because the reply is already delivered and a failed write must not
+    // fail the turn on top of it; the cost of losing it is a repeat report
+    // next turn, which is visible and self-correcting.
+    const delivered = [...finished, ...broken].map((row) => row.id);
+    if (delivered.length > 0) {
+      try {
+        await ctx.session.patchState({
+          reportedSideChainTaskIds: [...alreadyReported, ...delivered],
+        });
+      } catch {
+        ctx.emit.status("Could not record what was reported; it may repeat.");
+      }
+    }
+
+    return reply;
+  },
+});
+
+export const backgroundWork = sequencer({
+  name: "background-work-thinking",
+  inputSchema: z.object({ message: z.string() }),
+  outputSchema: z.string(),
+})
+  .tap(fileSideChainTask)
+  // The drain claims the row, hands it to a child session, and returns with the
+  // row still open. `.tap` keeps the turn's message as the running value so
+  // the report below reads its own input rather than the drain's bookkeeping.
+  .tap(backgroundWorkBoard.drain)
+  .step(reportBackgroundWork);
+
+/** The child-session worker registered under the flow's task actions. */
+export const backgroundWorkTasks = {
+  [ASSIGNEE]: { block: briefWorker },
+};

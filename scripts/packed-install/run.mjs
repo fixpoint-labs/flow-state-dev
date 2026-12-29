@@ -134,11 +134,11 @@ export const LINK_CONTROL = "@flow-state-dev/core";
 /**
  * Applications, installed into a project of their own instead of the shared
  * consumer project, and checked there by {@link APP_CHECKS}. A person installs
- * Teammates by itself, as a command, never beside a library consumer's code;
+ * Workstation by itself, as a command, never beside a library consumer's code;
  * and it depends on the Claude Agent SDK, whose `zod ^4` peer puts zod 4 at a
  * project's root, which the suite's zod 3 pin cannot install beside (ERESOLVE).
  */
-export const APPS = new Set(["@flow-state-dev/teammates"]);
+export const APPS = new Set(["@flow-state-dev/workstation"]);
 
 /** The packed libraries: every package but the {@link APPS}. */
 const librariesOf = (packed) => packed.filter((p) => !APPS.has(p.name));
@@ -399,10 +399,10 @@ export const CHECKS = [
 export const APP_CHECKS = [
   ...INSTALL_CHECKS,
   {
-    // What someone who installs Teammates runs: `init`, `doctor` and `start`,
+    // What someone who installs Workstation runs: `init`, `doctor` and `start`,
     // from the installed command, with no model key.
-    name: "Teammates' installed command makes an app folder and serves it",
-    run: (project) => runFixture(project, "teammates.mjs", "teammates"),
+    name: "Workstation's installed command makes an app folder and serves it",
+    run: (project) => runFixture(project, "workstation.mjs", "workstation"),
   },
 ];
 
@@ -915,7 +915,7 @@ function npmInstall(dir, specs) {
 /**
  * Pack every publishable workspace package into `dest`, or, given `only`, the
  * ones it names. Exported for the tarball scan (`scan-tracker-ids-in-tarballs.mjs
- * --all`) and Teammates' packing from a checkout (`packages/teammates/scripts/pack-install.mjs`).
+ * --all`) and Workstation's packing from a checkout (`packages/workstation/scripts/pack-install.mjs`).
  * @param {string} dest
  * @param {ReadonlySet<string>} [only] package names
  * @returns {{ name: string, dir: string, tarball: string, manifest: object }[]}

@@ -2,11 +2,11 @@
  * Goal check: the closure of the app-kit epic. An app built on FSD boots from
  * its `.flow-state/` folder through the app kit alone: settings, keys, data, UI
  * fills and plugin settings pages all come from that folder, nothing writes
- * `.fsdev/`, and Teammates keeps no host code of its own (FIX-3182).
+ * `.fsdev/`, and Workstation keeps no host code of its own (FIX-3182).
  *
  * Legs a, c, d and the repository check (`r`) run the cross-child path on one
- * app and one host; leg b runs the two commands that show Teammates keeps no
- * host code. Teammates' own goal (`goals/teammates-lab/runs-from-its-folder`)
+ * app and one host; leg b runs the two commands that show Workstation keeps no
+ * host code. Workstation's own goal (`goals/workstation-lab/runs-from-its-folder`)
  * is the rest of leg b, run beside this one on the same commit.
  *
  * Model-free: leg d's model calls go to a local OpenAI-compatible endpoint
@@ -42,7 +42,7 @@ const BOOT = join(FIXTURE, "boot-app");
 const TEAM = join(FIXTURE, "team-app");
 const TSX = join(REPO_ROOT, "packages/fsdev/node_modules/.bin/tsx");
 const FSDEV = join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts");
-const TEAMMATES = join(REPO_ROOT, "packages/teammates/bin/teammates.mjs");
+const WORKSTATION = join(REPO_ROOT, "packages/workstation/bin/flow-state.mjs");
 /** Drawn per run, so nothing below can be keyed on a literal. */
 const STAMP = Math.random().toString(36).slice(2, 10);
 const OPERATOR = "goal-operator";
@@ -116,7 +116,7 @@ function launchEnv(home: string, extra: Record<string, string> = {}): Record<str
   const env: Record<string, string> = {};
   const refused = new Set(REFUSED_NAMES.map((n) => n.toLowerCase()));
   for (const [key, value] of Object.entries(process.env)) {
-    if (value === undefined || key.startsWith("FSDEV_") || key.startsWith("TEAMMATES_")) continue;
+    if (value === undefined || key.startsWith("FSDEV_") || key.startsWith("WORKSTATION_")) continue;
     if (/_API_KEY$|_BASE_URL$|_API_BASE$/.test(key)) continue;
     if (refused.has(key.toLowerCase()) && !LAUNCH_KEPT.has(key)) continue;
     env[key] = value;
@@ -234,7 +234,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
   })
   .it("the fixtures are built on the kit alone, and the run is on one commit", ({ head, check, evidence }) => {
     for (const file of fixtureSources(FIXTURE)) {
-      check("anti-game", !/@flow-state-dev\/(teammates|fsdev)/.test(readFileSync(file, "utf8")), `${relative(FIXTURE, file)} imports Teammates or fsdev`);
+      check("anti-game", !/@flow-state-dev\/(workstation|fsdev)/.test(readFileSync(file, "utf8")), `${relative(FIXTURE, file)} imports Workstation or fsdev`);
     }
     evidence(`pinned commit ${head}`);
   })
@@ -351,9 +351,9 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     check("git", bad.length === 0, `git status names ${JSON.stringify(bad)}`);
     evidence(`git status --porcelain --untracked-files=all names ${JSON.stringify(porcelain)}`);
   })
-  .leg("b", "Teammates keeps no host code: no host file of its own, and no env parser, supervisor or fsdev import", ({ control, check, evidence }) => {
+  .leg("b", "Workstation keeps no host code: no host file of its own, and no env parser, supervisor or fsdev import", ({ control, check, evidence }) => {
     const rev = control === "before-3169" ? BEFORE_3169 : "HEAD";
-    const dirs = ["packages/teammates/cli", "packages/teammates/server", "packages/teammates/src"];
+    const dirs = ["packages/workstation/cli", "packages/workstation/server", "packages/workstation/src"];
     const listed = execFileSync("git", ["ls-tree", "-r", "--name-only", rev, "--", ...dirs], { cwd: REPO_ROOT, encoding: "utf8" }).split("\n");
     const files = listed.filter((f) => /\/(init|doctor|supervise|open|settings|env-file)\.ts$/.test(f));
     const grep = spawnSync("git", ["grep", "-nE", String.raw`parseEnv|superviseServer|"@flow-state-dev/fsdev"`, rev, "--", ...dirs], { cwd: REPO_ROOT, encoding: "utf8" });
@@ -363,7 +363,7 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     check("matches", matches.length === 0, `${rev}: ${matches.length} matches in ${inFiles.size} files: ${[...inFiles].join(", ")}`);
     evidence(`on ${rev}: ${files.length} host files, ${matches.length} matches in ${inFiles.size} files`);
   })
-  .leg("c", "the real teammates command in a repository that ignores nothing: a run asks a stamped question, deletes data/.gitignore and stages everything; the task holds on the question and git stages nothing", async ({ home, scratch, control, check, evidence, defer }) => {
+  .leg("c", "the real flow-state command in a repository that ignores nothing: a run asks a stamped question, deletes data/.gitignore and stages everything; the task holds on the question and git stages nothing", async ({ home, scratch, control, check, evidence, defer }) => {
     const repo = repository(join(scratch, "work", "team"));
     const record = join(scratch, "c-record.json");
     // The control's patch reaches this child too, beside the careless run's.
@@ -373,18 +373,18 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     delete base.GOAL_MODULE_PATCH;
     const env = intentFreeEnv(base, { GOAL_CONTROL: "", GOAL_HARNESS: "stub", GOAL_HARNESS_STEP_MS: "200", GOAL_C_STAMP: STAMP, GOAL_C_RECORD: record, ...modulePatchEnv(patches, REPO_ROOT) });
     mkdirSync(join(home, ".flow-state"), { recursive: true });
-    writeFileSync(join(home, ".flow-state", "settings.json"), `${JSON.stringify({ teammates: { user: "u_goal" } })}\n`);
-    const init = spawnSync(process.execPath, [TEAMMATES, "init", repo, "--trust"], { env, encoding: "utf8", timeout: 120_000 });
-    if (init.status !== 0) throw new Error(`setup: teammates init exited ${init.status}: ${(init.stdout + init.stderr).slice(-600)}`);
+    writeFileSync(join(home, ".flow-state", "settings.json"), `${JSON.stringify({ workstation: { user: "u_goal" } })}\n`);
+    const init = spawnSync(process.execPath, [WORKSTATION, "init", repo, "--trust"], { env, encoding: "utf8", timeout: 120_000 });
+    if (init.status !== 0) throw new Error(`setup: flow-state init exited ${init.status}: ${(init.stdout + init.stderr).slice(-600)}`);
     const port = await freePort();
     let log = "";
-    const child: ChildProcess = spawn(process.execPath, [TEAMMATES, "start", repo, "--port", String(port), "--no-open"], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+    const child: ChildProcess = spawn(process.execPath, [WORKSTATION, "start", repo, "--port", String(port), "--no-open"], { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     child.stdout!.on("data", (c: Buffer) => (log += c.toString()));
     child.stderr!.on("data", (c: Buffer) => (log += c.toString()));
     defer(() => stopProcessGroup(child));
     const origin = `http://127.0.0.1:${port}`;
     for (const until = Date.now() + 120_000; ; await sleep(500)) {
-      if (child.exitCode !== null || Date.now() > until) throw new Error(`setup: teammates start didn't answer:\n${log.slice(-2000)}`);
+      if (child.exitCode !== null || Date.now() > until) throw new Error(`setup: flow-state start didn't answer:\n${log.slice(-2000)}`);
       if (await fetch(`${origin}/api/flows`, { signal: AbortSignal.timeout(2_000) }).then((r) => r.ok, () => false)) break;
     }
     // File one coding task on the coder through the public client, and read its row until it holds or ends.
@@ -495,16 +495,16 @@ await goal("app-kit › an app boots from its folder", { model: "n/a", issue: "F
     if (control !== "planted-fsdev") evidence(`flow-state-spelling.test.ts, run uncached: exit ${spelling.status}`);
 
     const env = intentFreeEnv(launchEnv(home), { GOAL_CONTROL: "" });
-    for (const [name, files] of Object.entries({ ".fsdev": { ".fsdev/data/x": "" }, "teammates.json": { "teammates.json": "{}" }, ".teammates": { ".teammates/teammates.sqlite": "" } })) {
+    for (const [name, files] of Object.entries({ ".fsdev": { ".fsdev/data/x": "" }, "teammates.json": { "teammates.json": "{}" }, ".teammates": { ".teammates/workstation.sqlite": "" } })) {
       const dir = join(scratch, "old", name.replace(/\W/g, "_"));
       for (const [path, text] of Object.entries(files)) {
         mkdirSync(dirname(join(dir, path)), { recursive: true });
         writeFileSync(join(dir, path), text);
       }
-      const ran = spawnSync(process.execPath, [TEAMMATES, "init", dir, "--trust"], { env, encoding: "utf8", timeout: 120_000 });
+      const ran = spawnSync(process.execPath, [WORKSTATION, "init", dir, "--trust"], { env, encoding: "utf8", timeout: 120_000 });
       const out = `${ran.stdout}${ran.stderr}`;
       check("old-layout", ran.status !== 0 && out.includes(join(dir, name)) && !existsSync(join(dir, ".flow-state")), `${name}: init exited ${ran.status}, ${out.includes(join(dir, name)) ? "naming" : "not naming"} it, .flow-state/ ${existsSync(join(dir, ".flow-state")) ? "written" : "absent"}: ${out.slice(-300)}`);
     }
-    evidence("teammates init refused .fsdev/, teammates.json and .teammates/ by name, writing no .flow-state/");
+    evidence("flow-state init refused .fsdev/, teammates.json and .teammates/ by name, writing no .flow-state/");
   })
   .run();

@@ -1,6 +1,6 @@
 /**
- * The Lab both legs serve: the Teammates lab's own host (`packages/teammates/host.mts`)
- * on its own workers, with only the model scripted. Teammates serves it with `fsdev dev --config`, Shift
+ * The Lab both legs serve: the Workstation lab's own host (`packages/workstation/host.mts`)
+ * on its own workers, with only the model scripted. Workstation serves it with `fsdev dev --config`, Shift
  * Manager with its command's `--config`, each on its own store.
  *
  * Chief of Staff's turn is picked by the line it is handed:
@@ -17,7 +17,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import * as contractModule from "../../../labs/test-support/contract.ts";
-import { openTeammates } from "../../../packages/teammates/host.mts";
+import { openWorkstation } from "../../../packages/workstation/host.mts";
 import { ANSWER, ASK, CHIEF, RESEARCHER, TASK_GOAL } from "./ids.mts";
 
 // fsdev loads its config with a cache-busting query, under which `contract.ts` (no package type
@@ -70,7 +70,7 @@ const model = scriptedModels(
 const store = need("GOAL_STORE");
 mkdirSync(dirname(store), { recursive: true });
 
-export default await openTeammates({
+export default await openWorkstation({
   store,
   model: "test/scripted",
   userId: need("GOAL_USER"),

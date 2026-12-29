@@ -2,9 +2,9 @@
 
 **Issue:** FIX-2627
 **Outcome:** An app installs workforce and the coding harnesses with one config object each, and gets every worker, the roster view, one coding worker flow and the readiness view, with no host wiring; no host or goal calls `hireWorkforce`, `createWorkerInstallation` or `readDeclaredRoster`, and every file in `workforce/` is used or refused.
-**Input:** Teammates' and claude-code-style's own `workforce/` trees and hosts (`packages/teammates/host.mts`, `labs/claude-code-style/host.mts`), each served with harness-manager's scripted harness under each harness id (Teammates by `teammates start` over its folder, `GOAL_HARNESS=stub`; claude-code-style by `fsdev serve`, `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key. Teammates' default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
+**Input:** Workstation's and claude-code-style's own `workforce/` trees and hosts (`packages/workstation/host.mts`, `labs/claude-code-style/host.mts`), each served with harness-manager's scripted harness under each harness id (Workstation by `flow-state start` over its folder, `GOAL_HARNESS=stub`; claude-code-style by `fsdev serve`, `CLAUDE_CODE_STYLE_HARNESS=stub`) and no model key. Workstation's default harness is set to `cursor`, so a task that runs on Codex was routed by its worker's own `harness: codex` line.
 **Signal:**
-- `a:flows`: Teammates serves `agent`, `coder`, `harnesses` and `workforce-roster`, and no `teammates-coder` or `harness-readiness`.
+- `a:flows`: Workstation serves `agent`, `coder`, `harnesses` and `workforce-roster`, and no `workstation-coder` or `harness-readiness`.
 - `a:roster`: the roster view, read by a user who has opened no session, lists `teammates.chief-of-staff` (Lead), and the read makes no session.
 - `a:task`: a task filed from Lead's conversation through the board's `createTask` for `teammates.codex`, whose file names Codex, runs in a session on `coder`, through the codex entry alone (`coder-codex-reviewed`, read off the run's items), and holds a review. Read after every request has settled.
 - `a:readiness`: the `harnesses` flow's readiness view has one entry per harness filled: `claude-code`, `codex`, `cursor`.

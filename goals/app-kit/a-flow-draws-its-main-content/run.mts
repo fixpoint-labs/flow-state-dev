@@ -1,10 +1,10 @@
 /**
- * Goal: a worker flow draws its own main content in Teammates: its teammate opens on the flow's
+ * Goal: a worker flow draws its own main content in Workstation: its teammate opens on the flow's
  * screen, with the conversation in it and one tab away, and no other teammate changes. See goal.md.
  *
- * Model-free (scripted), real host, real browser. Teammates' pages are built once from a copy of the
+ * Model-free (scripted), real host, real browser. Workstation's pages are built once from a copy of the
  * package's source, knowing no plugin (a control's patch lands only in that copy, and is printed).
- * The host is Teammates' own served by `fsdev dev` over those pages, with the plugin
+ * The host is Workstation's own served by `fsdev dev` over those pages, with the plugin
  * `fixtures/lab.config.mts` installs.
  *
  * Signals:
@@ -24,21 +24,21 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildTeammatesPages, teammatesFolder, type PagePatch } from "../../teammates-lab/lab.mts";
+import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ANY_FLOW: PagePatch[] = [{ file: "src/components/TeammateScreen.tsx", from: "fill.fields.flow === worker.flow", to: "true", why: "a screen shows for every flow's teammates" }];
 const FORGET_TAB: PagePatch[] = [{ file: "src/components/App.tsx", from: "{ tab: namedTab, item: contentItem }", to: "{ tab: namedTab }", why: "the address leaves the open tab's record out" }];
 
-await goal("app-kit › a flow draws its main content in Teammates", { model: "n/a", issue: "FIX-3278" })
+await goal("app-kit › a flow draws its main content in Workstation", { model: "n/a", issue: "FIX-3278" })
   .control("any-flow", { mustFail: ["a:others"] })
   .control("forget-tab", { mustFail: ["a:record"] })
   .setup(async ({ scratch, control, say, defer, host }) => {
-    const pages = buildTeammatesPages(scratch, control === "any-flow" ? ANY_FLOW : control === "forget-tab" ? FORGET_TAB : [], say);
+    const pages = buildWorkstationPages(scratch, control === "any-flow" ? ANY_FLOW : control === "forget-tab" ? FORGET_TAB : [], say);
     const folder = join(scratch, "folder");
-    const env = teammatesFolder(folder, join(scratch, "home"), { TEAMMATES_USER: "u_goal" });
+    const env = workstationFolder(folder, join(scratch, "home"), { WORKSTATION_USER: "u_goal" });
     const port = await freePort();
     const served = await host({
-      name: "Teammates",
+      name: "Workstation",
       command: repoPath("node_modules", ".bin", "tsx"),
       args: [join(REPO_ROOT, "packages/fsdev/bin/fsdev.ts"), "dev", "--app", pages, "--config", fixturePath(import.meta.url, "lab.config.mts"), "--port", String(port), "--no-open"],
       cwd: folder,

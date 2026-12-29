@@ -1,6 +1,6 @@
 /**
- * One decision's sheet (`teammates.slots.sheets` → `decision-log/decision`), opened beside the
- * right panel by a decision in the Decisions tab, as a task's card opens its task. Teammates hands
+ * One decision's sheet (`workstation.slots.sheets` → `decision-log/decision`), opened beside the
+ * right panel by a decision in the Decisions tab, as a task's card opens its task. Workstation hands
  * it the decision's ID as `item`.
  */
 import { useState } from "react";

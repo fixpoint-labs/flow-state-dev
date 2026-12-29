@@ -1,4 +1,4 @@
-// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `teammates-admin` flow into the app kit's.
+// FIX-3180 (epic FIX-3165); extends FIX-3151 D7's `workstation-admin` flow into the app kit's.
 /**
  * The app kit's admin flow: what an app's Settings screen reads and changes in
  * its folder. Its views read the app's own settings by scope, each plugin with

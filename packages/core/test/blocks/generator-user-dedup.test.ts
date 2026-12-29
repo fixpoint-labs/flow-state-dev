@@ -2,7 +2,7 @@
 // `action.userMessage` (which emits a runtime MessageItem that flows into
 // historyValues via live items) and the generator's `user` slot. When both
 // resolve to identical content, the message-assembly layer must emit the
-// user's turn exactly once. The canonical wiring is the kitchen-sink
+// user's turn exactly once. The canonical wiring is the testbed
 // chat-agent template, which is the dual-wired pattern these tests lock.
 
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ function userMessages(messages: CapturedMessages | undefined): { role: "user"; c
 
 describe("FIX-662: generator user-slot dedup", () => {
   it("drops the leading userValues duplicate when historyValues ends with the same user message", async () => {
-    // Headline regression: the kitchen-sink bug shape. typing "1" produced
+    // Headline regression: the testbed bug shape. typing "1" produced
     // [{user,"1"},{user,"1"}] which Anthropic merged into "11".
     const captured: { messages?: CapturedMessages } = {};
     const block = generator({

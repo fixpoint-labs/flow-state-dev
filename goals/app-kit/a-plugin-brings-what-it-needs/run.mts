@@ -10,7 +10,7 @@
  * over https, `base` by folder, and the library `stamp`. notes-extra's source folder is installed
  * with a plain `npm install` and packed through the exported `packPlugin`. One folder adds through
  * the exported `addPlugin` (the terminal's path, `fixture/driver.mts`), a second through
- * Teammates' Plugins page in headless Chromium; each is served by the real `teammates start`, and
+ * Workstation's Plugins page in headless Chromium; each is served by the real `flow-state start`, and
  * the signals read what the served app's flows answer and what is on disk, never the card's text
  * or a log.
  *
@@ -34,8 +34,8 @@ import { npmRegistry, type NpmRegistry } from "./fixture/registry.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const FIXTURE = join(HERE, "fixture");
-const PACKAGE = repoPath("packages", "teammates");
-const BIN = join(PACKAGE, "bin", "teammates.mjs");
+const PACKAGE = repoPath("packages", "workstation");
+const BIN = join(PACKAGE, "bin", "flow-state.mjs");
 const TSX = repoPath("packages", "fsdev", "node_modules", ".bin", "tsx");
 const ADD = "packages/app/src/host/plugins/add.ts";
 /** The library's postinstall leaves this beside it: present only when its install script ran. */
@@ -61,7 +61,7 @@ interface World {
   memo: { tallyEnable?: string; pageServed?: Served };
 }
 
-/** A server `teammates start` runs: its origin, the operator its pages are served for, and how many servers it has brought up. */
+/** A server `flow-state start` runs: its origin, the operator its pages are served for, and how many servers it has brought up. */
 interface Served {
   host: Host;
   origin: string;
@@ -160,12 +160,12 @@ async function snapshot(home: string, folder: string): Promise<string> {
   return JSON.stringify({ trust: readFileSync(join(home, ".flow-state", "trust.json"), "utf8"), trees });
 }
 
-/** `teammates start` over `workdir` on a free port, once it answers. */
+/** `flow-state start` over `workdir` on a free port, once it answers. */
 async function serve(ctx: { host: (o: StartHostOptions) => Promise<Host> }, workdir: string, env: Record<string, string>): Promise<Served> {
   const port = await freePort();
-  const host = await ctx.host({ name: `teammates start ${workdir}`, command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/, timeoutMs: 180_000 });
+  const host = await ctx.host({ name: `flow-state start ${workdir}`, command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/, timeoutMs: 180_000 });
   const address = /App:\s+(\S*fsd-start-secret=\S+)/.exec(host.log())?.[1];
-  if (address === undefined) throw new Error(`setup: teammates start printed no address with a start secret:\n${host.log().slice(-1500)}`);
+  if (address === undefined) throw new Error(`setup: flow-state start printed no address with a start secret:\n${host.log().slice(-1500)}`);
   const page = await (await fetch(host.origin)).text();
   const user = /"userId":"([^"]+)"/.exec(page)?.[1];
   if (user === undefined) throw new Error(`setup: the page served at ${host.origin} names no user`);
@@ -193,7 +193,7 @@ async function listed(served: Served): Promise<{ name: string; state: string; pr
 
 /** A guarded admin action, with the folder's start secret, run to its end: its error, or `undefined` when it completed. */
 async function guarded(served: Served, workdir: string, action: string, input: unknown): Promise<string | undefined> {
-  const secret = readFileSync(join(workdir, ".flow-state", "data", "teammates", "start-secret"), "utf8").trim();
+  const secret = readFileSync(join(workdir, ".flow-state", "data", "workstation", "start-secret"), "utf8").trim();
   const headers = { "content-type": "application/json", "x-fsd-start-secret": secret };
   const sessionId = oneOffSessionId();
   const sent = await fetch(`${served.origin}/api/flows/app-admin-guarded/${sessionId}/actions/${action}`, { method: "POST", headers, body: JSON.stringify({ input, userId: served.user, sessionId }) });
@@ -208,12 +208,12 @@ async function guarded(served: Served, workdir: string, action: string, input: u
   return "never ended";
 }
 
-/** A folder Teammates serves: a git repository trusted with `teammates init --trust`. */
+/** A folder Workstation serves: a git repository trusted with `flow-state init --trust`. */
 async function trustedFolder(dir: string, env: Record<string, string>): Promise<string> {
   mkdirSync(dir, { recursive: true });
   execFileSync("git", ["init", "-q", dir]);
   const init = await sh(process.execPath, [BIN, "init", dir, "--trust"], { env });
-  if (init.status !== 0) throw new Error(`setup: teammates init --trust ${dir} exited ${init.status}: ${init.out.slice(-800)}`);
+  if (init.status !== 0) throw new Error(`setup: flow-state init --trust ${dir} exited ${init.status}: ${init.out.slice(-800)}`);
   return dir;
 }
 
@@ -295,8 +295,8 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
       FSD_TEST_ONLY_LOOPBACK_PLUGIN_REGISTRY: registry.url,
       FSD_TEST_ONLY_LOOPBACK_PLUGIN_GIT: new URL(git.url).host,
     });
-    // Nothing of this machine's Teammates or GitHub setup: the app polls no one.
-    for (const name of Object.keys(env)) if (/^TEAMMATES_|^(GH|GITHUB)_TOKEN$/.test(name)) delete env[name];
+    // Nothing of this machine's Workstation or GitHub setup: the app polls no one.
+    for (const name of Object.keys(env)) if (/^WORKSTATION_|^(GH|GITHUB)_TOKEN$/.test(name)) delete env[name];
     const world = { scratch, env } as World;
     const src = join(scratch, "src");
     const fill = { __GIT__: git.url };
@@ -351,7 +351,7 @@ await goal("app-kit › a plugin brings what it needs", { model: "n/a", issue: "
     execFileSync("sh", ["-c", `git -C ${JSON.stringify(work)} archive v1 | tar -x -C ${JSON.stringify(boardTree)}`]);
     fetched.board = await treeHash(boardTree);
 
-    say("building Teammates' pages");
+    say("building Workstation's pages");
     // The pages `start` serves, built from this checkout.
     const built = await sh(join(PACKAGE, "node_modules", ".bin", "vite"), ["build", "--logLevel", "error"], { cwd: PACKAGE, env: { ...process.env, NODE_ENV: "production" } as Record<string, string> });
     if (built.status !== 0) throw new Error(`setup: vite build failed: ${built.out.slice(-1500)}`);

@@ -23,7 +23,7 @@ concurrency:
 
 # Node versions. 22 is the default, and the published packages' floor. Only the
 # jobs that exist to run an app or lab on its own runtime use 24: e2e (the
-# kitchen-sink and lab browser tests) and docs (the docs site build). Their
+# testbed and lab browser tests) and docs (the docs site build). Their
 # Turborepo caches are keyed by Node major (`node24`) so a cache written on 22
 # can't replay passing results in place of a run on 24.
 jobs:
@@ -76,7 +76,7 @@ jobs:
       # which is the one thing a staleness gate must not do. This fails when an
       # author adds a kind or a block and does not commit the regenerated module.
       - name: Generated workforce module is current
-        run: pnpm --filter @flow-state-dev/kitchen-sink run fsdev gen --check
+        run: pnpm --filter @flow-state-dev/testbed run fsdev gen --check
 
       - name: Typecheck
         run: pnpm typecheck
@@ -603,7 +603,7 @@ jobs:
         run: pnpm fallow:audit --base HEAD^1
 
   e2e:
-    name: Kitchen-sink E2E (Playwright)
+    name: Testbed E2E (Playwright)
     # Pinned: the installed Playwright can't install chromium-headless-shell
     # on ubuntu-26.04, which ubuntu-latest now resolves to. Unpin once
     # Playwright supports 26.04 (FIX-2438).
@@ -636,11 +636,11 @@ jobs:
       - name: Build packages
         run: pnpm packages:build
 
-      - name: Build kitchen-sink (test mode)
-        run: pnpm --filter @flow-state-dev/kitchen-sink build
+      - name: Build testbed (test mode)
+        run: pnpm --filter @flow-state-dev/testbed build
         env:
-          KITCHEN_SINK_TEST_MODE: "1"
-          NEXT_PUBLIC_KITCHEN_SINK_TEST_MODE: "1"
+          TESTBED_TEST_MODE: "1"
+          NEXT_PUBLIC_TESTBED_TEST_MODE: "1"
 
       # The browser install is the step that blew the job's time limit: it
       # normally takes ~20s, but `--with-deps` ran `apt-get update` and
@@ -652,7 +652,7 @@ jobs:
       # cancelled job.
       - name: Resolve Playwright version
         id: playwright
-        working-directory: apps/kitchen-sink
+        working-directory: apps/testbed
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
 
       - name: Restore Playwright browser cache
@@ -667,11 +667,11 @@ jobs:
       - name: Install Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         timeout-minutes: 4
-        run: pnpm --filter @flow-state-dev/kitchen-sink exec playwright install --only-shell chromium
+        run: pnpm --filter @flow-state-dev/testbed exec playwright install --only-shell chromium
 
       - name: Install browser system dependencies (if missing)
         timeout-minutes: 3
-        working-directory: apps/kitchen-sink
+        working-directory: apps/testbed
         run: |
           shell_bin=$(ls ~/.cache/ms-playwright/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell | head -n 1)
           if ldd "$shell_bin" | grep -q "not found"; then
@@ -682,7 +682,7 @@ jobs:
 
       - name: Run Playwright tests
         timeout-minutes: 6
-        run: pnpm --filter @flow-state-dev/kitchen-sink test:e2e
+        run: pnpm --filter @flow-state-dev/testbed test:e2e
 
       # The labs' layout tests need the same browser, so they run here.
       - name: Claude Code-style lab layout tests
@@ -694,7 +694,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: apps/kitchen-sink/playwright-report
+          path: apps/testbed/playwright-report
           retention-days: 14
 
   storybook:
