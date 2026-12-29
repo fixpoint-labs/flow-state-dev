@@ -30,3 +30,4 @@ Legs c, d and g, and `b:refused`, have no named control. Each was shown able to 
 | 2026-12-29 | ea9b70103 | n/a | PASS | All seven legs. 20,971,513 bytes saved on A and read on B. |
 | 2026-12-29 | 9955d1056 | n/a | FAIL (expected) | After the review's fixes and a merge of main: all three controls again `CONTROL HELD`, red on the same ids as above. |
 | 2026-12-29 | 9955d1056 | n/a | PASS | All seven legs, on the same code. |
+| 2026-12-29 | c451e7a9f | n/a | FAIL (expected), then PASS | After the PR review's fixes: all three controls `CONTROL HELD` on the same ids, then all seven legs pass. |
