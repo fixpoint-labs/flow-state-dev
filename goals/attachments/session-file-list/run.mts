@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { createClient, type Client } from "@flow-state-dev/client";
+import { ClientHttpError, createClient, type Client } from "@flow-state-dev/client";
 import { ATTACHMENTS, parseBlobRef } from "@flow-state-dev/core/attachments";
 import type { FileContent } from "@flow-state-dev/core/items";
 import { makePdf } from "../../../packages/engine/test/blobs/pdf-fixture.ts";
@@ -58,7 +58,7 @@ async function listOf(client: Client, sessionId: string): Promise<{ wire: string
     const page = await client.resources.listCollectionResources(sessionId, ATTACHMENTS, { limit: 100 });
     return { wire: JSON.stringify(page), entries: page.items.map((item) => ({ topic: item.topic, ...(item.clientData as Record<string, unknown>) })) };
   } catch (err) {
-    if (/\b404\b/.test(String(err))) return { wire: "", entries: [] };
+    if (err instanceof ClientHttpError && err.status === 404) return { wire: "", entries: [] };
     throw err;
   }
 }

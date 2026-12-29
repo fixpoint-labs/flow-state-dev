@@ -152,8 +152,9 @@ function fakeLab(answers: { recheck?: () => Promise<unknown>; view?: () => Promi
   };
 }
 
-const refused = (status: number, error: string) => async () => {
-  throw new ClientHttpError(`Request failed (${status})`, { status, body: { error, message: error } });
+/** A refusal as the server sends one: a code, and the words for it when they differ. */
+const refused = (status: number, error: string, message = error) => async () => {
+  throw new ClientHttpError(`Request failed (${status})`, { status, body: { error, message } });
 };
 
 /** What the harness hook settles on. */
@@ -176,7 +177,7 @@ async function workerRead(answers: Parameters<typeof fakeLab>[0]) {
 describe("the usage reads", () => {
   it("read as no usage only when nothing serves it: a 404, or a Re-check whose writer flow isn't registered", async () => {
     expect((await harnessRead({ recheck: refused(404, "unknown_resource") })).rows).toBeNull();
-    expect((await harnessRead({ recheck: refused(409, "runby_flow_missing") })).rows).toBeNull();
+    expect((await harnessRead({ recheck: refused(409, "runby_flow_missing", 'Resource "usage" at user scope names runBy flow "usage-writer", which is not registered here.') })).rows).toBeNull();
     expect((await harnessRead({ view: refused(404, "unknown_view") })).rows).toBeNull();
     expect((await workerRead({ view: refused(404, "unknown_view") })).rows).toBeNull();
   });

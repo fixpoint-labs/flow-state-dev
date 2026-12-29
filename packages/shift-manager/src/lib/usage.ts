@@ -39,13 +39,20 @@ export type WorkerSourceUsage = WorkerUsage["bySource"][number];
 
 /**
  * Whether a failure says this Lab serves no such usage: no flow declares it or
- * the view (404), or, on Re-check, a collection whose writer flow isn't
- * registered here (409 `runby_flow_missing`). Every other refusal is a failure
- * the screen shows.
+ * the view (404). Every other refusal is a failure the screen shows, but for
+ * Re-check's {@link writerMissing}.
  */
-function servesNone(failure: ViewReadFailure, onRecheck: boolean): boolean {
-  if (failure.httpStatus === 404) return true;
-  return onRecheck && failure.httpStatus === 409 && failure.message === "runby_flow_missing";
+function servesNone(failure: ViewReadFailure): boolean {
+  return failure.httpStatus === 404;
+}
+
+/**
+ * Whether Re-check was refused because the usage collection's writer flow isn't
+ * registered here. `why` holds the server's sentence, so the code is read from
+ * the answer `error` carries: only the client's own error gives `why` a status.
+ */
+function writerMissing(why: ViewReadFailure, error: unknown): boolean {
+  return why.httpStatus === 409 && (error as { body?: { error?: unknown } }).body?.error === "runby_flow_missing";
 }
 
 /**
@@ -76,7 +83,7 @@ export function useHarnessUsage(): {
       (error: unknown) => {
         if (closed) return;
         const why = failureOf(error);
-        setRecheck(servesNone(why, true) ? { state: "none" } : { state: "failed", failure: why });
+        setRecheck(servesNone(why) || writerMissing(why, error) ? { state: "none" } : { state: "failed", failure: why });
       },
     );
     return () => {
@@ -94,7 +101,7 @@ export function useHarnessUsage(): {
     () => (value === undefined ? undefined : refreshError === null ? value.harnesses : value.harnesses.map((usage) => ({ ...usage, refreshError }))),
     [value, refreshError],
   );
-  if (recheck.state === "none" || (rows === undefined && failure !== undefined && servesNone(failure, false))) return { rows: null, failure: undefined, reread };
+  if (recheck.state === "none" || (rows === undefined && failure !== undefined && servesNone(failure))) return { rows: null, failure: undefined, reread };
   return { rows, failure: conflict ?? failure, reread };
 }
 
@@ -121,7 +128,7 @@ export function useWorkerUsage(days: number): {
   const { client } = useLab();
   const { value, failure, refresh } = useView(workerUsageView, { days }, { client });
   useReadAgainOnR(refresh);
-  if (value === undefined && failure !== undefined && servesNone(failure, false)) return { rows: null, failure: undefined, reread: refresh };
+  if (value === undefined && failure !== undefined && servesNone(failure)) return { rows: null, failure: undefined, reread: refresh };
   return { rows: value?.workers, failure, reread: refresh };
 }
 

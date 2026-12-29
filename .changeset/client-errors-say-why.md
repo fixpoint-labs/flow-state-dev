@@ -1,10 +1,8 @@
 ---
-"@flow-state-dev/client": patch
-"@flow-state-dev/react": patch
-"@flow-state-dev/orchestration": patch
+"@flow-state-dev/client": minor
+"@flow-state-dev/react": minor
+"@flow-state-dev/orchestration": minor
 "@flow-state-dev/devtool": patch
 ---
 
-A failed call says what the server said (FIX-3400).
-
-`ClientHttpError.message` is now the server's own words: the answer's `message`, else its `error`. It says "Request failed (409)" only when the answer has neither. Screens that show a failed read used to show the bare code, such as `not_readable`, even when the server also sent a sentence. `status` and `body` are unchanged, so code that branches on them keeps working; code that matches on the old message text should read `status` instead. A refused stream's `body` is now parsed JSON, like every other call's.
+A failed call now says what the server said: `ClientHttpError.message`, and the `failure.message` of `useView` and `useResource`, hold the server's own words in place of "Request failed (409)" or a bare code (FIX-3400). **Breaking:** code that matches on the old text should read `status`, or the code in `body.error`. A refused stream's `body` is now parsed JSON, like every other call's.

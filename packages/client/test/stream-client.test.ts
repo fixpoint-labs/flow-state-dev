@@ -826,6 +826,16 @@ describe("request.stream — a stream that ends before the request does", () => 
     });
   });
 
+  it("reports a refused stream in the server's words, its answer parsed", async () => {
+    const body = { error: "unknown_request", message: "No such request here." };
+    const onError = vi.fn();
+    const handle = requestStream({ url: "/api/flows/demo/requests/req_1/stream", fetcher: async () => Response.json(body, { status: 404 }), onError });
+    await flushSSE();
+    await flushSSE();
+    expect(onError.mock.calls[0]?.[0]).toMatchObject({ message: "No such request here.", status: 404, body });
+    handle.close();
+  });
+
   it("does not reconnect once closed locally", async () => {
     const fetcher = vi.fn<ClientFetch>(async () => sse(frame(1, "request.created", { status: "in_progress" })));
     const handle = requestStream({ url: "/api/flows/demo/requests/req_1/stream", fetcher });
