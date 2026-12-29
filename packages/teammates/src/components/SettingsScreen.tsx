@@ -64,6 +64,7 @@ const FIELDS = {
   setup: { label: "Setup command", hint: "Run first in each new coding worktree, such as pnpm install --frozen-lockfile.", read: (v: Saved) => text(v.setup), write: (input: string) => input.trim() },
   checks: { label: "Checks", hint: "One command per line. A coding task is done only when each passes.", read: (v: Saved) => listText(v.checks), write: lines },
   claudeUserSettings: { label: "Load my own Claude Code settings", hint: "Claude Code runs also load ~/.claude on this machine, as claude does in a terminal: your CLAUDE.md, skills, agents, plugins and MCP servers. Your hooks stay off.", read: (v: Saved) => (typeof v.claudeUserSettings === "boolean" ? String(v.claudeUserSettings) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
+  codexSandbox: { label: "Sandbox Codex", hint: "Codex runs can change only their own checkout, its git data and temp files. They can still read your files and use the network. Off, they can do whatever your account can, as Claude Code runs do.", read: (v: Saved) => (typeof v.codexSandbox === "boolean" ? String(v.codexSandbox) : ""), write: (input: string) => (input === "" ? "" : input === "true") },
   runTimeoutMs: { label: "Run time limit (minutes)", hint: "Empty: a run stops after 20 quiet minutes or 4 hours.", read: (v: Saved) => (typeof v.runTimeoutMs === "number" ? String(Math.round(v.runTimeoutMs / 60_000)) : ""), write: (input: string) => (input.trim() === "" ? "" : Number(input) * 60_000) },
 } as const;
 type FieldName = keyof typeof FIELDS;
@@ -86,7 +87,7 @@ const GROUPS: readonly Group[] = [
     description: "Plugins and helper calls can ask for a type of work instead of a model. A type whose model has no key uses the team's model.",
     fields: Object.keys(WORK_MODELS) as WorkModelSetting[],
   },
-  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "runTimeoutMs"] },
+  { title: "Coding", description: "How a coding task runs in this folder's repository, and how it is checked.", fields: ["setup", "checks", "claudeUserSettings", "codexSandbox", "runTimeoutMs"] },
 ];
 
 const isRecord = (value: unknown): value is Saved => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -253,9 +254,9 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
             <Field key={name} label={spec.label} hint={hint}>
               {isModel ? (
                 <ModelSelect {...models} enabled={enabled} value={shown} unset={unset} onChange={name === "model" ? pickTeamModel : set} />
-              ) : name === "claudeUserSettings" ? (
+              ) : name === "claudeUserSettings" || name === "codexSandbox" ? (
                 // Unset in the folder, the box shows the user settings' value; a change saves the folder's own true or false, so unchecking overrides a user-level opt-in.
-                <input {...common} type="checkbox" checked={shown === "" ? inherited.claudeUserSettings === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
+                <input {...common} type="checkbox" checked={shown === "" ? inherited[name] === true : shown === "true"} onChange={(e) => set(String(e.target.checked))} className="size-4 disabled:opacity-60" />
               ) : name === "checks" ? (
                 <textarea {...common} rows={3} value={shown} onChange={(e) => set(e.target.value)} className={cn(common.className, "font-mono text-xs")} />
               ) : (
@@ -279,7 +280,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
           )}
           {done !== undefined && changed.length === 0 && problem === undefined ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The setup, checks, Claude Code settings and user apply once you confirm them with teammates init." : "Saved."}
+              {done.needsInit ? "Saved. The setup, checks, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with teammates init." : "Saved."}
             </span>
           ) : null}
           <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>

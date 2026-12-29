@@ -329,6 +329,15 @@ describe("the Settings screen", () => {
     await waitFor(() => expect(savedSettings(root).claudeUserSettings).toBe(false), LOAD);
   });
 
+  it("turns Codex's sandbox on, off until then", async () => {
+    const { root } = await drawn(<SettingsScreen />);
+    const box = (await screen.findByLabelText("Sandbox Codex", undefined, LOAD)) as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(within(screen.getByRole("form", { name: "Coding" })).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(savedSettings(root).codexSandbox).toBe(true), LOAD);
+  });
+
   // The user settings sit under the folder's: a box that only removed the folder's key would leave a user-level true in force.
   it("shows a user-level opt-in as checked, and unchecking saves false in the folder to override it", async () => {
     mkdirSync(join(HOME, ".flow-state"), { recursive: true });
