@@ -52,6 +52,7 @@ import {
 import { sessionRequestScope } from "../context/session-request-scope";
 import { toClientSession } from "./client-session";
 import { sessionBlobOwner } from "../blobs/attachments";
+import { resourceContentWriter } from "../resources/resource-content";
 import { publishSessionResourcesGone } from "../bus/publish-writes";
 import { latestRequestStatus } from "./session-request-status";
 import { isRequestPublicReentryAllowed } from "./public-reentry";
@@ -549,8 +550,10 @@ export async function handleDeleteSession(
   // Delete per-resource content and state first — if either fails, the session
   // record still exists and the operation can be retried. The reverse (orphaned
   // content/state) is a leak. All keyed by the namespaced session key (FIX-682).
+  // The files its resources hold go first, while its rows still name them (FIX-367).
+  const entries = ctx.stores.blobs === undefined ? {} : await ctx.stores.resourceState.getAll("session", sessionKey);
+  await resourceContentWriter(ctx.stores).deleteSession(sessionKey, existing.incarnationToken, Object.keys(entries));
   await Promise.all([
-    ctx.stores.content.deleteAll("session", sessionKey),
     ctx.stores.resourceState.deleteAll("session", sessionKey),
     // Its attachments go with it (FIX-824).
     ctx.stores.blobs?.deleteOwner(sessionBlobOwner(sessionKey))

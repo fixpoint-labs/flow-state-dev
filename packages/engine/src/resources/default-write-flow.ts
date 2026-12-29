@@ -46,6 +46,7 @@ import type { PrincipalResolver } from "../transports/types";
 import { entryNotice, publishScopeChange } from "../bus/scope-changes";
 import { parseResourceWriteState } from "./normalize-resource-state";
 import { ownerWriteRefusal } from "./owner-private";
+import { resourceContentWriter } from "./resource-content";
 import { countInstances } from "../context/resource-registry";
 import { WRITE_SESSION_PREFIX, isWriteSessionId } from "./write-session-id";
 import {
@@ -537,9 +538,9 @@ function createDefaultWriteFlow(options: { registry: FlowRegistry }): FlowInstan
       sideChainSignalOf(ctx)?.throwIfAborted();
       const deleted = await stores.resourceState.delete(write.target.scope, write.cell, storageKey, input.version);
       if (!deleted.ok) throw raced(storageKey, deleted.conflict.currentVersion);
-      // The entry's content goes with it, as the resource routes' and a run's deletes do,
+      // The entry's content, text or a file, goes with it, as the resource routes' and a run's deletes do,
       // so a key created again starts with none.
-      await stores.content.delete(write.target.scope, write.cell, storageKey);
+      await resourceContentWriter(stores).delete({ scopeType: write.target.scope, scopeId: write.cell, key: storageKey });
       publish(write, entryNotice(config, storageKey, write.target.scope), ctx.request.identity.id);
       return { version: deleted.version };
     }

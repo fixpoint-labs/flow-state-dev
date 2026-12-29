@@ -49,6 +49,7 @@ import {
   getPersistedData,
   isCollectionConfig,
   readExternalCollectionState,
+  readPersistedFile,
   renderContent,
   type ResourceOwnerFlow,
 } from "../resources/internal";
@@ -58,7 +59,9 @@ import {
   sessionKeySharesLineage,
   sessionStorageScope,
 } from "../resources/lineage-scope";
+import { contentFileOf, resourceContentWriter, type ContentAddress } from "../resources/resource-content";
 import { entryNotice, publishSessionResourceChange } from "../bus/scope-changes";
+import { fileResponse } from "./blob-routes";
 
 type ResourceRouteContext = {
   registry: FlowRegistry;
@@ -171,6 +174,16 @@ function itemKey(config: ResourceCollectionConfig, topic: string): string | Resp
   );
 }
 
+/** Where a session-scoped key's content is stored: the session's own address, or its lineage's. */
+function sessionContentAddress(session: SessionRecord, scopeId: string, key: string): ContentAddress {
+  return { scopeType: sessionStorageScope(session, scopeId), scopeId, key, incarnation: session.incarnationToken };
+}
+
+/** The answer to a body that has the form of a stored file's reference, which only the server writes. */
+function reservedContentResponse(): Response {
+  return jsonResponse(400, { error: "Content can't have the form of a stored file's reference" });
+}
+
 // ---------------------------------------------------------------------------
 // Route Handlers
 // ---------------------------------------------------------------------------
@@ -206,13 +219,15 @@ export async function handleGetResourceContent(
   // (`content` / `contentFile`), the same body a run's context is seeded with.
   // Otherwise a declared document no run has written reads as null here while
   // every block that reads it sees its body.
+  const file = data.files[storageKey];
   const rawContent =
-    data.content[storageKey] ??
-    normalizeScopeResourceContent({ [storageKey]: config }, undefined)[storageKey];
+    file !== undefined
+      ? undefined
+      : (data.content[storageKey] ?? normalizeScopeResourceContent({ [storageKey]: config }, undefined)[storageKey]);
   const templateRaw = await resolveTemplateRaw(ctx, flow, route.sessionId, session, config);
   const content = await renderContent(config, rawContent, state, templateRaw);
 
-  return jsonResponse(200, { ref: route.ref, content });
+  return jsonResponse(200, { ref: route.ref, content, ...(file !== undefined ? { file } : {}) });
 }
 
 /**
@@ -267,8 +282,46 @@ export async function handleGetCollectionResourceContent(
   const rawContent = data.content[storageKey];
   const templateRaw = await resolveTemplateRaw(ctx, flow, route.sessionId, session, config);
   const content = await renderContent(config, rawContent, state as JsonObject, templateRaw);
+  const file = data.files[storageKey];
 
-  return jsonResponse(200, { ref: route.ref, topic: route.topic, content });
+  return jsonResponse(200, { ref: route.ref, topic: route.topic, content, ...(file !== undefined ? { file } : {}) });
+}
+
+// FIX-367.
+/**
+ * GET /sessions/:sessionId/resources/:ref/file
+ * GET /sessions/:sessionId/resources/:ref/:topic/file
+ *
+ * The bytes of the file a resource's or an entry's content is. Whoever may read
+ * the content may read the file: the same `client.content.read`, and the same
+ * owner check on the key. 404 when the content is text, or there is none.
+ */
+export async function handleGetResourceFile(
+  _request: Request,
+  route: Extract<ParsedFlowRoute, { kind: "get_resource_file" | "get_collection_item_file" }>,
+  ctx: ResourceRouteContext
+): Promise<Response> {
+  const addressed = await addressResource(ctx, route);
+  if (addressed instanceof Response) return addressed;
+  const { session, flow, config, scope } = addressed;
+  const entry = isCollectionConfig(config);
+  if (entry !== (route.kind === "get_collection_item_file")) {
+    return jsonResponse(400, { error: entry ? `"${route.ref}" is a collection — use /:ref/:topic/file` : `"${route.ref}" is not a collection` });
+  }
+  if (!config.client?.content?.read) {
+    return jsonResponse(403, { error: `Content read not permitted for "${route.ref}"` });
+  }
+  const name = route.kind === "get_collection_item_file" ? `Item "${route.topic}" in "${route.ref}"` : `"${route.ref}"`;
+  const noFile = () => jsonResponse(404, { error: `${name} holds no file` });
+  let storageKey = addressed.storageKey;
+  if (isCollectionConfig(config) && route.kind === "get_collection_item_file") {
+    const key = itemKey(config, route.topic);
+    if (key instanceof Response) return key;
+    if (!ownerKeyAdmits(config, key, session.userId)) return noFile();
+    storageKey = key;
+  }
+  const file = await readPersistedFile(ctx, flow, session, { scope, storageKey, tenantId: ctx.tenantId, entry });
+  return file === undefined ? noFile() : fileResponse(file);
 }
 
 /**
@@ -325,6 +378,8 @@ export async function handleCreateCollectionResource(
   }
 
   const content = typeof body.content === "string" ? body.content : undefined;
+  // Before the key is won: a refused body must not leave an entry behind.
+  if (contentFileOf(content) !== undefined) return reservedContentResponse();
 
   // FIX-1068: state and content must land at the SAME address, and that address
   // belongs to whichever declaration owns this KEY — not to the collection the
@@ -371,7 +426,7 @@ export async function handleCreateCollectionResource(
   // All three are pinned by tests in `resource-collection-routes.test.ts`.
   // Client-facing guidance: `apps/docs` -> resources / client access.
   if (content !== undefined) {
-    await ctx.stores.content.set(sessionStorageScope(session, scopeId), scopeId, storageKey, content);
+    await resourceContentWriter(ctx.stores).writeText(sessionContentAddress(session, scopeId, storageKey), content);
   }
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
@@ -413,6 +468,7 @@ export async function handleUpdateResourceContent(
   if (typeof content !== "string") {
     return jsonResponse(400, { error: "Missing or invalid content" });
   }
+  if (contentFileOf(content) !== undefined) return reservedContentResponse();
 
   const storageKey = itemKey(config, route.topic);
   if (storageKey instanceof Response) return storageKey;
@@ -428,8 +484,8 @@ export async function handleUpdateResourceContent(
     return jsonResponse(404, { error: `Item "${route.topic}" not found in "${route.ref}"` });
   }
 
-  // Write to ContentStore (the canonical content location during execution).
-  await ctx.stores.content.set(sessionStorageScope(session, scopeId), scopeId, storageKey, content);
+  // Text in place of whatever the item held: a file it was goes.
+  await resourceContentWriter(ctx.stores).writeText(sessionContentAddress(session, scopeId, storageKey), content);
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
   return jsonResponse(200, { ref: route.ref, topic: route.topic });
@@ -782,7 +838,7 @@ export async function handleDeleteCollectionResource(
   // around: a recreation landing between these two statements loses its content
   // to this delete. `ContentStore` is last-write-wins by decision, so no state
   // predicate fences it, and closing it is cross-record atomicity (FIX-854).
-  await ctx.stores.content.delete(sessionStorageScope(session, scopeId), scopeId, storageKey);
+  await resourceContentWriter(ctx.stores).delete(sessionContentAddress(session, scopeId, storageKey));
 
   publishSessionResource(ctx, session, flow.resources, route.sessionId, storageKey, config);
   return jsonResponse(200, { ref: route.ref, topic: route.topic });

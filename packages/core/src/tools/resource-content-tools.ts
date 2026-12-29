@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import { handler } from "../blocks/handler";
+import { resourceFileInfo } from "../types/resource-file-seam";
 import { collectReadableResources, isLlmReadable, isLlmWritableNow, resolveResourceByUri } from "./resource-tools";
 
 /**
@@ -20,18 +21,20 @@ import { collectReadableResources, isLlmReadable, isLlmWritableNow, resolveResou
  *
  * Input `uri` is optional:
  * - omitted: returns the uris of every readable resource (static + collection instance)
- * - provided: returns rendered content for that uri
+ * - provided: returns rendered content for that uri, or `file` with its type,
+ *   name and size when the content is a file
  */
 export function readResourceContentTool() {
   return handler({
     name: "readResourceContent",
     description:
-      "Read rendered resource content by its scope-qualified uri (e.g. 'session/artifacts/memo-1'). With no uri, returns the uris you can read.",
+      "Read rendered resource content by its scope-qualified uri (e.g. 'session/artifacts/memo-1'). With no uri, returns the uris you can read. When the content is a file and not text, `content` is null and `file` gives its type, name and size.",
     inputSchema: z.object({ uri: z.string().optional() }),
     outputSchema: z.object({
       uris: z.array(z.string()).optional(),
       uri: z.string().optional(),
-      content: z.string().nullable().optional()
+      content: z.string().nullable().optional(),
+      file: z.object({ mediaType: z.string(), filename: z.string().optional(), size: z.number() }).optional()
     }),
     execute: async (input, ctx) => {
       if (input.uri === undefined) {
@@ -44,6 +47,8 @@ export function readResourceContentTool() {
         throw new Error(`Readable resource not found for uri: ${input.uri}`);
       }
 
+      const file = resourceFileInfo(ref);
+      if (file !== undefined) return { uri: input.uri, content: null, file };
       return { uri: input.uri, content: await ref.readContent() };
     }
   });

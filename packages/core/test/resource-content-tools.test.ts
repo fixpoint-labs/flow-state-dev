@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readResourceContentTool, writeResourceContentTool } from "../src/tools/resource-content-tools";
 import type { BlockContext } from "../src/types/block";
+import { RESOURCE_FILE_SEAM } from "../src/types/resource-file-seam";
 import { createMockContext, runForTest } from "./helpers";
 
 // A recorded writeContent call, so write tests can assert the body reached the ref.
@@ -105,6 +106,13 @@ describe("readResourceContentTool", () => {
     const ctx = makeCtx([{ path: "soul", content: "rendered", llmReadable: true }], [], writes);
     const result = await runForTest(readTool, { uri: "session/soul" }, ctx);
     expect(result).toEqual({ uri: "session/soul", content: "rendered" });
+  });
+
+  it("says a file is a file, with its type, name and size, so the agent doesn't take it for empty", async () => {
+    const ctx = makeCtx([{ path: "shot", llmReadable: true }], [], []);
+    const file = { mediaType: "image/png", filename: "shot.png", size: 12 };
+    (ctx.resources.list()[0] as any)[RESOURCE_FILE_SEAM] = () => file;
+    expect(await runForTest(readTool, { uri: "session/shot" }, ctx)).toEqual({ uri: "session/shot", content: null, file });
   });
 
   it("throws when the collection has not opted into llmReadable", async () => {

@@ -453,6 +453,13 @@ export type MessageLike = {
   content: string | JsonObject | JsonObject[];
 };
 
+/** A file as a resource's content: its bytes, their media type, and the name a person sees when they download it. */
+export type ResourceFile = {
+  bytes: Uint8Array;
+  mediaType: string;
+  filename?: string;
+};
+
 export interface ResourceRef<TState extends JsonObject = JsonObject> {
   // FIX-591.
   /**
@@ -531,9 +538,29 @@ export interface ResourceRef<TState extends JsonObject = JsonObject> {
     key: K,
     compute: () => TState[K] | Promise<TState[K]>
   ): Promise<TState[K]>;
+  /** The content as text, rendered. `null` when there is none, and when it is a file. */
   readContent(): Promise<string | null>;
+  /** The content as stored text. `null` when there is none, and when it is a file. */
   readContentRaw(): Promise<string | null>;
+  /** Replace the content with text. A file it held is deleted. */
   writeContent(content: string): Promise<void>;
+  /**
+   * Replace the content with a file, stored in the server's blob store. Who may
+   * read the resource may read the file, and it is deleted with the resource,
+   * or when the next `writeFile` or `writeContent` replaces it.
+   *
+   * @throws `FlowError` when nothing was saved, by code: `attachments_not_configured` (the server has no blob
+   *   store), `attachments_unavailable` (the blob store is on a disk this host doesn't keep),
+   *   `resource_file_too_large`, `resource_file_type_invalid`, or `resource_content_templated` (the resource
+   *   takes its content from a template).
+   */
+  writeFile(file: ResourceFile): Promise<void>;
+  /**
+   * The file the content is, as last saved by any run.
+   *
+   * @throws `FlowError` `resource_has_no_file` when the content is text, or there is none.
+   */
+  readFile(): Promise<ResourceFile>;
   contentType?: string;
   extension?: string;
   config: Readonly<ResourceConfig>;
@@ -568,6 +595,10 @@ export interface NamedSessionResourceRef<TState extends JsonObject = JsonObject>
   readContent(): Promise<string | null>;
   readContentRaw(): Promise<string | null>;
   writeContent(content: string): Promise<void>;
+  /** @see ResourceRef.writeFile */
+  writeFile(file: ResourceFile): Promise<void>;
+  /** @see ResourceRef.readFile */
+  readFile(): Promise<ResourceFile>;
 }
 
 /** Union of handle types that can appear in a resource registry. */

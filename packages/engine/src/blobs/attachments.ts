@@ -3,10 +3,12 @@
  * claiming the files a message names, and the one resolver that turns a
  * reference into bytes.
  *
- * **The resolver is the only reader of bytes.** Every model-message build and
- * every harness given a file calls {@link resolveAttachment}; nothing else decodes
- * `FileContent.data` or parses the reference by hand
- * (`test/blobs/one-resolver.test.ts` holds that).
+ * **The resolver is the only reader of an attachment's bytes.** Every
+ * model-message build and every harness given a file calls
+ * {@link resolveAttachment}; nothing else decodes `FileContent.data` or parses
+ * the reference by hand (`test/blobs/one-resolver.test.ts` holds that). A file
+ * that is a resource's content has its own owner and its own one reader
+ * (`resources/resource-content.ts`).
  */
 import type { FileContent } from "@flow-state-dev/core/items";
 import { ATTACHMENT_LIMITS, normalizeMediaType, parseBlobRef, toBlobRef } from "@flow-state-dev/core/attachments";
@@ -270,14 +272,14 @@ export async function copyAttachments(
 
 /**
  * Store each file under a new id for its uploader, claimed into `owner` and
- * confirmed for `send`: the one ownership protocol {@link copyAttachments}
- * and {@link storeAttachments} share. All or nothing: a file stored before a
+ * confirmed for `send`: the one ownership protocol {@link copyAttachments},
+ * {@link storeAttachments} and a resource's file (`resources/resource-content.ts`) share. All or nothing: a file stored before a
  * later one fails is deleted.
  *
  * @returns The new ids, in order.
  * @throws {AttachmentUnavailableError} When a new file can't be claimed into `owner`.
  */
-async function putOwned(
+export async function putOwned(
   blobs: BlobStore,
   files: ReadonlyArray<{ bytes: Uint8Array; mediaType: string; filename?: string; uploader: BlobUploader }>,
   to: { owner: string; send: string }

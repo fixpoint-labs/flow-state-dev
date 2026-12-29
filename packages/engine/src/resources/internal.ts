@@ -18,11 +18,12 @@ import type {
   ProjectedResourceContext,
   JsonObject,
   ResourceCollectionConfig,
-  ResourceConfig
+  ResourceConfig,
+  ResourceFile
 } from "@flow-state-dev/core/types";
 import { isProjectedResourceCollection, readProjectedRecord } from "@flow-state-dev/core/types";
 import type { FlowRegistry } from "../registry/flow-registry";
-import type { SessionRecord, StoreRegistry } from "../stores/types";
+import type { SessionRecord, StorageScopeType, StoreRegistry } from "../stores/types";
 import { toBareStates } from "../stores/resource-state-views";
 import {
   mergeScopeReads,
@@ -34,7 +35,8 @@ import {
 import { isResourceConfig } from "../routes/route-utils";
 import { isCollectionConfig } from "./is-collection-config";
 import { resourceStorageKeys } from "./storage-keys";
-import { readSessionScopeWithLineage } from "./lineage-scope";
+import { readSessionScopeWithLineage, sessionKeyScopeId, sessionStorageScope } from "./lineage-scope";
+import { readContentFile, resourceContentRows, splitContentRows, type ContentFile } from "./resource-content";
 import {
   isResourceTemplate,
   parseResourceTemplate,
@@ -70,6 +72,13 @@ export type ResourceFlowLike = {
  * owner through `resolveOwnerFlow` / `resolveRecordOwner` before reading.
  */
 export type ResourceOwnerFlow = ResourceFlowLike & { id: string };
+
+/** One scope's stored resources: each key's state, its text content, and, when its content is a file, that file's kind. */
+export type PersistedScope = {
+  resources: Record<string, JsonObject>;
+  content: Record<string, string>;
+  files: Record<string, ContentFile>;
+};
 
 /** Context required for persisted-data lookups (mirrors what the route handlers carry). */
 export type ResourcePersistenceContext = {
@@ -198,7 +207,7 @@ export async function getPersistedData(
   scope: ResolvedResourceScope,
   tenantId?: string,
   checked?: SessionRecord
-): Promise<{ resources: Record<string, JsonObject>; content: Record<string, string> } | undefined> {
+): Promise<PersistedScope | undefined> {
   // Namespace the session lookup by tenant (FIX-682); `session.id` then carries
   // the namespaced key so the session-scope content/state reads below are
   // tenant-isolated. `undefined` tenant → bare key (single-tenant, unchanged).
@@ -210,6 +219,7 @@ export async function getPersistedData(
   // from the request's — a key collision must never read across tenants.
   if (!tenantMatches(session.tenantId, tenantId)) return undefined;
 
+  const contentRows = resourceContentRows(ctx.stores.content, session.incarnationToken);
   if (scope === "session") {
     // FIX-1068: a resource declared `sharedToLineage` lives at the lineage
     // root, so the scope this session reads is its own rows with the shared
@@ -219,10 +229,10 @@ export async function getPersistedData(
         ctx.stores.resourceState.getAll(scopeType, scopeId).then(toBareStates)
       ),
       readSessionScopeWithLineage(session, flow.resources, tenantId, (scopeType, scopeId) =>
-        ctx.stores.content.getAll(scopeType, scopeId)
+        contentRows.getAll(scopeType, scopeId)
       )
     ]);
-    return { resources, content };
+    return { resources, ...splitContentRows(content) };
   }
 
   if (scope === "user") {
@@ -245,9 +255,9 @@ export async function getPersistedData(
       mergeScopeReads(
         scopeIds.map((id) => ctx.stores.resourceState.getAll("user", id).then(toBareStates))
       ),
-      mergeScopeReads(scopeIds.map((id) => ctx.stores.content.getAll("user", id)))
+      mergeScopeReads(scopeIds.map((id) => contentRows.getAll("user", id)))
     ]);
-    return { resources, content };
+    return { resources, ...splitContentRows(content) };
   }
 
   // org
@@ -261,9 +271,40 @@ export async function getPersistedData(
     mergeScopeReads(
       scopeIds.map((id) => ctx.stores.resourceState.getAll("org", id).then(toBareStates))
     ),
-    mergeScopeReads(scopeIds.map((id) => ctx.stores.content.getAll("org", id)))
+    mergeScopeReads(scopeIds.map((id) => contentRows.getAll("org", id)))
   ]);
-  return { resources, content };
+  return { resources, ...splitContentRows(content) };
+}
+
+/**
+ * The file one stored resource's content is, read by its key alone, or
+ * `undefined` when it is text, there is none, or an entry of that key is gone.
+ * Reads the address the resource's other routes read and write: the lineage's
+ * for a shared session key, and each bucket a user or org key can be in, the
+ * one {@link getPersistedData} answers with first.
+ */
+export async function readPersistedFile(
+  ctx: ResourcePersistenceContext,
+  flow: ResourceOwnerFlow,
+  session: SessionRecord,
+  target: { scope: ResolvedResourceScope; storageKey: string; tenantId: string | undefined; entry: boolean }
+): Promise<ResourceFile | undefined> {
+  const { scope, storageKey, entry } = target;
+  const buckets: Array<{ scopeType: StorageScopeType; scopeId: string }> = [];
+  if (scope === "session") {
+    const scopeId = sessionKeyScopeId(session, flow.resources, storageKey, target.tenantId);
+    buckets.push({ scopeType: sessionStorageScope(session, scopeId), scopeId });
+  } else {
+    if (!isValidOrgId(session.orgId)) return undefined;
+    const scopeIds = resourceScopeIds({ userId: session.userId, orgId: session.orgId }, toIsolationFlow(flow), scope);
+    buckets.push(...[...scopeIds].reverse().map((scopeId) => ({ scopeType: scope, scopeId })));
+  }
+  for (const { scopeType, scopeId } of buckets) {
+    if (entry && (await ctx.stores.resourceState.get(scopeType, scopeId, storageKey)) === undefined) continue;
+    const file = await readContentFile(ctx.stores, { scopeType, scopeId, key: storageKey, incarnation: session.incarnationToken });
+    if (file !== undefined) return file;
+  }
+  return undefined;
 }
 
 /**
