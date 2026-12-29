@@ -23,7 +23,8 @@ concurrency:
 
 # Node versions. 22 is the default, and the published packages' floor. Only the
 # jobs that exist to run an app or lab on its own runtime use 24: e2e (the
-# testbed and lab browser tests) and docs (the docs site build). Their
+# testbed and lab browser tests), docs (the docs site build) and the test shard
+# holding Workstation, whose `flow-state` command refuses anything older. Their
 # Turborepo caches are keyed by Node major (`node24`) so a cache written on 22
 # can't replay passing results in place of a run on 24.
 jobs:
@@ -267,12 +268,19 @@ jobs:
   # shard runs its packages one at a time, as `pnpm test` does: two at once on
   # one runner oversubscribe it and tests start timing out.
   test:
-    name: Test (${{ matrix.shard }}/3)
+    name: Test (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
+        node: [22]
+        # Shard 3 is Workstation alone (scripts/test-shards.mjs), on the Node it supports.
+        exclude:
+          - shard: 3
+        include:
+          - shard: 3
+            node: 24
 
     # A real Redis for the BullMQ cases: the queue path's concurrency tests
     # and the two-users queue-delivery case. They fail rather than skip when
@@ -342,7 +350,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ matrix.node }}
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
@@ -353,9 +361,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .turbo
-          key: turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.shard }}-${{ github.sha }}
+          key: turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.job }}-${{ matrix.shard }}-${{ github.sha }}
           restore-keys: |
-            turbo-${{ runner.os }}-${{ github.job }}-${{ matrix.shard }}-
+            turbo-${{ runner.os }}-node${{ matrix.node }}-${{ github.job }}-${{ matrix.shard }}-
 
       # Every package's own build, as the single job had before the split:
       # `test` depends only on `^build`, and some tests read their own

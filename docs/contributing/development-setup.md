@@ -152,12 +152,13 @@ tests flake on the default 5s timeout. Serial execution still benefits from
 turbo's caching (unchanged packages are skipped). Build and typecheck stay fully
 parallel.
 
-CI gets its parallelism from runners instead: the `Test (n/3)` jobs each run a
+CI gets its parallelism from runners instead: the `Test (n/4)` jobs each run a
 shard of the packages serially, split by `scripts/test-shards.mjs`. Its named
 shards hold the slowest packages; the last shard is every other package, so a
 new package needs no entry. Rebalance the named shards when one job runs much
 longer than the others. `Typecheck & Test` stays the single check to require:
-it passes only when the typecheck and every shard pass.
+it passes only when the typecheck and every shard pass. Workstation has a
+shard to itself, on Node 24, because its `flow-state` command refuses anything older.
 
 ### Dead code and duplication
 

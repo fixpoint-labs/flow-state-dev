@@ -32,6 +32,8 @@ const NAMED_SHARDS = [
     "@flow-state-dev/orchestration", // 18
     "@flow-state-dev/store-sqlite", // 18
   ],
+  // Alone, because it runs on Node 24 and every other shard on 22 (ci.yml's `test` job).
+  ["@flow-state-dev/workstation"],
 ];
 
 /** Every workspace member's package name, from the globs in pnpm-workspace.yaml. */
