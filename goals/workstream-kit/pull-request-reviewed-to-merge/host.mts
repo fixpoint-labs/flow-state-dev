@@ -137,7 +137,7 @@ const review = handler({
     summary: "Read the pushed lines.",
     findings: files.flatMap(({ path, patch }) => {
       const [, push, faulty] = /^\+push (\d+), faulty until (\d+)/m.exec(patch) ?? [];
-      return push !== undefined && Number(push) <= Number(faulty) ? [{ path, line: 1, text: FINDING }] : [];
+      return push !== undefined && Number(push) <= Number(faulty) ? [{ priority: "P1" as const, path, line: 1, text: FINDING }] : [];
     }),
   }),
 });

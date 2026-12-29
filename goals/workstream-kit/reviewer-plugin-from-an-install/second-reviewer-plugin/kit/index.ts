@@ -12,16 +12,16 @@ const TEAMMATES_KIT = { kitName: "teammates", slots: { pullRequestReviewer: "tea
 const judge = handler({
   name: "goal-second-reviewer",
   inputSchema: z.object({ files: z.array(z.object({ path: z.string(), patch: z.string() })) }),
-  outputSchema: z.object({ summary: z.string(), findings: z.array(z.object({ path: z.string(), line: z.number().int(), text: z.string() })) }),
+  outputSchema: z.object({ summary: z.string(), findings: z.array(z.object({ priority: z.enum(["P0", "P1", "P2", "P3"]), path: z.string(), line: z.number().int(), text: z.string() })) }),
   execute: ({ files }) => {
-    const findings: Array<{ path: string; line: number; text: string }> = [];
+    const findings: Array<{ priority: "P0"; path: string; line: number; text: string }> = [];
     for (const { path, patch } of files) {
       let next = 0;
       for (const line of patch.split("\n")) {
         const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(line);
         if (hunk !== null) next = Number(hunk[1]);
         else if (!line.startsWith("-") && !line.startsWith("\\")) {
-          if (line.startsWith("+") && /rejectUnauthorized: false|\beval\(/.test(line)) findings.push({ path, line: next, text: "Unsafe: take this line out." });
+          if (line.startsWith("+") && /rejectUnauthorized: false|\beval\(/.test(line)) findings.push({ priority: "P0", path, line: next, text: "Unsafe: take this line out." });
           next += 1;
         }
       }

@@ -477,7 +477,7 @@ describe("one review of a head", () => {
         Object.assign(gh.pr(430), { title: "Add totals", body: "Adds them." });
         gh.pr(430).files.push({ filename: "logo.png", status: "added", changes: 0 }, { filename: "b.ts", status: "renamed", changes: 0, previous_filename: "a.ts" });
       },
-      () => ({ summary: "Approved.", event: "APPROVE", findings: [{ path: "src/a.ts", line: 1, text: "Wrong total." }] }) as never,
+      () => ({ summary: "Approved.", event: "APPROVE", findings: [{ priority: "P1", path: "src/a.ts", line: 1, text: "Wrong total." }] }) as never,
     );
     try {
       expect(read).toEqual([
@@ -494,7 +494,7 @@ describe("one review of a head", () => {
       expect(gh.posts).toHaveLength(1);
       expect(gh.posts[0]!.body).toMatchObject({ commit_id: gh.pr(430).head, event: "COMMENT" });
       expect(String(gh.posts[0]!.body.body).split("\n")[0]).toBe(`Review of ${gh.pr(430).head.slice(0, 7)} by scripted-reviewer.`);
-      expect(gh.posts[0]!.body.body).toContain("- `src/a.ts:1`: Wrong total.");
+      expect(gh.posts[0]!.body.body).toContain("- P1 `src/a.ts:1`: Wrong total.");
       expect(gh.posts[0]!.body.body).toContain("Not read: `logo.png`.");
     } finally {
       await host.dispose();
@@ -547,12 +547,12 @@ describe("one review of a head", () => {
     const { host, gh, state } = await opened(
       441,
       () => undefined,
-      () => ({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "Wrong total." }] }),
-      [second(() => ({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "Unchecked input." }] }))],
+      () => ({ summary: "", findings: [{ priority: "P1", path: "src/a.ts", line: 1, text: "Wrong total." }] }),
+      [second(() => ({ summary: "", findings: [{ priority: "P1", path: "src/a.ts", line: 1, text: "Unchecked input." }] }))],
     );
     try {
       expect(gh.posts.map((p) => p.body.body)).toEqual([
-        `Review of ${gh.pr(441).head.slice(0, 7)} by scripted-reviewer and the security plugin.\n\n- \`src/a.ts:1\` (scripted-reviewer): Wrong total.\n- \`src/a.ts:1\` (the security plugin): Unchecked input.`,
+        `Review of ${gh.pr(441).head.slice(0, 7)} by scripted-reviewer and the security plugin.\n\n- P1 \`src/a.ts:1\` (scripted-reviewer): Wrong total.\n- P1 \`src/a.ts:1\` (the security plugin): Unchecked input.`,
       ]);
       expect((await state()).milestone).toBe("checksGreen");
     } finally {

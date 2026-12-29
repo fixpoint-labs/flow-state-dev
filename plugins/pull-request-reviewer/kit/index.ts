@@ -23,6 +23,7 @@ const reviewSchema = z.object({
   summary: z.string().describe("One or two sentences: what the change does, and whether anything in it must be fixed."),
   findings: z.array(
     z.object({
+      priority: z.enum(["P0", "P1", "P2", "P3"]).describe("P0: must not merge, as it loses data, opens a security hole or breaks what already works. P1: a real bug to fix before it merges. P2: worth fixing, and could wait. P3: minor."),
       path: z.string().describe("The file's path, exactly as the diff gives it."),
       line: z.number().int().describe("The line in the new version of the file, as the numbers beside the diff give it."),
       text: z.string().describe("The problem, what goes wrong because of it, and what to change. Under 400 characters."),
@@ -59,6 +60,7 @@ context.
 - Report a finding only when you can say what goes wrong and for which input. No style, naming or taste, no
   praise, no "consider", no request for tests or comments.
 - Never report the same problem twice. Name the line where the fix goes.
+- Give each finding the priority its harm earns, not how sure you are of it.
 - Some files may be left out, and are listed. Don't guess at what is in them.
 - When nothing is wrong, return no findings. That is a good answer.
 

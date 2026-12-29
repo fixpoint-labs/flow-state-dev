@@ -7,7 +7,7 @@
  * it: the worst it can cause is a wrong review.
  *
  * **The act does the rest** ({@link pullRequestReviewAct}): it reads the head and its diff, cut by whole
- * files; asks every reviewer, side by side; writes one body with every finding's file, line and reviewer;
+ * files; asks every reviewer, side by side; writes one body with every finding's priority, file, line and reviewer, most urgent first;
  * reads the head again, and posts nothing when it moved or the pull request closed; puts the body on
  * record (`app-reviews.ts`); and posts it, always as a `COMMENT`, since a model's approval could satisfy a
  * merge rule. A failure is its line, with the reason, for the workstream to ask the user about: it never
@@ -52,11 +52,20 @@ export const pullRequestDiffSchema = z.object({
 });
 export type PullRequestDiff = z.infer<typeof pullRequestDiffSchema>;
 
-/** What a reviewer returns: a summary, and each problem it found, by file and line. None when it found nothing to fix. */
+/**
+ * How urgent a finding is, most urgent first. `P0`: the change must not merge, since it loses data, opens a
+ * security hole or breaks what already works. `P1`: a real bug to fix before it merges. `P2`: worth fixing,
+ * and could wait. `P3`: minor.
+ */
+const reviewPrioritySchema = z.enum(["P0", "P1", "P2", "P3"]);
+type ReviewPriority = z.infer<typeof reviewPrioritySchema>;
+
+/** What a reviewer returns: a summary, and each problem it found, by priority, file and line. None when it found nothing to fix. */
 export const pullRequestReviewSchema = z.object({
   summary: z.string(),
   findings: z.array(
     z.object({
+      priority: reviewPrioritySchema,
       path: z.string(),
       /** The line in the file as the pull request leaves it. */
       line: z.number().int(),
@@ -204,6 +213,9 @@ function listed(items: readonly string[], extra: number, max: number): string {
 const MAX_SUMMARY_CHARS = 800;
 const MAX_UNREAD_CHARS = 600;
 
+/** Where `priority` stands, the most urgent lowest. */
+const urgency = (priority: ReviewPriority) => reviewPrioritySchema.options.indexOf(priority);
+
 /** What one review is written from. */
 export interface ReviewBodyInput {
   readonly head: string;
@@ -218,9 +230,9 @@ export interface ReviewBodyInput {
 
 /**
  * The review's body, at most {@link MAX_SUBSCRIPTION_EVENT_TEXT} characters. Its first line says who wrote it, since it appears under the user's name. With several
- * reviewers each summary and finding says whose it is, the summaries split the space one has, and
- * findings are taken from each reviewer in turn, so one with many can't crowd out another's. A finding
- * that doesn't fit is left out whole, and counted.
+ * reviewers each summary and finding says whose it is, the summaries split the space one has. The most
+ * urgent findings come first, whoever found them; those of one priority are taken from each reviewer in turn,
+ * so one with many can't crowd out another's. A finding that doesn't fit is left out whole, and counted.
  */
 export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBodyInput): string {
   const names = [...new Set(reviewers.map(defused))];
@@ -234,14 +246,14 @@ export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBo
   const top = [`Review of ${shortSha(head)} by ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`}.`, ...summaries].join("\n\n");
   const found = said
     .flatMap(({ reviewer, review }) => review.findings.map((finding, turn) => ({ reviewer, finding, turn })))
-    .sort((a, b) => a.turn - b.turn);
+    .sort((a, b) => urgency(a.finding.priority) - urgency(b.finding.priority) || a.turn - b.turn);
   const notRead = unread.length + unlisted === 0 ? "" : `\n\nNot read: ${listed(unread.map(codePath), unlisted, MAX_UNREAD_CHARS)}.`;
   const omission = (left: number) => (left === 0 ? "" : `\n\n${left} more finding${left === 1 ? "" : "s"} not shown.`);
   const space = MAX_SUBSCRIPTION_EVENT_TEXT - top.length - notRead.length - omission(found.length).length - 2;
   const lines: string[] = [];
   let used = 0;
   for (const { reviewer, finding } of found) {
-    const line = `- ${codePath(`${finding.path}:${finding.line}`)}${whose(reviewer, " (", ")")}: ${defused(finding.text)}`;
+    const line = `- ${finding.priority} ${codePath(`${finding.path}:${finding.line}`)}${whose(reviewer, " (", ")")}: ${defused(finding.text)}`;
     if (used + line.length + 1 > space) continue;
     used += line.length + 1;
     lines.push(line);

@@ -22,6 +22,7 @@ settings of its own. It runs on your default model.
   they otherwise listen only to the reviewers you list.
 - The review is posted from your GitHub account, or your agents' account if they have one. Its first line
   names this plugin. It is always a comment, never an approval.
+- Each finding has a priority, from P0 (must not merge) to P3 (minor), and the most urgent come first.
 - It reads the diff, not the whole repository, and doesn't run the code. A very large change is
   reviewed in part, and the review lists the files it didn't read.
 - Turn the plugin off and its reviews stop.

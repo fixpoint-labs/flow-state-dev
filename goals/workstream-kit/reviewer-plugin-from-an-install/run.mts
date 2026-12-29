@@ -227,7 +227,7 @@ async function reviewed(ctx: Leg, name: string, both: boolean): Promise<void> {
   const { number: n, head, user } = await opened(ctx, lab, title);
   const first = head.sha as string;
   // Posted before the review is heard, and worded as a finding: a poll that brings the review brings this too.
-  const comment = `- \`${fixture.path}:1\`: ${fixture.comment}`;
+  const comment = `- P0 \`${fixture.path}:1\`: ${fixture.comment}`;
   await github("POST", `issues/${n}/comments`, { body: comment });
   const reviews = async (): Promise<Json[]> => github("GET", `pulls/${n}/reviews?per_page=100`);
   const on = async (sha: string) => (await reviews()).filter((review) => review.commit_id === sha);

@@ -47,7 +47,7 @@ export const slots = {
   replyButtons: slot.keyed(uiSlotValue),
   /** A tab of the right panel, every teammate's or one `worker`'s. */
   panelTabs: slot.keyed(uiSlotValueWith({ ...placed, icon, worker: z.string().min(1).optional() })),
-  /** The reviewers of the pull requests coding tasks open: filling it turns the Pull Request workstream on. Each is a block that reads a diff and returns a summary and findings; Teammates posts one review with what they all found. */
+  /** The reviewers of the pull requests coding tasks open: filling it turns the Pull Request workstream on. Each is a block that reads a diff and returns a summary and findings, each with a priority; Teammates posts one review with what they all found. */
   pullRequestReviewer: slot.list(z.custom<PullRequestReviewer>((value) => typeof value === "object" && value !== null && typeof (value as { kind?: unknown }).kind === "string", { message: "a reviewer is a block" }), { authored: true }),
   /** A part of the *Hire a teammate* and *Edit teammate* forms, for a teammate's setting. */
   workerSettings: slot.keyed(uiSlotValueWith({ order: z.number().optional() })),
