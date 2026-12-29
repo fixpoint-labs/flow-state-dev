@@ -63,7 +63,7 @@ export function taskStanding(task: RunFields & Pick<CodingBoardTask, "asks">, no
 /**
  * An open task nothing will move on its own: its run stopped (its lease lapsed, or it holds none)
  * and it isn't queued, held, waiting on you or its pull request, or waiting on work it filed. The
- * board takes a retry of exactly these. With `stale`, a lease isn't read as lapsed.
+ * board takes a retry of each of these. With `stale`, a lease isn't read as lapsed.
  */
 export function isStuck(task: Parameters<typeof taskStanding>[0] & Pick<CodingBoardTask, "pullRequests" | "holds">, now: number, { stale = false }: { stale?: boolean } = {}): boolean {
   return taskStanding(task, now, { stale }) === "idle" && task.status !== "queued" && !waitsOnPullRequest(task) && (task.holds ?? []).length === 0;

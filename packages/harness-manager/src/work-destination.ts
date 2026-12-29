@@ -49,7 +49,7 @@ export function workDestinationProblem(
 ): { code: string; text: string } | undefined {
   if (defaults === undefined) {
     if (input.workIn === undefined && input.landOn === undefined) return undefined;
-    return { code: "destination_refused", text: "this app settles where a coding task works and lands. Leave out workIn and landOn." };
+    return { code: "destination_refused", text: "this app doesn't let a coding task choose where it works or lands. Leave out workIn and landOn." };
   }
   if (input.workIn === "current-branch" && (input.pullRequest !== undefined || input.landOn !== undefined)) {
     const other = input.pullRequest !== undefined ? "pullRequest" : "landOn";

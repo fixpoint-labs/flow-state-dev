@@ -187,7 +187,7 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
             );
             const asked = (stamped ? (task.input ?? {}) : {}) as CodingTaskInput;
             const settled = frozen ?? workDestinationOf(asked, destination);
-            where = settled.workIn == null ? null : { workIn: settled.workIn, landOn: settled.landOn ?? null, pullRequest: asked.pullRequest ?? null };
+            where = settled.workIn == null ? null : { workIn: settled.workIn, landOn: settled.landOn ?? null, pullRequest: chainPullRequest(task, (id) => full.get(id)) };
             if (frozen !== undefined) {
               return { harness: typeof reported === "string" ? reported : frozen.harness, modelRefused: frozen.modelRefused ?? null, destination: where };
             }
@@ -234,6 +234,25 @@ export function codingBoardView(installation: WorkerInstallation, modes: Resolve
       },
     }),
   });
+}
+
+/**
+ * The pull request `task`'s work goes to: the one it, or a task it follows up, was started on,
+ * else one a task it follows up opened that hasn't merged or closed. `null` for none: it opens
+ * its own. A follow-up's own input names neither, since it continues its chain's branch.
+ */
+function chainPullRequest(task: Task, lookup: (id: string) => Task | undefined): number | null {
+  const seen = new Set<string>();
+  let opened: number | null | undefined;
+  for (let at: Task | undefined = task; at !== undefined && !seen.has(at.id); at = at.followUpOf === undefined ? undefined : lookup(at.followUpOf)) {
+    seen.add(at.id);
+    const named = isCheckedCodingTask(at) ? (at.input as CodingTaskInput | undefined)?.pullRequest : undefined;
+    if (named != null) return named;
+    const landed = at === task ? undefined : landedOf((at.output as Record<string, unknown> | null | undefined)?.landed);
+    // The latest one settles it: an older one than a merged pull request is no more open.
+    if (opened === undefined && landed?.kind === "pull-request") opened = landed.state === undefined ? landed.number : null;
+  }
+  return opened ?? null;
 }
 
 /**

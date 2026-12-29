@@ -50,11 +50,14 @@ async function boot(options: {
   duringRun: (run: StubRun, n: number) => void | Promise<void>;
   destination?: WorkDestination;
   live?: boolean;
+  /** Who files; only alice may use the checkout. */
+  user?: string;
   /** The run works for a while first, as long as nothing stops it. */
   works?: boolean;
   review?: boolean;
   host?: Partial<WorkspaceHost>;
 }) {
+  const user = options.user ?? "alice";
   const root = mkdtempSync(join(tmpdir(), "fsd-destination-"));
   dirs.push(root);
   const repo = join(root, "repo");
@@ -90,14 +93,14 @@ async function boot(options: {
     );
     return { status: res.status, body: (await res.json()) as any };
   };
-  const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).body.session.id as string;
+  const conversation = (await post(["agent", "sessions"], { userId: user, state: { workerId: "core.lead" } })).body.session.id as string;
   const task = async (id: string) =>
     Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))
       .map((entry) => entry.state as Record<string, any>)
       .find((entry) => entry.id === id)!;
   let filed = 0;
-  const file = async (input: Record<string, unknown>) => {
-    const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal: `Add thing ${(filed += 1)}`, assignee: "core.coder", input } });
+  const file = async (input: Record<string, unknown>, more: Record<string, unknown> = {}) => {
+    const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: user, input: { goal: `Add thing ${(filed += 1)}`, assignee: "core.coder", input, ...more } });
     expect(sent.status, JSON.stringify(sent.body)).toBe(202);
     const id = sent.body.request.id as string;
     await until("the filing", async () => (await stores.request.get(id))?.status !== "in_progress");
@@ -109,7 +112,7 @@ async function boot(options: {
     return task(id);
   };
   const board = async (id: string) => {
-    const read = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } });
+    const read = await post(["harnesses", "views", "codingBoard"], { userId: user, input: { sessionId: conversation } });
     return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
   };
   return { repo, stub, file, settled, task, board };
@@ -191,6 +194,17 @@ describe("a coding task in the current branch", () => {
     expect(JSON.stringify(failed)).toContain("doesn't allow you that here");
     expect(app.stub.runs).toEqual([]);
   }, 60_000);
+
+  it("is refused to anyone but the user whose checkout it is, who still get a worktree", async () => {
+    const app = await boot({ user: "bob", duringRun: (run) => commit(run, "made.txt") });
+    const failed = await app.settled((await app.file(current)).id);
+    expect(failed.status).toBe("failed");
+    expect(JSON.stringify(failed)).toContain("doesn't allow you that here");
+    expect(app.stub.runs).toEqual([]);
+    expect((await app.settled((await app.file({})).id)).status).toBe("done");
+    expect(app.stub.runs[0]!.cwd).not.toBe(app.repo);
+    expect(git(app.repo, "log", "--format=%s", "main")).toBe("root");
+  }, 60_000);
 });
 
 describe("where a worktree task's commits go", () => {
@@ -219,6 +233,21 @@ describe("where a worktree task's commits go", () => {
     expect(app.stub.runs[0]!.cwd).not.toBe(app.repo);
   }, 60_000);
 
+  it("shows a follow-up going to the pull request its first task opened, not to a new one", async () => {
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => commit(run, `made-${n}.txt`),
+      host: lands(async () => opened as never),
+    });
+    const first = await app.file({});
+    expect((await app.settled(first.id)).status).toBe("done");
+    const next = await app.file({}, { assignee: undefined, followUpOf: first.id });
+    expect(next.refused).toBeUndefined();
+    expect((await app.board(next.id)).destination).toEqual({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 });
+    expect((await app.board(first.id)).destination).toMatchObject({ pullRequest: null });
+    await app.settled(next.id);
+  }, 60_000);
+
   it("opens none for a run that changed nothing", async () => {
     const asked: unknown[] = [];
     const app = await boot({ destination: { workIn: "worktree", landOn: "pull-request" }, duringRun: () => undefined, host: lands(async (_t, request) => (asked.push(request), opened as never)) });
@@ -237,6 +266,22 @@ describe("where a worktree task's commits go", () => {
     expect(done.status, JSON.stringify(done)).toBe("done");
     expect(asked).toEqual([]);
     expect(git(app.repo, "log", "--format=%s", done.output.branch)).toContain("add made.txt");
+  }, 60_000);
+
+  it("asks first when someone else's pull request is already open from the branch, rather than pushing to it", async () => {
+    const pushed: unknown[] = [];
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run) => commit(run, "made.txt"),
+      host: {
+        ...lands(async (_target, request) => (pushed.push(request), opened as never)),
+        existingPullRequest: async (target) => ({ ...opened, number: 40, url: "https://github.com/acme/app/pull/40", branch: target.branch }) as never,
+      },
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => ["waiting", ...ENDED].includes((await app.task(id)).status));
+    expect((await app.task(id)).status).toBe("waiting");
+    expect(pushed).toEqual([]);
   }, 60_000);
 
   it("asks the user once a pull request can't be opened, rather than ending as if it had been", async () => {
