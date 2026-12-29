@@ -993,3 +993,12 @@
 .sr-told {
   overflow-wrap: anywhere;
 }
+@media (max-width: 560px) {
+  .sr-area label {
+    grid-column: 2 / -1;
+  }
+  .sr-area-size {
+    grid-column: 2 / -1;
+    padding: 0 0 4px 21px;
+  }
+}
