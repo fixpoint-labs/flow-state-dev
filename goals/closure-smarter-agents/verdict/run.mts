@@ -33,7 +33,7 @@ import { closurePass, sheetFile, type SheetFile } from "../closure.mts";
 /** Each app's workers' tree, under the served root. */
 const TREES: Record<App, string[]> = {
   "claude-code-style": ["labs", "claude-code-style", "workforce"],
-  workstation: ["labs", "workstation", "workforce"],
+  workstation: ["packages", "workstation", "workforce"],
   "testbed": ["apps", "testbed", "workforce"],
   "shift-manager": ["packages", "shift-manager", "teams", "devteam", "workforce"],
 };

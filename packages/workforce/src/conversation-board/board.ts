@@ -17,7 +17,7 @@
  *   authority: it files for the ones that take a task now, read on every
  *   call, server-side, and for no one else. Under `delegates: all` that is
  *   the user's whole roster as it stands (`../delegates`). A task session
- *   files its task's pieces, which its task then waits on (`./split`), for
+ *   files its task's pieces, which its task then waits on (`./task-entry`), for
  *   the same delegates. An unassigned row goes to the only one.
  * - **Steps for itself**. On a flow that takes tasks, a worker's own turn
  *   is offered the task tools whether or not it has delegates, and a filing

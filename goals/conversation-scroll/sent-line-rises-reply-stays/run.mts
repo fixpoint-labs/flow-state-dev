@@ -109,7 +109,7 @@ const APPS: App[] = [
   { name: "devtool", dir: repoPath("apps", "devtool"), entry: "src/goal/devtool.tsx", aliases: { "@devtool-src": repoPath("packages", "devtool", "src") } },
   { name: "shift-manager", dir: repoPath("packages", "shift-manager"), entry: "src/goal/shift-manager/main.tsx" },
   { name: "claude-code-style", dir: repoPath("labs", "claude-code-style"), entry: "src/goal/claude-code.tsx" },
-  { name: "workstation", dir: repoPath("labs", "workstation"), entry: "src/goal/workstation.tsx" },
+  { name: "workstation", dir: repoPath("packages", "workstation"), entry: "src/goal/workstation.tsx" },
 ];
 
 /** How a surface sends: through its own composer, or as the app learns of a send from elsewhere (`goal.send`). */

@@ -1815,10 +1815,6 @@ export async function createExecutionContext<
       flow,
       requestRecord as RequestRecord
     )) as typeof requestRecord;
-  } else if (requestRecord.source === undefined) {
-    // Pre-FIX-438 records read from a store that hasn't been migrated
-    // default to the HTTP source. New writes always carry the field.
-    requestRecord = { ...requestRecord, source: "http" };
   }
 
   if (requestRecord === undefined) {
@@ -4412,6 +4408,7 @@ export async function createExecutionContext<
       ...(attachmentSeam !== undefined ? { [ATTACHMENT_SEAM]: attachmentSeam } : {}),
       ...(userAttachmentSeam !== undefined ? { [USER_ATTACHMENT_SEAM]: userAttachmentSeam } : {}),
       settings: options.settings ?? {},
+      _flowToolDefaults: flow.tools?.defaults,
       ...(options.dataRoot !== undefined ? { dataRoot: options.dataRoot } : {}),
       // A view's run only (FIX-2625 D1): the change it may answer for.
       ...(options.view !== undefined ? { view: options.view } : {}),

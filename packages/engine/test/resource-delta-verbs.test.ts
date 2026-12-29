@@ -338,6 +338,36 @@ describe.each(HANDLE_KINDS)("FIX-1269 delta verbs on a %s", (kind) => {
 });
 
 /**
+ * Two writes one run makes to one row, the second started while the first is
+ * still computing. They land in the order they were made: without that the
+ * quick one lands first, and the slow one, retried over it, undoes it.
+ */
+describe.each(HANDLE_KINDS)("one run's overlapping writes to a %s", (kind) => {
+  type Ref = ResourceRef<JsonObject>;
+  const first = { calls: 10, errors: ["first"], by: "first" };
+  const SECOND: Array<[verb: string, write: (ref: Ref) => Promise<void>, stored: JsonObject]> = [
+    ["incState", (ref) => ref.incState({ calls: 1 }), { ...first, calls: 11 }],
+    ["pushState", (ref) => ref.pushState("errors", "second"), { ...first, errors: ["first", "second"] }],
+    ["patchState", (ref) => ref.patchState({ by: "second" }), { ...first, by: "second" }],
+    ["setState", (ref) => ref.setState({ by: "second" }), { by: "second" }],
+    ["updateState", (ref) => ref.updateState((state) => ({ ...state, by: "second" })), { ...first, by: "second" }]
+  ];
+
+  it.each(SECOND)("%s waits for the write before it", async (_verb, write, stored) => {
+    const stores = createInMemoryStores();
+    const ref = await seedHandle(await makeCtx(stores, "req_a"), kind, { calls: 0, errors: [] });
+
+    const slow = ref.updateState(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return first;
+    });
+    await Promise.all([slow, write(ref)]);
+
+    expect(await readStored(stores, keyFor(kind))).toEqual(stored);
+  });
+});
+
+/**
  * The refusal contract on a schema that REWRITES its input, driven end to end.
  *
  * The suite above uses `passthrough()` schemas, which parse a cached row to

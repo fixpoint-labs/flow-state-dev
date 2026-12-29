@@ -612,7 +612,7 @@ export const GOAL_CHECKS = [
       mkdirSync(join(dir, "app"));
       try {
         return runQuickstart({
-          markdown: readFileSync(join(project.tree, QUICKSTART_PAGE), "utf8"),
+          markdown: readFileSync(join(project.tree, project.quickstart), "utf8"),
           dir: join(dir, "app"),
           repoRoot: ROOT,
           tarballs: project.tarballs,
@@ -1099,15 +1099,16 @@ function runLinkControl(work, dir) {
  * A goal run's project: the consumer install plus what goal checks read. The
  * tree under test, the manifest, a cache of ratchet runs and example copies,
  * and each tarball with its version by package name, for legs that install
- * into a folder of their own.
+ * into a folder of their own. `quickstart` is the tree's quick start page.
  *
- * @param {{ tarballs: { name: string, tarball: string, version: string }[] }} opts
+ * @param {{ tarballs: { name: string, tarball: string, version: string }[], quickstart?: string }} opts
  */
-function goalProject({ dir, packages, tree, manifest, tarballs }) {
+function goalProject({ dir, packages, tree, manifest, tarballs, quickstart = QUICKSTART_PAGE }) {
   return {
     dir,
     packages,
     tree,
+    quickstart,
     manifest,
     ratchetRuns: new Map(),
     exampleRuns: new Map(),
@@ -1201,7 +1202,7 @@ function runGoalControl(work, dir) {
   log(`the tree under test is a checkout of ${manifest.control.commit.slice(0, 8)}`);
   const outcomes = new Map();
   const pinned = pins.map((pin, i) => ({ name: pin.name, tarball: tarballs[i], version: pin.version }));
-  const project = goalProject({ dir, packages, tree, manifest, tarballs: pinned });
+  const project = goalProject({ dir, packages, tree, manifest, tarballs: pinned, quickstart: manifest.control.quickstart });
   try {
     runChecks(project, GOAL_CHECKS, outcomes);
   } finally {
@@ -1265,5 +1266,6 @@ function runMovedNameControl(work, dir) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
-  process.exit(main());
+  // Not `process.exit`: it ends the process with output still waiting on a pipe, so a long list hid the verdict after it.
+  process.exitCode = main();
 }
