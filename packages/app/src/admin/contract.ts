@@ -8,7 +8,11 @@
  */
 import { z } from "zod";
 
-/** The app kit's admin flow: an app's settings and keys, read and changed by its operator only. */
+/**
+ * The app kit's admin flow: an app's settings and keys, read and changed by its operator only.
+ * Where the host signs nobody in (loopback, no password), each write also needs the secret made at
+ * this start, sent as {@link APP_START_SECRET_HEADER}.
+ */
 export const APP_ADMIN_FLOW = "app-admin";
 /**
  * The view a Settings screen reads: the app's own settings by scope, each
@@ -85,7 +89,7 @@ export const APP_PLUGIN_UPLOAD_PATH = "/api/flows/app-admin-plugin-upload";
 export const APP_PLUGIN_EXPORT_PATH = "/api/flows/app-admin-plugin-export";
 /** A plugin pack's file extension: `<name>-<version>.fsd-plugin`, one part, so an OS can open it with the app. */
 export const PLUGIN_PACK_EXTENSION = ".fsd-plugin";
-/** The request header that carries the start secret on every guarded action and route. */
+/** The request header that carries the start secret on every guarded action and route, and on a settings or key write where the host signs nobody in. */
 export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
 /**
  * The address parameter `start` opens the page with: the page keeps its value for the session,
@@ -215,10 +219,12 @@ export const settingsAnswer = z.object({
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
 export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean() });
 
-/** One key as the keys view lists it: set or not, and where from. Never its value. */
+/** One key as the keys view lists it: set or not, where from, and its last four characters. Never the rest of its value. */
 export const listedKey = z.object({
   name: z.string(),
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
+  /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
+  ending: z.string().nullable(),
 });
 
 /** The keys view's answer. */

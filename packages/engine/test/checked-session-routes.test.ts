@@ -13,6 +13,9 @@
  * session is deleted and another user's created under the id ("taken"), or the
  * guard found no session and one arrived before the handler's read
  * ("arrived").
+ *
+ * The same table holds each route to one more rule about its session: a
+ * session stored with no organization is refused.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -470,6 +473,33 @@ describe("a session route acts only on the session the owner check admitted the 
         // every other route.
         await res.body?.cancel();
       }
+    });
+  }
+});
+
+/**
+ * Such a row predates organizations, and nothing says whose it is. The guard
+ * refuses it where some flow authenticates; where none does the guard reads
+ * nothing, so each route has to. The debug routes are a diagnostic, where a
+ * legacy row still lists.
+ */
+describe("a session stored with no organization is refused where nothing authenticates", () => {
+  for (const route of ROUTES.filter(({ name }) => !name.startsWith("debug_"))) {
+    it(`${route.name} answers migration-required and changes nothing`, async () => {
+      const { router, stores } = build(false);
+      await seed(router, stores, "alice");
+      const { orgId: _orgId, ...unattributed } = sessionOf("alice", Date.now() - 60_000);
+      await stores.session.set(SESSION, unattributed as SessionRecord, "any");
+      const notesBefore = await stores.resourceState.getAll("session", SESSION);
+      const contentBefore = await stores.content.getAll("session", SESSION);
+
+      const res = await call(router, route.method, route.path, route.body);
+
+      expect(await stores.resourceState.getAll("session", SESSION)).toEqual(notesBefore);
+      expect(await stores.content.getAll("session", SESSION)).toEqual(contentBefore);
+      expect(await stores.session.get(SESSION)).toMatchObject(unattributed);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ error: "migration-required" });
     });
   }
 });

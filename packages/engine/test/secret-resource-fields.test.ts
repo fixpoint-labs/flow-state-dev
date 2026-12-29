@@ -12,6 +12,7 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
+  DEFAULT_ORG_ID,
   defineFlow,
   defineResource,
   defineResourceCollection,
@@ -76,6 +77,7 @@ async function setup() {
     id: SESSION,
     flowKind: "secret-flow",
     userId: "user_1",
+    orgId: DEFAULT_ORG_ID,
     state: {},
     journal: [],
     version: 0,
