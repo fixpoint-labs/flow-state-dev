@@ -116,10 +116,10 @@ describe("resource-explorer screens", () => {
   it("says so when a record is gone", async () => {
     const { main, list } = await show(answers);
     fireEvent.click(await list.findByRole("button", { name: /^runs/ }));
-    const row = await main.findByRole("button", { name: /^one/ });
+    const button = await main.findByRole("button", { name: /^one/ });
     const kept = RECORDS.runs!.shift()!;
     try {
-      fireEvent.click(row);
+      fireEvent.click(button);
       expect(await main.findByText("This record isn’t stored any more.")).toBeTruthy();
     } finally {
       RECORDS.runs!.unshift(kept);
