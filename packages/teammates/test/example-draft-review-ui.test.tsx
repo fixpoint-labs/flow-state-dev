@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
-import { act, read, reviser, SLUG, TEXT } from "./example-draft-review-host";
+import { act, edit, read, reviser, SLUG, TEXT } from "./example-draft-review-host";
 import { closePlugins, loadScreen, openPlugin } from "./example-plugin-host";
 
 beforeAll(() => provideHostLibraries({}));
@@ -106,6 +106,51 @@ describe("draft-review screens", () => {
     fireEvent.keyDown(screen.getByRole("group", { name: "Paragraph 3 of 4" }), { key: "Enter" });
     await screen.findByLabelText("Your comment");
     await waitFor(async () => expect(((await read(client, "document", { id: "r1" })) as { text: string }).text).toBe(TEXT), SLOW);
+  });
+
+  it("lists the drafts beside the page: what waits for the user first, the open one marked, and a new one in one press", async () => {
+    const { resolver } = reviser([{ answers: [{ comment: 1, outcome: "needs_info", note: "Which day?" }], changes: [] }]);
+    const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Page>(SLUG, "main-page.tsx"), loadScreen<Pick<Page, "openPage"> & { page?: { key: string; item?: string } }>(SLUG, "main-list.tsx")]);
+    const client = app.client();
+    for (const [id, title] of [["r1", "Answered"], ["r2", "Done"], ["r3", "Fresh"]] as const) await act(client, "open", { id, text: `# ${title}\n\nSome words.` });
+    await edit(client, "r1", [{ do: "comment", id: "c1", version: 1, span: null, text: "When?" }]);
+    await act(client, "revise", { id: "r1", round: "one" });
+    const { text } = await read<{ text: string }>(client, "document", { id: "r2" });
+    await edit(client, "r2", [{ do: "approve", version: 1, text }]);
+    function Both() {
+      const [item, setItem] = useState<string>();
+      const openPage = (_key: string, next?: string) => setItem(next);
+      return (
+        <>
+          <nav><List page={{ key: SLUG, item }} openPage={openPage} /></nav>
+          <main><Page item={item} openPage={openPage} /></main>
+        </>
+      );
+    }
+    render(
+      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+        <Both />
+      </FlowProvider>,
+    );
+    const list = within(screen.getByRole("navigation"));
+    const page = within(screen.getByRole("main"));
+    await list.findByRole("region", { name: "Waiting for you" }, SLOW);
+    const shown = () => list.getAllByRole("region").map((group) => [group.getAttribute("aria-label"), ...within(group).getAllByRole("button").map((one) => one.textContent)]);
+    expect(shown()).toEqual([["Waiting for you", expect.stringMatching(/^Answered1 to look at/)], ["In review", expect.stringMatching(/^FreshNot reviewed yet/)], ["Approved", expect.stringMatching(/^DoneVersion 1 approved/)]]);
+
+    fireEvent.click(list.getByRole("button", { name: /^Fresh/ }));
+    expect(list.getByRole("button", { name: /^Fresh/ }).getAttribute("aria-current")).toBe("page");
+    expect(list.getByRole("button", { name: /^Done/ }).getAttribute("aria-current")).toBeNull();
+    fireEvent.click(await page.findByRole("button", { name: "Delete" }, SLOW));
+    fireEvent.click(page.getByRole("button", { name: "Keep" }));
+    expect(document.activeElement).toBe(page.getByRole("button", { name: "Delete" }));
+    fireEvent.click(page.getByRole("button", { name: "Delete" }));
+    fireEvent.click(page.getByRole("button", { name: "Delete" }));
+    await page.findByText("Pick a draft from the list", undefined, SLOW);
+    await waitFor(() => expect(list.queryByRole("button", { name: /^Fresh/ })).toBeNull(), SLOW);
+
+    fireEvent.click(list.getByRole("button", { name: "New draft" }));
+    expect(page.getByLabelText(/Paste the document/)).toBeTruthy();
   });
 
   it("says a deleted review is gone", async () => {

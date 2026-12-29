@@ -13,8 +13,7 @@
   width: min(100%, 1080px);
   margin-inline: auto;
 }
-.rv-head h2,
-.rv-group h3 {
+.rv-head h2 {
   text-wrap: balance;
 }
 .rv-head h2 {
@@ -42,11 +41,10 @@
 }
 .rv-head p {
   flex: 1 1 200px;
+  padding-left: var(--s3);
 }
 .rv-review:not([data-wide]) .rv-head p {
-  order: 1;
   flex-basis: 100%;
-  padding-left: var(--s3);
 }
 
 /* Tools over the document */
@@ -55,9 +53,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
-}
-.rv-space {
-  flex: 1;
 }
 .rv-select,
 .rv-switch {
@@ -349,8 +344,7 @@
 }
 .rv-outcome[data-outcome="needs_info"],
 .rv-outcome[data-outcome="missing"],
-.rv-what[data-open],
-.rv-state[data-look="needs"] {
+.rv-what[data-open] {
   padding: 1px 7px;
   border-radius: 99px;
   background: var(--hl);
@@ -469,97 +463,70 @@
   }
 }
 
-/* The list */
-.rv-list {
+/* The list in the left sidebar */
+.rv-side {
+  gap: var(--s4);
+  padding: var(--s2);
+}
+.rv-side > .rv-btn {
+  align-self: flex-start;
+  margin-left: var(--s2);
+}
+.rv-side > .rv-hint,
+.rv-side h3 {
+  padding: 0 var(--s2);
+}
+.rv-side h3 {
+  margin-bottom: var(--s1);
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rv-side ul {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg);
   list-style: none;
 }
-.rv-reviews {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s4);
-  container-type: inline-size;
-}
-.rv-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  column-gap: var(--s2);
-  padding-right: var(--s2);
-}
-.rv-sure {
-  grid-column: 2 / -1;
-  gap: var(--s2);
-}
-/* Too narrow for one line: the state goes under the title, and Delete stays at the end of the first. */
-@container (max-width: 480px) {
-  .rv-list li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .rv-list .rv-state {
-    grid-row: 2;
-    justify-self: start;
-    margin: 0 0 var(--s3) var(--s3);
-  }
-  .rv-list li:has(.rv-state) .rv-open {
-    padding-bottom: var(--s1);
-  }
-  .rv-sure {
-    grid-column: 1 / -1;
-    padding: 0 0 var(--s3) var(--s3);
-  }
-}
-.rv-list li + li {
-  border-top: 1px solid var(--line);
-}
-.rv-open {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: var(--s3);
-  border: 0;
-  border-radius: var(--radius-lg);
+.rv-side li button {
+  display: block;
+  width: 100%;
+  padding: 6px var(--s2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.rv-open:hover .rv-title {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.rv-side li button:hover {
+  background: var(--wash2);
 }
-.rv-title {
+.rv-side li button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.rv-side li :is(strong, small) {
+  display: block;
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rv-meta,
-.rv-state {
+.rv-side li small {
   color: var(--ink3);
   font-size: 12.5px;
+  font-weight: 400;
 }
-.rv-state[data-look="done"] {
-  color: var(--done);
-}
-.rv-state[data-look="problem"] {
+.rv-side li small[data-look="problem"] {
   color: var(--red);
 }
-.rv-group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-}
-.rv-group h3 {
-  font-size: 13px;
-  font-weight: 600;
+.rv-meta {
+  color: var(--ink3);
+  font-size: 12.5px;
 }
 .rv-paste {
   display: flex;

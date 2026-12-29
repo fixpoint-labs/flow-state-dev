@@ -201,9 +201,9 @@ describe("draft-review plugin", () => {
     expect([...speakers].sort()).toEqual([expect.stringMatching(/^Chief of /), "Writer"]);
   }, 60_000);
 
-  it("has a page and a button under replies that build", async () => {
+  it("has a page, a list beside it and a button under replies that build", async () => {
     const app = await openPlugin(SLUG);
-    for (const [slot, key] of [["pages", "draft-review"], ["replyButtons", "draft-review"]] as const) {
+    for (const [slot, key] of [["pages", "draft-review"], ["sidebars", "draft-review"], ["replyButtons", "draft-review"]] as const) {
       const fill = (await app.fills(slot)).find((one) => one.key === key);
       expect(fill).toBeDefined();
       expect(fill!.error).toBeUndefined();

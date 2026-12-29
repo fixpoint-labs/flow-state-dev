@@ -9,6 +9,9 @@ const FLOW = "draft-review";
 /** What the page is handed to open other things with. */
 export type Links = TeammatesLinks & { readonly openPage: (key: string, item?: string) => void };
 
+/** Stands in the page's address where a review's id would, for pasting a new draft. */
+export const NEW = "new";
+
 export const useList = () => {
   const { value, failed, refresh } = useLive<{ reviews: readonly Line[] }>(FLOW, "list");
   return { reviews: value?.reviews, failed, refresh };

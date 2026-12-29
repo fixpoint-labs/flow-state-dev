@@ -95,12 +95,13 @@ interface Said {
 
 export interface ReviewProps {
   readonly held: Held;
-  readonly onBack: () => void;
+  /** What deletes the review, when it is a stored one. */
+  readonly remove?: ReactNode;
   readonly onRemoveSample?: () => void;
   readonly links: Links;
 }
 
-export function Review({ held, onBack, onRemoveSample, links }: ReviewProps) {
+export function Review({ held, remove, onRemoveSample, links }: ReviewProps) {
   const { review, versions, edit, send, problem, clearProblem, sample } = held;
   const now = latest(review);
   const locked = isLocked(review);
@@ -380,10 +381,10 @@ export function Review({ held, onBack, onRemoveSample, links }: ReviewProps) {
   return (
     <div ref={root} className="rv-review" data-wide={wide ? (width >= WIDER ? "more" : "") : undefined}>
       <header className="rv-head">
-        <Button look="quiet" className="rv-back" onClick={onBack}>All reviews</Button>
         {opens ? null : <h2>{review.title}</h2>}
         <p>{[review.by === "" ? undefined : `By ${review.by}`, `version ${now.n}`, sample ? undefined : ago(now.at)].filter(Boolean).join(", ")}</p>
         {still || reading ? null : <Button look="quiet" onClick={() => write({ kind: "comment", span: null, quote: "", text: "" })}>{wide ? "Comment on the whole document" : "Comment on all"}</Button>}
+        {remove}
       </header>
       {sample ? <SampleNote onRemove={onRemoveSample!}>A made-up memo, after one round of comments. Try everything but sending.</SampleNote> : null}
       {versions.length > 1 || changes.length > 0 || reading ? (

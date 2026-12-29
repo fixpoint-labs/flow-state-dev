@@ -1192,14 +1192,15 @@ var inbox = workerFlow((installation) => ({
 }));
 
 // ../../plugins/draft-review/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars", replyButtons: "teammates.replyButtons" } };
 var WORKFORCE = { kitName: "workforce", slots: { workerFlows: "workforce.workerFlows" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "draft-review",
   requires: [TEAMMATES, WORKFORCE],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.pages]: { "draft-review": { title: "Draft Review", icon: "file-text", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { "draft-review": { title: "Draft Review", icon: "file-text", waiting: "draft-review/waiting", opens: "draft-review", entry: ui("main-list.tsx") } },
     [TEAMMATES.slots.replyButtons]: { "draft-review": { title: "Review", entry: ui("reply-button.tsx") } },
     [WORKFORCE.slots.workerFlows]: { [INBOX]: inbox }
   }),

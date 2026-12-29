@@ -8,6 +8,7 @@ What you can do:
 
 - **Start from a reply.** Press **Review** under any long reply from a teammate, or paste a document of your own.
 - **Ask for it.** Tell Chief of Staff to put a text in Draft Review, or to have Writer draft something and put it there. It arrives as a new draft.
+- **Find it again.** Your drafts are listed in the left sidebar: what waits for you first, then what is in review, then what you approved.
 - **Comment on words, or on all of it.** Comments stay yours until you press **Send**. You can also edit a paragraph yourself.
 - **See what nobody asked for.** A change that no comment explains is marked **You didn't ask for this**, and one press undoes it. Everything that isn't marked is the same text as before, letter for letter. What you haven't looked at stays marked through the next round.
 - **Settle each answer.** Accept it, reply and send it again, or undo the change. Earlier versions stay readable.
@@ -16,7 +17,7 @@ What you can do:
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/draft-review --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.5.0.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/draft-review-1.6.0.fsd-plugin`, approve it and restart.
 3. Open **Draft Review** and press **Show me a sample**. It is a made-up memo after one round of comments. Press **Next** to go through the answers.
 4. For a real round, ask Writer for a one-page memo, press **Review** under the reply, comment on two or three things, and press **Send**. A new version takes about 10 to 20 seconds.
 

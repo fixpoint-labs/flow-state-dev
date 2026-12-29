@@ -53,7 +53,7 @@ const list = defineView({
   description: "Every review, without its text.",
   block: handler({ name: "list", inputSchema: z.object({}), outputSchema: listSchema, resources: listResources, execute: (_input, ctx) => ({ reviews: [...readList(ctx)] }) as never }),
 });
-/** The count on the page's tab. */
+/** The count on the tab. */
 const waiting = defineView({
   scope: "user",
   description: "How many reviews have something for the user to look at.",
