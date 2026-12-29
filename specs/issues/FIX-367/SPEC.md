@@ -128,7 +128,9 @@ kept for a user), so this is the third; plugins made three more. Closest: `write
 | **Adds** | A third kind of file owner. Permanent by design |
 | **Leaves** | No hosted blob store ([FIX-3446](https://linear.app/fixpoint-labs/issue/FIX-3446)) · a browser can't write a file straight into a resource: it sends an attachment (images, PDF, text) or, for a spreadsheet, base64 in an action · an agent's workspace leaves file entries out, and refuses to write over one · session resources shared down a line of sessions outlive a session delete today, and so will their files · a crash or two saves at once can leave an unlisted file, removed with its resource |
 
-**Net: up, a little.** Two calls and a route, on pieces that exist.
+**Net: up, a little,** in what people use: two calls and a route. The build is bigger than that: every
+place that writes, deletes or reads content moves behind [one writer and one
+reader](DECISIONS.md#decided-not-asked).
 
 ## Sign off
 

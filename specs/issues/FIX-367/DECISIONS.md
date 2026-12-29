@@ -90,7 +90,7 @@ with no volume can't be told apart, and still loses files.
 - **The reference is marked, and text can't imitate it.** `writeContent` refuses text in the
   reference's form. A forged one would reach only files the same resource owns.
 - **`readFile` on text, or on nothing, is refused by name. `readContent` on a file answers null,** and `…/content` adds the file's type, name and size.
-  A viewer can then tell which to ask for.
+  That is the one place a viewer learns which it is; the bytes come only from the file route.
 - **Only PNG, JPEG, WebP and GIF open in the browser.** Everything else is a download, SVG and HTML
   included, and nothing is sniffed. An SVG can carry a script. The attachment route
   shows any `image/*` today, safe for uploads, which allow just those four, but not for files a
@@ -109,6 +109,7 @@ with no volume can't be told apart, and still loses files.
 | A column that says "this is a file" | SQLite and Postgres refuse a database that lacks a new column, so every install would start again |
 | Bytes in the content store | Reading one scope would load every file in it ([FIX-824](../FIX-824/DECISIONS.md#considered-and-dropped)) |
 | A folder resource backed by the disk | It is the folder again: one server, one disk |
+| Keep the "you uploaded it" test for a session's files | Two rules for one kind of file. The session's birth in the owner covers the case it guarded |
 | The file's id as its web address | An id would act as a key. The resource's address is checked on each read |
 
 ## Settled
