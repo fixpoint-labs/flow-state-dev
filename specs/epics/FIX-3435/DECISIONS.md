@@ -155,7 +155,7 @@ Instead, one set of write functions enforces the table in [Decision 2](#d2). The
 * **Why the number is needed:** cancelling and starting again gives the same holder in the same session. Without a number, a run left over from before the cancel would still pass.
 * **How it’s refused:** core’s `updateStateWith` already runs the check again on the fresh record and returns the answer, so this needs no new mechanism.
 * **Links:** adding one runs again on the fresh record, so both people’s links survive.
-* **Moving to a milestone:** only a milestone of the item’s type, or one added to the item, is accepted, and this function can’t write an outcome. Only the acceptance check closes an item, or a person where the type allows it ([Decision 2](#d2)).
+* **Moving to a milestone:** only a milestone of the item’s type is accepted, including one that a plugin added to it, and this function can’t write an outcome. Only the acceptance check closes an item, or a person where the type allows it ([Decision 2](#d2)).
 * **Nothing overwrites a whole record.** The plain replace, which skips the version check, isn’t used on items.
 
 **What this gives up:** today the engine itself refuses anyone but the owner, on every write path. An item that several people write can’t use that rule. So the package shares functions to read and write items and keeps the collection itself private, and browsers and models get only the flow’s actions. That stops mistakes, but not a plugin that sets out to get around it: plugins run as trusted code, and one could declare the same storage path itself. A real lock would be a change in core, and I’d leave it out until something needs it.
@@ -386,7 +386,7 @@ const issue = defineWorkItemType({
 * **Done:** once every milestone is met and nothing is left open, the model judges the work against the criteria, and only if something changed since its last answer ([Decision 6](#d6)). “Not yet” sends the reason back to planning, for up to three rounds. After that you’re asked.
 * **What the judge reads:** a type can say what its finished work is, with one optional block. For a pull request, that’s the diff and its checks. So the judge sees the code without Issue knowing what a pull request is.
 * **When something under it fails:** a pull request closed without merging, or a task that failed, goes back to the orchestrator to plan again.
-* **No roles of its own:** its work goes out as ordinary tasks, because a coding worker can’t be messaged by name ([Decision 13](#d13)). Another kit can add a role, such as a security reviewer.
+* **No roles of its own:** its work goes out as ordinary tasks, because a coding worker can’t be messaged by name ([Decision 13](#d13)). A security reviewer comes in through the reviewer plugin ([Decision 14](#d14)).
 * **Fields:** a priority, and a kind, which is bug, enhancement or addition ([Decision 14](#d14)).
 
 **What would change my mind:** issues that nobody splits into tasks. “Planned” would then be a step with nothing in it.
@@ -400,12 +400,12 @@ const issue = defineWorkItemType({
 A workgroup is a message board where a few of your workers talk to each other about one piece of work, each in a session of its own. Today it belongs to the workstream’s session, its members are written into the code, and nothing ever closes it.
 
 * **Tied to the item.** Whoever opens a workgroup gives it the item’s id, in place of the session’s. The board itself stays in that person’s own storage, as today, so knowing the id isn’t enough to read it. [Decision 3](#d3) already brings you back to the same session when you start an item again, so a restart was mostly safe. What’s new is that the workgroup now ends with the item.
-* **Opened by the orchestrator,** only when workers have to talk to each other. Separate tasks don’t need one, and Issue and Pull Request don’t open one unless another kit adds roles that need it. The type names the roles and the orchestrator fills them from your workers (see “Who’s in it” below), so `openWorkgroup` has to take them as input.
+* **Opened by the orchestrator,** only when workers have to talk to each other. Separate tasks don’t need one, and Issue and Pull Request don’t open one. The type names the roles and the orchestrator fills them from your workers (see “Who’s in it” below), so `openWorkgroup` has to take them as input.
 * **The orchestrator isn’t a member.** It isn’t on the roster, so it opens the workgroup through the hired worker you picked when you started the item, the way Issue’s files its tasks ([Decision 12](#d12)). That worker can’t give itself the first task, and can only give tasks to workers it already delegates to.
 * **One open at a time, with fixed members.** If the plan needs other workers, the orchestrator closes this one and opens another. A reopened item gets a new one too.
 * **It stays open when only the orchestrator’s task is cancelled,** because the item is still open.
 
-**Who’s in it.** **Decided:** a type names roles, and the orchestrator fills them from workers you already have. **Jake:** a plugin can add workers too, such as a security reviewer who also takes part in the reviews.
+**Who’s in it.** **Decided:** a type names roles, and the orchestrator fills them from workers you already have. **Jake:** plugins should be able to add workers too. That comes in a later set ([Decision 14](#d14)).
 
 ```ts
 const report = defineWorkItemType({
@@ -419,10 +419,9 @@ const report = defineWorkItemType({
 ```
 
 * **On the type:** roles in plain words, and never a worker’s name, because a type that ships in a kit can’t know who’s on your roster.
-* **From another kit (decided):** a kit can add a role to a type, and name the worker it ships to fill it. Plugins can already ship workers.
 * **A role doesn’t need a workgroup (decided).** The orchestrator can give someone in a role an ordinary task, such as a review. It opens a workgroup only when workers have to talk to each other.
 * **Which roles:** the orchestrator decides which of them this item needs when it plans. A review that must always happen needs a milestone as well ([Decision 14](#d14)).
-* **Who fills the rest:** a model matches the role against your workers’ one-line descriptions, once per role. Workforce already has this check, for sending your message to the right worker. Here it would only consider workers who can run, can be messaged by name, have a description, and can be given tasks by the worker you picked for the item. Nobody fills two roles.
+* **Who fills them:** a model matches the role against your workers’ one-line descriptions, once per role. Workforce already has this check, for sending your message to the right worker. Here it would only consider workers who can run, can be messaged by name, have a description, and can be given tasks by the worker you picked for the item. Nobody fills two roles.
 * **When nobody fits,** or the model isn’t sure, the role stays empty and you’re told. With fewer than two members there’s no workgroup, and the work goes out as ordinary tasks.
 * **No hiring in this set (decided).** The hire tool only works on a turn that your own message started, and you approve each hire. Hiring for one item is [FIX-3361](https://linear.app/fixpoint-labs/issue/FIX-3361/workforce-temporary-workers-that-belong-to-a-workstream-or-workgroup).
 * **Not a team.** A team today is a folder of workers with shared instructions, and I found nothing that hires one as a unit.
@@ -468,13 +467,22 @@ const report = defineWorkItemType({
 * **Each type declares its own,** with a schema that every write is checked against.
 * **The kit supplies** `priority`, from P0 to P3. It means the same on every type, so items of different types can be sorted together. Issue uses it now, and Feature will.
 
-**Jake:** plugins have to be able to add to a type before this ships ([choice G](SPEC.md#choice-g)). They should be able to add milestones, as long as that stays simple. They should also be able to tie into planning and add workers. **Decided, what other kits can add:** the work-items kit gets a second slot, for adding to a type that’s already there. Workforce has one like it for the fields on a worker’s session.
+**Jake:** plugins have to be able to add to a type before this ships ([choice G](SPEC.md#choice-g)), and a few high value slots are enough to start with. **Decided, three slots:**
 
-* **Fields, tools and lines of instructions.** Two kits that add a field with the same name are refused at install.
-* **Milestones.** An added one goes before or after one that the type already has. It can’t remove, replace or move the type’s own.
-* **Planning blocks.** They run after the type’s own plan step, and can add steps, criteria or proposed items. They can’t remove or loosen any. A criterion added this way is a change like any other ([Decision 9](#d9)). Core’s hook points already let several kits add blocks at one named place.
-* **Roles and the workers who fill them** ([Decision 13](#d13)).
-* **What stays the type’s own:** its plan step, its acceptance check, and the block that decides when to involve you. Those decide what done means and when you’re asked, so changing them takes a type of its own.
+* **When an item completes.** A plugin can act on every completed item, or only on one type’s. This is the `completed` hook point below.
+* **Instructions.** A plugin can add lines of instructions to a type that’s already there.
+* **Milestones.** A plugin can add one to a type, before or after one that the type already has. It can’t remove, replace or move the type’s own.
+
+Instructions and milestones go through one new slot in the work-items kit. Workforce has one like it for the fields on a worker’s session.
+
+**What stays the type’s own:** its plan step, its acceptance check, and the block that decides when to involve you. Those decide what done means and when you’re asked, so changing them takes a type of its own.
+
+**Decided, what waits for a later set:** each of these can be added once a real plugin needs it.
+
+* **Fields and tools from another kit.** Until then, a plugin that needs its own brings a type of its own.
+* **Planning blocks.** Until then, a plugin’s instructions can say what to plan for.
+* **Roles filled by a plugin’s own workers** ([Decision 13](#d13)). A security reviewer doesn’t need this, because it plugs into the reviewer plugin.
+* **Milestones added to one item.** Until then, something that has to be true for one item is a criterion on it. The work can’t be made to stop for it partway.
 
 **Proposed, how an added milestone behaves:** milestones are already an ordered list that’s checked at startup, so the added ones join the list before that check.
 
@@ -482,17 +490,6 @@ const report = defineWorkItemType({
 * **It can’t be skipped.** If one of the type’s own verdicts could jump past it, the app refuses it at startup. A model doesn’t judge an item’s acceptance until every milestone is behind it ([Decision 6](#d6)).
 * **If its kit is removed** while an item is at that milestone, the item asks you where to go on (decided).
 * **It can’t hold a merge.** A pull request’s item still closes when GitHub says merged, whatever milestone it’s at.
-
-**Jake:** consider milestones that can be added to one item, unless that adds a lot of weight. **Proposed, a light version:** one more base tool, which adds a milestone to an item or removes it.
-
-* **An added one is only words:** a name, what has to be true, and which milestone it goes before or after. It brings no blocks. The orchestrator plans for it as it does for anything else, and a model judges it ([Decision 6](#d6)). It gets three rounds, and then you’re asked.
-* **It’s stored on the item,** and the type doesn’t change. The flow already looks up the current milestone by name each round, so what’s new is reading the order from the type and the item together.
-* **It goes ahead of where the item is now,** and the work stops at it even if a verdict would jump past.
-* **Removing one:** a person can remove any that was added to the item. An orchestrator can remove only one that it added itself, and you’re told. Nobody can remove the type’s own or another kit’s this way.
-* **It can’t hold a merge** either.
-* **When to use one:** when something has to be true before the next step starts. Anything that only has to be true at the end is a criterion.
-
-One that needs its own blocks or settings belongs in a type or a plugin. That limit is what keeps this light.
 
 **Jake:** plugins may want to act on each completed issue, so there should be one place to do that for any work item and one for a single type. **Proposed:** one hook point, `completed`, in the work-items kit. Core’s hook points already work both ways, so this needs nothing new there:
 
@@ -510,7 +507,7 @@ fill: {
 * **Other moments,** such as started or cancelled, can be added the same way once a plugin needs them.
 * **One limit:** if the app stops right after the save, a plugin can miss that item. The task board avoids this by keeping a note until it’s handled, and I’d copy that when a plugin can’t afford a miss.
 
-**Decided, several reviewers on a pull request:** the reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) takes several and combines their findings into one review, so the coding task wakes once. If one reviewer fails, nothing is posted and you’re asked. The build has to follow. Each reviewer there is a block, so a security plugin can bring one of those, a worker, or both.
+**Decided, several reviewers on a pull request:** the reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) takes several and combines their findings into one review, so the coding task wakes once. If one reviewer fails, nothing is posted and you’re asked. The build has to follow. Each reviewer there is a block, so a security plugin can bring one of those.
 
 **Versions, built later with Product and Feature.** **Jake:** each version is an item of its own, with a link to the version before it ([choice E](SPEC.md#choice-e)). Once a version ships, new items go under a later one. A block works out each version’s number. The one that comes with the kit just counts up, and a type can use another, such as one for semantic versions. Several versions can be planned at once, and one can’t start until every version before it is done or cancelled.
 

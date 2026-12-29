@@ -32,7 +32,7 @@ A pull request’s work item outlives the task that works on it, and closes only
 | The real need | Know where a piece of work stands, whoever or whatever is working on it |
 | Smaller, and rejected | Only stop ending the workstream when a task is cancelled. The status would still sit in a session nobody is running |
 | Bigger, and not this set | Linear sync, remote workers, Projects, the hosted server, and the wider planning types, like Mission, Product, Initiative and Feature, with their versions ([Decision 14](DECISIONS.md#d14)). Taking the rest of the GitHub code out of `harness-manager` is the next set ([choice D](#choice-d)) |
-| Not done if | The old progress entry is still in the repo, or a plugin can’t add to a type ([choice G](#choice-g)) |
+| Not done if | The old progress entry is still in the repo, or a plugin can’t use the three slots ([choice G](#choice-g)) |
 
 **How it’s checked.** In Teammates, on one commit of `main`:
 
@@ -58,7 +58,7 @@ A seventh run follows a pull request of ours that starts as a draft, and that an
 
 An eighth run uses a small test type with two roles, a researcher and a writer, who have to talk to each other. Neither writes code. The orchestrator opens one workgroup, and every message between them must be on that one board. The orchestrator’s task is then cancelled and started again, and the same workgroup must carry on. Once the item is cancelled, a new task and a new message must both be refused, and the history must still open on the item’s page. [FIX-3311](https://linear.app/fixpoint-labs/issue/FIX-3311/workgroups-a-workstreams-members-talk-through-their-own-workstream)’s own check runs again on the same commit.
 
-A ninth run uses a second small test type, whose plan step files two issues under its own item. Both must show as proposed, and neither may become defined by itself while the type says to wait for you. Its orchestrator must be refused when it tries to add an item somewhere else, and the chief of staff must be able to. Another kit adds a field, a planning block, a milestone, and a role with a worker of its own to Issue. All four must work on a new issue, and it must not close before the added milestone is met. When that kit is removed while an issue is at its milestone, the issue must ask where to go on. Two plugins listen for completed items, one for issues only and one for any type. Closing an issue must run both, and merging a pull request only the second. You add a milestone to one issue. That issue must not close before it’s met, its orchestrator must be refused when it tries to remove it, and other issues must not have it. A kit that tries to replace one of Issue’s own milestones must be refused at startup. A criteria change that’s easy to undo must go on and tell you, and one that’s hard to undo must wait for you.
+A ninth run uses a second small test type, whose plan step files two issues under its own item. Both must show as proposed, and neither may become defined by itself while the type says to wait for you. Its orchestrator must be refused when it tries to add an item somewhere else, and the chief of staff must be able to. Another kit adds a line of instructions and a milestone to Issue. Both must work on a new issue, and it must not close before the added milestone is met. When that kit is removed while an issue is at its milestone, the issue must ask where to go on. Two plugins listen for completed items, one for issues only and one for any type. Closing an issue must run both, and merging a pull request only the second. A kit that tries to replace one of Issue’s own milestones must be refused at startup. A criteria change that’s easy to undo must go on and tell you, and one that’s hard to undo must wait for you.
 
 **Folded in from [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the),** the Workstream Kit’s closing check, on the same commit:
 
@@ -121,7 +121,7 @@ const pullRequest = defineWorkItemType({
 | 6 | **Pull Request:** a type in the GitHub kit. Its item starts when a task records the pull request or GitHub reports it ([Decision 7](DECISIONS.md#d7)). It can have several reviewers ([Decision 14](DECISIONS.md#d14)). The old progress entry and the “cancel ends it” call are deleted | 3, 5, and the reviewer plugin ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) |
 | 7 | **Teammates:** shows items, who holds each one, a way to start an issue, a way to take an item over, and the Observed filter | 4, 6 |
 | 8 | **Workgroups:** an item’s workers can talk to each other. It brings roles on a type, picking who fills them, closing a workgroup with its item, and showing its messages on the item’s page ([Decision 13](DECISIONS.md#d13)) | 4, 7 |
-| 9 | **Plugins (required):** other kits can add to a type that’s already there: fields, tools, instructions, milestones, planning blocks, and roles with the workers who fill them. It also brings the hook point for completed items, milestones added to one item, and notices that don’t stop the work (Decisions [14](DECISIONS.md#d14) and [15](DECISIONS.md#d15)) | 7 |
+| 9 | **Plugins (required):** three slots for other kits: acting when an item completes, adding instructions to a type, and adding a milestone to a type. It also brings notices that don’t stop the work (Decisions [14](DECISIONS.md#d14) and [15](DECISIONS.md#d15)) | 7 |
 | 10 | **Closure (required):** runs the check above, including what [FIX-3316](https://linear.app/fixpoint-labs/issue/FIX-3316/closure-a-pull-request-a-coding-task-opens-reaches-a-checked-done-the) would have covered | All of them |
 
 **What each piece waits for:**
@@ -147,7 +147,7 @@ Closure waits for every piece. The dashed one belongs to another issue. None of 
 
 **Issue and Pull Request don’t wait for each other.** Either can be built first, and a pull request’s item never needs an issue. A pull request taking its issue’s goal is added by whichever piece lands second.
 
-**Plugins come late, but the set isn’t done without them.** **Jake:** this doesn’t ship unless plugins can add to it, and building that part near the end is fine ([choice G](#choice-g)). Workgroups and Plugins don’t wait for each other. A role that a plugin adds is built by whichever lands second. Pieces 2 and 3 read a type’s settings in one place, so that plugins can add to them later without rework.
+**Plugins come late, but the set isn’t done without them.** **Jake:** this doesn’t ship unless plugins can add to it, and building that part near the end is fine ([choice G](#choice-g)). Workgroups and Plugins don’t wait for each other. Pieces 2 and 3 read a type’s settings in one place, so that plugins can add to them later without rework.
 
 **Second proof, after this set:** a Linear issue worked by Claude Cloud. It needs the hosted server, so it isn’t part of done here.
 
@@ -167,7 +167,7 @@ Closure waits for every piece. The dashed one belongs to another issue. None of 
 | Work item flow | Actions on the orchestrator’s flow | An item with no orchestrator still needs a way in |
 | A task board for orchestrators | Listing orchestrators on the roster | The roster is for hired workers. The board is one use of the task board we already have |
 | GitHub kit | Leaving GitHub in Workforce | Work items would otherwise need GitHub code to be installed at all |
-| Fields on a type, and a slot to add to one | A new type for each variation | A bug and an enhancement go through the same steps, and other kits need to add details, milestones and workers of their own |
+| Fields on a type, and a slot to add to one | A new type for each variation | A bug and an enhancement go through the same steps, and other kits need to add instructions and milestones of their own |
 | A block that decides when to involve you | One rule for every type, or always asking | How much you’re needed differs by type, and always asking holds up the work |
 
 **Removes:** `workstream-progress`, `rollupWorkstreams` (nothing outside its package calls it), `endTaskWorkstreams`, `defineWorkstream` (`defineWorkItemType` takes its place), and the `merged` milestone.
@@ -226,19 +226,19 @@ Seeing a feature across all its versions means following the links between them.
 2. **Who can agree to an item:** you or the chief of staff, and the orchestrator of the item above when it’s easy to undo ([Decision 14](DECISIONS.md#d14)).
 3. **Bug, enhancement and addition:** a field on Issue, not sub-types ([Decision 14](DECISIONS.md#d14)).
 4. **An orchestrator’s limit:** code stops it from adding items anywhere but directly under its own ([Decision 3](DECISIONS.md#d3)). On Dec 28, Jake also let it move those items to later versions of its own item.
-5. **What other kits can add to a type:** fields, tools, instructions, milestones, planning blocks and roles ([Decision 14](DECISIONS.md#d14)).
+5. **What other kits can add to a type:** instructions and milestones. On Dec 28, Jake moved fields, tools, planning blocks and roles to a later set ([Decision 14](DECISIONS.md#d14)).
 6. **When you’re asked:** steps that are hard to undo wait for you. Easy ones go on, and you’re told if they matter ([Decision 15](DECISIONS.md#d15)).
 7. **When rounds run out:** the item waits for you, unless its type says otherwise ([Decision 10](DECISIONS.md#d10)).
 8. **Outside pull requests:** they sit under Observed until someone starts them, and drafts get no automatic review ([Decision 7](DECISIONS.md#d7)).
-9. **Workgroups:** roles filled from workers you already have or that a plugin ships, with no hiring in this set ([Decision 13](DECISIONS.md#d13)).
+9. **Workgroups:** roles filled from workers you already have, with no hiring in this set. On Dec 28, Jake moved workers that a plugin ships to a later set ([Decision 13](DECISIONS.md#d13)).
 
 <a id="choice-g"></a>
 
 ### G. Settled: plugins are part of this set
 
-**Jake:** the feature doesn’t ship if plugins can’t add to it. That part can be built near the end, and so can workgroups, the hook point for completed items, milestones added to one item, and notices.
+**Jake:** the feature doesn’t ship if plugins can’t add to it. That part can be built near the end, and so can workgroups and notices. On Dec 28, he also cut what plugins get to three slots: when an item completes, instructions, and milestones.
 
-So Plugins is a piece of its own, after Teammates, and the closing check needs it ([Decision 14](DECISIONS.md#d14)). The reviews of this draft suggested moving all of these to a later set. They stay, because without them only our own code could extend a type.
+So Plugins is a piece of its own, after Teammates, and the closing check needs it ([Decision 14](DECISIONS.md#d14)). The reviews of this draft suggested moving all of it to a later set. The three slots stay, because without them only our own code could extend a type.
 
 ## Related work
 
@@ -255,7 +255,7 @@ So Plugins is a piece of its own, after Teammates, and the closing check needs i
 
 ## To settle in the pieces’ own specs
 
-* **How a type’s tools get their storage (piece 3).** The shared flow picks a type’s tools when a turn runs, but storage is declared when the flow is built. So the flow has to collect it first, from every installed type and from whatever other kits add to one.
+* **How a type’s tools get their storage (piece 3).** The shared flow picks a type’s tools when a turn runs, but storage is declared when the flow is built. So the flow has to collect it first, from every installed type.
 * **What the orchestrator hears when the coding task fails (piece 6).** The item stays open, but nobody is left to push fixes, so it should ask you.
 * **How an orchestrator hears that a hired worker’s task has ended (piece 4).** Today the ending reaches only the conversation that filed the task. Issue’s orchestrator needs to hear it too. Piece 8 needs the same for tasks in a workgroup.
 * **How the GitHub kit plugs into the harness kit (piece 5).** `harness-manager` has the two options it needs, but I haven’t traced how one kit fills them for the other. The named list of Workforce’s shared helpers, and the two new slots in Workforce, are settled there too ([Decision 11](DECISIONS.md#d11)).
@@ -264,7 +264,6 @@ So Plugins is a piece of its own, after Teammates, and the closing check needs i
 * **The word “goal” (piece 2).** A task already has a `goal` field that holds its whole brief. A work item’s goal is a sentence or two, so the glossary should tell them apart.
 * **How an orchestrator messages another one, or the chief of staff (piece 3).** I haven’t traced how such a message reaches the other’s next turn.
 * **How an item’s priority orders its tasks (piece 4).** A task already has a priority of its own, as a number where the highest goes first. P0 to P3 has to map onto that.
-* **How a kit’s own worker gets its tasks (piece 9).** The orchestrator hands out work through the worker you picked, who can only give tasks to workers it already delegates to. A worker that a plugin ships isn’t on that list by itself.
 * **Words (piece 2).** Add Work item and Orchestrator to the glossary, and retire Workstream. Workgroup’s entry changes too, since it’s defined by the workstream’s session today. You said people may never need that word.
 
 Epic · [FIX-3435](https://linear.app/fixpoint-labs/issue/FIX-3435) · ten pieces, none filed yet
