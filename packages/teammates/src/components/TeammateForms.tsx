@@ -24,7 +24,8 @@ import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNo
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { modelName, sameModel } from "../../server/model-list.ts";
+import { sameModel } from "@flow-state-dev/core/helpers";
+import { modelName } from "../../server/model-list.ts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";

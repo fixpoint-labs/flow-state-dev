@@ -100,8 +100,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     runsRoot: join(opened.dataRoot, "runs"),
     // The runtime's own files (blobs) in the folder's data root too, never the launch directory's.
     dataRoot: opened.dataRoot,
-    // Each with the value it pins, as read: the Settings screen formats it as its field does.
-    pinned: settings.pinned.map(({ setting, variable }) => ({ setting, variable, value: settings[setting] })),
+    pinned: settings.pinned,
     ...(settings.runTimeoutMs === undefined ? {} : { runTimeoutMs: settings.runTimeoutMs }),
     // Each was checked as one command when the settings were read (`kit.ts`), named where it was written.
     setup: setupCommandFrom(settings.setup, "setup"),

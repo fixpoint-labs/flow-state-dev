@@ -82,6 +82,7 @@ export {
 
 export { collectionAt, type MissingCollection } from "./declared-collection";
 export { retryOnConflict } from "./cas-retry";
+export { sameModel } from "./same-model";
 export { isAlreadyExists, isConcurrentModification, isResourceDeleted } from "./store-errors";
 
 // Deterministic JSON (object keys sorted at any depth): what a stable hash of a value is taken

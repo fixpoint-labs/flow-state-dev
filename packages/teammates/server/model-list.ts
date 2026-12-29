@@ -1,8 +1,10 @@
 /**
- * The models Teammates offers. We ship the list with every model on, and update it with each release; an
- * install saves only what it turned off (`modelsOff`) and what it added (`modelsAdded`), so it never keeps
- * an old copy. Its own file, with no server code: the server and the Settings screen both read it.
+ * The models Teammates offers. We ship a list with every model on, and update it with each release; an
+ * install that writes a list of its own (`models`) starts from that one instead. Settings saves only what
+ * was turned off (`modelsOff`) and added (`modelsAdded`), never a copy of the list. Its own file, with no
+ * server code: the server and the Settings screen both read it.
  */
+import { sameModel } from "@flow-state-dev/core/helpers";
 
 /** The shipped models, by maker, each under an id both OpenRouter and Vercel AI Gateway serve. */
 export const SHIPPED_MODELS: readonly { readonly id: string; readonly name: string }[] = [
@@ -20,17 +22,18 @@ export const SHIPPED_MODELS: readonly { readonly id: string; readonly name: stri
   { id: "google/gemini-3.1-flash-lite", name: "Gemini 3.1 Flash Lite" },
 ];
 
-/** Whether two ids name one model: a version is written `5-6` by its maker and `5.6` by the gateways. */
-export const sameModel = (a: string, b: string): boolean => a.replaceAll(".", "-") === b.replaceAll(".", "-");
 /** Whether `ids` names `id`, in either spelling. */
 export const namesModel = (ids: readonly string[], id: string): boolean => ids.some((each) => sameModel(each, id));
 
 /** What `id` reads as on the page: its name when we ship it, else the id. */
 export const modelName = (id: string): string => SHIPPED_MODELS.find((shipped) => sameModel(shipped.id, id))?.name ?? id;
 
-/** The models an install offers: the team's own first, which can't be off, then the shipped ones it left on, then those it added. */
-export function enabledModels({ model, off = [], added = [] }: { model: string; off?: readonly string[]; added?: readonly string[] }): string[] {
+/** The list an install starts from: its own `models` when set, else the shipped one. */
+export const startingModels = (models: readonly string[] | undefined): readonly string[] => models ?? SHIPPED_MODELS.map((shipped) => shipped.id);
+
+/** The models an install offers: the team's own first, which can't be off, then its starting list and those it added, less the ones it turned off. */
+export function enabledModels({ model, models, off = [], added = [] }: { model: string; models?: readonly string[]; off?: readonly string[]; added?: readonly string[] }): string[] {
   const enabled = [model];
-  for (const id of [...SHIPPED_MODELS.map((shipped) => shipped.id), ...added]) if (!namesModel(off, id) && !namesModel(enabled, id)) enabled.push(id);
+  for (const id of [...startingModels(models), ...added]) if (!namesModel(off, id) && !namesModel(enabled, id)) enabled.push(id);
   return enabled;
 }

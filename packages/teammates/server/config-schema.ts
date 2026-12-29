@@ -14,9 +14,6 @@ import { BACKUP_MODEL_ID, MODEL_ID, MODEL_ID_PROBLEM, ROUTES } from "./work-mode
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
 
-/** What the removed `models` setting and `TEAMMATES_MODELS` are refused with. */
-export const MODELS_SETTING_GONE = "is gone: Teammates ships a list of models, each on until you turn it off in Settings. Remove this setting, and name a model the list doesn't have in `modelsAdded`.";
-
 /** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
 const command = z
   .string()
@@ -48,9 +45,9 @@ export const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.undefined({ invalid_type_error: `\`models\` ${MODELS_SETTING_GONE}` }),
-    modelsOff: z.array(workModel).optional().describe("The shipped models this install doesn't offer. Each other one is offered wherever a model is picked."),
-    modelsAdded: z.array(workModel).optional().describe("Models offered beside the shipped ones."),
+    models: z.array(z.string().trim().min(1)).optional().describe("The models offered wherever a model is picked, in place of the ones Teammates ships. Unset: the shipped ones, which each release updates."),
+    modelsOff: z.array(workModel).optional().describe("Models of that list this install doesn't offer. Settings writes it."),
+    modelsAdded: z.array(workModel).optional().describe("Models offered beside that list. Settings writes it."),
     routeOrder: z
       .array(z.enum(ROUTES))
       .min(1)
