@@ -3,7 +3,7 @@
  * Where a coding task works and where its commits go, through the harness
  * kit's coder on a real repository, as a conversation files it.
  *
- * Why it matters: a run in the user's own checkout shares files with a person.
+ * Why it matters: a run in the user's own checkout shares files with the user.
  * Started over their uncommitted work, or let run on after they switch
  * branches, it would mix with their edits or commit to the wrong branch, and
  * nothing would say so. And a task that was told where its work goes must not
