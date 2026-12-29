@@ -98,6 +98,29 @@ describe("artifacts screens", () => {
     expect(went[1]).toEqual(["artifacts", undefined]);
   });
 
+  it("gives an artifact of any kind the whole window, with what runs in it left running", async () => {
+    const [app, Page] = await Promise.all([openPlugin(SLUG), loadPage()]);
+    const kinds = { document: "# One\n\nTea.", app: "<p>Split</p>", design: '<section data-screen="Cart" data-size="desktop">Cart</section>', drawing: "<svg></svg>" };
+    for (const [kind, content] of Object.entries(kinds)) {
+      const { id } = await saved(app, { title: `My ${kind}`, kind, content });
+      const { unmount } = render(over(app, <Page item={id} />));
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Full window" }).disabled).toBe(false));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      const frame = document.querySelector("iframe");
+      await press("Full window");
+      const full = screen.getByRole<HTMLDialogElement>("dialog", { name: `My ${kind}` });
+      expect(full.open).toBe(true);
+      expect(within(full).queryByRole("textbox", { name: "Ask for a change" })).toBeNull();
+      expect(document.querySelector("iframe")).toBe(frame);
+      if (frame !== null) expect(full.contains(frame)).toBe(true);
+      if (kind === "app") fireEvent.keyDown(document.body, { key: "Escape" });
+      else await press("Exit full window");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.querySelector("iframe")).toBe(frame);
+      unmount();
+    }
+  });
+
   it("lists everything by kind beside the page, marks the open one, and starts a new one", async () => {
     const [app, List, Page] = await Promise.all([openPlugin(SLUG), loadScreen<{ page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }>(SLUG, "main-list.tsx"), loadScreen<{ item?: string; openPage: (key: string, item?: string) => void }>(SLUG, "main-page.tsx")]);
     const first = await saved(app, { content: "# Nine teas" });

@@ -15,7 +15,7 @@ import { Passage } from "./passage";
 import { fileName, latest, type Artifact, type Version } from "./rules";
 import { errorText, useRun, type Links } from "./shared/page";
 import { Announce, Button, FullWindow, Loading, Problem } from "./shared/parts";
-import { History, Join, Rename } from "./viewer-parts";
+import { Full, History, Join, Rename } from "./viewer-parts";
 
 const REVIEW = "draft-review";
 
@@ -74,6 +74,8 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   const [draft, setDraft] = useWords(artifact.id);
   /** Goes up each time something writes in the request, to bring the keyboard there. */
   const [start, setStart] = useState(0);
+  /** The artifact alone, over the whole window. */
+  const [full, setFull] = useState(false);
   const [editing, setEditing] = useState<Draft & { content: string }>();
   const [kept, setKept] = useState(() => readDraft(artifact.id));
   const heading = useRef<HTMLHeadingElement>(null);
@@ -130,6 +132,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
     setKept(readDraft(artifact.id));
   };
   const ask = (text: string) => {
+    setFull(false);
     setDraft(text);
     setStart((n) => n + 1);
   };
@@ -231,6 +234,13 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   ) : (
     <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
   );
+  const notice = problem === undefined || pair !== undefined || editing !== undefined ? null : (
+    <div className="af-note" data-tone="problem" role="status">
+      <span>{problem}</span>
+      {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
+    </div>
+  );
+  const escape = full ? () => setFull(false) : onClose;
   const work = (
     <>
       {back}
@@ -292,6 +302,9 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
           </Button>
         ) : null}
         <Menu label="Export" disabled={content === undefined || editing !== undefined || pair !== undefined} choices={content === undefined ? [] : ways(content)} />
+        <Button disabled={content === undefined || editing !== undefined} onClick={() => setFull(true)}>
+          Full window
+        </Button>
         {artifact.sample ? null : (
           <Button look="quiet" className="af-jump" onClick={() => setStart((n) => n + 1)}>
             Ask for a change
@@ -395,43 +408,41 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
         </p>
       )}
 
-      {problem === undefined || pair !== undefined || editing !== undefined ? null : (
-        <div className="af-note" data-tone="problem" role="status">
-          <span>{problem}</span>
-          {artifact.sample ? null : <Button onClick={() => ask(`Fix this problem. ${problem}`)}>Ask for a fix</Button>}
-        </div>
-      )}
+      {full ? null : notice}
 
-      <div ref={body} className="af-body">
-        {editing !== undefined ? (
-          <Edit
-            id={artifact.id}
-            draft={editing}
-            content={editing.content}
-            newest={newest.n}
-            preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={onClose} />}
-            onClose={() => {
-              stopEditing();
-              toHeading();
-            }}
-            onSave={(text, note) => run(() => act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" }), "Saved as a new version.").then((done) => {
-              if (done) setPicked(undefined);
-              return done;
-            })}
-          />
-        ) : pair !== undefined ? (
-          <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={onClose} />
-        ) : failed !== undefined ? (
-          <Problem onRetry={retry}>{failed}</Problem>
-        ) : content === undefined ? (
-          <Loading />
-        ) : (
-          <>
-            {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
-            <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={onClose} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
-          </>
-        )}
-      </div>
+      <Full full={full} title={artifact.title} onExit={() => setFull(false)}>
+        {full ? notice : null}
+        <div ref={body} className="af-body">
+          {editing !== undefined ? (
+            <Edit
+              id={artifact.id}
+              draft={editing}
+              content={editing.content}
+              newest={newest.n}
+              preview={(text) => <Drawn kinds={kinds} kind={artifact.kind} id={`preview-${artifact.id}`} content={text} title={`Preview of ${artifact.title}`} version={newest.n + 1} fill onEscape={escape} />}
+              onClose={() => {
+                stopEditing();
+                toHeading();
+              }}
+              onSave={(text, note) => run(() => act("save", { artifact: artifact.id, title: "", kind: artifact.kind, content: text, note, by: "" }), "Saved as a new version.").then((done) => {
+                if (done) setPicked(undefined);
+                return done;
+              })}
+            />
+          ) : pair !== undefined ? (
+            <CompareView artifact={artifact} kinds={kinds} pair={pair} onPair={setPair} onDone={stopComparing} onEscape={escape} />
+          ) : failed !== undefined ? (
+            <Problem onRetry={retry}>{failed}</Problem>
+          ) : content === undefined ? (
+            <Loading />
+          ) : (
+            <>
+              {artifact.kind === "document" && !artifact.sample ? <Passage within={body} onAsk={(part) => ask(`${part}: `)} /> : null}
+              <Drawn key={version.key} kinds={kinds} kind={artifact.kind} id={version.key} content={content} title={artifact.title} version={version.n} fill onEscape={escape} onAsk={artifact.sample ? undefined : (part) => ask(`${part}: `)} onProblem={(text) => setTrouble((now) => (now?.key === version.key ? now : { key: version.key, text }))} />
+            </>
+          )}
+        </div>
+      </Full>
       <Announce>{came !== undefined ? `Version ${came.to} is here.` : ""}</Announce>
     </>
   );

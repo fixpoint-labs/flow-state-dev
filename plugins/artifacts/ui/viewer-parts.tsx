@@ -1,7 +1,7 @@
 /** What the screen of one artifact is made of besides the artifact: its versions, renaming, and joining it to another. */
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useList } from "./api";
-import { exactly, when } from "./bits";
+import { exactly, useEscape, when } from "./bits";
 import { latest, LIMITS, type Artifact, type Version } from "./rules";
 import { Button } from "./shared/parts";
 
@@ -93,5 +93,41 @@ export function Join({ artifact, onJoin, onClose }: { artifact: Artifact; onJoin
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * What it holds, over the whole window while `full`. The browser lifts it over the page where it stands, since
+ * moving a running app to another place in the page would start it again.
+ */
+export function Full({ full, title, onExit, children }: { full: boolean; title: string; onExit: () => void; children: ReactNode }) {
+  const frame = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = frame.current!;
+    if (!full) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [full]);
+  useEscape(full, onExit);
+  return (
+    <dialog
+      ref={frame}
+      className="af-full"
+      style={full ? undefined : { display: "contents" }}
+      role={full ? "dialog" : "presentation"}
+      aria-label={full ? title : undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        onExit();
+      }}
+    >
+      {full ? (
+        <header>
+          <h2>{title}</h2>
+          <Button onClick={onExit}>Exit full window</Button>
+        </header>
+      ) : null}
+      {children}
+    </dialog>
   );
 }

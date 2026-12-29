@@ -350,6 +350,60 @@
   flex: 1;
 }
 
+/* The artifact alone over the whole window. */
+.af-full:modal {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  padding: var(--s2) var(--s3) var(--s3);
+  border: 0;
+  background: var(--bg);
+  color: var(--ink);
+}
+.af-full > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s3);
+}
+.af-full > header h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.af-full:modal .af-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.af-full:modal .af-canvas[data-large] {
+  max-height: none;
+}
+.af-full:modal .af-drawing .af-canvas:not([data-large]) img {
+  max-height: calc(100vh - 120px);
+}
+/* Its few controls fit on the line with the title. */
+@media (min-width: 800px) {
+  .af-full:modal .af-app > .af-strip {
+    position: fixed;
+    top: var(--s2);
+    right: 160px;
+    z-index: 1;
+  }
+}
+
 /* Across the main area: the work, and beside it asking for a change and the versions. */
 .af-page {
   display: flex;
