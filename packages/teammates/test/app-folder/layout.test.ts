@@ -59,6 +59,8 @@ describe("the teammates kit's settings", () => {
     expect(resolveSettings(saved, {}).models).toEqual(["openai/gpt-6-luna", "openai/gpt-6.2-sol", "acme/two"]);
     expect(resolveSettings(saved, { TEAMMATES_MODELS: "acme/three, acme/one" }).models).toEqual(["openai/gpt-6-luna", "acme/three", "acme/two"]);
     expect(resolveSettings({ models: [] }, {}).models).toEqual(["openai/gpt-6-luna"]);
+    // A list written when an entry could name its account still counts: Settings chooses the account now.
+    expect(resolveSettings({ models: ["openrouter:acme/one"] }, {}).models).toEqual(["openai/gpt-6-luna", "acme/one"]);
   });
 
   it("offers the shipped models, less the ones turned off, with the ones added, and always the team's own", () => {

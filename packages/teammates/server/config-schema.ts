@@ -9,7 +9,7 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { BACKUP_MODEL_ID, MODEL_ID, MODEL_ID_PROBLEM, ROUTES } from "./work-models.ts";
+import { MODEL_ID, MODEL_ID_PROBLEM, MODEL_NAME, ROUTES } from "./work-models.ts";
 
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
@@ -37,6 +37,9 @@ const pass = z
 /** One model, by its id. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
 const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 
+/** A model by its name alone: the maker, then the model, and no account. */
+const modelName = z.string().trim().regex(MODEL_NAME, "write each as maker/model, such as openai/gpt-6.1-sol");
+
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
  * keys are refused by name, so a misspelled setting never reads as unset.
@@ -45,17 +48,21 @@ export const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.array(z.string().trim().min(1)).optional().describe("The models offered wherever a model is picked, in place of the ones Teammates ships. Unset: the shipped ones, which each release updates."),
-    modelsOff: z.array(workModel).optional().describe("Models of that list this install doesn't offer. Settings writes it."),
-    modelsAdded: z.array(workModel).optional().describe("Models offered beside that list. Settings writes it."),
+    models: z.array(z.string().trim().min(1)).optional().describe("The models to start from, in place of the ones Teammates ships, each as `maker/model`. An account in front (`openrouter:…`) is dropped: `routeOrder` and `routeFirst` choose it. Unset: the shipped ones, which each release updates."),
+    modelsOff: z.array(modelName).optional().describe("Models of that list this install turned off, each as `maker/model`. One that is off is offered nowhere and never called, by a teammate, a helper call, a plugin or as a backup. The team's own `model` is always on. Settings writes it."),
+    modelsAdded: z.array(modelName).optional().describe("Models offered and allowed beside that list, each as `maker/model`. A model on neither is refused. Settings writes it."),
     routeOrder: z
       .array(z.enum(ROUTES))
       .min(1)
       .refine((order) => new Set(order).size === order.length, "names the same one twice")
       .optional()
       .describe("Who is asked to serve a model, in order: `direct` (your own key with the model's maker), `openrouter`, `vercel`. One left out is never asked. Default all three, in that order."),
+    routeFirst: z
+      .record(modelName, z.enum(ROUTES))
+      .optional()
+      .describe("Who is asked first for one model, by `maker/model`: a name `routeOrder` takes. The rest of `routeOrder` follows. One that `routeOrder` leaves out is still never asked."),
     backupModels: z
-      .array(z.string().trim().regex(BACKUP_MODEL_ID, "write each as maker/model, such as openai/gpt-6.1-sol"))
+      .array(modelName)
       .optional()
       .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
     utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),

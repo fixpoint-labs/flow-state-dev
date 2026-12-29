@@ -24,8 +24,7 @@ import { useCallback, useState, type FormEvent, type KeyboardEvent, type ReactNo
 import type { EditWorkerInput, HireWorkerInput, WorkerInstructions } from "@flow-state-dev/workforce/browser";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { AppContext } from "../../flows/lab-context.mts";
-import { sameModel } from "@flow-state-dev/core/helpers";
-import { modelName } from "../../server/model-list.ts";
+import { modelName, namesGateway, sameModel } from "../../server/model-list.ts";
 import { ownEscape, useFocusReturn } from "@flow-state-dev/ui/components/dialog-focus.ts";
 import { BOT_FACES, TEAMMATE_COLORS, type BotFace, type TeammateColor } from "../lib/looks";
 import { TEAMMATES_KIT, usePluginFills } from "../lib/plugin-fills";
@@ -34,7 +33,7 @@ import { cn } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import type { TeammatesWorkerSettingsProps } from "./fill-props";
 
-/** A model as the pickers show it: its name when we ship it, else its id without its provider or route (`openrouter:openai/gpt-6-sol` reads `gpt-6-sol`). */
+/** A model as the pickers show it: its name when we ship it, else its id without its maker or the account it names (`openrouter:acme/one` reads `one`). */
 export const shortModelName = (model: string) => {
   const name = modelName(model);
   if (name !== model) return name;
@@ -114,16 +113,21 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 /**
  * The model field. A model with no key or gateway is listed but can't be
  * picked, its reason beside it. A current value the lab's list doesn't name is
- * kept, first.
+ * kept, first, and the hint says what became of it.
  */
 function SettingsFields({ who, choices, picked, onChange }: { who: string; choices: SettingsChoices; picked: Picked; onChange: (next: Picked) => void }) {
   const models = choices.models ?? [];
-  const listed = models.find((m) => picked.model !== undefined && sameModel(m.id, picked.model));
+  const listed = picked.model === undefined || namesGateway(picked.model) ? undefined : models.find((m) => sameModel(m.id, picked.model!));
   const extraModel = picked.model !== undefined && listed === undefined;
+  const hint = !extraModel
+    ? `What ${who}'s own replies run on, from its next reply.`
+    : namesGateway(picked.model)
+      ? `${picked.model} names an account, which Settings chooses now, so ${who} runs on the team's model. Pick a model.`
+      : `${picked.model} is turned off or not on the list in Settings, so ${who} can't answer. Pick another model.`;
   return (
     <>
       {models.length === 0 && picked.model === undefined ? null : (
-        <Field label="Model" hint={`What ${who}'s own replies run on, from its next reply.`}>
+        <Field label="Model" hint={hint}>
           <select aria-label={`Model for ${who}`} value={listed?.id ?? picked.model ?? ""} onChange={(e) => onChange({ ...picked, model: e.target.value })} className={field}>
             {extraModel ? <option value={picked.model}>{shortModelName(picked.model!)}</option> : null}
             {models.map((m) => (

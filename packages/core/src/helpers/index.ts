@@ -70,6 +70,8 @@ export {
   type ResolvedRetryPolicy,
 } from "./retry-policy";
 export { sleep, type SleepOptions } from "./sleep";
+// For a page: `../models` holds server code.
+export { firstRouteOf, MODEL_LIST, modelKey, routesInOrder } from "../models/model-list";
 export { keyPrefixSuccessor } from "./key-prefix-successor";
 export {
   assertSetExpectedVersion,
@@ -82,7 +84,6 @@ export {
 
 export { collectionAt, type MissingCollection } from "./declared-collection";
 export { retryOnConflict } from "./cas-retry";
-export { sameModel } from "./same-model";
 export { isAlreadyExists, isConcurrentModification, isResourceDeleted } from "./store-errors";
 
 // Deterministic JSON (object keys sorted at any depth): what a stable hash of a value is taken

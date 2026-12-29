@@ -5,9 +5,9 @@
  * Controls: GOAL_CONTROL=any-403-moves, GOAL_CONTROL=first-provider-only.
  */
 import { randomUUID } from "node:crypto";
-import { actingAs, messageText, type CapturedItem } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { buildHost, type HostOptions } from "./app/host.mts";
+import type { HostOptions } from "./app/host.mts";
+import { turn } from "./app/turn.mts";
 import { standIns, type Reply, type Script } from "../providers.mts";
 
 const OWN_FIRST = ["direct", "openrouter", "vercel"];
@@ -33,35 +33,6 @@ const REFUSED: Array<[name: string, reply: Reply]> = [
   ["region", { status: 401, error: { message: "Attempted to access resource from outside project geography EU", type: null, code: null } }],
   ["address", { status: 401, error: { type: "authentication_error", code: "ip_not_authorized", message: "This address isn't allowed." } }],
 ];
-
-interface Turn {
-  success: boolean;
-  text: string;
-  /** What the stored answer says it moved on from, as `account: reason`. */
-  moved: string[];
-  /** The gateway the stored answer names, or `undefined` for the maker's own key. */
-  answeredBy?: string;
-  error?: string;
-}
-
-/** One turn on a fresh host, read back from its session. */
-async function turn({ message = "Look up the word.", ...options }: HostOptions & { message?: string }): Promise<Turn> {
-  const http = actingAs(buildHost(options) as never, "goal-user");
-  const flow = http.client.flow("asks");
-  const sessionId = (await flow.createSession({ state: {} })).id;
-  const sent = await flow.send("ask" as never, { message } as never, { sessionId } as never);
-  await (sent as { wait(o: object): Promise<unknown> }).wait({ pollMs: 20, timeoutMs: 60_000 }).catch(() => undefined);
-  const [request] = (await http.client.sessions.requests(sessionId, { includeItems: true, limit: 1 })) as unknown as Array<{ status: string; items?: CapturedItem[] }>;
-  const items = request?.items ?? [];
-  const answer = items.filter((i) => i.type === "message" && i.role === "assistant").at(-1) as (CapturedItem & { model?: { gateway?: string; fellBackFrom?: Array<{ via?: string; reason: string }> } }) | undefined;
-  return {
-    success: request?.status === "completed",
-    text: answer === undefined ? "" : messageText(answer),
-    moved: (answer?.model?.fellBackFrom ?? []).map((f) => `${f.via}: ${f.reason}`),
-    answeredBy: answer?.model?.gateway,
-    error: (items.find((i) => i.type === "error") as { message?: string } | undefined)?.message,
-  };
-}
 
 const MOVE_ON = "packages/core/src/models/move-on.ts";
 
