@@ -33,7 +33,7 @@ describe("the model field", () => {
     render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openai/gpt-6-luna" }} onSave={vi.fn()} onCancel={() => {}} />);
     expect(options(screen.getByLabelText("Model for Lead"))).toEqual([
       { text: "GPT-6 Luna · via Vercel AI Gateway", disabled: false },
-      { text: "claude-opus-5-5 · via anthropic key", disabled: false },
+      { text: "Claude Opus 5.5 · via anthropic key", disabled: false },
       { text: "grok-5 · no key or gateway for xai", disabled: true },
     ]);
   });
@@ -79,6 +79,15 @@ describe("the model field", () => {
     expect((screen.getByLabelText("Model for Lead") as HTMLSelectElement).value).toBe("openai/gpt-6-sol");
   });
 
+  // It runs on the team's model until someone chooses: silent, the form would show a model nobody is using.
+  it("asks for a new model when the saved one names an account or can't run", () => {
+    render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openrouter:openai/gpt-6-sol" }} onSave={vi.fn()} onCancel={() => {}} />);
+    expect(screen.getByText(/names an account.*runs on the team's model. Pick a model/)).toBeTruthy();
+    cleanup();
+    render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openai/gpt-5" }} onSave={vi.fn()} onCancel={() => {}} />);
+    expect(screen.getByText(/openai\/gpt-5 is turned off or not on the list/)).toBeTruthy();
+  });
+
   it("hires with the lab's defaults left alone, and with a pick as the teammate's own", async () => {
     const onHire = vi.fn(async () => {});
     render(<HireForm choices={CHOICES} defaults={{ model: "openai/gpt-6-luna" }} onHire={onHire} onCancel={() => {}} />);
@@ -90,7 +99,8 @@ describe("the model field", () => {
   });
 
   it("reads a model by its name alone, whatever its provider or route", () => {
-    expect(shortModelName("openrouter:openai/gpt-6-sol")).toBe("gpt-6-sol");
+    expect(shortModelName("openrouter:openai/gpt-6-sol")).toBe("GPT-6 Sol");
+    expect(shortModelName("openrouter:acme/one")).toBe("one");
     expect(shortModelName("openrouter:nvidia/nemotron-3.5-super-vl:free")).toBe("nemotron-3.5-super-vl:free");
     expect(shortModelName("vercel:gpt-6-luna")).toBe("gpt-6-luna");
   });

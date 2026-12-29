@@ -4,14 +4,15 @@ import type { MessageItem } from "@flow-state-dev/core/items";
 type Identity = NonNullable<MessageItem["model"]>;
 
 const GATEWAYS: Readonly<Record<string, string>> = { openrouter: "OpenRouter", vercel: "Vercel" };
-const MAKERS: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google" };
+const MAKERS: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", "typesafe-ai": "Typesafe" };
 
 /** A model id without its maker, in one spelling: the gateways write `5.6` where a maker writes `5-6`. */
 const bare = (model: string) => model.slice(model.lastIndexOf("/") + 1).replaceAll(".", "-");
 /** Whether `actual` is the model asked for: the same id, or it with the release date a maker adds. A longer name, such as `gpt-6-luna` for `gpt-6`, is another model. */
 const isSame = (actual: string, asked: string) =>
   bare(actual).startsWith(bare(asked)) && /^(-\d{4}-?\d{2}-?\d{2})?$/.test(bare(actual).slice(bare(asked).length));
-const makerOf = (model: string) => MAKERS[model.split("/")[0]!] ?? model.split("/")[0]!;
+/** Who makes a model, as a person writes it. */
+export const makerOf = (model: string) => MAKERS[model.split("/")[0]!] ?? model.split("/")[0]!;
 
 /**
  * "Answered through OpenRouter. Your Anthropic key: out of budget (402)." for a reply that moved,

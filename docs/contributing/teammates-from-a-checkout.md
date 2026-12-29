@@ -288,12 +288,13 @@ The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthes
 has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
 `synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
 
-Every model field offers the *Enabled models* in Settings. Teammates ships that list (`SHIPPED_MODELS` in
-`packages/teammates/server/model-list.ts`) with every model on. To write the list yourself, set
-`teammates.models`: it takes the shipped list's place, and a release no longer changes it. Settings never
-rewrites that list. On top of either, it saves only what you changed: `teammates.modelsOff`, which wins, and
-`teammates.modelsAdded` for a model the list doesn't have. The team's own model is always on. Each choice says where
-its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
+Only the *Enabled models* in Settings run, and every model field offers them. Core ships that list
+(`MODEL_LIST`) with every model on. To write the list yourself, set `teammates.models`: it takes the shipped
+list's place, and a release no longer changes it. Settings never rewrites that list. On top of either, it saves
+only what you changed: `teammates.modelsOff`, which wins, `teammates.modelsAdded` for a model the list doesn't
+have, and `teammates.routeFirst` for the account a model asks first. A call for any other model is refused by
+name. The team's own model is always on. Each choice says where its calls go (a maker's key, Vercel AI Gateway
+or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 

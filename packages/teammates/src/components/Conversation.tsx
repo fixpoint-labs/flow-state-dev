@@ -17,6 +17,7 @@ import { ConversationNotch } from "./ConversationNotch";
 import { Composer } from "./Composer";
 import { Divider } from "./Divider";
 import { EditTeammateDialog } from "./EditTeammateDialog";
+import { namesGateway } from "../../server/model-list.ts";
 import { ConnectionBanner, isFeedStale, STALE_CLASS } from "@flow-state-dev/ui/components/connection-banner.tsx";
 import type { HarnessReadinessChipRow } from "@flow-state-dev/ui/components/harness-readiness.tsx";
 import { ConversationScrollButton } from "@flow-state-dev/ui/components/conversation.tsx";
@@ -272,7 +273,7 @@ export function Conversation({
           delegates={listed.list}
           harnesses={harnesses}
           onRecheck={onRecheck}
-          model={model}
+          model={namesGateway(model) ? context?.model : model}
           toggleRef={notchToggle}
           pin={pin}
           actions={
