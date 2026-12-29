@@ -84,7 +84,9 @@ describe("reportProgress on a task turn", () => {
       await runForTest(progress.tool, { statusNote: "Halfway" }, ctx);
       return "the final answer";
     });
-    expect(collection.get("mine")).toMatchObject({ status: "done", output: "the final answer", statusNote: "Halfway" });
+    expect(collection.get("mine")).toMatchObject({ status: "done", output: "the final answer" });
+    // The note said what the run was doing; the run is over, so it goes.
+    expect(collection.get("mine")?.statusNote).toBeUndefined();
   });
 
   it("takes no id: a turn reports only on the row it holds, never a sibling", async () => {

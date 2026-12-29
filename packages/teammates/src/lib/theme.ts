@@ -6,6 +6,7 @@
  * light or dark setting, live, so Night is the dark default.
  */
 import { useCallback, useEffect, useState } from "react";
+import { readStored, writeStored } from "./stored";
 
 const THEMES = ["paper", "night"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -14,12 +15,8 @@ const KEY = "teammates.theme";
 
 /** This viewer's pick, when there is one; a blocked store has none. */
 function picked(): Theme | undefined {
-  try {
-    const value = window.localStorage.getItem(KEY);
-    return THEMES.includes(value as Theme) ? (value as Theme) : undefined;
-  } catch {
-    return undefined;
-  }
+  const value = readStored(KEY);
+  return THEMES.includes(value as Theme) ? (value as Theme) : undefined;
 }
 
 /** The system's preference: Night when it asks for dark. */
@@ -56,11 +53,7 @@ export function useTheme(): { theme: Theme; toggle: () => void } {
     const next: Theme = theme === "night" ? "paper" : "night";
     applyTheme(next);
     setTheme(next);
-    try {
-      window.localStorage.setItem(KEY, next);
-    } catch {
-      // A blocked store only forgets the pick at reload.
-    }
+    writeStored(KEY, next);
   }, [theme]);
   return { theme, toggle };
 }

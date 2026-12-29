@@ -225,7 +225,9 @@ function toModelResolverOptions(
     providerPreference: models?.providerPreference,
     keys: models?.keys,
     routeOrder: models?.routeOrder,
-    backupModels: models?.backupModels
+    backupModels: models?.backupModels,
+    routeFirst: models?.routeFirst,
+    allow: models?.allow
   };
 }
 

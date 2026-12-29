@@ -7,6 +7,7 @@ import type {
 } from "../types";
 import type { ModelGroupDefaults, ModelRetryPolicy } from "./types";
 import { deepMerge } from "../helpers/deep-merge";
+import { NOT_ALLOWED } from "./providerDetection";
 import { providerAttachmentAccepts } from "./attachment-accepts";
 import { attemptUsageOf, isNoRestart } from "./step-attempt";
 import { addFallback, moveOnFor, type ModelFallback, type Rests } from "./move-on";
@@ -41,8 +42,10 @@ interface FallbackModelConfig {
   onResolved?: (entry: FallbackModelEntry) => void;
   /** The accounts and models to pass over because they failed a short while ago. Absent: every call starts at the first model. */
   rests?: Rests;
-  /** What the call was meant for and no key reaches: recorded as the first fallback. */
-  unreachable?: ModelFallback;
+  /** What the call was meant for and was never asked (no key reaches it, or the app doesn't allow it): recorded as the first fallbacks. */
+  passedOver?: readonly ModelFallback[];
+  /** The backup models the app doesn't allow: named when the call fails. */
+  refusedBackups?: readonly string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -166,9 +169,9 @@ function isPrepareFailure(error: unknown): boolean {
  * keeps each model's error, so what kind of failure it was can still be read
  * off them (every model's prompt past its window is a `ContextLengthError`).
  */
-function exhausted(errors: Array<{ modelId: string; error: Error }>, label: string): Error {
+function exhausted(errors: Array<{ modelId: string; error: Error }>, label: string, refusedBackups: readonly string[]): Error {
   if (errors.length > 0 && errors.every((e) => isPrepareFailure(e.error))) return errors[0]!.error;
-  const summary = errors.map((e) => `  ${e.modelId}: ${e.error.message}`).join("\n");
+  const summary = [...errors.map((e) => `  ${e.modelId}: ${e.error.message}`), ...refusedBackups.map((model) => `  ${model}: ${NOT_ALLOWED}, so it was not asked`)].join("\n");
   return new AggregateError(errors.map((e) => e.error), `${label} failed:\n${summary}`);
 }
 
@@ -185,7 +188,7 @@ class Attempt {
     private readonly config: FallbackModelConfig,
     private readonly signal: AbortSignal | undefined
   ) {
-    if (config.unreachable !== undefined) this.fellBackFrom.push(config.unreachable);
+    this.fellBackFrom.push(...(config.passedOver ?? []));
   }
 
   /** The entries to try, in order. Read as the call goes: an account that fails rests for the entries after it. */
@@ -201,7 +204,7 @@ class Attempt {
       }
     }
     if (tried) return;
-    this.fellBackFrom.length = this.config.unreachable === undefined ? 0 : 1;
+    this.fellBackFrom.length = this.config.passedOver?.length ?? 0;
     for (const entry of models) yield entry;
   }
 
@@ -249,9 +252,10 @@ class Attempt {
   }
 
   exhausted(label: string): Error {
+    const refused = this.config.refusedBackups ?? [];
     // An ordered list with one failure in it fails as that model would alone.
-    if (this.config.rests !== undefined && this.errors.length === 1) return this.errors[0]!.error;
-    return exhausted(this.errors, label);
+    if (this.config.rests !== undefined && this.errors.length === 1 && refused.length === 0) return this.errors[0]!.error;
+    return exhausted(this.errors, label, refused);
   }
 }
 
