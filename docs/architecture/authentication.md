@@ -158,7 +158,9 @@ an earlier build, is ignored on read.
   `UnattributedOrgError`), with nothing written. Anyone else gets the
   unknown-id answer, and the request listings withhold it. Where nothing
   authenticates, the guard checks nothing, so each request route and listing
-  refuses it itself (`unattributedRequestResponse`). No migration is
+  refuses it itself (`unattributedRequestResponse`; retry, continue and
+  resume answer one they never run again, such as a webhook's, as an unknown
+  id first: `loadReentrableRequest`). No migration is
   built; such data is reset.
 
 ---
