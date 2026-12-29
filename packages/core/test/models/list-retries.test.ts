@@ -444,6 +444,28 @@ describe("a list inside a list", () => {
     const types = chunks.map((c) => c.type);
     expect(texts(chunks.slice(types.lastIndexOf("step_reset") + 1))).toBe("Second model answer.");
   });
+
+  it("an inner list that ends after output with every model failed moves to the outer list's next model", async () => {
+    // Inner model A answers half, then fails; inner model B fails before output: the inner list throws an AggregateError after output.
+    const innerA = scripted(midAnswer);
+    const innerB = scripted(before503);
+    const outerNext = scripted(before503, 0);
+    const inner = createFallbackModel({
+      groupName: "chat",
+      models: [entry("openai/a", wrapAiSdkModel(innerA)), entry("openai/b", wrapAiSdkModel(innerB))],
+      retryPolicy: policy(1)
+    });
+    const outer = createFallbackModel({
+      groupName: "array",
+      models: [entry("fsd/chat", inner), entry("openai/next", wrapAiSdkModel(outerNext))],
+      retryPolicy: policy(2)
+    });
+    const { chunks, error } = await settled(drain(outer.streamStep!({ messages })));
+    expect(error).toBeUndefined();
+    expect([innerA.doStreamCalls.length, innerB.doStreamCalls.length, outerNext.doStreamCalls.length]).toEqual([1, 1, 1]);
+    const types = chunks.map((c) => c.type);
+    expect(texts(chunks.slice(types.lastIndexOf("step_reset") + 1))).toBe("Second model answer.");
+  });
 });
 
 describe("the step after a local tool", () => {

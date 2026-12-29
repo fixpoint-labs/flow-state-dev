@@ -5,6 +5,8 @@
  * the caller to wait. Kept apart from both so neither imports the other.
  */
 
+import { chainOf } from "./move-on";
+
 /**
  * Whether a model call's error is worth another try: the provider's own
  * `isRetryable`, a 429/5xx status, or a network failure. A wrapper is read
@@ -55,17 +57,6 @@ export function isRetryableError(error: unknown): boolean {
   }
 
   return false;
-}
-
-/** The errors a failure wraps, outermost first: `cause`, and the SDK's `RetryError.lastError`. */
-function chainOf(error: unknown): object[] {
-  const chain: object[] = [];
-  let current = error;
-  while (typeof current === "object" && current !== null && !chain.includes(current)) {
-    chain.push(current);
-    current = (current as { lastError?: unknown }).lastError ?? (current as { cause?: unknown }).cause;
-  }
-  return chain;
 }
 
 /**
