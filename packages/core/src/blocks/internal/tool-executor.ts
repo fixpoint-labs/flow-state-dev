@@ -8,6 +8,7 @@
 import type {
   BlockCacheableConfig,
   BlockContext,
+  InternalBlockContext,
 } from "../../types/block";
 import type { ItemVisibility } from "../../items/types";
 import type { ToolsConfig } from "../../types/flow";
@@ -36,6 +37,7 @@ import {
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
 export interface ToolExecutorConfig {
+  /** The generator's own `flowTools`, which win key by key over the flow's `tools.defaults`. */
   flowTools: ToolsConfig | undefined;
   generatorBlockName: string;
   itemVisibility: ItemVisibility | undefined;
@@ -75,8 +77,8 @@ export function buildToolExecutor(
   ctx: BlockContext,
 ): (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => Promise<unknown> {
   const { flowTools, generatorBlockName, itemVisibility, agentName, statusGuard } = config;
-  const timeoutMs = flowTools?.defaults?.timeoutMs;
-  const retryPolicy = mergeRetryPolicy(flowTools?.defaults?.retry, undefined);
+  const { timeoutMs, retry } = { ...(ctx as InternalBlockContext)._flowToolDefaults, ...flowTools?.defaults };
+  const retryPolicy = mergeRetryPolicy(retry, undefined);
 
   return async (args: unknown, options?: { toolCallId?: string; stepNumber?: number }) => {
     const cacheable = tool.config.cacheable;

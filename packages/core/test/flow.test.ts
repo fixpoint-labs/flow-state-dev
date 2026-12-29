@@ -262,128 +262,25 @@ describe("defineFlow", () => {
     ).toThrow(/user\.client/);
   });
 
-  it("wires flow-level tool defaults into generator execution", async () => {
-    // Tools are compiled with `execute` wrappers that include retry. The mock
-    // model simulates the AI SDK calling execute.
-    let attempts = 0;
-    const flakyTool = handler({
-      name: "flaky-tool",
-      execute: () => {
-        attempts += 1;
-        if (attempts === 1) {
-          throw new Error("flaky");
-        }
-
-        return { ok: true };
-      }
-    });
-
-    const runAction = generator({
-      name: "run-generator",
-      model: "test-model",
-      prompt: "test-prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [flakyTool]
-    });
+  // The defaults reach a tool call through the running request (see the engine's
+  // flow-tool-defaults test), so declaring them never replaces an entry's block.
+  it("keeps each entry's block as the author built it when the flow declares tool defaults", () => {
+    const block = generator({ name: "chat", model: "test-model", prompt: "p" }).connectOutput((text) => ({ text }));
 
     const flow = defineFlow({
-      kind: "tools-demo",
-      actions: {
-        run: {
-          inputSchema: z.object({ text: z.string() }),
-          block: runAction
-        }
-      },
-      tools: {
-        defaults: {
-          retry: {
-            maxAttempts: 2,
-            baseDelayMs: 0
-          }
-        }
-      }
-    });
+      kind: "tool-defaults-keep-blocks",
+      authentication: { defaultUserId: "system" },
+      tools: { defaults: { timeoutMs: 1000 } },
+      actions: { run: block },
+      internal: { actions: { fold: block } },
+      webhooks: { stripe: { on: { "invoice.paid": { block, input: () => ({}) } } } },
+      schedules: { static: { nightly: { cron: "7 3 * * *", block } } }
+    })();
 
-    const instance = flow();
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "test-model",
-        async generate(options: any) {
-          // Simulate AI SDK: call tool execute, then return final result.
-          // The execute wrapper includes retry (maxAttempts: 2).
-          if (options.tools?.length > 0) {
-            const tool = options.tools[0];
-            if (tool.execute) {
-              await tool.execute({ text: "hello" });
-            }
-          }
-          return {
-            structuredOutput: { ok: true }
-          };
-        }
-      })
-    });
-    await expect(runForTest(instance.actions.run.block, { text: "hello" }, ctx)).resolves.toEqual({
-      ok: true
-    });
-
-    // flaky tool fails once then succeeds on retry
-    expect(attempts).toBe(2);
-  });
-
-  it("applies flow-level tools to a webhook handler block (action in webhook form)", async () => {
-    // A webhook binding is an action in webhook form, so a generator handler
-    // must receive the flow's `tools` config (here: a retry default) exactly
-    // as a caller-action generator does. Without normalizing webhook blocks
-    // through withFlowTools, the flaky tool's first failure would not retry.
-    let attempts = 0;
-    const okTool = handler({
-      name: "ok-tool",
-      inputSchema: z.object({ text: z.string() }),
-      execute: () => {
-        attempts += 1;
-        if (attempts === 1) throw new Error("flaky");
-        return { ran: true };
-      }
-    });
-    const webhookGenerator = generator({
-      name: "webhook-generator",
-      model: "test-model",
-      prompt: "test-prompt",
-      outputSchema: z.object({ ok: z.boolean() }),
-      tools: [okTool]
-    });
-
-    const flow = defineFlow({
-      kind: "wh-tools",
-      authentication: { defaultUserId: "system", requireUser: false },
-      actions: {},
-      tools: { defaults: { retry: { maxAttempts: 2, baseDelayMs: 0 } } },
-      webhooks: {
-        stripe: {
-          on: {
-            "invoice.paid": { block: webhookGenerator, input: () => ({}) }
-          }
-        }
-      }
-    });
-
-    const instance = flow({ id: "wh-tools" });
-    const ctx = createMockContext({
-      resolveModel: () => ({
-        modelId: "test-model",
-        async generate(options: any) {
-          if (options.tools?.length > 0 && options.tools[0].execute) {
-            await options.tools[0].execute({ text: "hi" });
-          }
-          return { structuredOutput: { ok: true } };
-        }
-      })
-    });
-
-    const webhookBlock = instance.webhooks!.stripe.on!["invoice.paid"]!.block;
-    await runForTest(webhookBlock, {}, ctx);
-    expect(attempts).toBe(2);
+    expect(flow.actions.run.block).toBe(block);
+    expect(flow.internal!.actions.fold.block).toBe(block);
+    expect(flow.webhooks!.stripe.on!["invoice.paid"]!.block).toBe(block);
+    expect(flow.schedules!.static!.nightly.block).toBe(block);
   });
 
   describe("resource merging", () => {
@@ -706,37 +603,6 @@ describe("defineFlow", () => {
       expect(flow.resources).toEqual({
         observations: observationsResource
       });
-    });
-
-    // Flow-level `tools` rebuilds every generator from its built config, where
-    // `uses` has already turned `tools` into a resolver. The authored array has
-    // to survive that rebuild, for action and task entries alike.
-    it("collects resources from a static tool alongside uses when the flow declares tools", () => {
-      const tool = handler({
-        name: "tool-with-res",
-        resources: { observations: observationsResource },
-        execute: (v) => v
-      });
-      const chat = generator({
-        name: "chat",
-        model: "mock-model",
-        prompt: "p",
-        tools: [tool],
-        uses: [() => []]
-      });
-
-      const flow = defineFlow({
-        kind: "tool-res-with-flow-tools",
-        tools: { defaults: { timeoutMs: 1000 } },
-        actions: {
-          run: { inputSchema: z.any(), block: chat }
-        }
-      });
-
-      expect(flow.resources).toEqual({
-        observations: observationsResource
-      });
-      expect(flow.actions.run.block.staticTools).toEqual([tool]);
     });
 
     it("registers a block reachable both as a tool and as a sequencer step once", () => {

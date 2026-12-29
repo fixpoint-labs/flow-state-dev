@@ -68,6 +68,19 @@ describe("tool retry honours the shared retry policy", () => {
     expect(run).toHaveBeenCalledTimes(3);
   });
 
+  it("takes each default the generator's own flowTools leaves out from the running flow", async () => {
+    const run = vi.fn(() => new Promise<never>(() => {}));
+    const execute = buildToolExecutor(
+      makeTool(run),
+      configWithRetry({ maxAttempts: 1 }),
+      createMockContext({ _flowToolDefaults: { timeoutMs: 5, retry: { maxAttempts: 3 } } } as never),
+    );
+
+    // The flow's timeout, and the generator's one attempt rather than the flow's three.
+    await expect(execute({})).rejects.toThrow(/timed out/i);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it("caps a tool's backoff at the default 5s when the policy sets no maxDelayMs", async () => {
     vi.useFakeTimers();
     const run = vi.fn(async () => {
