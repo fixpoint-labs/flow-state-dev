@@ -90,6 +90,18 @@ const soul = defineResource({
 });
 ```
 
+### A File as Content
+
+A resource's content is text or one file, and the last write wins. `ref.writeFile({ bytes, mediaType, filename? })` saves a file and `ref.readFile()` gives the same three back, on a single resource and on a collection instance alike. Many files are a collection with one file per entry. A file is at most 20 MB (`ATTACHMENT_LIMITS.maxFileBytes`).
+
+- `readContent()` and `readContentRaw()` answer `null` for a file. `readFile()` on text, or on nothing, throws `resource_has_no_file`.
+- The bytes go to the profile's `blobs` slot. The `ContentStore` row holds a one-line marked reference (`fsd-file:` and its type, name, size and blob id), so listing a hundred pictures loads none. `writeContent` refuses text in that form (`resource_content_reserved`).
+- **One writer and one reader** (`packages/engine/src/resources/resource-content.ts`). Every write and delete of content goes through `resourceContentWriter`: a run's writes, deletes and evictions, the browser routes, the default write flow, and a session's delete and rebirth. It saves the bytes, then the reference, then drops the file it replaced, so a crash can leave a file nothing names and never a reference to nothing. Every reader goes through the same module, so none shows a reference as text. A script outside a run uses `resourceContentOf(stores)` from `@flow-state-dev/engine/host`; `stores.content.delete` alone leaves the bytes stored.
+- **A file belongs to its resource's storage address**, not to who saved it. Whoever can read the resource can read its file, and any flow that deletes the entry deletes the file. A session's own file also carries that session's incarnation token, so a late save from a deleted session is not read in the next one with its id. A `sharedToLineage` file belongs to the lineage.
+- **A host that loses its disk refuses a file** (`attachments_unavailable`) when the blob store keeps bytes on that host. Uploads, resource files and `keepBytesForUser` ask the same check (`fileKeepingRefusal`). A queue worker has no host-disk record, so it can't refuse.
+- A resource with a content template, or with `writable: false`, takes no file.
+- Framework code that shows content asks `resourceFileInfo(ref)` (`@flow-state-dev/core/internal`) what file it is. `readResourceContentTool` answers with the file's type, name and size; the workspace projection never lays a file down and reports text written at its path as a conflict.
+
 ### Content Storage
 
 Resource content is persisted separately from scope record metadata via `ContentStore`. This separation lets adapters use different backends for content and metadata — SQL for scope records, blob storage for content, for example.
@@ -102,7 +114,7 @@ Resource content is persisted separately from scope record metadata via `Content
 
 **Content writes do not bump scope record version.** Content is separate from state. The scope record's `version` and `updatedAt` reflect state/metadata changes only. Content writes persist per-key to `ContentStore` without touching the scope record.
 
-**Scope deletion cascades:** When a session (or other scope) is deleted, `ContentStore.deleteAll()` is called before the scope record is removed. This prevents orphaned content.
+**Scope deletion cascades:** When a session (or other scope) is deleted, `ContentStore.deleteAll()` is called before the scope record is removed. This prevents orphaned content. The content writer drops the scope's files first, so a delete that fails part way can run again.
 
 See the [server README](../../packages/engine/README.md) for `ContentStore` interface details and custom adapter instructions.
 
@@ -494,7 +506,11 @@ Content is lazy-loaded via dedicated endpoints, gated by `client.content.read`:
 ```
 GET /api/flows/sessions/:sessionId/resources/:ref/content          → single resource
 GET /api/flows/sessions/:sessionId/resources/:ref/:topic/content   → collection resource
+GET /api/flows/sessions/:sessionId/resources/:ref/file             → single resource's file, as bytes
+GET /api/flows/sessions/:sessionId/resources/:ref/:topic/file      → collection resource's file, as bytes
 ```
+
+When the content is a file, the content routes answer `content: null` and a `file` object with its `mediaType`, `filename` and `size`; the file routes answer the bytes, or `404` when the content is text. PNG, JPEG, WebP and GIF open in the browser. Every other type is a download with `nosniff`, because an SVG or HTML file opened in the app's origin would run there. Attachments at `/blobs/:blobId` follow the same rule. The client reads them as a `Blob` with `getResourceFile` and `getCollectionResourceFile`.
 
 A single resource nothing has written yet returns the content its definition declares (`content` or `contentFile`), the same body a run's context starts from.
 
