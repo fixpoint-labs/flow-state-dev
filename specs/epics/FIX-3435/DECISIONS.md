@@ -192,7 +192,7 @@ For Pull Request, the check reads GitHub. A wrong milestone can therefore never 
 
 A check made of code still comes first wherever there’s a fact to read. Today a judge can also answer `ask`, which stops the work until a person replies. A model judging criteria won’t have that answer.
 
-**Proposed, asking you early:** when criteria are written, one check looks for any that fair reviewers could disagree on, or that only you can answer. You get the question then, and the work goes on with a stated assumption, unless the type says to wait ([Decision 15](#d15)). Your answer updates the criteria. If you haven’t answered by the time they’re judged, the model decides using that assumption.
+**Proposed, a flag for unclear criteria:** when criteria are written, one check looks for any that fair reviewers could disagree on, or that only you can answer. You get the question then as a flag, and the work goes on with a stated assumption, unless the type says to ask and wait ([Decision 15](#d15)). Your answer updates the criteria. If you haven’t answered by the time they’re judged, the model decides using that assumption.
 
 <a id="d7"></a>
 
@@ -301,7 +301,7 @@ Left out for now: scores, progress that adds up toward a goal, and comparing ite
 
 1. The orchestrator writes the new version and its reason.
 2. A separate check decides. It sees the goal, the last version a person wrote, the new version and the reason. It asks whether the goal is still met, and whether anything was dropped only because it was hard.
-3. If it passes, the type decides whether you’re told, asked, or waited for ([Decision 15](#d15)). You see the old version, the new one and the reason. Unless it waits for you, the new version counts and the work goes on. If it fails, the old version stays and the orchestrator carries on with that. Work that still can’t meet it runs out of rounds ([Decision 10](#d10)).
+3. If it passes, the type decides whether you’re told, get a flag, or are asked ([Decision 15](#d15)). You see the old version, the new one and the reason. Unless you’re asked, the new version counts and the work goes on. If it fails, the old version stays and the orchestrator carries on with that. Work that still can’t meet it runs out of rounds ([Decision 10](#d10)).
 4. When the work is finished, the result lists every criterion that changed. The final judge also sees the last version a person wrote, and the result says where the work falls short of it. That doesn’t hold the item open. If you ask for changes, the item goes on, or opens again if it had closed.
 
 Comparing with the last version a person wrote means several small changes can’t slowly add up to an easier job. If nobody wrote one, the orchestrator’s first version is used.
@@ -332,7 +332,7 @@ Comparing with the last version a person wrote means several small changes can�
 4. **If the block fails,** you’re asked.
 5. **The item’s own criteria can’t use “move on”,** because that would close the item with its criteria unmet. Changing the criteria ([Decision 9](#d9)) is the way out there.
 
-**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. The reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) also needs one more field, the goal going in. Each finding it returns now has a priority, P0 to P3, in its spec and its build.
+**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. The reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) also needs one more field, the goal going in, which this set adds as an optional one. Each finding it returns now has a priority, P0 to P3, in its spec and its build.
 
 **What would change my mind:** most types needing their own block. The two words would then be the wrong defaults.
 
@@ -373,14 +373,14 @@ const issue = defineWorkItemType({
     built: { act: fileTasks, judge: nothingLeftOpen },
   },
   fields: { priority, kind: z.enum(["bug", "enhancement", "addition"]) },
-  escalate: oneWayDoor,              // when you're told, asked or waited for (Decision 15)
+  escalate: oneWayDoor,              // when you're told, get a flag or are asked (Decision 15)
   outcomes: ["done"],
   accept: criteriaMet,               // plain code first, then a model reads the goal, the criteria and the work
 });
 ```
 
 * **Starting one:** you create it, or a teammate does for you, with a title and a goal. When you start it, you pick the hired worker who gets the coding tasks.
-* **Defined:** the orchestrator writes the criteria if you didn’t, and asks early about unclear ones ([Decision 6](#d6)). Plain code checks that the goal and criteria are there. The shared orchestrator does this for every type with written criteria, so it isn’t a setting.
+* **Defined:** the orchestrator writes the criteria if you didn’t, and raises a flag about unclear ones ([Decision 6](#d6)). Plain code checks that the goal and criteria are there. The shared orchestrator does this for every type with written criteria, so it isn’t a setting.
 * **Planned:** the orchestrator puts a short plan on the item, and plain code checks that it’s there. This is the type’s plan step, so “planned” is a status here and not a milestone ([Decision 2](#d2)).
 * **Built:** the orchestrator files the tasks from the plan. The milestone is met when every one has ended and every item under it has closed. Items that are still only proposed don’t count, and the result lists them. Plain code reads that from the links, so it works for an issue with no pull request at all.
 * **Done:** once every milestone is met and nothing is left open, the model judges the work against the criteria, and only if something changed since its last answer ([Decision 6](#d6)). “Not yet” sends the reason back to planning, for up to three rounds. After that you’re asked.
@@ -531,7 +531,7 @@ fill: {
 
 <a id="d15"></a>
 
-## 15. When you’re told, asked, or waited for
+## 15. When you’re told, get a flag, or are asked
 
 **Jake:** whether the work notifies you or waits for your input may differ by type. A block can judge it, such as whether something is a one-way or a two-way door, or how critical it is. Custom blocks do the judging, and we supply common ones. **Proposed:** one optional setting on a type, `escalate`. It takes a block that gives one of four answers, with a reason.
 
@@ -539,18 +539,20 @@ fill: {
 | -- | -- |
 | `"carryOn"` | The work goes on, and the item’s history shows it |
 | `"tell"` | The work goes on, and you get a notice |
-| `"ask"` | You get a question, and the work goes on with a stated assumption |
-| `"askAndWait"` | You get a question, and the item waits for your answer |
+| `"flag"` | You get a question, and the work goes on with a stated assumption |
+| `"ask"` | You get a question, and the item waits for your answer |
+
+**Jake:** `"ask"` means one thing everywhere in this spec: stop and wait, as the tool for asking you, `askUser`, already does. `"flag"` is the answer that doesn’t wait.
 
 1. **When it runs:** when written criteria change ([Decision 9](#d9)), when a criterion is unclear ([Decision 6](#d6)), when items are proposed under this one ([Decision 14](#d14)), and when the orchestrator isn’t sure about a step. It doesn’t run on every step.
 2. **What it sees:** what’s about to happen and why, the item’s goal and priority, and what’s waiting on it.
-3. **The one that comes with the kit (decided),** `oneWayDoor`, asks a model how hard the step is to undo and how much it matters. Hard to undo waits for you. Easy to undo goes on, and you’re told if it matters. Issue uses it. A type can bring its own block, in plain code or with a model.
-4. **A type without one** asks without waiting about unclear criteria, waits for you to agree to proposed items, and tells you about the rest.
+3. **The one that comes with the kit (decided),** `oneWayDoor`, asks a model how hard the step is to undo and how much it matters. Hard to undo is asked, so the item waits. Easy to undo goes on, and you’re told if it matters. Issue uses it. A type can bring its own block, in plain code or with a model.
+4. **A type without one** raises a flag about unclear criteria, asks you to agree to proposed items, and tells you about the rest.
 5. **If the block fails,** you’re asked and the item waits.
 
 * **What it can’t do:** let an easier criterion through, because the check in [Decision 9](#d9) runs first. It can’t change a goal, and it can’t approve anything that a tool asks you to approve.
-* **Rounds stay separate.** What happens when they run out is set on the milestone, and “ask” there always waits ([Decision 10](#d10)).
+* **Rounds stay separate.** What happens when they run out is set on the milestone, and `"ask"` there waits too ([Decision 10](#d10)).
 
-**What has to change:** there’s no such block today, and asking you always makes the workstream wait. `"tell"` and `"ask"` need a way to reach you without stopping the work, which piece 9 brings. Until then, `"tell"` shows only in the item’s history, and `"ask"` waits like `"askAndWait"`.
+**What has to change:** there’s no such block today, and asking you always makes the workstream wait. `"tell"` and `"flag"` need a way to reach you without stopping the work, which piece 9 brings. Until then, `"tell"` shows only in the item’s history, and `"flag"` waits like `"ask"`.
 
 **What would change my mind:** the model often getting it wrong. Plain rules for each type would then be the default.
