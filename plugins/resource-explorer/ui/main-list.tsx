@@ -1,0 +1,78 @@
+/** The list beside the page (`teammates.sidebars`): every resource by name, yours and your organization's. What it opens is on the page. */
+import { useState } from "react";
+import { useStored } from "./api";
+import { addressOf, byName, LEFT_BEHIND, matches, nameOf, PAGE, readAddress, type Resource } from "./model";
+import { Button, ClosedNote, Loading, Problem } from "./shared/parts";
+import "./resource-explorer.css";
+
+export default function MainList({ page, openPage }: { page?: { key: string; item?: string }; openPage: (key: string, item?: string) => void }) {
+  const { value, failure, refresh } = useStored();
+  const [search, setSearch] = useState("");
+  const [empties, setEmpties] = useState(false);
+  const item = page?.key === PAGE ? page.item : undefined;
+  const at = readAddress(item);
+
+  if (failure?.closed !== undefined) return <div className="rx-root rx-side"><ClosedNote closed={failure.closed} short /></div>;
+  if (value === undefined) return <div className="rx-root rx-side">{failure === undefined ? <Loading /> : <Problem onRetry={() => void refresh()}>This didn’t load.</Problem>}</div>;
+
+  const searching = search.trim() !== "";
+  const isOpen = (one: Resource) => one.flow === at?.flow && one.ref === at.ref;
+  const found = value.resources.filter((one) => matches(one, search));
+  // The open one is always there to see. A search looks through the empty ones too.
+  const shown = found.filter((one) => empties || searching || one.recordCount > 0 || one.projected === true || isOpen(one)).sort(byName);
+  const hidden = found.length - shown.length;
+  return (
+    <div className="rx-root rx-side">
+      {failure === undefined ? null : <Problem onRetry={() => void refresh()}>This may be out of date.</Problem>}
+      <input type="search" className="rx-field-input" aria-label="Search resources" placeholder="Search" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <ul>
+        <li>
+          <button type="button" aria-current={page?.key === PAGE && item === undefined ? "page" : undefined} onClick={() => openPage(PAGE)}>
+            <span>Overview</span>
+          </button>
+        </li>
+      </ul>
+      {(["user", "org"] as const).map((scope) => {
+        const inScope = shown.filter((one) => one.scope === scope);
+        const title = scope === "user" ? "Yours" : "Your organization";
+        return inScope.length === 0 ? null : (
+          <section key={scope} aria-label={title}>
+            <h3>{title}</h3>
+            <ul>
+              {inScope.map((one) => (
+                <li key={`${one.flow}/${one.ref}`}>
+                  <button type="button" title={one.key} aria-current={isOpen(one) ? "page" : undefined} data-empty={one.recordCount === 0 || undefined} onClick={() => openPage(PAGE, addressOf(one))}>
+                    <span>
+                      {nameOf(one.key)}
+                      {one.isolated ? <em> {one.flow}</em> : null}
+                    </span>
+                    <small>{one.projected ? "" : one.recordCount.toLocaleString("en-US")}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+      {value.undeclaredCount === 0 || searching ? null : (
+        <section aria-label="Left behind">
+          <h3>Left behind</h3>
+          <ul>
+            <li>
+              <button type="button" aria-current={item === LEFT_BEHIND ? "page" : undefined} onClick={() => openPage(PAGE, LEFT_BEHIND)}>
+                <span>No longer used</span>
+                <small>{value.undeclaredCount.toLocaleString("en-US")}</small>
+              </button>
+            </li>
+          </ul>
+        </section>
+      )}
+      {searching && shown.length === 0 ? <p className="rx-quiet" role="status">Nothing here matches.</p> : null}
+      {hidden === 0 && !empties ? null : searching ? null : (
+        <Button look="quiet" aria-pressed={empties} onClick={() => setEmpties(!empties)}>
+          {empties ? "Hide empty ones" : `Show ${hidden} empty`}
+        </Button>
+      )}
+    </div>
+  );
+}

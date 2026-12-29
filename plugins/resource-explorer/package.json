@@ -1,0 +1,13 @@
+{
+  "name": "resource-explorer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Look under the hood: browse everything stored for you and your organization.",
+  "files": ["kit", "ui", "README.md", "icon.svg"],
+  "peerDependencies": {
+    "@flow-state-dev/core": ">=0.0.0"
+  },
+  "flowState": {
+    "icon": "icon.svg"
+  }
+}

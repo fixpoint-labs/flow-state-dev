@@ -1,0 +1,404 @@
+/* The plugin's own styles. Every class starts with "rx-"; colours are Teammates' variables. */
+.rx-page {
+  padding: 20px 24px;
+  container: rx-page / inline-size;
+}
+.rx-quiet {
+  color: var(--ink3);
+  font-size: 13px;
+}
+.rx-page > .rx-quiet,
+.rx-head .rx-quiet {
+  max-width: 75ch;
+  text-wrap: pretty;
+}
+.rx-mono,
+.rx-root code {
+  font-family: var(--font-mono);
+}
+.rx-root code {
+  font-size: 0.93em;
+  overflow-wrap: anywhere;
+}
+.rx-field-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.rx-field-input::placeholder {
+  color: var(--ink4);
+}
+.rx-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.rx-link:hover {
+  text-decoration: underline;
+}
+
+/* The list beside the page: its rows look like Teammates' own. */
+.rx-root.rx-side {
+  gap: var(--s3);
+}
+.rx-side > :is(.rx-field-input, .rx-btn, .rx-note) {
+  width: auto;
+  margin: 0 8px;
+}
+.rx-side > .rx-quiet {
+  padding: 0 8px;
+}
+.rx-side h3 {
+  padding: 0 8px 4px;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+.rx-side ul,
+.rx-records ul,
+.rx-tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rx-side li button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.rx-side li button:hover {
+  background: var(--wash2);
+}
+.rx-side li button[aria-current] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.rx-side li button[data-empty] {
+  color: var(--ink3);
+}
+.rx-side li button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rx-side :is(em, small) {
+  color: var(--ink3);
+  font-size: 12px;
+  font-style: normal;
+}
+.rx-side small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Overview */
+.rx-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s4);
+}
+.rx-head h2 {
+  margin-bottom: var(--s1);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.rx-head h2.rx-mono {
+  font-size: 19px;
+  letter-spacing: 0;
+}
+.rx-back {
+  margin-left: calc(var(--s3) * -1);
+}
+.rx-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.rx-table th {
+  padding: 0 var(--s3) var(--s2) 0;
+  border-bottom: 1px solid var(--line2);
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+.rx-table td {
+  padding: 7px var(--s3) 7px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: baseline;
+}
+.rx-table tr > :last-child {
+  padding-right: 0;
+}
+.rx-table tbody tr:not([data-still]) {
+  cursor: pointer;
+}
+.rx-table tbody tr:not([data-still]):hover {
+  background: var(--wash);
+}
+.rx-table small {
+  color: var(--ink3);
+}
+.rx-table .rx-num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.rx-size {
+  position: relative;
+  width: 24%;
+}
+.rx-size i {
+  position: absolute;
+  left: var(--s4);
+  right: 84px;
+  top: 50%;
+  height: 8px;
+  transform: translateY(-50%);
+}
+.rx-size b {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Records beside the one that is open */
+.rx-panes {
+  display: grid;
+  grid-template-columns: minmax(240px, 340px) minmax(0, 1fr);
+  gap: var(--s5);
+  align-items: start;
+}
+.rx-records {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.rx-records li + li {
+  border-top: 1px solid var(--line);
+}
+.rx-records li button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rx-records li button:hover {
+  background: var(--wash);
+}
+.rx-records li button[aria-current] {
+  background: var(--accent-soft);
+}
+.rx-records li :is(strong, small) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rx-records li strong {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+}
+.rx-records li small {
+  color: var(--ink3);
+  font-size: 12px;
+}
+.rx-pane {
+  position: sticky;
+  top: var(--s4);
+  min-width: 0;
+}
+.rx-pick {
+  padding: var(--s6) var(--s4);
+  border: 1px dashed var(--line2);
+  border-radius: var(--radius-lg);
+  text-align: center;
+}
+.rx-record {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  min-width: 0;
+}
+.rx-record > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s3);
+}
+.rx-record h3 {
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rx-only-narrow {
+  display: none;
+}
+.rx-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: var(--wash2);
+}
+.rx-switch button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink3);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.rx-switch button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--ink);
+}
+.rx-tree,
+.rx-text {
+  margin: 0;
+  max-height: 65vh;
+  overflow: auto;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.rx-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rx-tree ul ul {
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line);
+}
+.rx-tree li {
+  padding: 1px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rx-field {
+  color: var(--ink3);
+}
+.rx-field::after {
+  content: ":";
+}
+.rx-tree [data-type="number"],
+.rx-tree [data-type="boolean"] {
+  color: var(--blue);
+}
+.rx-tree [data-type="null"] {
+  color: var(--ink4);
+}
+.rx-tree small {
+  color: var(--ink3);
+  font-size: 11.5px;
+}
+.rx-fold,
+.rx-more {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rx-fold::before {
+  content: "▸";
+  display: inline-block;
+  width: 14px;
+  margin-left: -14px;
+  color: var(--ink3);
+  transition: transform var(--quick);
+}
+.rx-tree > ul {
+  padding-left: 14px;
+}
+.rx-fold[aria-expanded="true"]::before {
+  transform: rotate(90deg) translateY(1px);
+}
+.rx-fold small {
+  margin-left: var(--s2);
+}
+.rx-more {
+  margin-left: var(--s2);
+  color: var(--blue);
+}
+.rx-copy {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+@container rx-page (max-width: 720px) {
+  .rx-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* One at a time: the list, or the record opened from it. */
+  .rx-panes[data-record] .rx-records,
+  .rx-panes:not([data-record]) .rx-pane {
+    display: none;
+  }
+  .rx-only-narrow {
+    display: inline-flex;
+    align-self: flex-start;
+  }
+  .rx-pane {
+    position: static;
+  }
+  .rx-size i {
+    display: none;
+  }
+  .rx-size {
+    width: auto;
+  }
+}
+@container rx-page (max-width: 480px) {
+  .rx-table .rx-only-wide {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  :is(.rx-side li, .rx-switch) button {
+    min-height: 44px;
+  }
+}
