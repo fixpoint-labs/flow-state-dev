@@ -27,19 +27,26 @@ const mine = defineResourceCollection({
   pattern: "mine/[user]/[id]", scope: "org", flowIsolation: false, stateSchema: any, ownerPrivate: { param: "user" }
 });
 
-const flow = (kind: string, resources: Record<string, unknown>) =>
+const vault = defineResourceCollection({ pattern: "vault/*", scope: "org", flowIsolation: false, stateSchema: any });
+const diary = defineResource({ ref: "diary", scope: "org", flowIsolation: false, stateSchema: any });
+
+const flow = (kind: string, resources: Record<string, unknown>, more: object = {}) =>
   defineFlow({
     kind,
+    ...more,
     actions: { run: { inputSchema: z.string(), block: handler({ name: `${kind}-noop`, resources: resources as never, execute: () => "ok" }) } }
   })();
 
 const ANN = "ann:~org:acme";
 
-async function setup(options: { enabled?: boolean } = {}) {
+async function setup(options: { enabled?: boolean; as?: { userId: string; orgId: string } } = {}) {
   const stores = createInMemoryStores();
   const registry = createFlowRegistry();
   registry.register(flow("alpha", { notes, own, keys }));
   registry.register(flow("beta", { jottings: notes, team, own, mine }));
+  // Two flows that refuse Ann: one by its own sign-in, one pinned to Bob.
+  registry.register(flow("refuses", { vault }, { authentication: { resolvePrincipal: () => null } }));
+  registry.register(flow("bobs", { diary }), { pin: { orgId: "acme", userId: "bob" } });
   const put = (scope: "user" | "org", cell: string, key: string, state: Record<string, string>) =>
     stores.resourceState.set(scope, cell, key, state, "any");
   await put("user", ANN, "notes/a", { text: "Ann's" });
@@ -53,11 +60,14 @@ async function setup(options: { enabled?: boolean } = {}) {
   await put("org", "acme", "keys/linear", { value: SENTINEL, setAt: "today" });
   await put("org", "acme", `mine/${ownerSegment("ann")}/1`, { text: "ann private" });
   await put("org", "acme", `mine/${ownerSegment("bob")}/1`, { text: "BOB-ROW" });
+  await put("org", "acme", "vault/linear", { text: "vault" });
+  await put("org", "acme", "diary", { text: "diary" });
+  await put("org", "other", "team", { text: "other's team" });
   await put("org", "acme", "old-plugin/x", { apiKey: SENTINEL });
   await put("org", "acme", `old-private/${ownerSegment("bob")}/x`, { text: "BOB-ROW" });
   const router = createFlowApiRouter({
     registry, stores,
-    resolvePrincipal: () => ({ userId: "ann", orgId: "acme" }),
+    resolvePrincipal: () => options.as ?? { userId: "ann", orgId: "acme" },
     debugEndpointsEnabled: options.enabled ?? true,
     debugAllowAnonymousLocal: true
   });
@@ -98,6 +108,17 @@ describe("GET /debug/resources", () => {
     expect(text).not.toContain(ownerSegment("bob"));
   });
 
+  // Nothing running declares a leftover. A flow that refuses the caller is running: its records aren't leftovers.
+  it("names no record of a flow that refuses the caller, by its sign-in or by its pin", async () => {
+    const ann = await setup();
+    for (const hidden of ["vault", "diary"]) expect((await ann("")).text).not.toContain(hidden);
+    expect((await ann("/refuses/vault/items")).status).toBe(404);
+    expect((await ann("/bobs/diary/items")).status).toBe(404);
+
+    const bob: DebugStoredResourcesResponse = JSON.parse((await (await setup({ as: { userId: "bob", orgId: "acme" } }))("")).text);
+    expect(bob.resources.find((one) => one.key === "diary")).toMatchObject({ flow: "bobs", recordCount: 1 });
+  });
+
   it("is closed when the debug endpoints are off", async () => {
     const get = await setup({ enabled: false });
     for (const path of ["", "/alpha/notes/items", "/alpha/notes/content?key=notes/a"]) {
@@ -127,6 +148,15 @@ describe("GET /debug/resources/:flow/:ref/items", () => {
     const get = await setup();
     expect(items((await get("/alpha/keys/items")).text).map((one) => one.state)).toEqual([{ setAt: "today" }]);
     expect(items((await get("/beta/mine/items")).text).map((one) => one.state)).toEqual([{ text: "ann private" }]);
+  });
+
+  it("follows who is asking, their user and their org, and not a userId in the address", async () => {
+    const bob = await setup({ as: { userId: "bob", orgId: "acme" } });
+    expect(items((await bob("/alpha/notes/items?userId=ann")).text).map((one) => one.state)).toEqual([{ text: "BOB-ROW" }]);
+    expect((await bob("/alpha/notes/content?key=notes/a")).status).toBe(404);
+    const elsewhere = await setup({ as: { userId: "ann", orgId: "other" } });
+    expect(items((await elsewhere("/alpha/notes/items")).text).map((one) => one.state)).toEqual([{ text: "OTHER-ORG" }]);
+    expect(items((await elsewhere("/beta/team/items")).text).map((one) => one.state)).toEqual([{ text: "other's team" }]);
   });
 
   it("gives a single resource as one record, and each flow its own copy", async () => {

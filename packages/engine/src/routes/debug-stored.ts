@@ -18,7 +18,7 @@ import type {
   ResourceCollectionConfig,
   ResourceConfig
 } from "@flow-state-dev/core/types";
-import { extractBareTopic, isProjectedResourceCollection } from "@flow-state-dev/core/types";
+import { extractBareTopic, isProjectedResourceCollection, matchesPattern } from "@flow-state-dev/core/types";
 import { omitSecretFields } from "@flow-state-dev/core/helpers";
 import type {
   DebugStoredResource,
@@ -41,7 +41,8 @@ import {
   deriveContentType,
   describePermissions,
   groupResources,
-  pageDebugRecords
+  pageDebugRecords,
+  type ResourceGroup
 } from "./debug-snapshot";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
 import { getString, jsonResponse } from "./route-utils";
@@ -120,6 +121,10 @@ function belongsTo(declared: Declaration, storageKey: string): boolean {
   return isCollectionConfig(config) ? collectionKeyVisible(config, storageKey, userId) : key === storageKey;
 }
 
+/** Whether a definition covers `storageKey`, whoever asks. */
+const holdsKey = ({ config, storageKey: own }: ResourceGroup, storageKey: string): boolean =>
+  isCollectionConfig(config) ? matchesPattern(config.pattern, storageKey) : own === storageKey;
+
 const keysOf = (declared: Declaration, cell: Cell): string[] => recordKeys(cell).filter((key) => belongsTo(declared, key));
 
 function sizeOf(state: JsonObject | undefined, content: string | undefined): number {
@@ -135,12 +140,17 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
   if (denied !== null) return denied;
 
   const declared: Declaration[] = [];
+  /** What the flows that refuse this caller declare: neither shown nor taken for a leftover. */
+  const refused: ResourceGroup[] = [];
   /** Every cell in play, the shared ones included even when no running flow declares anything in them. */
   const cells = new Map<string, { scope: AddressScope; cellId: string; userId: string }>();
   const cellKey = (scope: AddressScope, cellId: string) => `${scope}\0${cellId}`;
   for (const flow of ctx.registry.list()) {
     const caller = await callerAt(request, flow, "debug_list_stored", ctx);
-    if (caller === undefined) continue;
+    if (caller === undefined) {
+      refused.push(...groupResources(flow));
+      continue;
+    }
     for (const scope of ["user", "org"] as const) {
       const cellId = resolveResourceScopeId(caller, flow, scope, false);
       cells.set(cellKey(scope, cellId), { scope, cellId, userId: caller.userId });
@@ -193,6 +203,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
     const { resources, content } = held.get(at)!;
     for (const storageKey of recordKeys({ resources, content })) {
       if (here.some((one) => belongsTo(one, storageKey))) continue;
+      if (refused.some((one) => one.scope === cell.scope && holdsKey(one, storageKey))) continue;
       // Another user's row: absent, as every read has it.
       if (!ownerKeyMaySeed(storageKey, cell.userId)) continue;
       undeclared.push({ scope: cell.scope, storageKey, bytes: sizeOf(resources[storageKey], content[storageKey]) });

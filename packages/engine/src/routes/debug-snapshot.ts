@@ -155,7 +155,7 @@ export function describePermissions(
   };
 }
 
-interface ResourceGroup {
+export interface ResourceGroup {
   config: ResourceConfig | ResourceCollectionConfig;
   aliases: string[];
   scope: ResolvedResourceScope;
