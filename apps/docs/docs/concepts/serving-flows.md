@@ -45,7 +45,7 @@ Who may call them is decided by a principal resolver, `authentication.resolvePri
 
 ## Where it runs
 
-The flows do not change with the host. What changes is the file that mounts the app. On Next.js that is a route file, shown in [Add to an existing app](../start/add-to-an-existing-app.md). On a plain Node process it is one call.
+The flows do not change with the host. What changes is the file that mounts the app. On Next.js that is a route file, shown in [Add to an existing app](../start/add-to-an-existing-app.md). On a plain Node process it is one call. An app that users install and run themselves can have [its own command](../build/app-from-a-folder.md).
 
 ```ts title="src/server.ts"
 import { serve } from "@flow-state-dev/node";

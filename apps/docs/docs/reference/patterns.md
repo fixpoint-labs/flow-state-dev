@@ -53,7 +53,7 @@ Claim order, the default for what a board does when a task errors, and the board
 
 | Value | Effect |
 | --- | --- |
-| `"skip"` | The failing task is recorded `errored` and its siblings continue. Its output is left out of what the synthesizer receives. If every task fails, the synthesizer receives an empty array (`parallelTasks`) or an empty `results` (`supervisor`) |
+| `"skip"` | The failing task is recorded `failed` and its siblings continue. Its output is left out of what the synthesizer receives. If every task fails, the synthesizer receives an empty array (`parallelTasks`) or an empty `results` (`supervisor`) |
 | `"fail"` | The first failure throws and fails the run |
 | `"retry"` | Not in the type. Passing it logs a warning at construction and behaves as `"skip"`. For `supervisor` the warning points at `maxAttemptsPerTask` |
 
@@ -140,17 +140,17 @@ Plan, run workers in parallel, review each result, retry on rejection, label fai
 
 ### Review
 
-The worker runs and its output goes to the reviewer. An `approve` verdict passes the output on as the task's result. `reject` and `needs-revision` fail the attempt, with the verdict's `feedback` as the error text, and the task returns to `pending` while attempts remain. A worker that throws spends the same attempt budget as a rejection.
+The worker runs and its output goes to the reviewer. An `approve` verdict passes the output on as the task's result. `reject` and `needs-revision` fail the attempt, with the verdict's `feedback` as the error text, and the task returns to `queued` while attempts remain. A worker that throws spends the same attempt budget as a rejection.
 
 | Shape | Fields |
 | --- | --- |
 | Reviewer input | `{ taskId, goal, attempts` (default 1)`, workerOutput, criteria? }`. `criteria` is present only when `reviewCriteria` is non-empty |
 | Reviewer verdict | `{ decision: "approve" \| "reject" \| "needs-revision", feedback?: string, criteria?: Array<{ name, score }>, reasoning?: string }` |
-| Synthesizer input | `{ goal, results: unknown[], resultItems?: Array<{ taskId, goal, items }> }`. `results` is the `output` of every `completed` task |
+| Synthesizer input | `{ goal, results: unknown[], resultItems?: Array<{ taskId, goal, items }> }`. `results` is the `output` of every `done` task |
 
 `feedback` is optional in the schema. With none, the retry's error text is `Reviewer <decision> the task output`, and that text is what the worker receives as `feedback` on its next attempt. The default reviewer usually includes it.
 
-After the drain, every `errored` task gets one label. A failed or cancelled task's pending dependents are cancelled by the board and labelled `skipped` (see [Task board](./task-board.md)).
+After the drain, every `failed` task gets one label. A failed or cancelled task's open dependents are cancelled by the board and labelled `skipped` (see [Task board](./task-board.md)).
 
 | Label | Meaning |
 | --- | --- |
@@ -166,15 +166,15 @@ Plan a task graph, run it on a board, evaluate, optionally replan, synthesize.
 - State: `{ goal: string (default ""), status?: "planning" | "executing" | "replanning" | "synthesizing" | "completed" | "failed", iteration: number (default 0) }`, schema `planAndExecuteStateSchema`.
 - Output with `synthesizer: false`: `{ goal, status: "completed" | "failed", tasks: Array<{ id, goal, status, result?, error? }>, completedSteps, totalSteps }`. With a synthesizer, that shape is its input and its return is the output.
 - Replanner output: `{ tasks: Array<{ id, goal, deps (default []) }> }`.
-- Step executor input, the shape your `stepExecutor` block receives (not a `TaskWorkerInput`): `{ stepId, goal, context?, dependencyResults? }`. `dependencyResults` is keyed by dependency task id, holds completed dependencies only, and is absent when there are none.
+- Step executor input, the shape your `stepExecutor` block receives (not a `TaskWorkerInput`): `{ stepId, goal, context?, dependencyResults? }`. `dependencyResults` is keyed by dependency task id, holds `done` dependencies only, and is absent when there are none.
 - Default step executor output: `{ summary: string, success: boolean, reason: string (default ""), sources: Array<{ title (default ""), url }> (default []) }`. A result with `success: false` throws its `reason` (or `Task did not produce a result`). That fails the task and cancels its dependents, as does any thrown error.
 - An evaluator that throws fails the request.
 
 | Output field | Values and rule |
 | --- | --- |
-| task `status` | `pending`, `in-progress`, `completed`, `failed`, `skipped`. Board `errored` becomes `failed`; every `cancelled` task becomes `skipped`; other board statuses (`blocked`, `parked`) pass through under their own name |
+| task `status` | `pending`, `in-progress`, `completed`, `failed`, `skipped`, which are the plan's own words. Board `done` becomes `completed`, `running` becomes `in-progress`, `failed` stays `failed`, every `cancelled` task becomes `skipped`, and `queued` and `waiting` become `pending` |
 | task `error` | The task's error, or its feedback when it has no error |
-| overall `status` | `completed` when there are no tasks or at least one non-skipped task completed. `failed` when no non-skipped task completed (failed, pending or blocked tasks all count), or every task was skipped |
+| overall `status` | `completed` when there are no tasks or at least one non-skipped task completed. `failed` when no non-skipped task completed (failed and pending tasks all count), or every task was skipped |
 | `completedSteps`, `totalSteps` | Count of `completed` tasks, and of all tasks |
 
 ### Evaluator
@@ -226,9 +226,9 @@ A controller picks which specialist block runs next, over a shared workspace, un
 - Output with `synthesizer: false`: `{ workspace, iterations: number, history: Array<{ iteration, specialist, reasoning, output }> }`. `history` lists completed iterations, oldest first; a failed iteration is left out. With a synthesizer, that shape is its input.
 - Controller decision (`controllerOutputSchema`): `{ specialist: string | null, done: boolean, reasoning: string }`. `specialist` names a registered specialist while `done` is false, and is `null` when done.
 - `maxIterations` caps loop-backs, not iterations: the controller runs once, then at most `maxIterations` more times. With `maxIterations: 3` and a controller that never says done, 4 iterations run.
-- A specialist that throws leaves its task `errored` and the loop continues.
+- A specialist that throws leaves its task `failed` and the loop continues.
 - A decision of `done: false` with `specialist: null` creates no task, does not fail the run, and the loop continues.
-- An unregistered specialist name throws with the list of registered names. The iteration's task is created first and is left `errored`; the loop continues.
+- An unregistered specialist name throws with the list of registered names. The iteration's task is created first and is left `failed`; the loop continues.
 - An empty `specialists` throws `[routedSpecialists] At least one specialist is required in "<name>"`.
 - Tasks: one per iteration in which the controller picked a specialist. `assignee` is the specialist's name, `goal` is the controller's `reasoning` (or `iteration N` when blank), `output` is the specialist's return value. The record's other fields are on [Task collections](./task-collections.md).
 - Emits a `routedSpecialists` data item after each iteration, a snapshot of the workspace and loop state. See [Items and the stream](./items.md).
@@ -293,7 +293,7 @@ With `reEmit`, an actor's output is read as entries: an array, a bare entry obje
 
 - An entry whose `type` and `topic` already appear in the workspace is not appended again and emits no `rb-entry` item. A duplicate entry, whether passed to `emit` or re-emitted, dispatches its matching actors but is not appended again.
 - `createAppendEntry(name, workspaceResource, resourceKey = "workspace")` appends the entry and emits its `rb-entry` item, unless one with the same `type` and `topic` is already there, in which case it does neither. It returns nothing either way: compose it with `.tap()`, because `.step()` would hand the next step `undefined`.
-- A failing actor records an `errored` task and the rest of the chain continues.
+- A failing actor records a `failed` task and the rest of the chain continues.
 
 ### Tasks and items
 

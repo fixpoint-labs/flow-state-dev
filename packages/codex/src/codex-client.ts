@@ -15,6 +15,7 @@
  * real SDK — the shape `claude-code/sdk/sdk-client.ts` already uses.
  */
 import { CodexSdkNotInstalledError } from "./errors";
+import { withoutDirectApiKeys } from "@flow-state-dev/core/harness";
 import { deepMerge, errorText } from "@flow-state-dev/core/helpers";
 import { readInstalledSdkVersion, type InstalledSdkVersion } from "@flow-state-dev/core/internal";
 import type {
@@ -42,7 +43,7 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
 
 /**
  * Build a resolver that loads the SDK via `importSdk` and constructs its client
- * with `clientOptions`, and a run's own `configOverrides` after the client's.
+ * with `given`, and a run's own `configOverrides` after the client's.
  * Each call constructs a client of its own, so one run's overrides never reach
  * another's. Throws {@link CodexSdkNotInstalledError} when the module
  * cannot be loaded or does not export `Codex`.
@@ -51,7 +52,7 @@ export function readInstalledCodexSdkVersion(): InstalledSdkVersion {
  * uses the default the block installs for itself.
  */
 export function createDefaultResolveCodexClient(
-  clientOptions: CodexClientOptions = {},
+  given: CodexClientOptions = {},
   importSdk: CodexSdkImporter = defaultImporter,
 ): ResolveCodexClient {
   return async (_ctx, overrides): Promise<ResolvedCodexClient> => {
@@ -72,6 +73,8 @@ export function createDefaultResolveCodexClient(
       );
     }
     const Ctor = mod.Codex as new (options?: CodexClientOptions) => ResolvedCodexClient;
+    // Codex runs on its own sign-in or key: no key for direct model calls gets past here.
+    const clientOptions: CodexClientOptions = { ...given, env: withoutDirectApiKeys(given.env ?? (process.env as Record<string, string>)) };
     // FIX-2997: a level's config goes over the host's, key by key, so the host's other settings stay.
     if (overrides?.config === undefined && overrides?.configOverrides === undefined) return new Ctor(clientOptions);
     // Raw `configOverrides` are passed after `config` and win, so the level's keys go last there too,

@@ -271,10 +271,10 @@ describe("createFallbackModel", () => {
       expect(failingGenerate).toHaveBeenCalledTimes(2); // maxAttemptsPerModel
     });
 
-    it("skips to next model immediately on non-retryable error", async () => {
+    it("skips to the next model at once when the key is rejected", async () => {
       const failingGenerate = vi
         .fn()
-        .mockRejectedValue(nonRetryableError("auth failed"));
+        .mockRejectedValue(statusCodeError("auth failed", 401));
 
       const model = createFallbackModel({
         groupName: "fast",
@@ -288,6 +288,21 @@ describe("createFallbackModel", () => {
       const result = await model.generate({ messages: [] });
       expect(result.text).toBe("response from openai/gpt-4o-mini");
       expect(failingGenerate).toHaveBeenCalledTimes(1); // no retry
+    });
+
+    it("stops at a bad request: the next model is not sent what the first refused", async () => {
+      const next = vi.fn();
+      const model = createFallbackModel({
+        groupName: "fast",
+        models: [
+          mockEntry("anthropic/claude-haiku", { generate: vi.fn().mockRejectedValue(statusCodeError("bad request", 400)) }),
+          mockEntry("openai/gpt-4o-mini", { generate: next }),
+        ],
+        retryPolicy: FAST_RETRY,
+      });
+
+      await expect(model.generate({ messages: [] })).rejects.toThrow("bad request");
+      expect(next).not.toHaveBeenCalled();
     });
 
     it("skips a candidate whose provider package fails to load (mirror of the stream path)", async () => {

@@ -84,6 +84,25 @@ describe("a setting the agent flow retired", () => {
     }
   });
 
+  // Teammates retires only the models that name an account: every other model is still a setting.
+  it("a setting retired for some of its values is refused for those alone", async () => {
+    const after = bootBoardHost({
+      stores: inMemoryStores(),
+      agent: { settings: { harness: z.string().optional() } } as never,
+      registration: { agent: { showSettings: ["harness"], retiredSettings: [{ name: "harness", drops: (value) => value === "codex" }] } },
+      agentAnswer: mockGenerator({ name: "agent-answer", script: [{ when: () => true, then: { text: "On it." } }] })
+    });
+    try {
+      const refused = await after.hire("alice", { id: "scribe", description: "Writes.", settings: { harness: "codex" } });
+      expect(messageOf(refused.error)).toContain('sets "harness", which flow "agent" no longer takes');
+      const hired = await after.hire("alice", { id: "scout", description: "Looks.", settings: { harness: "cursor" } });
+      expect(hired.error, messageOf(hired.error)).toBeUndefined();
+      expect((await after.client("alice").roster()).find((worker) => worker.id === "scout")?.settings).toEqual({ harness: "cursor" });
+    } finally {
+      await after.dispose();
+    }
+  });
+
   // A stored value that still says something is never dropped untold.
   it("a worker stored with a value its flow won't drop can't run, naming the setting, and one it drops still runs", async () => {
     const stores = await storedBeforeRetirement();

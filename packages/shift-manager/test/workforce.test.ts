@@ -55,7 +55,7 @@ describe("useWorkforce's client, on a Lab that runs its workers as data", () => 
     const workforce = createWorkforceClient(connect({ userId: USER, bearerToken: SECRET, baseUrl }));
 
     expect(await workforce.roster()).toEqual([
-      { id: "desk.amy", flow: "agent", standard: true, description: "Answers the front desk.", forkedFrom: null, edited: false, name: null, teamName: null, userSession: "as-needed", settings: {} },
+      { id: "desk.amy", flow: "agent", standard: true, description: "Answers the front desk.", forkedFrom: null, edited: false, name: null, teamName: null, userSession: "as-needed", settings: {}, shownSettings: [] },
     ]);
 
     const first = await workforce.ensureWorkerSession({ worker: "desk.amy" });

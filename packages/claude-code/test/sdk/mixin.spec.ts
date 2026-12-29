@@ -6,6 +6,21 @@ import type { BlockDefinition } from "@flow-state-dev/core/types";
 import { createClaudeCodeAgentMixin } from "../../src/sdk/mixin";
 import { claudeCodeAgent } from "../../src/sdk/agent";
 
+/** Build a flow whose one action is a generator holding the mixin. */
+function flowUsing(mixin: unknown) {
+  const gen = generator({
+    name: "coder",
+    inputSchema: z.string(),
+    outputSchema: z.string(),
+    model: "demo-model",
+    prompt: "do the thing",
+    uses: [mixin as never],
+  });
+  return defineFlow({ kind: "recording-flow", actions: { go: { block: gen } } })() as unknown as {
+    resources?: Record<string, unknown>;
+  };
+}
+
 describe("createClaudeCodeAgentMixin", () => {
   it("is a named mixin with a default-on tools preset", () => {
     const mixin = createClaudeCodeAgentMixin() as unknown as {
@@ -18,12 +33,11 @@ describe("createClaudeCodeAgentMixin", () => {
     expect(mixin.__presetDefs.tools.tools).toHaveLength(1);
   });
 
-  it("promotes a resource-declaring `uses` mixin's resources onto itself", () => {
+  it("registers a resource-declaring `uses` mixin's resources on the flow", () => {
     // `uses` installs the mixin on the agent HANDLER, and that handler is
-    // a tool inside this mixin's preset. A tool's resource declarations
-    // reach no flow, so without promotion the mixin is live at runtime
-    // while `ctx.resources` resolves to nothing and the route 404s — on a build
-    // that succeeded and tests that passed.
+    // a tool inside this mixin's preset. Were its declarations not to reach
+    // the flow, `ctx.resources` would resolve to nothing at runtime and the
+    // route would 404, on a build that succeeded.
     const notes = defineResourceCollection({
       name: "agent-notes",
       pattern: "agent-notes/**",
@@ -35,11 +49,9 @@ describe("createClaudeCodeAgentMixin", () => {
       resources: { "agent-notes": notes },
     });
 
-    const mixin = createClaudeCodeAgentMixin({ uses: [withResources] }) as unknown as {
-      resources?: Record<string, unknown>;
-    };
+    const flow = flowUsing(createClaudeCodeAgentMixin({ uses: [withResources] }));
 
-    expect(Object.keys(mixin.resources ?? {})).toContain("agent-notes");
+    expect(Object.keys(flow.resources ?? {})).toContain("agent-notes");
   });
 
   it("leaves a colliding resource name to the framework's own refusal", () => {
@@ -183,7 +195,7 @@ describe("createClaudeCodeAgentMixin", () => {
 });
 
 /**
- * The mixin's own resource declaration.
+ * The resources a flow registers through the mixin.
  *
  * The symptom of getting this wrong is a **404 at read time on a build that
  * succeeded**: the collections exist, the block writes into them, and the read
@@ -192,24 +204,9 @@ describe("createClaudeCodeAgentMixin", () => {
  * `findResourceConfig` consults before it answers 404.
  */
 describe("createClaudeCodeAgentMixin — recordWork", () => {
-  /** Build a flow whose one action is a generator holding the mixin. */
-  function flowUsing(mixin: unknown) {
-    const gen = generator({
-      name: "coder",
-      inputSchema: z.string(),
-      outputSchema: z.string(),
-      model: "demo-model",
-      prompt: "do the thing",
-      uses: [mixin as never],
-    });
-    return defineFlow({ kind: "recording-flow", actions: { go: { block: gen } } })() as unknown as {
-      resources?: Record<string, unknown>;
-    };
-  }
-
-  it("declares no resources by default", () => {
-    const mixin = createClaudeCodeAgentMixin() as unknown as { resources?: unknown };
-    expect(mixin.resources).toBeUndefined();
+  it("registers only the pull-request collection by default", () => {
+    const flow = flowUsing(createClaudeCodeAgentMixin());
+    expect(Object.keys(flow.resources ?? {})).toEqual(["observed-pull-requests"]);
   });
 
   it("registers every collection on a flow built through it", () => {
@@ -226,13 +223,11 @@ describe("createClaudeCodeAgentMixin — recordWork", () => {
   });
 
   it("registers NOTHING when the same block only arrives through a tools resolver", () => {
-    // The contrast that makes the assertion above able to fail — and the reason
-    // the mixin declares the collections itself instead of forwarding the
-    // option and trusting the block it wraps. `defineFlow` collects resources
-    // from a generator's STATIC `tools` array, but a tool that only exists once
-    // a resolver runs (a function-valued `tools`, or a mixin's `tools`
-    // preset) contributes no declaration at all: the build succeeds, the run
-    // writes, and the read route answers 404.
+    // The contrast that makes the assertion above able to fail. `defineFlow`
+    // collects resources from the tools it can know: a generator's `tools`
+    // array and its mixins' presets. A tool that only exists once a resolver
+    // runs (a function-valued `tools`) contributes no declaration at all: the
+    // build succeeds, the run writes, and the read route answers 404.
     const gen = generator({
       name: "coder",
       inputSchema: z.string(),

@@ -28,8 +28,8 @@ afterEach(() => {
 const CLAUDE = "teammates.claude-code";
 const CODEX = "teammates.codex";
 
-function lab() {
-  const server = scriptedServer({ speed: 0.05 });
+function lab(options: { shownSettings?: Record<string, string[]> } = {}) {
+  const server = scriptedServer({ speed: 0.05, ...options });
   render(<ScriptedProvider server={server}><App /></ScriptedProvider>);
   return server;
 }
@@ -95,6 +95,34 @@ describe("Can hand coding to, in Edit teammate", () => {
     await edit("Lead");
     await screen.findByText("Front desk");
     expect(screen.queryByText("Can hand coding to")).toBeNull();
+  });
+});
+
+// A flow refuses a setting it doesn't declare, and the refusal takes the whole save with it.
+describe("Edit teammate, for a teammate on a flow of its own", () => {
+  const RESEARCHER = "teammates.researcher";
+  /** The form once a plugin's part is drawn, so a part that isn't there was left out, not late. */
+  const drawn = async (shownSettings: string[]) => {
+    setUiFills([{ slot: "workerSettings", key: "desk", component: () => <p>Front desk</p> }]);
+    lab({ shownSettings: { [RESEARCHER]: shownSettings } });
+    const form = await edit("Researcher");
+    await screen.findByText("Front desk");
+    return form;
+  };
+
+  it("leaves out the coders when its flow takes no preferred coder, as Plugin Manager's does, and keeps the look", async () => {
+    const form = await drawn(["icon", "color", "model"]);
+    // The coders are drawn once the roster is read, a moment after the form.
+    await expect(screen.findByText("Can hand coding to", {}, { timeout: 500 })).rejects.toThrow();
+    expect(form.getByText("Look")).toBeTruthy();
+    expect(form.getByRole("combobox", { name: "Model for Researcher" })).toBeTruthy();
+  });
+
+  it("leaves out the look and the model too when its flow takes neither", async () => {
+    const form = await drawn([]);
+    expect(form.queryByText("Look")).toBeNull();
+    expect(form.queryByRole("combobox", { name: "Model for Researcher" })).toBeNull();
+    expect(form.getByLabelText("Name of Researcher")).toBeTruthy();
   });
 });
 

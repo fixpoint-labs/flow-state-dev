@@ -2,9 +2,8 @@
  * Inject a DevTool connection config into the served `index.html` as a
  * `window.__FSD_DEVTOOL_CONFIG__` global that the DevTool page reads on boot.
  *
- * Used only by `fsdev dev` (loopback), so the injected bearer token — a local
- * dev secret — never leaves the operator's machine. The production `serve`
- * path passes no config and this is never applied.
+ * It writes what it is given. `servedDevtoolConfig` (`page-html.ts`) decides
+ * what that may be: a bearer token never leaves loopback.
  */
 import type { DevToolConnectionConfig } from "@flow-state-dev/engine/host";
 

@@ -10,7 +10,7 @@
  * same for every caller: it reads no resource, so it names no topic.
  */
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { describeModelRoute, type ModelRouteOptions } from "@flow-state-dev/core/models";
 import { checkGitHubToken, type OperatorGitHubTokenRead } from "@flow-state-dev/workforce";
 import { z } from "zod";
 import { APP_CONTEXT_FLOW } from "./lab-context-ref.mts";
@@ -46,7 +46,7 @@ const appContextSchema = z.object({
   githubProblem: z.string().nullable(),
   /** The model the teammates answer on. */
   model: z.string(),
-  /** The models a teammate may reply with (`TEAMMATES_MODELS`, and always `model`), each with where its calls would go or why they can't. */
+  /** The models a teammate may reply with (`enabledModels`, and always `model`), each with where its calls would go or why they can't. */
   models: z.array(z.object({ id: z.string(), available: z.boolean(), via: z.string().optional(), reason: z.string().optional() })),
   /** The command each fresh coding worktree runs before its run (`TEAMMATES_SETUP`), or `null` when none. Display only: its arguments joined by spaces, quoting lost, so never run it. */
   setup: z.string().nullable(),
@@ -63,12 +63,12 @@ const appContextSchema = z.object({
 /** What the lab works on and with, as the view answers it. */
 export type AppContext = z.infer<typeof appContextSchema>;
 
-/** What the host hands the view: the model list as ids, which the view gives routes. */
-export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] };
+/** What the host hands the view: the model list as ids, which the view gives routes in the order calls try them. */
+export type AppContextInput = Omit<AppContext, "models"> & { models: readonly string[] } & Pick<ModelRouteOptions, "routeOrder" | "routeFirst">;
 
 /** The host's answer with each model given its route from this server's keys, by name only. */
-export function withModelRoutes({ models, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
-  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env) })) };
+export function withModelRoutes({ models, routeOrder, routeFirst, ...rest }: AppContextInput, env?: Record<string, string | undefined>): AppContext {
+  return { ...rest, models: models.map((id) => ({ id, ...describeModelRoute(id, env, { routeOrder, routeFirst }) })) };
 }
 
 /** The lab's context view, answering `read()`. */

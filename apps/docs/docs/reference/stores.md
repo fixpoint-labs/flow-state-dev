@@ -48,7 +48,9 @@ export const flowState = createFlowState({
 | --- | --- | --- |
 | `primary` (required) | Sessions, requests, users, orgs, active requests, checkpoints, content, resource state, traces, suspensions, leases, wakes | Not allowed |
 | `bus` | The [change bus](#the-change-bus) | The primary backs it if it declares `bus` (Postgres does). Otherwise an in-memory bus, for one process |
-| `blobs` | Attachment bytes | The primary backs it if it declares `blobs` (the filesystem store: `<rootDir>/blobs`). Otherwise `.fsdev/blobs/<profile>/` under the working directory when the stores persist, and memory when they do not |
+| `blobs` | Attachment bytes | The primary backs it if it declares `blobs` (the filesystem store: `<rootDir>/blobs`). Otherwise `<dataRoot>/blobs/<profile>/` when the stores persist, and memory when they do not |
+
+`dataRoot` is the [`createFlowState` field](./runtime.md#stores-and-settings), `.flow-state/data/app/` under the working directory by default. Keep it out of git; `fsdev` and apps on the app kit write a `.gitignore` there, and `createFlowState` alone does not.
 
 There are no other slots. A registry that leaves a member out gets the in-memory one for it.
 
@@ -79,11 +81,11 @@ Whether the stores persist decides the default for durable execution (pausing an
 | Sessions, requests, items, events, runOnce results | Process memory | JSON files, NDJSON for events | Tables | Tables (JSONB) |
 | User and org records | Memory | Files | Tables | Tables |
 | Resource state and content | Memory | Files in a browsable tree | Tables | Tables |
-| Resource index | None, lookups scan | None, lookups scan | Tables | Tables |
+| Resource index | Memory | None, lookups scan | Tables | Tables |
 | Checkpoints, suspensions, leases, wakes | Memory | Files | Tables | Tables |
 | Active-request registry | Memory | `active-requests.json` | Table | Table |
 | Traces | Memory | `traces/` NDJSON | Tables | Memory |
-| Attachment bytes | Memory | `<rootDir>/blobs` | `.fsdev/blobs/<profile>/` | `.fsdev/blobs/<profile>/` |
+| Attachment bytes | Memory | `<rootDir>/blobs` | `<dataRoot>/blobs/<profile>/` | `<dataRoot>/blobs/<profile>/` |
 | Backs `bus` | No | No | No | Yes |
 | Registry shared across processes | No | No | No | Yes for `connectionString` and `{ pool }`; no for `{ executor }` |
 
@@ -321,7 +323,7 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | `ContentStore` | `get`, `set` (create or overwrite, last write wins), `delete`, `getAll`, `getByPrefix` (an empty prefix returns all; wildcards are literal), `deleteAll`. Keyed `(scopeType, scopeId, resourceKey)` |
 | `getByPrefix` on a SQL store | The built-in SQLite and Postgres stores answer it as a range on the key's index, `key >= prefix AND key < successor` in byte order, so a collection read does not scan the scope. `keyPrefixSuccessor(prefix)` from `@flow-state-dev/core/helpers` returns that upper bound for an adapter of your own, or `null` when there is none (an empty prefix), and the read is then `key >= prefix` alone |
 | `ResourceStateStore` | Reads return live rows only; a tombstone reads as absent. `delete` keeps the version and drops the payload. `deleteAll` tombstones the scope. `purgeTombstones` is the only reclaim. A numeric `expectedVersion` must be a non-negative integer, or it throws `TypeError`, never a conflict. A row with no version reads as live at version 1. Every state crossing the boundary is a deep copy |
-| `ResourceStateStore.indexes` | All four verbs (`state`, `beginBuild`, `completeBuild`, `findKeys`) or none. Without them, lookups scan |
+| `ResourceStateStore.indexes` | All four verbs (`state`, `beginBuild`, `completeBuild`, `findKeys`) or none. Without them, lookups scan. `findKeys` takes an optional page `{ limit, after?, order? }` and returns keys in ascending order unless the page sets `order: "desc"`: at most `limit` keys strictly past `after` in that order |
 | `ResourceStateStore.listAcrossSessions(query)` | Optional. One page of a collection's live session-scoped rows under `keyPrefix`, across every session `query.owner` holds, joined to the session store on the full owner: the same `userId`, `tenantId` and `orgId`, an absent one matching only absent. Ordered by session storage key, then row key, in byte order; rows strictly after `query.after`, at most `query.limit`. `query.session` narrows to one session's rows and stays joined on the owner; `query.key` and `query.index` narrow further. Without the method, a read across sessions is refused |
 | `createInMemoryResourceStateStore({ sessions })`, `createFilesystemResourceStateStore(rootDir, { sessions })` | From `@flow-state-dev/engine/host`. `sessions` is the session store the read across sessions joins to. Built without it, `listAcrossSessions` throws a `FlowStateConfigError` that names the factory. `createInMemoryStores` and `createFilesystemStores` pass it |
 | `CheckpointStore` | Latest only per `(requestId, blockInstanceId)`. `delete` at sequencer end. `deleteForRequest` is idempotent |
@@ -329,6 +331,8 @@ A custom store is a `StoreAdapter` whose `resolve()` returns a registry, or part
 | `TraceStore` | `appendEvent`, `flush`, `getEvents(requestId, fromSequence?)` (exclusive lower bound), `listRequestIds` (insertion order). Bounded retention is the store's job |
 | `ActiveRequestRegistry` | `register`, `heartbeat`, `deregister`, `listStale(thresholdMs)`, `listAll`, `get`. Declare `sharedAcrossProcesses`: absent means not shared |
 | Retention | Session `retention` deletes whole past requests, only once `finalizedAtMs` is set, through `deleteIfStatus`. Its settings are in [Flows and actions](./flows.md) |
+
+A store that keeps state in files can use `atomicWriteFile` from `@flow-state-dev/engine/host`. It writes through a temporary file and a rename, so a crash leaves the old file whole. `{ mode: 0o600 }` makes a new file readable by its owner only, and `{ fsync: true }` syncs before the rename.
 
 ### List filters a store applies in its query
 
@@ -412,7 +416,7 @@ No command copies records from one adapter to another. A script reads one store 
 | Topic | Behaviour |
 | --- | --- |
 | Paused runs | A run waiting at a stop for an answer is not on the new store. Answer or discard every stop before a move. |
-| Attachment bytes | Held outside the store, in the folder the `blobs` slot uses (`.fsdev/blobs/<profile>/` by default). A move does not carry them. |
+| Attachment bytes | Held outside the store, in the folder the `blobs` slot uses (`<dataRoot>/blobs/<profile>/` by default). A move does not carry them. |
 | Traces, leases and dynamic schedules | Not carried. The new store starts with no leases. Recreate schedules there, as in [Schedules](./schedules.md). |
 | The in-memory store | Keeps data for one process only, so a move script in another process cannot read it. |
 | Records with no `flowId` or `orgId` | Carry no attribution and arrive as stored. They need the same attribution they needed on the old store. |

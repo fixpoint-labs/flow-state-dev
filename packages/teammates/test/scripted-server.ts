@@ -85,6 +85,8 @@ export interface ScriptedOptions {
   unreachableReads?: number;
   /** A host's own request sources the engine also retries (its `publicReentrySources`). */
   retrySources?: readonly string[];
+  /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
+  shownSettings?: Record<string, string[]>;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
@@ -107,6 +109,8 @@ export interface ScriptedServer {
   readonly rosterWrites: { action: string; input: Record<string, unknown> }[];
   /** Each line the worker flow's door took, in order, with its files: from the screen or from another tab. */
   readonly sends: { sessionId: string; text: string; attachments: readonly FileContent[] }[];
+  /** Each session harness-manager's `refreshPullRequests` was sent in, in order: the page's start-up refresh and each *Refresh*. */
+  readonly pullRequestRefreshes: string[];
   /** Worker `worker`'s conversation's id, as `ensureWorkerSession` answers it. */
   conversationOf(worker: string): string;
   /** Another tab's line to conversation `sessionId`, with files, through the worker flow's door. */
@@ -490,6 +494,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
 
   const retries: ScriptedServer["retries"] = [];
   const sends: ScriptedServer["sends"] = [];
+  const pullRequestRefreshes: string[] = [];
   const rosterWrites: ScriptedServer["rosterWrites"] = [];
 
   /** The worker flow's door: your line, and its own turn at once, beside any running, under the id the client named. */
@@ -512,6 +517,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       edited: teammate.edited === true,
       userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
       settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
+      shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
     }));
   const hire = ({ id, description, instructions, settings }: { id: string; description?: string; instructions?: string; settings?: Partial<ScriptedTeammate> }) => {
     if (workers.has(id) && !fired.has(id)) throw new Error(`"${id}" is already on your roster`);
@@ -656,6 +662,11 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       return sessionSummary(w);
     },
     async send(action: string, input: { message?: string }, sendOptions: { sessionId: string; requestId?: string; stream?: boolean; attachments?: FileContent[] }) {
+      // Harness-manager's pass over the recorded pull requests: the stand-in records none, so it reads none.
+      if (address === "harnesses" && action === "refreshPullRequests") {
+        pullRequestRefreshes.push(sendOptions.sessionId);
+        return { id: `refresh-${pullRequestRefreshes.length}`, result: async () => ({ status: "completed", output: { read: 0, unreadable: 0 } }) };
+      }
       if (action !== RESPOND) throw refused(404, `the stand-in's ${address} has no action "${action}"`);
       await gate?.(String(input.message ?? ""));
       const t = door(sendOptions.sessionId, String(input.message ?? ""), sendOptions.attachments ?? [], sendOptions.requestId);
@@ -851,6 +862,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
     roster: () => rosterEntries(),
     rosterWrites,
     sends,
+    pullRequestRefreshes,
     conversationOf: (id) => worker(id).sessionId,
     send: async (sessionId, text, attachments = []) => void door(sessionId, text, attachments),
     followed: (sessionId) => followedSessions.has(sessionId),
@@ -912,5 +924,5 @@ export function rosterReadsBy(server: ScriptedServer, answer: (call: number, rea
 
 /** A roster entry as workforce's roster view answers it, for a screen drawn without the stand-in: a standard teammate on the agent flow unless `fields` say otherwise. */
 export const rosterEntry = (fields: Partial<RosterEntry> & { id: string }): RosterEntry => ({
-  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, ...fields,
+  flow: "agent", standard: true, description: null, name: null, teamName: null, forkedFrom: null, edited: false, userSession: "as-needed", settings: {}, shownSettings: [], ...fields,
 });

@@ -34,13 +34,13 @@ import { createInMemoryStores } from "@flow-state-dev/engine/host";
 import { harnessSessionFlow, type HarnessSessionState, type HarnessTurnRecord } from "@flow-state-dev/harness-manager";
 import { goal } from "../../lib/goal.mts";
 
-if ((process.env.ANTHROPIC_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
-  process.env.ANTHROPIC_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
+if ((process.env.CLAUDE_CODE_API_KEY ?? "") === "" && (process.env.MY_ANTHROPIC_API_KEY ?? "") !== "") {
+  process.env.CLAUDE_CODE_API_KEY = process.env.MY_ANTHROPIC_API_KEY;
 }
 const MODEL = process.env.GOAL_CLAUDE_MODEL ?? "claude-haiku-4-5";
 const STOP_AFTER_MS = 8_000;
 
-await goal("harness-manager › a turn records what it spent", { model: MODEL, issue: "FIX-2398", needs: ["ANTHROPIC_API_KEY"] })
+await goal("harness-manager › a turn records what it spent", { model: MODEL, issue: "FIX-2398", needs: ["CLAUDE_CODE_API_KEY"] })
   .setup(({ defer }) => {
     const scratch = mkdtempSync(join(tmpdir(), "turn-spend-"));
     defer(() => rmSync(scratch, { recursive: true, force: true }));
@@ -51,7 +51,7 @@ await goal("harness-manager › a turn records what it spent", { model: MODEL, i
         claudeCodeAgent({
           ...feeds,
           // Only what the run needs: its sign-in and a shell's basics. No tools, so a turn is a reply.
-          env: harnessEnv({ pass: ["PATH", "HOME", "USER", "TMPDIR", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"] }),
+          env: harnessEnv({ pass: ["PATH", "HOME", "USER", "TMPDIR", "CLAUDE_CODE_API_KEY", "ANTHROPIC_BASE_URL", "HTTPS_PROXY", "NODE_EXTRA_CA_CERTS"] }),
           allowedTools: [],
           disallowedTools: ["Bash", "Read", "Write", "Edit", "Grep", "Glob", "WebFetch", "WebSearch", "Task", "TodoWrite"],
           settingSources: [],

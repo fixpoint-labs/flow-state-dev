@@ -40,7 +40,7 @@ import { isCommit, repoOf } from "./land";
 import { fetchedFile, type LeftBehind, type ListedWorktree, type WorkspaceHost } from "./local-host";
 import { worktreeLockPath } from "./occupancy";
 import { WorkspaceRefusedError } from "./refused";
-import { pinnedDefaultBranch, readRemoteHead } from "./remote-default";
+import { pinnedDefaultBranch, readRemoteHead, singleRemote } from "./remote-default";
 import { pinFetchSettings } from "./repository";
 import { checkRemoteShape } from "./remotes";
 import { hostGitText } from "./host-git";
@@ -288,8 +288,7 @@ export async function mergeTarget(
   }
 
   const pins = pinFetchSettings(root, repository);
-  const names = [...pins.remotes.keys()];
-  const remote = names.includes("origin") ? "origin" : names.length === 1 ? names[0] : undefined;
+  const remote = singleRemote(pins);
   if (remote === undefined) return { commit: null, defaultRef: "no default branch: no single pinned remote", github: null };
   const url = pins.remotes.get(remote)!;
   const github = repoOf(url) ?? null;
@@ -318,17 +317,14 @@ export async function mergeTarget(
 
   const shape = checkRemoteShape(url);
   if ("reason" in shape) return { commit: null, defaultRef: `no default branch: ${[...unread, shape.message].join("; ")}`, github };
-  const scratch = scratchDir();
   try {
-    const { branch, commit } = await readRemoteHead(scratch, shape, pins.credentialHelpers, timeoutMs);
+    const { branch, commit } = await readRemoteHead(shape, { credentialHelpers: pins.credentialHelpers, left: () => timeoutMs });
     if (branch === undefined || commit === undefined) {
       return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} names none`].join("; ")}`, github };
     }
     return judged(commit, `${remote}/${branch}`, github);
   } catch (error) {
     return { commit: null, defaultRef: `no default branch: ${[...unread, `${remote} could not be read (${firstLine(error)})`].join("; ")}`, github };
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
   }
 }
 

@@ -63,7 +63,7 @@ Set keys in your shell, or in a `.env.local` at the repository root. A fresh clo
 | Key | Needed for |
 | --- | --- |
 | One model key: `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, `AI_GATEWAY_API_KEY` or `OPENROUTER_API_KEY` | The model every worker answers on. Both starters default to OpenAI models (Teammates' helper calls always use one), so `OPENAI_API_KEY` or `AI_GATEWAY_API_KEY` works as is. For another provider, install its package at the repository root, such as `pnpm add -w @ai-sdk/anthropic` (or `@ai-sdk/google`, `@openrouter/ai-sdk-provider`), and change the model setting. See [Setting up models](https://flow-state.dev/docs/getting-started/setting-up-models) and each starter's Run it section ([Teammates](docs/contributing/teammates-from-a-checkout.md#run-it), [Claude Code-style](labs/claude-code-style/README.md#run-it)). |
-| Claude Code signed in (an API key or a Claude subscription), or `ANTHROPIC_API_KEY` | Coding tasks on Claude Code. The Claude Code-style starter's default coder runs on it. |
+| Claude Code signed in (an API key or a Claude subscription), or `CLAUDE_CODE_API_KEY` | Coding tasks on Claude Code. The Claude Code-style starter's default coder runs on it. |
 | Codex signed in (`codex login`, with an API key or a ChatGPT sign-in), or `CODEX_API_KEY` | Coding tasks on Codex. |
 | Cursor signed in, or `CURSOR_API_KEY` | Coding tasks on Cursor. Teammates' default coder runs on it. |
 | `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` | Optional. Teammates' researcher uses one to search the web. |

@@ -11,6 +11,7 @@ import { walkBlockGraph } from "../helpers/block-graph";
 import { assertStrictCompatible } from "../models/makeSchemaStrict";
 import { isTextOutputSchema } from "../models/output-root";
 import { withPreparedMessages } from "../models/prepared-model";
+import { assertModelTimeout } from "../errors/model-stall";
 import { providerAttachmentAccepts } from "../models/attachment-accepts";
 import { attemptUsageOf } from "../models/step-attempt";
 import type { AttachmentAccepts } from "../attachments";
@@ -33,6 +34,7 @@ import type { DeclaredResourceEntry } from "../types/block";
 import type {
   CachingConfig,
   GeneratorModel,
+  GeneratorModelTimeout,
   GeneratorModelResult,
   GeneratorModelSource,
   GeneratorModelStreamChunk,
@@ -588,6 +590,17 @@ export interface GeneratorConfig<
    * placement via user-supplied provider options.
    */
   caching?: ResolvableCachingConfig<TInput, TCtx>;
+  /**
+   * Limits on each model call, in milliseconds: how long the model may send
+   * nothing before its first output (`firstChunkMs`), between outputs
+   * (`chunkMs`), and before an unstreamed call returns (`stepMs`). Each
+   * defaults to 4 minutes; a key you set replaces only that key's default.
+   * A call that passes a limit fails with an error naming it, and a fallback
+   * list (`model: ["a", "b"]`) moves to the next model when the call had sent
+   * nothing yet. `false` sets no limits. Past 5 minutes, the provider also
+   * needs its own `fetch`: Node's default one drops a silent call there.
+   */
+  timeout?: GeneratorModelTimeout | false;
   /** When true (default), auto-inject tool name+description pairs into the system context. */
   describeTools?: boolean;
 }
@@ -685,6 +698,9 @@ async function resolveModelValue<TInput, TCtx extends BlockContext>(
   if (Array.isArray(modelValue)) {
     if (modelValue.length === 0) {
       throw new Error(`Generator "${blockName}" model array cannot be empty`);
+    }
+    if (ctx.resolveModel.resolveList !== undefined) {
+      return { modelId: modelValue[0], model: ctx.resolveModel.resolveList(modelValue, callOptions) };
     }
     const { createFallbackModel } = await import("../models/fallbackModel");
     const { extractProviderName } = await import("../models/providerDetection");
@@ -2035,6 +2051,7 @@ async function runOwnedGenerateLoop(params: {
   prepareStep: PrepareStepFn | undefined;
   providerOptions: Record<string, unknown> | undefined;
   caching: CachingConfig | undefined;
+  timeout: GeneratorModelTimeout | false | undefined;
   /** Leading system-prefix length of the initial `messages`, persisted on the
    * step-0 artifact so resume can slice the persisted prelude correctly. */
   systemPrefixCount: number | undefined;
@@ -2104,6 +2121,7 @@ async function runOwnedGenerateLoop(params: {
       signal: ctx.signal,
       providerOptions: params.providerOptions,
       caching: params.caching,
+      timeout: params.timeout,
     });
     params.progress.pastFirstCall = true;
 
@@ -2620,6 +2638,7 @@ async function executeStreamingGeneration<TInput, TOutput>(
     maxSteps,
     providerOptions: resolvedProviderOpts,
     caching: resolvedCaching,
+    timeout: config.timeout,
     prepareStep
   })) {
     await handleGeneratorStreamChunk(chunk, s, ctx);
@@ -2767,6 +2786,7 @@ async function executeOwnedStreamingGeneration<TInput, TOutput>(
         signal: ctx.signal,
         providerOptions: resolvedProviderOpts,
         caching: resolvedCaching,
+        timeout: config.timeout,
       })) {
         let chunk = remapChunkToolNames(raw, toolset);
         if (chunk.type === "step_reset") {
@@ -2923,6 +2943,7 @@ export function generator<
   >
 ): BlockDefinition<TInputSchema, TOutputSchema, TInput, TOutput> {
   rejectToolObservers(config.flowTools, `Generator "${String(config.name)}"`, "flowTools");
+  assertModelTimeout(config.timeout, `Generator "${String(config.name)}"`);
   const { declaredResources, resolvedMixins, mergedSurface, dynamicUses, stateSchema: effectiveStateSchema } = resolveMixins(config, "generator");
   const blockItemVisibility = config.itemVisibility;
 
@@ -3506,6 +3527,7 @@ export function generator<
               prepareStep: prepareStepFn,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               systemPrefixCount,
               progress,
             })
@@ -3521,6 +3543,7 @@ export function generator<
               maxSteps,
               providerOptions: resolvedProviderOpts,
               caching: resolvedCaching,
+              timeout: normalizedConfig.timeout,
               prepareStep: prepareStepFn
             });
             })();
