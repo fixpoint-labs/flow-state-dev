@@ -12,7 +12,7 @@ See what Teammates keeps under the hood: every record your teammates and plugins
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/teammates exec tsx cli/bin.ts pack ../../plugins/resource-explorer --out /tmp`
-2. In Teammates, open **Settings → Plugins**, add `/tmp/resource-explorer-1.0.1.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings → Plugins**, add `/tmp/resource-explorer-1.1.0.fsd-plugin`, approve it and restart.
 3. Press **Resource Explorer** on the left rail. The overview lists everything stored, the biggest first.
 4. Pick a resource on the left, then a record. **Copy as JSON** copies its data.
 
@@ -20,7 +20,8 @@ See what Teammates keeps under the hood: every record your teammates and plugins
 
 - **Yours** and **Your organization** list each resource by name. Empty ones stay hidden until you press **Show empty** or search.
 - **Left behind** names records nothing running uses, such as a removed plugin's. You see their names and sizes only, because nothing says any more which parts are secret.
-- Numbers update every 15 seconds while the window is in view.
+- A list holds names and sizes only. A record is read when you open it, so a large store opens as fast as a small one.
+- Numbers update every 15 seconds while the window is in view, less often when Teammates is slow to answer.
 
 ## What you don't see
 

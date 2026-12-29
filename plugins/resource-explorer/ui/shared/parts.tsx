@@ -1,5 +1,5 @@
 /** The parts both screens draw the same way. Styles in `shared.css`. */
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import type { Closed } from "../api";
 import { PluginIcon } from "./icon";
 import "./shared.css";
@@ -9,13 +9,19 @@ export function Button({ look, ...rest }: ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" data-look={look} {...rest} className={`rx-btn ${rest.className ?? ""}`} />;
 }
 
-/** Shown until the first read lands. */
-export function Loading({ label = "Loading" }: { label?: string }) {
+/** Shown until the first read lands. After a few seconds it says what it is doing and for how long. */
+export function Loading({ label }: { label: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setSeconds((now) => now + 1), 1_000);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <div role="status" aria-label={label} className="rx-loading">
       <i style={{ width: "42%" }} />
       <i style={{ width: "88%" }} />
       <i style={{ width: "71%" }} />
+      {seconds < 3 ? null : <p className="rx-quiet">{label}… <span aria-hidden="true">{seconds} seconds so far.</span></p>}
     </div>
   );
 }

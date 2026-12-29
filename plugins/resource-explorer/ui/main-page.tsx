@@ -2,7 +2,7 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { MOST, resourceAt, useRecord, useRecords, useStorage, useStored, useText } from "./api";
 import { JsonTree } from "./json-tree";
-import { addressOf, byName, countText, LEFT_BEHIND, nameOf, PAGE, peek, readAddress, recordName, sizeText, type Resource, type StoredRecord } from "./model";
+import { addressOf, byName, countText, LEFT_BEHIND, nameOf, PAGE, readAddress, recordName, sizeText, type OpenRecord, type Resource } from "./model";
 import type { Links } from "./shared/page";
 import { Button, ClosedNote, Loading, Problem } from "./shared/parts";
 import "./resource-explorer.css";
@@ -20,7 +20,7 @@ export default function MainPage({ item, openPage }: Links & { item?: string }) 
     <div className="rx-root rx-page">
       {failure === undefined ? null : <Problem onRetry={() => void refresh()}>{value === undefined ? `This didn’t load. ${failure.words}` : `This may be out of date. ${failure.words}`}</Problem>}
       {value === undefined ? (
-        failure === undefined ? <Loading /> : null
+        failure === undefined ? <Loading label="Counting what is stored" /> : null
       ) : item === LEFT_BEHIND ? (
         <LeftBehind stored={value} onBack={() => open()} />
       ) : address === undefined ? (
@@ -252,7 +252,7 @@ function RecordList({ resource, recordKey, onOpen }: { resource: Resource; recor
       />
       {failure === undefined ? null : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}
       {value === undefined ? (
-        failure === undefined ? <Loading /> : null
+        failure === undefined ? <Loading label="Reading the names" /> : null
       ) : value.records.length === 0 ? (
         <p className="rx-quiet" role="status">{wanted === "" ? "Nothing is stored here yet." : "No record’s name matches."}</p>
       ) : (
@@ -261,7 +261,7 @@ function RecordList({ resource, recordKey, onOpen }: { resource: Resource; recor
             <li key={record.storageKey}>
               <button type="button" title={record.storageKey} aria-current={record.storageKey === recordKey ? "true" : undefined} onClick={() => onOpen(addressOf(resource, record.storageKey))}>
                 <strong>{recordName(resource, record.storageKey)}</strong>
-                <small>{peek(record)}</small>
+                <small>{sizeText(record.bytes)}</small>
               </button>
             </li>
           ))}
@@ -286,7 +286,7 @@ function OneRecord({ resource, recordKey, onBack }: { resource: Resource; record
       ‹ All records
     </Button>
   );
-  if (record === undefined) return <>{back}{failure === undefined ? <Loading /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}</>;
+  if (record === undefined) return <>{back}{failure === undefined ? <Loading label="Opening the record" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>}</>;
   if (record === null) return <>{back}<p className="rx-quiet" role="status">{resource.isCollection ? "This record isn’t stored any more." : "Nothing is stored here yet."}</p></>;
   const both = record.state !== null && record.hasContent;
   const view = picked ?? (record.state === null ? "text" : "data");
@@ -308,7 +308,7 @@ function OneRecord({ resource, recordKey, onBack }: { resource: Resource; record
   );
 }
 
-function Data({ record }: { record: StoredRecord }) {
+function Data({ record }: { record: OpenRecord }) {
   if (record.state === null || Object.keys(record.state).length === 0) return <p className="rx-quiet">This record has no fields to show.</p>;
   return (
     <>
@@ -321,10 +321,10 @@ function Data({ record }: { record: StoredRecord }) {
 /** More than this is slow to draw at once. */
 const LONG_TEXT = 100_000;
 
-function Text({ resource, record }: { resource: Resource; record: StoredRecord }) {
+function Text({ resource, record }: { resource: Resource; record: OpenRecord }) {
   const { value, failure, refresh } = useText(resource, record);
   const [whole, setWhole] = useState(false);
-  if (value === undefined) return failure === undefined ? <Loading /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>;
+  if (value === undefined) return failure === undefined ? <Loading label="Reading the text" /> : <Problem onRetry={() => void refresh()}>{failure.words}</Problem>;
   const cut = value.length > LONG_TEXT && !whole;
   return (
     <>

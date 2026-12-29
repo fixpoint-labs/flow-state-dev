@@ -13,7 +13,7 @@ export default function MainList({ page, openPage }: { page?: { key: string; ite
   const at = readAddress(item);
 
   if (failure?.closed !== undefined) return <div className="rx-root rx-side"><ClosedNote closed={failure.closed} short /></div>;
-  if (value === undefined) return <div className="rx-root rx-side">{failure === undefined ? <Loading /> : <Problem onRetry={() => void refresh()}>This didn’t load.</Problem>}</div>;
+  if (value === undefined) return <div className="rx-root rx-side">{failure === undefined ? <Loading label="Counting what is stored" /> : <Problem onRetry={() => void refresh()}>This didn’t load. {failure.words}</Problem>}</div>;
 
   const searching = search.trim() !== "";
   const isOpen = (one: Resource) => one.flow === at?.flow && one.ref === at.ref;

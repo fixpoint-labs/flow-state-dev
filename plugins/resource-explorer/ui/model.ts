@@ -1,8 +1,11 @@
 /** Names, sizes and addresses: the pure rules both screens share. */
-import type { DebugCollectionResource, DebugStoredResource } from "@flow-state-dev/client";
+import type { DebugCollectionResource, DebugStoredRecord, DebugStoredResource } from "@flow-state-dev/client";
 
 export type Resource = DebugStoredResource;
-export type StoredRecord = DebugCollectionResource;
+/** A record in a list: its name and size. */
+export type StoredRecord = DebugStoredRecord;
+/** A record opened: what it holds. */
+export type OpenRecord = DebugCollectionResource;
 
 export const PAGE = "resource-explorer";
 /** The page's address for records nothing declares. A flow's name can't take it: an address has at least two parts. */
@@ -57,16 +60,6 @@ export function matches(resource: Resource, search: string): boolean {
 
 /** By name, and a flow's own copy after the shared one. */
 export const byName = (a: Resource, b: Resource): number => nameOf(a.key).localeCompare(nameOf(b.key)) || Number(a.isolated) - Number(b.isolated) || a.flow.localeCompare(b.flow);
-
-/** The start of a record in one line, for a list. */
-export function peek(record: StoredRecord): string {
-  if (record.state === null) return record.hasContent ? "Text only" : "Empty";
-  return Object.entries(record.state)
-    .filter(([, value]) => value !== null && value !== "" && typeof value !== "object")
-    .slice(0, 4)
-    .map(([field, value]) => `${field}: ${String(value).replace(/\s+/g, " ").slice(0, 60)}`)
-    .join(" · ");
-}
 
 /** The time a number most likely stands for: only in a field named like one, and only within a likely range. */
 export function timeOf(field: string, value: unknown): Date | undefined {

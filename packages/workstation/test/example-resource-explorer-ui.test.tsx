@@ -4,7 +4,7 @@
  * asks the real host, whose debug reads are off, as in an ordinary install.
  */
 import "./example-plugin-dom"; // First: the DOM testing-library looks for.
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
@@ -19,6 +19,7 @@ type ListProps = { page?: At; openPage: (key: string, item?: string) => void };
 beforeAll(() => provideHostLibraries({}));
 afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   await closePlugins();
 });
@@ -37,6 +38,7 @@ const RECORDS: Record<string, unknown[]> = {
   runs: [record("runs/one", { status: "done", checks: [{ name: "Tests" }] }, true), record("runs/two", null, true)],
   keys: [record("keys/linear", { setAt: "today" })],
 };
+const holding = (ref: string) => RECORDS[ref] as { storageKey: string; topic: string }[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const asked: string[] = [];
 const answers: typeof fetch = async (input, init) => {
@@ -45,7 +47,9 @@ const answers: typeof fetch = async (input, init) => {
   const [, ref, what] = url.pathname.split("/debug/resources")[1]?.split("/").slice(1) ?? [];
   if (url.pathname.endsWith("/debug/resources")) return json(STORED);
   if (what === "content") return new Response("<b>the text</b>");
-  if (what === "items") return json({ items: RECORDS[ref!]!.filter((one) => (one as { storageKey: string }).storageKey.includes(url.searchParams.get("topic") ?? "")), nextCursor: null });
+  if (what === "items") return json({ items: holding(ref!).filter((one) => one.storageKey.includes(url.searchParams.get("topic") ?? "")).map(({ storageKey, topic }) => ({ storageKey, topic, bytes: 1_500 })), nextCursor: null });
+  const one = what === "record" ? holding(ref!).find((held) => held.storageKey === url.searchParams.get("key")) : undefined;
+  if (what === "record") return one === undefined ? json({ error: "record_not_found" }, 404) : json(one);
   return json({ error: "not_found" }, 404);
 };
 
@@ -75,6 +79,9 @@ describe("resource-explorer screens", () => {
 
     fireEvent.click(await list.findByRole("button", { name: /^runs/ }));
     expect(await main.findByText("Pick a record to see what it holds.")).toBeTruthy();
+    expect(await main.findAllByText("1.5 KB")).toHaveLength(2);
+    // The list is names and sizes. Reading what each record holds is what made a large store never load.
+    expect(asked.filter((path) => /\/(record|content)$/.test(path))).toEqual([]);
     fireEvent.click(await main.findByRole("button", { name: /^one/ }));
     const opened = within(await main.findByRole("article", { name: "one" }));
     expect(opened.getByText("done")).toBeTruthy();
@@ -104,6 +111,47 @@ describe("resource-explorer screens", () => {
     fireEvent.change(list.getByLabelText("Search resources"), { target: { value: "SKI" } });
     expect(await list.findByRole("button", { name: /^skills/ })).toBeTruthy();
     expect(list.queryByRole("button", { name: /^runs/ })).toBeNull();
+  });
+
+  it("says so when a record is gone", async () => {
+    const { main, list } = await show(answers);
+    fireEvent.click(await list.findByRole("button", { name: /^runs/ }));
+    const row = await main.findByRole("button", { name: /^one/ });
+    const kept = RECORDS.runs!.shift()!;
+    try {
+      fireEvent.click(row);
+      expect(await main.findByText("This record isn’t stored any more.")).toBeTruthy();
+    } finally {
+      RECORDS.runs!.unshift(kept);
+    }
+  });
+
+  // The timer used to start over every 15 seconds and drop the answer on its way, so a slow store never showed.
+  it("waits for a slow answer, says for how long, and asks once for the list and the page", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked.length = 0;
+    const { main } = await show(async (input, init) => {
+      const answer = await answers(input, init);
+      await new Promise((go) => setTimeout(go, 40_000));
+      return answer;
+    });
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(main.getByText(/Counting what is stored/).textContent).toMatch(/\d\d seconds so far/);
+    await act(() => vi.advanceTimersByTimeAsync(21_000));
+    expect(main.getByRole("heading", { name: "3 records in 2 resources" })).toBeTruthy();
+    expect(asked.filter((path) => path.endsWith("/debug/resources"))).toHaveLength(1);
+  });
+
+  it("gives up on a server that never answers, and tries again when asked", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let stuck = true;
+    const { main } = await show((input, init) => (stuck ? new Promise(() => {}) : answers(input, init)));
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(main.getByRole("alert").textContent).toContain("took more than a minute");
+    stuck = false;
+    fireEvent.click(main.getByRole("button", { name: "Try again" }));
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(main.getByRole("heading", { name: "3 records in 2 resources" })).toBeTruthy();
   });
 
   it("says the DevTool is off on a host whose debug reads are closed", async () => {
