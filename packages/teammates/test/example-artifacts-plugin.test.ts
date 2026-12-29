@@ -190,7 +190,7 @@ describe("artifacts plugin", () => {
     expect((await app.client().view(viewRef(SLUG, "search"), { words: "OWN line" } as never)).value).toEqual({ places: { [id!]: "# B My own line" } });
   });
 
-  it("makes a new artifact from a template on the model that made the original, and tells Chief of Staff which there are", async () => {
+  it("makes a new artifact from a template on the model that made the original, and tells the lead teammate which there are", async () => {
     vi.stubEnv("GOOGLE_GENERATIVE_AI_API_KEY", "made-up");
     vi.stubEnv("OPENAI_API_KEY", "made-up");
     const calls: { id: string; tools: readonly string[]; prompt: string }[] = [];
@@ -218,7 +218,7 @@ describe("artifacts plugin", () => {
     expect(modelBehind(items as never, { id: orders!.id, n: 1, reply: "" })).toBe(madeOn);
     expect(modelBehind(items as never, { id: orders!.id, n: 2, reply: "" })).toBe("");
 
-    // Before there is a template, Chief of Staff hears of none.
+    // Before there is a template, the lead hears of none.
     await turn(app, "teammates.chief-of-staff", "Hi");
     expect(calls.some((call) => call.prompt.includes("Use template <id>"))).toBe(false);
 
