@@ -9,10 +9,9 @@
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { SubscriptionScreens } from "../../subscriptions/screens";
 import type { SubscriptionProvider } from "../../subscriptions/subscribe";
-import { redact } from "../../error-reporter/redact";
 import { GITHUB_PROVIDER, githubLoginId } from "./normalize";
 import { pollGitHubThread, type GitHubCall } from "./poll";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { githubRequest } from "./request";
 
 /** What {@link githubSubscriptionProvider} is built with. */
 export interface GitHubSubscriptionProviderOptions {
@@ -30,6 +29,9 @@ export interface GitHubSubscriptionProviderOptions {
   readonly screens?: SubscriptionScreens;
 }
 
+/** One POST of a JSON body as the running user: the response, or `undefined` when there is no token. */
+export type GitHubPost = (ctx: BlockContext, path: string, body: unknown) => Promise<Response | undefined>;
+
 /** GitHub's provider: a {@link SubscriptionProvider}. */
 export type GitHubSubscriptionProvider = SubscriptionProvider;
 
@@ -40,29 +42,17 @@ export function githubRepositoryOf(thread: string): string | undefined {
 }
 
 /** Build GitHub's subscription provider. */
-export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall } {
+export function githubSubscriptionProvider(options: GitHubSubscriptionProviderOptions): GitHubSubscriptionProvider & { readonly call: GitHubCall; readonly post: GitHubPost } {
   const api = (options.apiUrl ?? "https://api.github.com").replace(/\/+$/, "");
-  const call = async (ctx: BlockContext, path: string, etag?: string): Promise<Response | undefined> => {
+  const request = async (ctx: BlockContext, path: string, sent: { body?: unknown; etag?: string }): Promise<Response | undefined> => {
     const token = await options.token(ctx);
     if (token === undefined || token.length === 0) return undefined;
-    try {
-      return await (options.fetch ?? fetch)(`${api}${path}`, {
-        headers: {
-          authorization: `Bearer ${token}`,
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-          ...(etag === undefined ? {} : { "if-none-match": etag })
-        }
-      });
-    } catch (error) {
-      // Fetch failures may carry request headers; neither poll diagnostics nor stored errors may keep the bearer.
-      const safe = new Error(redact(errorText(error), [token]));
-      safe.name = error instanceof Error ? error.name : "Error";
-      throw safe;
-    }
+    return githubRequest({ api, token, ...(options.fetch === undefined ? {} : { fetch: options.fetch }) }, path, sent);
   };
+  const call: GitHubCall = (ctx, path, etag) => request(ctx, path, etag === undefined ? {} : { etag });
   return {
     call,
+    post: (ctx, path, body) => request(ctx, path, { body }),
     // FIX-2536: as the polling user, since the poll schedule's mark.
     poll: (thread, cursor, ctx) => pollGitHubThread(call, thread, cursor, ctx, {}),
     provider: GITHUB_PROVIDER,

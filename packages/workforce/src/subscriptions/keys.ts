@@ -37,6 +37,16 @@ export const SUBSCRIPTION_INDEX_PATTERN = "workforce/subscription-index/*";
 /** The accessor a flow declares the thread index under. */
 export const SUBSCRIPTION_INDEX_RESOURCE = "workforceSubscriptionIndex";
 
+// FIX-3353 D1.
+/**
+ * The reviews the app posted, at org scope: one record per thread, off the subscriptions, whose
+ * entries a new follow replaces. **Pinned**: persisted. Server-only.
+ */
+export const APP_REVIEWS_PATTERN = "workforce/app-reviews/*";
+
+/** The accessor a flow declares the app's reviews under. */
+export const APP_REVIEWS_RESOURCE = "workforceAppReviews";
+
 // FIX-2536 D1.
 /**
  * The poll schedules, at user scope: one schedule resource per user and thread, keyed by

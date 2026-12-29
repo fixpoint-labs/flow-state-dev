@@ -158,6 +158,26 @@ describe("the agents' GitHub account as a subscription's self", () => {
     expect(await ownScreen({}, "jhoffner")).toEqual({ self: "jhoffner", refused: "the subscriber's own action" });
   });
 
+  it("posts a review as the account self is, the one its record names, and only for the operator", async () => {
+    const posters: string[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      posters.push(new Headers(init?.headers).get("authorization") ?? "");
+      // A post that never ended could land after another session took its head.
+      expect(init?.signal, "a post is timed out").toBeInstanceOf(AbortSignal);
+      return new Response("{}", { status: 200 });
+    }) as typeof globalThis.fetch;
+    try {
+      const options = { operator: "u_op", token: "ghp_op" };
+      await operatorGitHub(options).post(as("u_op"), "/repos/acme/app/pulls/1/reviews", {});
+      await operatorGitHub({ ...options, agentToken: "ghp_agent" }).post(as("u_op"), "/repos/acme/app/pulls/1/reviews", {});
+      expect(await operatorGitHub({ ...options, agentToken: "ghp_agent" }).post(as("u_else"), "/repos/acme/app/pulls/1/reviews", {})).toBeUndefined();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(posters).toEqual(["Bearer ghp_op", "Bearer ghp_agent"]);
+  });
+
   /**
    * A review reply posted, then heard back. GitHub writes a comment as the
    * account whose token posted it; the echo is screened on the subscription's

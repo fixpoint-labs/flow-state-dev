@@ -7,7 +7,7 @@
 import { defineHook, defineKit, handler, slot } from "@flow-state-dev/core";
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
-import { listSlots } from "../src/host/index";
+import { listSlots, slotFills } from "../src/host/index";
 import { uiSlotValue } from "../src/kit/index";
 
 const settled = defineHook({ name: "settled", inputSchema: z.object({ id: z.string() }) });
@@ -45,5 +45,14 @@ describe("listSlots", () => {
     // A hooks slot's fill is a block under one point's key: the keys are what a planner copies, not a schema.
     expect(bySlot["my-app.hooks"]).toMatchObject({ kind: "hooks", points: ["my-app.hooks.settled"], schema: null, complete: false, filled: { points: { "my-app.hooks.settled": 1 } } });
     expect(bySlot["usage.meters"]).toMatchObject({ kit: "usage", kind: "keyed", filled: { keys: [] } });
+  });
+});
+
+describe("slotFills", () => {
+  // Why: a host decides on a fill before it builds the app, so it must read what the app would.
+  it("reads what the plugins and the app put in one slot, and nothing for a slot no kit declares", () => {
+    expect(slotFills([myApp(), usage()], myApp.slots.panels)).toMatchObject({ usage: { entry: "./ui/usage.tsx" } });
+    expect(slotFills([myApp()], myApp.slots.notes, { [myApp.slots.notes]: [{ text: "from the app" }] })).toEqual([{ text: "from the app" }]);
+    expect(slotFills([myApp()], "usage.meters")).toBeUndefined();
   });
 });

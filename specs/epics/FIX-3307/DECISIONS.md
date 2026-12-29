@@ -230,6 +230,9 @@ No end-state POC was built. The five design POCs behind [D2](#d2) are on #6589 (
 <a name="open"></a>
 ## Decided · Who reviews a coding task's pull request once it is open?
 
+**Superseded in part by [FIX-3353](../../issues/FIX-3353/SPEC.md):** the workstream's reviewer is a
+plugin's judge, not Code Reviewer, and nothing waits for #6581.
+
 **The owner approved this as written, 2026-12-20, by merging #6677.** The `reviewRequested` hook
 reviews work with no pull request. Once one is open and has a live workstream this session
 opened, the workstream runs Code Reviewer as its `reviewed` act and the hook skips that round.
