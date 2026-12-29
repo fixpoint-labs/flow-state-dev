@@ -9,10 +9,13 @@ import { trustedOnly } from "@flow-state-dev/app/kit";
 import { parseHarnessPass } from "@flow-state-dev/core/harness";
 import { checkoutCommandProblem } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { ROUTES } from "./work-models.ts";
+import { BACKUP_MODEL_ID, MODEL_ID, MODEL_ID_PROBLEM, ROUTES } from "./work-models.ts";
 
 /** What the removed `harness` setting and `TEAMMATES_HARNESS` are refused with. */
 export const HARNESS_SETTING_GONE = "is gone: each teammate has a *Preferred coder*, set in *Edit teammate*. Remove this setting.";
+
+/** What the removed `models` setting and `TEAMMATES_MODELS` are refused with. */
+export const MODELS_SETTING_GONE = "is gone: Teammates ships a list of models, each on until you turn it off in Settings. Remove this setting, and name a model the list doesn't have in `modelsAdded`.";
 
 /** A line a coding run starts with no shell: one command, refused when it is read, where it was written. */
 const command = z
@@ -34,8 +37,8 @@ const pass = z
   })
   .transform((names) => [...parseHarnessPass(names).names]);
 
-/** One model for a type of work. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
-const workModel = z.string().trim().regex(/^(?!intent\/)([\w-]+\/[^\s/]+|[\w-]+:\S+)$/, "write it as maker/model, such as openai/gpt-6.1-sol");
+/** One model, by its id. An `intent/…` or a bare name is refused here: the server refuses to start on it. */
+const workModel = z.string().trim().regex(MODEL_ID, MODEL_ID_PROBLEM);
 
 /**
  * `settings.json` → `teammates`. Every key is optional: an empty object is a working folder. Unknown
@@ -45,7 +48,9 @@ export const configSchema = z
   .object({
     name: z.string().trim().min(1).max(60).optional().describe("The team's name on the sign-in page."),
     model: z.string().trim().min(1).optional().describe("The model the team answers on."),
-    models: z.array(z.string().trim().min(1)).optional().describe("The models a teammate may be given in *Edit teammate* and *Hire a teammate*."),
+    models: z.undefined({ invalid_type_error: `\`models\` ${MODELS_SETTING_GONE}` }),
+    modelsOff: z.array(workModel).optional().describe("The shipped models this install doesn't offer. Each other one is offered wherever a model is picked."),
+    modelsAdded: z.array(workModel).optional().describe("Models offered beside the shipped ones."),
     routeOrder: z
       .array(z.enum(ROUTES))
       .min(1)
@@ -53,7 +58,7 @@ export const configSchema = z
       .optional()
       .describe("Who is asked to serve a model, in order: `direct` (your own key with the model's maker), `openrouter`, `vercel`. One left out is never asked. Default all three, in that order."),
     backupModels: z
-      .array(z.string().trim().regex(/^(?!intent\/)[\w-]+\/[^\s/]+$/, "write each as maker/model, such as openai/gpt-6.1-sol"))
+      .array(z.string().trim().regex(BACKUP_MODEL_ID, "write each as maker/model, such as openai/gpt-6.1-sol"))
       .optional()
       .describe("Models to answer with when nobody in `routeOrder` can serve the one asked for, in order, each as `maker/model`."),
     utilityModel: workModel.optional().describe("The model for small helper jobs (`intent/utility`). Unset: a small model on the first account in `routeOrder` that has a key, else `model`."),

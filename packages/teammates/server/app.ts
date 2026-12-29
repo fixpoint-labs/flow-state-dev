@@ -72,7 +72,7 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   const admin = opened.admin({
     operator: settings.user,
     keys: APP_KEYS,
-    live: { settings: ["models"], apply: (saved) => (models = resolveSettings(saved as TeammatesConfig, env).models) },
+    live: { settings: ["modelsOff", "modelsAdded"], apply: (saved) => (models = resolveSettings(saved as TeammatesConfig, env).models) },
   });
   // A goal's config sets the scripted coder as the override. A goal that runs the real `teammates`
   // command can take none, so `GOAL_HARNESS=stub` is read too; it goes once every goal reaches the override.
