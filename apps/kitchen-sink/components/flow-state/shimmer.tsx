@@ -32,6 +32,9 @@ export interface TextShimmerProps {
   spread?: number;
 }
 
+/** The widest the faded band gets on each side: past this, a long text fades out whole instead of being swept. */
+const MAX_SPREAD_PX = 60;
+
 const ShimmerComponent = ({
   children,
   as: Component = "p",
@@ -44,7 +47,7 @@ const ShimmerComponent = ({
   );
 
   const dynamicSpread = useMemo(
-    () => (children?.length ?? 0) * spread,
+    () => Math.min((children?.length ?? 0) * spread, MAX_SPREAD_PX),
     [children, spread]
   );
 
