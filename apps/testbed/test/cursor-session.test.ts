@@ -227,7 +227,7 @@ describe("which agent a turn continues (V5)", () => {
     expect(a).toBe(b);
     expect(a!.startsWith(realpathSync(worktreeRoot(repo)) + sep)).toBe(true);
     expect(git(a!, "branch", "--show-current").trim()).toBe(sessionBranch({ flowKind: CURSOR_SESSION, sessionId: "s-place" }));
-    expect(sessionBranch({ flowKind: CURSOR_SESSION, sessionId: "s-place" })).toMatch(/^testbed\/cursor-session\//);
+    expect(sessionBranch({ flowKind: CURSOR_SESSION, sessionId: "s-place" })).toMatch(/^kitchen-sink\/cursor-session\//);
   });
 });
 

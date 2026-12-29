@@ -12,7 +12,7 @@
 - **l**: at least one of Claude Code's items shows before turn 1 completes.
 - **s**: a long turn is stopped; the page says it stopped, and the next turn names the token under the same id.
 - **r**: after a reload, the page is back in the same session without a click, the session shows the same id, and its next turn names the token.
-- **w**: the file turn 1 was asked to write exists in the session's worktree, on branch `testbed/claude-code-session/<session>`, and the main checkout's `git status` is unchanged.
+- **w**: the file turn 1 was asked to write exists in the session's worktree, on branch `kitchen-sink/claude-code-session/<session>`, and the main checkout's `git status` is unchanged.
 - **p**: turn 1 asks Claude Code to plan with its task list, so the panel shows the rows it recorded. "No plan recorded in this conversation." fails, and so does "Claude Code reports no plan."
 - **p2** (FIX-2259): in a second session, turn 1 plans four steps with names picked per run and completes the first; turn 2 completes the second and nothing else. `p2:kept`: after turn 2 the panel holds all four rows, in order, with turn 1's names, the first two done, labelled "Last changed in turn 2". `p2:quiet-turn`: a turn 3 that leaves the plan alone leaves the rows and the label as they were. `p2:matches`: the rows equal Claude Code's own `TaskList`, read back in a turn 4.
 

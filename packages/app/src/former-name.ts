@@ -21,11 +21,7 @@ export interface FormerName {
 
 /** Whether `workingRoot` or the user's own folder still holds something under the old name: what the next `start` renames. */
 export function holdsFormerName(workingRoot: string, app: string, former: string): boolean {
-  const waits = (folder: string) => {
-    const settings = readSettingsFile(folder);
-    return Object.hasOwn(settings, former) && !Object.hasOwn(settings, app);
-  };
-  return waits(hostUserFolder()) || waits(folderScope(workingRoot)) || dataWaits(workingRoot, app, former);
+  return sectionWaits(hostUserFolder(), app, former) || sectionWaits(folderScope(workingRoot), app, former) || dataWaits(workingRoot, app, former);
 }
 
 /**
@@ -35,21 +31,20 @@ export function holdsFormerName(workingRoot: string, app: string, former: string
  *
  * A `settings.json` that is a link is left alone, and named through `write`.
  *
- * @throws SettingsError when a settings file isn't a JSON object, as opening the folder does.
+ * @throws SettingsError when a settings file that isn't a link isn't a JSON object, as opening the folder does.
  */
 export async function renameFormerFolder(o: { workingRoot: string; app: string; former: string; configSchema: unknown; write: (line: string) => void }): Promise<void> {
   const { app, former } = o;
   for (const folder of new Set([hostUserFolder(), folderScope(o.workingRoot)])) {
-    const waits = (settings: Record<string, unknown>) => Object.hasOwn(settings, former) && !Object.hasOwn(settings, app);
-    if (!waits(readSettingsFile(folder))) continue;
+    if (!sectionWaits(folder, app, former)) continue;
     if (settingsFileIsLink(folder)) {
       o.write(`${join(folder, SETTINGS_FILE)} is a link, so its "${former}" section wasn't renamed and isn't read. Rename it to "${app}" yourself.`);
       continue;
     }
     await replaceSettingsText(folder, () => {
       // Read again under the lock: another start may have renamed it.
+      if (!sectionWaits(folder, app, former)) return undefined;
       const settings = readSettingsFile(folder);
-      if (!waits(settings)) return undefined;
       return `${JSON.stringify(Object.fromEntries(Object.entries(settings).map(([key, value]) => [key === former ? app : key, value])), null, 2)}\n`;
     });
   }
@@ -63,6 +58,18 @@ export async function renameFormerFolder(o: { workingRoot: string; app: string; 
 }
 
 const folderScope = (workingRoot: string): string => scopeFolderOf({ workingRoot, principal: null }, "folder")!;
+
+/** Whether `folder`'s settings hold the old name's section and not the new one's. A linked file that can't be read holds none: opening the folder ignores it, so it mustn't stop a start. */
+function sectionWaits(folder: string, app: string, former: string): boolean {
+  let settings: Record<string, unknown>;
+  try {
+    settings = readSettingsFile(folder);
+  } catch (error) {
+    if (settingsFileIsLink(folder)) return false;
+    throw error;
+  }
+  return Object.hasOwn(settings, former) && !Object.hasOwn(settings, app);
+}
 
 /** Whether the old data folder is there, a real folder, and the new one isn't. */
 function dataWaits(workingRoot: string, app: string, former: string): boolean {

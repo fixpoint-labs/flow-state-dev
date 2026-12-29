@@ -243,7 +243,7 @@ describe("which thread a turn continues (V1)", () => {
     expect(a).toBe(b);
     expect(a!.startsWith(realpathSync(worktreeRoot(repo)) + sep)).toBe(true);
     expect(git(a!, "branch", "--show-current").trim()).toBe(sessionBranch({ flowKind: CODEX_SESSION, sessionId: "s-place" }));
-    expect(sessionBranch({ flowKind: CODEX_SESSION, sessionId: "s-place" })).toMatch(/^testbed\/codex-session\//);
+    expect(sessionBranch({ flowKind: CODEX_SESSION, sessionId: "s-place" })).toMatch(/^kitchen-sink\/codex-session\//);
   });
 });
 

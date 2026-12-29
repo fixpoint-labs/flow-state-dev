@@ -42,7 +42,7 @@ import { userStateSchema } from "../../../shared/schemas";
 import { coalesceTestbedModel } from "../../../../../lib/models";
 
 /** Stable board id. Hashed into every child session this board starts — renaming it re-keys live ones. */
-const BOARD_ID = "testbed-background-work";
+const BOARD_ID = "kitchen-sink-background-work"; // Stored with its tasks, so it keeps the name it was made with.
 
 /** The one assignee this board routes to, and the coordinate its child sessions are addressed by. */
 const ASSIGNEE = "brief";

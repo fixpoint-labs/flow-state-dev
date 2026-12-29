@@ -84,6 +84,13 @@ describe("a folder an app's old name wrote", () => {
     expect(JSON.parse(readFileSync(join(box.root, "elsewhere.json"), "utf8"))).toEqual({ "old-app": { title: "linked" } });
   });
 
+  it("opens past a linked settings file that isn't settings, as it did before", async () => {
+    box.plant(box.root, { "elsewhere.json": "[]", ".flow-state/data/old-app/a": "old" });
+    symlinkSync(join(box.root, "elsewhere.json"), join(box.root, ".flow-state/settings.json"));
+    expect((await open()).settings).toEqual({});
+    expect(readFileSync(join(box.root, ".flow-state/data/new-app/a"), "utf8")).toBe("old");
+  });
+
   it("is what doctor points at, changing nothing itself", async () => {
     box.plant(box.root, { ".flow-state/settings.json": JSON.stringify({ "old-app": { title: "t" } }), ".flow-state/data/old-app/a": "old" });
     const cli = createAppCli({ app: "new-app", command: "newer", former, kit, defaultFolder: "~/New", start: () => { throw new Error("not started"); } });

@@ -15,7 +15,7 @@
  * own.
  *
  * The root is derived from the repository, never set:
- * `${XDG_STATE_HOME:-~/.local/state}/flow-state-dev/testbed-harness/<name>-<hash>/`,
+ * `${XDG_STATE_HOME:-~/.local/state}/flow-state-dev/kitchen-sink-harness/<name>-<hash>/`,
  * where the hash is the first 12 hex of the SHA-256 of the repository's real
  * path. Outside the checkout, so the checkout's own test globs, typecheck and
  * file watchers never walk into a full copy of it.
@@ -82,7 +82,7 @@ export function worktreeRoot(repository: string, env: WorktreeEnv = process.env)
   // The XDG spec ignores a relative value, and so does this.
   const base = stateHome !== undefined && isAbsolute(stateHome) ? stateHome : join(homedir(), ".local", "state");
   const hash = createHash("sha256").update(real).digest("hex").slice(0, 12);
-  return join(base, "flow-state-dev", "testbed-harness", `${basename(real)}-${hash}`);
+  return join(base, "flow-state-dev", "kitchen-sink-harness", `${basename(real)}-${hash}`);
 }
 
 /**
@@ -121,14 +121,15 @@ function placeSegments(place: SessionPlace): [string, string] {
 }
 
 /**
- * A session's branch: `testbed/<flow kind>/<session>`, each segment
- * encoded. A tenant, when the host has one, rides on the flow kind's segment
+ * A session's branch: `kitchen-sink/<flow kind>/<session>`, each segment
+ * encoded. The prefix and the folder name are the ones existing worktrees were
+ * made with. A tenant, when the host has one, rides on the flow kind's segment
  * (`<flow kind>--<tenant>`), so every branch has the same depth and none is a
  * prefix of another.
  */
 export function sessionBranch(place: SessionPlace): string {
   const [kind, session] = placeSegments(place);
-  return `testbed/${kind}/${session}`;
+  return `kitchen-sink/${kind}/${session}`;
 }
 
 /**
