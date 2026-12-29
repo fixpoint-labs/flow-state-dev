@@ -1,6 +1,7 @@
 /** One idea, large: against the screen as it is now, why, what changes, and taking it further. */
 import { useState } from "react";
-import { type Held, left, useCoders, useKept } from "./api";
+import { buildOf, type Held, left, over, useBuilds, useCoders, useKept } from "./api";
+import { BuildMark } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { Compare } from "./pictures";
 import { drawing, type Idea, MOST } from "./rules";
@@ -20,7 +21,9 @@ export function IdeaScreen({ held, idea, openPage }: { held: Held; idea: Idea } 
   const at = set.ideas.findIndex((each) => each.id === idea.id);
   const go = (to: number) => openPage("ux-studio", `${one.id}.${set.ideas[to]!.id}`);
   const chosen = one.chosen.includes(idea.id);
-  const building = one.builds.some((build) => build.failed === null && build.ideas.includes(idea.id));
+  const standing = buildOf(useBuilds(held), idea.id);
+  // Again only once it came to an end.
+  const free = standing === undefined || over(standing) || standing.state === "done";
   const refine = async () => {
     if (coder === undefined || !(await held.askForSet({ note, from: idea.id, coder: coder.id }))) return;
     setNote("");
@@ -51,9 +54,14 @@ export function IdeaScreen({ held, idea, openPage }: { held: Held; idea: Idea } 
           <p>{idea.why}</p>
         </div>
         {one.sample ? null : (
-          <Button look={chosen || refining ? undefined : "primary"} aria-pressed={chosen} onClick={() => held.choose(idea.id, !chosen)}>
-            {chosen ? "✓ Chosen to build" : building ? "Build it again" : "Choose to build"}
-          </Button>
+          <span className="ux-actions">
+            {standing === undefined ? null : <BuildMark state={standing.state} />}
+            {free || chosen ? (
+              <Button look={chosen || refining || standing !== undefined ? undefined : "primary"} aria-pressed={chosen} onClick={() => held.choose(idea.id, !chosen)}>
+                {chosen ? "✓ Chosen to build" : standing === undefined ? "Choose to build" : "Build it again"}
+              </Button>
+            ) : null}
+          </span>
         )}
       </header>
       <Compare key={idea.id} brainstorm={one.id} idea={idea} screen={screen} />

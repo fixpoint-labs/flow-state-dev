@@ -1,21 +1,18 @@
 /** One brainstorm: the app as it is, its sets of ideas with the newest first, what is being built, and what was chosen. */
 import { useEffect, useRef, useState } from "react";
-import { type BuildState, buildState, coderName, type Held, left, type RoundState, roundState, useCoders, useKept, useNow, useStudio, useTasks } from "./api";
+import { buildOf, coderName, type Held, left, over, type RoundState, roundState, type Standing, useBuilds, useCoders, useKept, useNow, useStudio, useTasks } from "./api";
+import { BuildMark, Builds } from "./builds";
 import { CoderPicker, NoCoder } from "./coder";
 import { EFFORT } from "./idea";
 import { Picture } from "./pictures";
 import { type Brainstorm, current, drawing, type Idea, ideaOf, MOST, type Round } from "./rules";
+import { since, time } from "./words";
 import { errorText, type Links } from "./shared/page";
 import { Announce, Button, Problem, SampleNote } from "./shared/parts";
 import { SourcePicker } from "./source";
 
 /** The user's own doing, so no alarm. */
 const STOPPED = /stopped/;
-const time = (at: number) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-const since = (ms: number) => {
-  const seconds = Math.max(0, Math.floor(ms / 1_000));
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
-};
 
 export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & Pick<Links, "openPage" | "openTask">) {
   const { one, busy, problem } = held;
@@ -25,6 +22,7 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
   const [adding, setAdding] = useState(false);
   const open = drawing(one);
   const taskOf = useTasks();
+  const builds = useBuilds(held);
   const remove = async () => {
     try {
       await studio("remove", { id: one.id });
@@ -125,8 +123,8 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
         </>
       )}
       {one.builds.length === 0 ? null : (
-        <section ref={building} aria-label="Being built">
-          <Builds held={held} openTask={openTask} coders={coders} />
+        <section ref={building} aria-label="Builds">
+          <Builds held={held} builds={builds} coders={coders} openPage={openPage} openTask={openTask} />
         </section>
       )}
       {sets.map((round) => (
@@ -143,7 +141,7 @@ export function BrainstormScreen({ held, openPage, openTask }: { held: Held } & 
           ) : (
             <ul className="ux-ideas">
               {round.ideas.map((idea) => (
-                <IdeaCard key={idea.id} held={held} idea={idea} onOpen={() => openPage("ux-studio", `${one.id}.${idea.id}`)} />
+                <IdeaCard key={idea.id} held={held} idea={idea} standing={buildOf(builds, idea.id)} openTask={openTask} onOpen={() => openPage("ux-studio", `${one.id}.${idea.id}`)} />
               ))}
             </ul>
           )}
@@ -260,6 +258,7 @@ function Wanted({ one, round }: { one: Brainstorm; round: Round }) {
 const DRAWING: Readonly<Record<RoundState, (who: string) => string>> = {
   starting: () => "Handing it over…",
   lost: () => "This set never reached a coding agent.",
+  stuck: (who) => `${who} never started on this set, and won't any more.`,
   waiting: (who) => `Waiting for ${who} to start.`,
   working: (who) => `${who} is drawing ideas.`,
   asks: (who) => `${who} has a question for you.`,
@@ -272,7 +271,7 @@ function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: 
   const task = taskOf?.(round.key);
   const state = roundState(round, task, taskOf !== undefined, held.busy === "set", now);
   const who = coderName(task?.assignee ?? round.coder, coders);
-  const stuck = state === "lost" || state === "missing";
+  const stuck = state === "lost" || state === "stuck" || state === "missing";
   return (
     <div className="ux-drawing" data-state={state}>
       <div className="ux-ghosts" aria-hidden="true">
@@ -300,11 +299,11 @@ function Drawing({ held, round, coders, coder, openTask }: { held: Held; round: 
   );
 }
 
-function IdeaCard({ held, idea, onOpen }: { held: Held; idea: Idea; onOpen: () => void }) {
+function IdeaCard({ held, idea, standing, openTask, onOpen }: { held: Held; idea: Idea; standing: Standing | undefined; openTask: Links["openTask"]; onOpen: () => void }) {
   const { one } = held;
   const chosen = one.chosen.includes(idea.id);
-  const built = one.builds.some((build) => build.failed === null && build.ideas.includes(idea.id));
   const screen = one.screens.find((each) => each.id === idea.screen)!;
+  const task = standing?.task;
   return (
     <li className="ux-idea-card" data-chosen={chosen || undefined}>
       <button type="button" id={`ux-${one.id}.${idea.id}`} className="ux-idea-open" onClick={onOpen}>
@@ -315,69 +314,19 @@ function IdeaCard({ held, idea, onOpen }: { held: Held; idea: Idea; onOpen: () =
         </span>
       </button>
       <footer>
-        <span className="ux-soft">
-          {EFFORT[idea.effort]}
-          {built ? ", handed over to build" : ""}
-        </span>
-        {one.sample ? null : (
+        {standing === undefined ? <span className="ux-soft">{EFFORT[idea.effort]}</span> : <BuildMark state={standing.state} />}
+        {one.sample ? null : standing === undefined || over(standing) || chosen ? (
           <label className="ux-pick">
             <input type="checkbox" checked={chosen} aria-label={`Build: ${idea.title}`} onChange={(event) => held.choose(idea.id, event.target.checked)} />
-            Build this
+            {standing === undefined ? "Build this" : "Build it again"}
           </label>
+        ) : task === undefined ? null : (
+          <Button look="quiet" aria-label={`Open the task that builds: ${idea.title}`} onClick={() => openTask(task)}>
+            {standing.state === "asks" ? "Look at it" : "Open the task"}
+          </Button>
         )}
       </footer>
     </li>
-  );
-}
-
-const BUILDING: Readonly<Record<BuildState, (who: string) => string>> = {
-  starting: () => "Handing it over…",
-  failed: () => "Didn't work",
-  waiting: (who) => `Waiting for ${who}`,
-  working: (who) => `${who} is building it`,
-  asks: () => "Waiting for you",
-  done: () => "Built",
-  stopped: () => "Stopped",
-};
-/** What was handed over to be built, newest first. */
-function Builds({ held, openTask, coders }: { held: Held; openTask: Links["openTask"]; coders: Coders["coders"] }) {
-  const { one, busy } = held;
-  const now = useNow(true);
-  const taskOf = useTasks();
-  return (
-    <>
-      <h3>Being built</h3>
-      <ul className="ux-builds">
-        {[...one.builds].reverse().map((build) => {
-          const task = taskOf?.(build.id);
-          const state = busy === "build" && build === one.builds.at(-1) && task === undefined ? "starting" : buildState(build, task, taskOf !== undefined, now);
-          return (
-            <li key={build.id} data-state={state}>
-              <span className="ux-build-words">
-                <strong>{build.ideas.map((id) => ideaOf(one, id)?.title).join(", ")}</strong>
-                <span className="ux-soft">{(state === "failed" ? (task?.error ?? build.failed) : null) ?? (build.note === "" ? time(build.at) : `You said: ${build.note}`)}</span>
-              </span>
-              <span className="ux-state" data-state={state}>
-                {BUILDING[state](coderName(task?.assignee ?? build.coder, coders))}
-              </span>
-              <span className="ux-actions">
-                {task === undefined ? null : <Button onClick={() => openTask(task)}>{state === "asks" ? "Look at it" : "Open the task"}</Button>}
-                {task !== undefined && ["waiting", "working"].includes(state) ? (
-                  <Button look="quiet" disabled={busy !== undefined} onClick={() => void held.stopBuild(task)}>
-                    Stop
-                  </Button>
-                ) : null}
-                {state === "failed" || state === "stopped" ? (
-                  <Button look="quiet" disabled={busy !== undefined} onClick={() => build.ideas.forEach((id) => held.choose(id, true))}>
-                    Choose again
-                  </Button>
-                ) : null}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </>
   );
 }
 

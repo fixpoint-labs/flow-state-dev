@@ -19,13 +19,13 @@ afterEach(async () => {
 type PageProps = { item?: string; openPage: (key: string, item?: string) => void; openTask: () => void; openTeammate: () => void; openSheet: () => void };
 type ListProps = { page?: { key: string; item?: string }; openPage: PageProps["openPage"] };
 /** The page, and with `list` the list beside it in its own landmark, with Teammates' part played: opening it on another item. */
-async function show({ list = false } = {}) {
+async function show({ list = false, answer }: { list?: boolean; answer?: Answers } = {}) {
   const [app, Page, List] = await Promise.all([openPlugin(SLUG), loadScreen<PageProps>(SLUG, "main-page.tsx"), loadScreen<ListProps>(SLUG, "main-list.tsx")]);
   const none = () => undefined;
   function Host() {
     const [item, setItem] = useState<string>();
     return (
-      <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      <FlowProvider userId="alice" baseUrl="" fetcher={answer === undefined ? app.fetcher : answering(app.fetcher, answer)}>
         {list ? (
           <nav aria-label="Left side">
             <List page={{ key: SLUG, item }} openPage={(_key, to) => setItem(to)} />
@@ -36,7 +36,17 @@ async function show({ list = false } = {}) {
     );
   }
   render(<Host />);
+  return app;
 }
+type Answers = Record<string, (value: never) => unknown>;
+/** `fetcher`, with what some views answer changed on the way, by the view's name. */
+const answering = (fetcher: typeof fetch, answers: Answers): typeof fetch => async (input, init) => {
+  const got = await fetcher(input, init);
+  const change = answers[/\/views\/([\w-]+)/.exec(String(input instanceof Request ? input.url : input))?.[1] ?? ""];
+  if (change === undefined || !got.ok) return got;
+  const body = (await got.json()) as { output: never };
+  return Response.json({ ...body, output: change(body.output) });
+};
 
 describe("ux-studio screens", () => {
   it("starts empty, shows a labelled sample with an idea to compare, and removes it in one press", { timeout: 30_000 }, async () => {
@@ -82,5 +92,46 @@ describe("ux-studio screens", () => {
     expect((await line()).getAttribute("aria-current")).toBeNull();
     fireEvent.click(await line());
     expect(await screen.findByRole("button", { name: "Remove sample" }, { timeout: 10_000 })).toBeTruthy();
+  });
+
+  it("shows an idea's build in place of its checkbox, and starts one again that an update left behind", { timeout: 60_000 }, async () => {
+    const idea = (id: string, title: string) => ({ id, screen: "s-1", title, why: "It helps.", changes: [], effort: "small", width: 1440, height: 900, noPicture: "No browser" });
+    const ideas = [idea("i-1", "Search on top"), idea("i-2", "Fewer columns"), idea("i-3", "Bigger rows")];
+    const build = (id: string, of: string) => ({ id, at: 1, ideas: [of], note: "", coder: "teammates.claude-code", task: null, failed: null });
+    const one = {
+      id: "b-1", title: "Orders", wish: "", by: "user", at: 1, rev: 1, seen: 1, chosen: [], sample: false,
+      screens: [{ id: "s-1", label: "Orders", at: 1, size: "desktop", width: 1440, height: 900, url: null, copied: false }],
+      rounds: [{ n: 1, at: 1, note: "", from: null, screens: ["s-1"], key: "r-1", coder: null, task: null, ideas, failed: null, endedAt: 2 }],
+      builds: [build("d-running", "i-1"), build("d-left", "i-2")],
+    };
+    const task = (name: string, owner: string, status: string) => ({
+      boardRef: "x.tasks", ownerSessionId: `x-${name}`, id: name, title: `Build ${name}`, goal: "Read brief.md", context: null, attachments: [], status, assignee: "teammates.claude-code", priority: null,
+      labels: [`ux-studio:${name}`], deps: [], run: null, error: null, holds: [], steers: [], spend: null, createdAt: 1, updatedAt: Date.now(), startedAt: 1, completedAt: null, owner,
+    });
+    const app = await show({
+      answer: {
+        list: () => ({ brainstorms: [{ id: "b-1", title: "Orders", at: 1, rev: 1, by: "user", screen: "s-1", size: "desktop", ideas: 3, rounds: 1, builds: 2, drawing: false, unseen: false, sample: false }] }),
+        one: () => ({ one }),
+        inbox: (value: { tasks: object[] }) => ({ ...value, tasks: [task("d-running", "@ux-studio.designer", "running"), task("d-left", "@teammates.ux-studio-designer", "queued"), ...value.tasks] }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Orders/ }, { timeout: 10_000 }));
+    const card = (title: string) => within(screen.getAllByText(title).map((each) => each.closest<HTMLElement>(".ux-idea-card")).find((each) => each !== null)!);
+    // Being built: no way to ask for it a second time.
+    await waitFor(() => expect(card("Search on top").getByText("Being built")).toBeTruthy(), { timeout: 10_000 });
+    expect(card("Search on top").queryByRole("checkbox")).toBeNull();
+    expect(card("Bigger rows").getByRole("checkbox")).toBeTruthy();
+    // Its teammate is gone, so waiting on is no use.
+    await waitFor(() => expect(card("Fewer columns").getByText("Never started")).toBeTruthy(), { timeout: 10_000 });
+    expect(card("Fewer columns").getByRole("checkbox")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Start it again" }));
+    await waitFor(
+      async () => {
+        const { tasks } = (await app.client().view(workforce.inboxViewRef, { done: true })).value;
+        expect(tasks.filter((each) => each.labels.includes("ux-studio:d-left")).map((each) => [each.owner, each.goal])).toEqual([["@ux-studio.designer", "Read brief.md"]]);
+      },
+      { timeout: 20_000 },
+    );
+    await waitFor(() => expect(screen.queryByText("Never started")).toBeNull(), { timeout: 10_000 });
   });
 });

@@ -563,25 +563,40 @@
   border-radius: var(--radius-lg);
   background: var(--card);
 }
-.ux-builds li {
+.ux-builds > li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2) var(--s4);
   padding: var(--s3);
 }
-.ux-builds li + li {
+.ux-builds > li + li {
   border-top: 1px solid var(--line);
 }
 .ux-build-words {
   display: flex;
   flex: 1 1 280px;
   flex-direction: column;
+  gap: var(--s1);
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.ux-build-words strong {
-  font-weight: 500;
+.ux-build-words ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.ux-build-words li::marker {
+  color: var(--ink3);
+}
+.ux-build-words .ux-link {
+  text-align: left;
+}
+.ux-build-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
 }
 .ux-state {
   padding: 1px 8px;
@@ -595,9 +610,14 @@
   background: var(--donebg);
   color: var(--done);
 }
-.ux-state[data-state="failed"] {
+.ux-state[data-state="failed"],
+.ux-state[data-state="stuck"] {
   background: var(--redbg);
   color: var(--red);
+}
+.ux-state[data-state="working"] {
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 /* "Needs you" is this color all over Teammates. */
 .ux-state[data-state="asks"] {
@@ -656,7 +676,7 @@
   margin-top: var(--s1);
   color: var(--ink2);
 }
-.ux-idea-head > .ux-btn {
+.ux-idea-head > .ux-actions {
   flex: none;
 }
 .ux-idea-more {
