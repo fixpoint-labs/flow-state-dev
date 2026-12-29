@@ -23,7 +23,7 @@ import { setupCommandFrom } from "@flow-state-dev/workspace";
 import { openTeammates, screenshotCommand, REVIEWERS_EDIT_MODEL, type TeammatesOptions } from "../host.mts";
 import { codingState } from "./coding-state.ts";
 import { directProviders } from "./direct-providers.ts";
-import { resolveSettings, type TeammatesConfig } from "./kit.ts";
+import { keepFolderSandbox, resolveSettings, type TeammatesConfig } from "./kit.ts";
 import { helperModel } from "./work-models.ts";
 
 // A plugin imports the packages Teammates depends on, `@flow-state-dev/workforce` among them.
@@ -63,7 +63,8 @@ export async function teammatesApp(opened: OpenedFolder<TeammatesConfig>, overri
 
 async function build(opened: OpenedFolder<TeammatesConfig>, overrides: TeammatesAppOverrides) {
   const env = opened.launchEnv;
-  const settings = resolveSettings(opened.settings, env);
+  const where = { workingRoot: opened.workingRoot, trust: opened.trust };
+  const settings = resolveSettings(await keepFolderSandbox(opened.settings, where), env);
   // Once, at start: on in the repository that holds the folder, else off with why. No git or no
   // repository turns coding off and the team still starts; a folder the app kit refuses stays refused.
   const coding = await codingState(opened.workingRoot, settings);
@@ -73,7 +74,6 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
   const stepMs = overrides.scriptedHarnessStepMs ?? (env.GOAL_HARNESS === "stub" ? Number(env.GOAL_HARNESS_STEP_MS ?? 2_000) : undefined);
   // The user's `.flow-state/`, then the folder's once trusted: their workers join the team and
   // their enabled plugins install, each with the settings saved on its page (`plugins.<name>`).
-  const where = { workingRoot: opened.workingRoot, trust: opened.trust };
   const folders = startSources(where);
   const plugins: KitInstance[] = [];
   for (const { name, kit } of await pluginKits(folders)) {

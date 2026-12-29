@@ -276,7 +276,7 @@ function SettingsGroup({ group, saved: folder, inherited, context, onSaved, chil
           )}
           {done !== undefined && changed.length === 0 && problem === undefined ? (
             <span role="status" className="mr-auto text-xs text-text-3">
-              {done.needsInit ? "Saved. The setup, checks, Claude Code settings and user apply once you confirm them with teammates init." : "Saved."}
+              {done.needsInit ? "Saved. The setup, checks, Claude Code settings, turning Codex's sandbox off, and user apply once you confirm them with teammates init." : "Saved."}
             </span>
           ) : null}
           <button type="button" className={plain} disabled={busy || changed.length === 0} onClick={() => setDraft(saved)}>

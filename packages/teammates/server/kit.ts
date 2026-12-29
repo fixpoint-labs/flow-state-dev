@@ -6,7 +6,7 @@
  * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
  * read over the settings, so a container or a service unit can pin a value without editing the folder.
  */
-import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
+import { kitSettings, openAppFolder, resolveTrust, type ReadFrom } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
@@ -89,6 +89,17 @@ class VariableError extends Error {
     super(`Teammates' variables are not valid:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     this.name = "VariableError";
   }
+}
+
+/**
+ * `settings`, with a folder's own `codexSandbox: true` kept when the operator hasn't confirmed the
+ * folder's values, or has since changed one. Every other unconfirmed value is left out because it would
+ * give a run more; leaving this one out would run Codex unsandboxed while Settings shows the box checked.
+ * An unconfirmed `false` stays out: it can't turn off the user file's `true`.
+ */
+export async function keepFolderSandbox(settings: TeammatesConfig, from: ReadFrom): Promise<TeammatesConfig> {
+  const own = await kitSettings(teammates).readScope(from, "folder");
+  return own?.codexSandbox === true ? { ...settings, codexSandbox: true } : settings;
 }
 
 /**
