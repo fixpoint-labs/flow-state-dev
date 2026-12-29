@@ -12,6 +12,9 @@ export interface Pull {
 }
 export interface Merged extends Pull {
   readonly kind: Kind;
+  /** When it was merged, and the part of the project most of its lines are in. Null when that wasn't kept or read. */
+  readonly at: number | null;
+  readonly area: string | null;
 }
 export interface Line {
   readonly section: Section;
@@ -38,6 +41,8 @@ export interface Report {
   readonly wording: "model" | "titles" | "none";
   /** GitHub said that its own answer may be incomplete. */
   readonly partial: boolean;
+  /** The artifact it is also kept as, by the Artifacts plugin. */
+  readonly artifact: string | null;
 }
 
 export const DAY = 86_400_000;
@@ -100,6 +105,21 @@ export function plainTitle(title: string): string {
 /** Plans, tests and docs never tell the user what the product does now, so no model reads them. */
 export const isRead = (kind: Kind): boolean => kind !== "plan" && kind !== "tests" && kind !== "docs";
 
+/** Folders that only hold the parts of a project, so the part is the folder within. */
+const HOLDERS = new Set(["packages", "apps", "plugins", "services", "libs", "modules", "crates", "src", "internal", "cmd", "examples"]);
+const partOf = (file: string): string => {
+  const folders = file.split("/").slice(0, -1);
+  return folders.find((folder) => !HOLDERS.has(folder)) ?? folders.at(-1) ?? "top folder";
+};
+/** What tools write by the thousand lines says nothing about where people worked. */
+const WRITTEN_BY_TOOLS = /(?:^|\/)(?:[\w-]*lock(?:file)?\.(?:ya?ml|json)|[\w-]+\.lock|go\.sum|[^/]+\.(?:snap|min\.js|map))$/;
+/** The part of the project that most of a pull request's changed lines are in, so each counts once. */
+export function areaOf(files: readonly { readonly filename: string; readonly changes: number }[]): string | null {
+  const lines = new Map<string, number>();
+  for (const { filename, changes } of files) if (!WRITTEN_BY_TOOLS.test(filename)) lines.set(partOf(filename), (lines.get(partOf(filename)) ?? 0) + changes);
+  return [...lines].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+}
+
 /** What a pull request's author wrote, without what tools and templates add to it. */
 export function plainBody(body: string): string {
   return body
@@ -155,6 +175,35 @@ export function unsaid(report: Pick<Report, "merged" | "lines">): readonly { rea
   const said = new Set(report.lines.flatMap((line) => line.pulls));
   return KINDS.map((kind) => ({ kind, pulls: report.merged.filter((pull) => pull.kind === kind && !said.has(pull.n)) })).filter((group) => group.pulls.length > 0);
 }
+
+// --- What the figures count -----------------------------------------------------------------------
+
+/** The kinds in the four colours of the figures. What no user of the project would notice shares the last. */
+export const TONES = ["new", "fixed", "other", "behind"] as const;
+export type Tone = (typeof TONES)[number];
+export const toneOf = (kind: Kind): Tone => (kind === "added" ? "new" : kind === "fixed" ? "fixed" : kind === "changed" ? "other" : "behind");
+
+/** The pull requests of each day, Monday first, or undefined for a report from before days were kept. */
+export function daysOf(report: Pick<Report, "merged">): readonly (readonly Merged[])[] | undefined {
+  if (report.merged.length === 0 || report.merged.some((pull) => pull.at === null)) return undefined;
+  const days: Merged[][] = Array.from({ length: 7 }, () => []);
+  for (const pull of report.merged) days[(new Date(pull.at!).getDay() + 6) % 7]!.push(pull);
+  return days.map(byTone);
+}
+/** The most areas shown by name. */
+const AREAS = 6;
+/** Where the pull requests went, the busiest first. The small ones, and those whose files weren't read, share the last. */
+export function areasOf(report: Pick<Report, "merged">): readonly { readonly name: string; readonly pulls: readonly Merged[] }[] {
+  const found = new Map<string, Merged[]>();
+  for (const pull of report.merged) if (pull.area !== null) found.set(pull.area, [...(found.get(pull.area) ?? []), pull]);
+  const sorted = [...found].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  const named = sorted.slice(0, sorted.length === AREAS + 1 ? AREAS + 1 : AREAS);
+  if (named.length < 2) return [];
+  const shown = new Set(named.map(([name]) => name));
+  const rest = report.merged.filter((pull) => pull.area === null || !shown.has(pull.area));
+  return [...named, ...(rest.length === 0 ? [] : [["everything else", rest] as const])].map(([name, pulls]) => ({ name, pulls: byTone(pulls) }));
+}
+const byTone = (pulls: readonly Merged[]): Merged[] => [...pulls].sort((a, b) => TONES.indexOf(toneOf(a.kind)) - TONES.indexOf(toneOf(b.kind)) || a.n - b.n);
 
 // --- The shelf ------------------------------------------------------------------------------------
 

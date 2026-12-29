@@ -7,11 +7,14 @@ import { defineFlow, defineView, generator, handler, sequencer } from "@flow-sta
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { dueWeek, isMaking, kept, repositoryIn, type Shelf, shift, weekOf, WEEKS_BACK } from "../ui/rules";
+import { share } from "./artifact";
 import { gather, repositoryNamed, repositoryOf, Unread } from "./github";
 import { changeShelf, keepReport, readReport, readShelf, reportSchema, resources, shelfSchema, weekSchema } from "./store";
 import { inWords, saidSchema, TASK } from "./writer";
 
 const doneSchema = z.object({ refused: z.string().optional() });
+/** `kept`: the report this run made. */
+const keptSchema = doneSchema.extend({ kept: z.object({ repository: z.string(), week: weekSchema }).optional() });
 /** `week: null`: the one that is due, if any. */
 const makeInput = z.object({ week: weekSchema.nullable() });
 /** `began` marks whose turn it is. */
@@ -66,7 +69,7 @@ const unwritten = handler({ name: "unwritten", inputSchema: z.unknown(), outputS
 const keep = handler({
   name: "keep",
   inputSchema: saidSchema.nullable(),
-  outputSchema: doneSchema,
+  outputSchema: keptSchema,
   parentInputSchema: gatheredSchema,
   resources,
   execute: async (said, ctx) => {
@@ -83,7 +86,7 @@ const keep = handler({
       // The name as GitHub writes it, should it have been renamed.
       made: [...shelf.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at, total }].sort((a, b) => a.at - b.at).slice(-200),
     }));
-    return {};
+    return { kept: { repository, week } };
   },
 });
 /** One call for the whole week. When it fails, the report is the titles. */
@@ -91,7 +94,12 @@ const writeUp = sequencer({ name: "writeUp", inputSchema: gatheredSchema })
   .stepIf((input) => input.given.length > 0, write.rescue([{ block: unwritten }]))
   .map((said: unknown) => saidSchema.safeParse(said).data ?? null)
   .step(keep);
-const make = sequencer({ name: "make", inputSchema: makeInput }).step(read).step(writeUp);
+/** The report is done and shown before Artifacts gets it, so without that plugin nothing is missing. */
+const make = sequencer({ name: "make", inputSchema: makeInput })
+  .step(read)
+  .step(writeUp)
+  .tapIf((done) => done.kept !== undefined, (done) => done.kept!, share.rescue([{ block: unwritten }]) as never)
+  .map(({ refused }: z.infer<typeof keptSchema>) => (refused === undefined ? {} : { refused }));
 
 const find = handler({
   name: "find",
@@ -136,7 +144,7 @@ const report = defineView({
   }),
 });
 
-const actions = { make, find, choose };
+const actions = { make, find, choose, share };
 export const createFlow = () =>
   defineFlow({
     kind: "weekly-report",

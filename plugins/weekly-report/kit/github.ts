@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 import { promisify } from "node:util";
 import { mapLimit } from "@flow-state-dev/core/helpers";
 import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
-import { DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plainBody, type Pull, type Report, repositoryIn, startOf } from "../ui/rules";
+import { areaOf, DAY, endOf, firstWords, isRead, kindOf, type Merged, MOST, plainBody, type Pull, type Report, repositoryIn, startOf } from "../ui/rules";
 
 /** GitHub can't be read, in words for the user. */
 export class Unread extends Error {}
@@ -80,6 +80,10 @@ async function hasReached(repository: string, branch: string, n: number, carried
   return false;
 }
 
+/** Where most of pull request `n` is, by its first hundred files. A figure needs it and the report doesn't, so a failed read leaves it out. */
+const areaRead = (repository: string, n: number): Promise<string | null> =>
+  get<readonly { filename: string; changes: number }[]>(`/repos/${repository}/pulls/${n}/files?per_page=100`).then(areaOf, () => null);
+
 /** A week's report without its lines, and what a model may read to write them. */
 export interface Gathered {
   readonly report: Report;
@@ -105,6 +109,7 @@ export async function gather(repository: string, week: string, now: number): Pro
 
   // A page can repeat one that moved while the pages were read.
   const items = [...new Map([...pages.flatMap((page) => page.items), ...carried].map((item) => [item.number, item])).values()].sort((a, b) => Date.parse(b.closed_at ?? "") - Date.parse(a.closed_at ?? ""));
+  const areas = await mapLimit(items, 8, (item) => areaRead(name, item.number));
   const read = items.filter((item) => isRead(kindOf(item.title)));
   const each = Math.min(MOST.each, Math.floor(MOST.read / Math.max(1, read.length)));
   return {
@@ -113,7 +118,7 @@ export async function gather(repository: string, week: string, now: number): Pro
       week,
       branch,
       at: now,
-      merged: items.map((item): Merged => ({ ...pullOf(item), kind: kindOf(item.title) })),
+      merged: items.map((item, at): Merged => ({ ...pullOf(item), kind: kindOf(item.title), at: item.closed_at === null ? null : Date.parse(item.closed_at), area: areas[at]! })),
       total: pages[0]!.total_count + carried.length,
       aside: aside.items.filter((_, at) => !reached[at]).map(pullOf),
       asideTotal: aside.total_count - carried.length,
@@ -121,6 +126,7 @@ export async function gather(repository: string, week: string, now: number): Pro
       open: all === undefined ? null : { total: all.total_count, drafts: drafts!.total_count, still: still!.items.map((item) => ({ ...pullOf(item), since: Date.parse(item.updated_at) })), stillTotal: still!.total_count },
       wording: "none",
       partial: [...pages, aside, all, drafts, still].some((page) => page?.incomplete_results === true),
+      artifact: null,
     },
     given: read.map((item) => ({ n: item.number, title: item.title, body: firstWords(plainBody(item.body ?? ""), each) })),
   };

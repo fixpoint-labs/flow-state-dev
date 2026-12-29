@@ -12,7 +12,7 @@ export const reportSchema = z.object({
   week: weekSchema,
   branch: z.string(),
   at: z.number(),
-  merged: z.array(pull.extend({ kind: z.enum(KINDS) })),
+  merged: z.array(pull.extend({ kind: z.enum(KINDS), at: z.number().nullable().default(null), area: z.string().nullable().default(null) })),
   total: z.number(),
   aside: z.array(pull),
   asideTotal: z.number(),
@@ -20,6 +20,7 @@ export const reportSchema = z.object({
   open: z.object({ total: z.number(), drafts: z.number(), still: z.array(pull.extend({ since: z.number() })), stillTotal: z.number() }).nullable(),
   wording: z.enum(["model", "titles", "none"]),
   partial: z.boolean(),
+  artifact: z.string().nullable().default(null),
 });
 export const shelfSchema = z.object({
   repository: z.string().nullable(),
@@ -50,11 +51,20 @@ const keyOf = (repository: string, week: string) => `${repository.toLowerCase().
 
 export const readShelf = (ctx: BlockContext): Shelf => stored(ctx).weeklyChangesShelf.state;
 export const changeShelf = <R>(ctx: BlockContext, next: (now: Shelf) => { state: Shelf; result: R }): Promise<R> => update(stored(ctx).weeklyChangesShelf, next);
-export const readReport = async (ctx: BlockContext, repository: string, week: string): Promise<Report | null> => (await stored(ctx).weeklyChanges.getOptional(keyOf(repository, week)))?.state ?? null;
+/** Parsed again: a stored record has none of the fields that came later, and only the schema knows what stands in for them. */
+export async function readReport(ctx: BlockContext, repository: string, week: string): Promise<Report | null> {
+  const found = await stored(ctx).weeklyChanges.getOptional(keyOf(repository, week));
+  return found === undefined ? null : reportSchema.parse(found.state);
+}
 export async function keepReport(ctx: BlockContext, report: Report): Promise<void> {
   const { weeklyChanges } = stored(ctx);
   const key = keyOf(report.repository, report.week);
   const old = await weeklyChanges.getOptional(key);
   if (old === undefined) await weeklyChanges.create(key, report);
-  else await update(old, () => ({ state: report, result: null }));
+  // Written again, it stays the same artifact.
+  else await update(old, ({ artifact = null }) => ({ state: { ...report, artifact }, result: null }));
+}
+export async function linkArtifact(ctx: BlockContext, repository: string, week: string, artifact: string): Promise<void> {
+  const report = await stored(ctx).weeklyChanges.getOptional(keyOf(repository, week));
+  if (report !== undefined) await update(report, (now) => ({ state: { ...now, artifact }, result: null }));
 }

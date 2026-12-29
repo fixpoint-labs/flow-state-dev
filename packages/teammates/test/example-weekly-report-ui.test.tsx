@@ -6,13 +6,20 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { FlowProvider } from "@flow-state-dev/react";
 import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
-import { fakeGitHub, WEEK, writingModel, WRITTEN } from "./example-weekly-report-world";
+import { fakeArtifacts, fakeGitHub, WEEK, writingModel, WRITTEN } from "./example-weekly-report-world";
 
 const SLUG = "weekly-report";
+/** Kits beside the plugin's own, for a test that sets one. */
+const beside = vi.hoisted(() => ({ kits: [] as unknown[] }));
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, kits: [...(options.kits ?? []), ...beside.kits] as never }) };
+});
 const SLOW = { timeout: 8_000 };
 beforeAll(() => provideHostLibraries({}));
 afterEach(async () => {
   cleanup();
+  beside.kits = [];
   await closePlugins();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -25,7 +32,7 @@ const page = (app: OpenedPlugin, children: React.ReactNode) =>
     </FlowProvider>,
   );
 /** The page and the list beside it, as Teammates draws them: the week open is the address's, which only `openPage` moves. */
-async function loadPage() {
+async function loadPage(opened: string[] = []) {
   const [Page, List] = await Promise.all([loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx"), loadScreen<Record<string, unknown>>(SLUG, "main-list.tsx")]);
   return function Opened() {
     const [item, setItem] = useState<string>();
@@ -35,7 +42,7 @@ async function loadPage() {
           <List page={{ key: SLUG, item }} openPage={(_page: string, next?: string) => setItem(next)} />
         </nav>
         <main>
-          <Page item={item} />
+          <Page item={item} openPage={(page: string, next?: string) => void opened.push(`${page} ${next}`)} />
         </main>
       </>
     );
@@ -76,6 +83,51 @@ describe("weekly-report page", () => {
     writeText.mockRejectedValueOnce(new Error("no"));
     press("Copy Markdown");
     expect(await screen.findByLabelText(/didn’t allow copying/)).toBeTruthy();
+  }, 30_000);
+
+  it("draws the week from the pull requests, and lights up those of a line", async () => {
+    fakeGitHub(WEEK);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: writingModel(() => ({ ...WRITTEN, careful: [{ text: "The page `/checkout-old` is gone", pulls: [10] }] })).resolver }), loadPage()]);
+    page(app, <Page />);
+    await setUp();
+    const figure = await screen.findByRole("figure", { name: "The week in pull requests" }, SLOW);
+    // Hours 60 to 100 after Monday began.
+    expect([...figure.querySelectorAll(".wk-day")].map((day) => day.querySelectorAll("[data-n]").length)).toEqual([0, 0, 2, 2, 1, 0, 0]);
+    expect(figure.querySelector(".wk-key")!.textContent).toBe("New 1Fixed 1Other changes 1Plans, tests, docs and upkeep 2");
+    expect(within(figure).getAllByRole("listitem").map((area) => area.textContent)).toEqual(["cart3", "mail1", "specs1"]);
+    expect(screen.getByText("/checkout-old").tagName).toBe("CODE");
+
+    const lit = () => [...figure.querySelectorAll("[data-n][data-on]")].map((one) => one.getAttribute("data-n"));
+    fireEvent.pointerOver(screen.getByText("Keep up to 20 carts for later"));
+    expect(lit()).toEqual(["12"]);
+    fireEvent.pointerOver(figure.querySelector('[data-n="9"]')!);
+    expect(within(figure).getByText("#9 Gift cards")).toBeTruthy();
+    fireEvent.pointerOver(screen.getByText("5 pull requests reached main"));
+    expect(lit()).toEqual([]);
+    // Without Artifacts there is nothing to open it in.
+    expect(screen.queryByRole("button", { name: "Open in Artifacts" })).toBeNull();
+  }, 30_000);
+
+  it("opens the report in Artifacts as it stands there, and gives it anew only when it was deleted", async () => {
+    fakeGitHub(WEEK);
+    const artifacts = fakeArtifacts();
+    beside.kits = [artifacts.kit];
+    const opened: string[] = [];
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: writingModel(() => WRITTEN).resolver }), loadPage(opened)]);
+    page(app, <Page />);
+    await setUp();
+    await waitFor(() => expect(artifacts.kept).toHaveLength(1), SLOW);
+    const first = artifacts.kept[0]!.id;
+    await screen.findByRole("button", { name: "Write again" }, SLOW);
+    // The report read says by now where it is kept.
+    await new Promise((done) => setTimeout(done, 2_500));
+    press("Open in Artifacts");
+    await waitFor(() => expect(opened).toEqual([`artifacts ${first}`]), SLOW);
+    expect(artifacts.kept[0]!.versions).toHaveLength(1);
+    artifacts.kept.length = 0;
+    press("Open in Artifacts");
+    await waitFor(() => expect(opened[1]).toBe(`artifacts ${artifacts.kept[0]?.id}`), SLOW);
+    expect(opened[1]).not.toBe(opened[0]);
   }, 30_000);
 
   it("shows another week on request only, and brings this one up to date", async () => {

@@ -1,5 +1,7 @@
 /** What the Weekly Report tests stand in for: GitHub's API, and a model that writes a week up. */
 import { vi } from "vitest";
+import { z } from "zod";
+import { defineFlow, defineKit, defineView, handler } from "@flow-state-dev/core";
 import type { GeneratorModel, GeneratorModelResult, ModelResolver } from "@flow-state-dev/core/types";
 import { endOf, shift, startOf, weekOf } from "../../../plugins/weekly-report/ui/rules";
 
@@ -19,6 +21,8 @@ export interface FakePull {
   readonly within?: readonly string[];
   readonly draft?: boolean;
   readonly updated?: number;
+  /** What it changed, by path. */
+  readonly files?: Readonly<Record<string, number>>;
 }
 /** GitHub with these pull requests in `acme/shop`. Change `pulls` or `fail` between calls. */
 export function fakeGitHub(pulls: FakePull[]) {
@@ -35,6 +39,11 @@ export function fakeGitHub(pulls: FakePull[]) {
     const one = /^\/repos\/Acme\/shop\/pulls\/(\d+)$/.exec(url.pathname);
     if (one !== null) return Response.json(listed(world.pulls.find((pull) => pull.number === Number(one[1]))!));
     const commit = /^\/repos\/Acme\/shop\/compare\/(\w+)\.\.\.c(\d+)$/.exec(url.pathname);
+    const files = /^\/repos\/Acme\/shop\/pulls\/(\d+)\/files$/.exec(url.pathname);
+    if (files !== null) {
+      const changed = world.pulls.find((pull) => pull.number === Number(files[1]))!.files;
+      return changed === undefined ? new Response("{}", { status: 500 }) : Response.json(Object.entries(changed).map(([filename, changes]) => ({ filename, changes })));
+    }
     if (commit !== null) {
       const pull = world.pulls.find((each) => each.number === Number(commit[2]))!;
       return Response.json({ status: (pull.within ?? [pull.base ?? "main"]).includes(commit[1]!) ? "behind" : "diverged" });
@@ -91,11 +100,11 @@ export function writingModel(write: (prompt: string) => Written | "fail") {
 
 /** A week with a bit of everything. */
 export const WEEK: FakePull[] = [
-  { number: 12, title: "feat(cart): save a cart for later", body: "A shopper can keep up to 20 carts.", merged: inLast(100) },
-  { number: 11, title: "fix(mail): one receipt for each order", body: "Some shoppers got 3 receipts.", merged: inLast(90) },
-  { number: 10, title: "Remove the old checkout", body: "The page `/checkout-old` is gone.", merged: inLast(80) },
-  { number: 9, title: "spec: gift cards", body: "A shopper can buy a gift card.", merged: inLast(70) },
-  { number: 8, title: "test(cart): an empty cart", merged: inLast(60) },
+  { number: 12, title: "feat(cart): save a cart for later", body: "A shopper can keep up to 20 carts.", merged: inLast(100), files: { "packages/cart/save.ts": 90, "pnpm-lock.yaml": 4000 } },
+  { number: 11, title: "fix(mail): one receipt for each order", body: "Some shoppers got 3 receipts.", merged: inLast(90), files: { "apps/mail/send.ts": 12, "docs/mail.md": 3 } },
+  { number: 10, title: "Remove the old checkout", body: "The page `/checkout-old` is gone.", merged: inLast(80), files: { "packages/cart/old.ts": 300 } },
+  { number: 9, title: "spec: gift cards", body: "A shopper can buy a gift card.", merged: inLast(70), files: { "specs/gifts.md": 80 } },
+  { number: 8, title: "test(cart): an empty cart", merged: inLast(60), files: { "packages/cart/save.test.ts": 40 } },
   { number: 7, title: "feat(cart): half of something", merged: inLast(50), base: "gift-cards" },
   { number: 6, title: "feat: the week before", merged: inLast(-2) },
   { number: 5, title: "feat: this week", merged: endOf(LAST) + 1_000 },
@@ -108,3 +117,28 @@ export const WRITTEN: Written = {
   fixed: [{ text: "Some shoppers got 3 receipts for one order", pulls: [11] }],
   careful: [{ text: "The old checkout page is gone", pulls: [10] }],
 };
+
+/** The Artifacts plugin as far as Weekly Report knows it: a list, and `save` for another plugin's server. */
+export function fakeArtifacts() {
+  const kept: { id: string; title: string; note: string; versions: string[] }[] = [];
+  const answer = z.object({ ok: z.boolean(), id: z.string().optional(), version: z.number().optional(), said: z.string().optional(), code: z.string().optional() });
+  const save = handler({
+    name: "save",
+    inputSchema: z.object({ artifact: z.string().optional(), title: z.string().min(1), kind: z.literal("app"), content: z.string(), note: z.string(), by: z.string() }).strict(),
+    outputSchema: answer,
+    execute: ({ artifact, title, note, content }) => {
+      const found = kept.find((one) => one.id === artifact);
+      if (artifact !== undefined && found === undefined) return { ok: false, code: "gone", said: "That artifact isn't there any more." };
+      const one = found ?? { id: `a-${kept.length + 1}-${Math.random()}`, title, note, versions: [] };
+      if (found === undefined) kept.push(one);
+      one.versions.push(content);
+      return { ok: true, id: one.id, version: one.versions.length };
+    },
+  });
+  const one = defineView({
+    scope: "user",
+    block: handler({ name: "one", inputSchema: z.object({ id: z.string() }), outputSchema: z.object({ artifact: z.object({ id: z.string() }).nullable() }), execute: ({ id }) => ({ artifact: kept.find((each) => each.id === id) ?? null }) }),
+  });
+  const flow = defineFlow({ kind: "artifacts", actions: {}, internal: { actions: { save: { inputSchema: save.inputSchema, block: save } } }, views: { one } } as never);
+  return { kept, kit: defineKit({ name: "artifacts", install: () => ({ flows: [flow({ id: "artifacts" })] }) })({}) };
+}

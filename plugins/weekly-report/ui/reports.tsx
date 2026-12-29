@@ -1,7 +1,7 @@
 /** The report: one week at a time, a sample and one question when there is nothing yet. */
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import { useAsk, useNow, useOwnRepository, useReport, useShelf } from "./api";
+import { useAsk, useArtifacts, useNow, useOwnRepository, useReport, useShelf } from "./api";
 import { Document } from "./document";
 import { dueWeek, isMaking, openWeeks, type Shelf, shift, shownWeek, weekOf } from "./rules";
 import { sampleReport } from "./sample";
@@ -9,7 +9,7 @@ import { weekDates, weekName } from "./words";
 import "./weekly-report.css";
 
 /** `week`: the one asked for, if any. */
-export function Reports({ week: asked }: { week: string | undefined }) {
+export function Reports({ week: asked, onArtifact }: { week: string | undefined; onArtifact: (id: string) => void }) {
   const shelf = useShelf();
   const now = useNow();
   const [sample, setSample] = useState(false);
@@ -49,7 +49,7 @@ export function Reports({ week: asked }: { week: string | undefined }) {
             {weekName(chosen, current)}
             <small>{weekDates(chosen)}</small>
           </h2>
-          <Week key={`${value.repository} ${chosen}`} repository={value.repository} week={chosen} shelf={value} now={now} refresh={shelf.refresh} />
+          <Week key={`${value.repository} ${chosen}`} repository={value.repository} week={chosen} shelf={value} now={now} refresh={shelf.refresh} onArtifact={onArtifact} />
           {choosing ? (
             <Choose
               label="Use this repository"
@@ -82,7 +82,7 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
   const value = typed ?? now ?? own ?? "";
   const send = (event: FormEvent) => {
     event.preventDefault();
-    void ask("choose", { repository: value }).then((ok) => ok && onDone());
+    void ask("choose", { repository: value }).then((given) => given.ok && onDone());
   };
   return (
     <form className="wk-choose" onSubmit={send}>
@@ -106,9 +106,11 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
   );
 }
 
-function Week({ repository, week, shelf, now, refresh }: { repository: string; week: string; shelf: Shelf; now: number; refresh: () => void }) {
+function Week({ repository, week, shelf, now, refresh, onArtifact }: { repository: string; week: string; shelf: Shelf; now: number; refresh: () => void; onArtifact: (id: string) => void }) {
   const { value: report, failed, refresh: reread } = useReport(repository, week);
   const { ask, busy, problem } = useAsk();
+  const sharing = useAsk();
+  const { hasArtifacts, isThere } = useArtifacts();
   const started = useRef(false);
   const making = busy || (isMaking(shelf, now) && shelf.making!.week === week);
   const make = (which: string | null) =>
@@ -128,10 +130,17 @@ function Week({ repository, week, shelf, now, refresh }: { repository: string; w
   const trouble = said === undefined || making ? null : <Problem onRetry={() => make(week)}>{said}</Problem>;
   if (report === undefined) return failed === undefined ? <Loading label="Loading the report" /> : <Problem onRetry={reread}>This report didn’t load.</Problem>;
   if (report !== null) {
+    // Opening adds no version, so one that was changed there stays the newest. A report that isn't there, or no more, is given to it now.
+    const open = async () => {
+      if (await isThere(report.artifact)) return onArtifact(report.artifact!);
+      const { artifact } = await sharing.ask("share", { repository, week });
+      if (artifact !== undefined) onArtifact(artifact);
+    };
     return (
       <>
         {trouble}
-        <Document report={report} again={{ busy: making, run: openWeeks(weekOf(now)).includes(week) ? () => make(week) : undefined }} />
+        {sharing.problem === undefined ? null : <Problem onRetry={() => void open()}>{sharing.problem}</Problem>}
+        <Document report={report} artifact={hasArtifacts ? { busy: sharing.busy, open: () => void open() } : undefined} again={{ busy: making, run: openWeeks(weekOf(now)).includes(week) ? () => make(week) : undefined }} />
       </>
     );
   }

@@ -1,17 +1,25 @@
 /** The `weekly-report` plugin: its rules, and the packed plugin in the real host over a stand-in GitHub. */
+import "./example-plugin-dom"; // First: reads the file kept in Artifacts.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
-import { dueWeek, endOf, kept, kindOf, MAKING, MOST, plainBody, plainTitle, type Report, repositoryIn, type Shelf, shift, startOf, unsaid, weekOf, WEEKS_BACK } from "../../../plugins/weekly-report/ui/rules";
+import { areaOf, areasOf, daysOf, dueWeek, endOf, kept, kindOf, MAKING, MOST, plainBody, plainTitle, type Report, repositoryIn, type Shelf, shift, startOf, unsaid, weekOf, WEEKS_BACK } from "../../../plugins/weekly-report/ui/rules";
 import { asHtml, asMarkdown } from "../../../plugins/weekly-report/ui/words";
 import { closePlugins, type OpenedPlugin, openPlugin, packExample } from "./example-plugin-host";
-import { fakeGitHub, inLast, LAST, WEEK, writingModel, type Written, WRITTEN } from "./example-weekly-report-world";
+import { fakeArtifacts, fakeGitHub, inLast, LAST, WEEK, writingModel, type Written, WRITTEN } from "./example-weekly-report-world";
 
 const SLUG = "weekly-report";
+/** Kits beside the plugin's own, for a test that sets one. */
+const beside = vi.hoisted(() => ({ kits: [] as unknown[] }));
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, kits: [...(options.kits ?? []), ...beside.kits] as never }) };
+});
 afterEach(async () => {
+  beside.kits = [];
   await closePlugins();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -64,6 +72,34 @@ describe("what a model's line must pass", () => {
   });
 });
 
+describe("what the figures count", () => {
+  it("puts a pull request where most of its lines are, whatever a tool wrote", () => {
+    const areas: [Record<string, number>, string | null][] = [
+      [{ "packages/cart/src/a.ts": 10, "packages/mail/a.ts": 4, "packages/mail/b.ts": 5 }, "cart"],
+      [{ "packages/cart/a.ts": 10, "pnpm-lock.yaml": 900, "packages/mail/Cargo.lock": 900, "packages/mail/a.snap": 900 }, "cart"],
+      [{ "src/index.ts": 1 }, "src"],
+      [{ "src/api/index.ts": 1 }, "api"],
+      [{ "README.md": 1 }, "top folder"],
+      [{ "package-lock.json": 5 }, null],
+      [{}, null],
+    ];
+    for (const [files, area] of areas) expect(areaOf(Object.entries(files).map(([filename, changes]) => ({ filename, changes }))), JSON.stringify(files)).toBe(area);
+  });
+
+  const merged = (n: number, area: string | null, at: number | null = inLast(1)) => ({ n, title: "x", kind: "added" as const, at, area });
+  it("counts every pull request once, by day and by area", () => {
+    const report = { merged: [...Array.from({ length: 9 }, (_, n) => merged(n, `area ${n}`)), merged(9, "area 8"), merged(10, null), merged(11, null, endOf(LAST) - 1)] };
+    expect(daysOf(report)!.map((day) => day.length)).toEqual([11, 0, 0, 0, 0, 0, 1]);
+    const areas = areasOf(report);
+    expect(areas.map((area) => [area.name, area.pulls.length])).toEqual([["area 8", 2], ["area 0", 1], ["area 1", 1], ["area 2", 1], ["area 3", 1], ["area 4", 1], ["everything else", 5]]);
+  });
+
+  it("draws no day for a report from before days were kept, and no area when there is one", () => {
+    expect(daysOf({ merged: [merged(1, "a"), merged(2, "a", null)] })).toBeUndefined();
+    expect(areasOf({ merged: [merged(1, "a"), merged(2, "a")] })).toEqual([]);
+  });
+});
+
 describe("weeks", () => {
   const now = new Date(2026, 11, 28, 9).getTime();
   const shelf = (more: Partial<Shelf>): Shelf => ({ repository: "a/b", made: [], making: null, trouble: null, ...more });
@@ -90,11 +126,11 @@ async function open(model: ReturnType<typeof writingModel>, choose = true) {
   if (choose) expect(await run(app, "choose", { repository: "https://github.com/acme/shop" })).toEqual({});
   return app;
 }
-async function run(app: OpenedPlugin, action: string, input: Record<string, unknown>) {
+async function run(app: OpenedPlugin, action: string, input: Record<string, unknown>): Promise<{ refused?: string; repository?: string | null; artifact?: string }> {
   const sent = await app.client().flow(SLUG).send(action, input, { sessionId: `s-${Math.random()}` });
   const done = await sent.result({ pollMs: 20 });
   if (done.status !== "completed") throw new Error(done.error?.message ?? done.status);
-  return done.output as { refused?: string; repository?: string | null };
+  return done.output as never;
 }
 const shelfOf = async (app: OpenedPlugin, user?: string) => (await app.client(user).view(viewRef(SLUG, "shelf"), {} as never)).value as Shelf;
 const reportOf = async (app: OpenedPlugin, week = LAST) => (await app.client().view(viewRef(SLUG, "report"), { repository: "Acme/shop", week } as never)).value as Report | null;
@@ -165,6 +201,55 @@ describe("the packed plugin", () => {
     expect(report.merged.map((pull) => pull.n)).toEqual([22, 21, 12, 11, 10, 9, 8]);
     expect(report.aside.map((pull) => pull.n).sort()).toEqual([23, 24, 7]);
     expect(report).toMatchObject({ total: 7, asideTotal: 3, lines: [{ pulls: [21] }] });
+  });
+
+  it("gives each finished report to Artifacts, with every figure in it and nothing a title could run", async () => {
+    const hostile = "</script><img src=x onerror=alert(1)> \"quoted\"";
+    const github = fakeGitHub([...WEEK, { number: 13, title: `feat: ${hostile}`, merged: inLast(110), files: { "packages/<b>cart</b>/a.ts": 1 } }]);
+    const artifacts = fakeArtifacts();
+    beside.kits = [artifacts.kit];
+    const model = writingModel(() => WRITTEN);
+    const app = await open(model);
+    // The hourly run's own input: no window is open.
+    expect(await run(app, "make", { week: null })).toEqual({});
+    expect(model.prompts).toHaveLength(1);
+    expect(artifacts.kept).toMatchObject([{ title: expect.stringMatching(/^Weekly report, shop, /), versions: [expect.any(String)] }]);
+    const { id, versions } = artifacts.kept[0]!;
+    expect((await reportOf(app))!.artifact).toBe(id);
+
+    const file = new DOMParser().parseFromString(versions[0]!, "text/html");
+    expect(file.querySelectorAll("img, b b")).toHaveLength(0);
+    expect(file.querySelectorAll("script")).toHaveLength(1);
+    expect([...file.querySelectorAll(".wk-day b")].map((day) => Number(day.textContent)).reduce((a, b) => a + b)).toBe(6);
+    expect(file.querySelectorAll(".wk-stack [data-n]")).toHaveLength(6);
+    expect([...file.querySelectorAll(".wk-areas li")].map((area) => [area.querySelector(".wk-area")!.textContent, area.querySelector("b")!.textContent])).toEqual([["cart", "3"], ["<b>cart<", "1"], ["mail", "1"], ["specs", "1"]]);
+    expect(file.querySelector('a[href="https://github.com/Acme/shop/pull/12"]')).not.toBeNull();
+
+    // Its own script finds what belongs to a line.
+    const doc = file.querySelector<HTMLElement>(".wk-doc")!;
+    new Function("document", file.querySelector("script")!.textContent!)(file);
+    file.querySelector(".wk-lines li")!.dispatchEvent(new Event("pointerover", { bubbles: true }));
+    expect([...doc.querySelectorAll(".wk-stack [data-on]")].map((square) => square.getAttribute("data-n"))).toEqual(["12"]);
+
+    // Written again it is a version more; deleted there, a new one; and asking for it by hand does the same.
+    github.pulls = WEEK;
+    await run(app, "make", { week: LAST });
+    expect(artifacts.kept.map((one) => one.versions.length)).toEqual([2]);
+    expect((await reportOf(app))!.artifact).toBe(id);
+    artifacts.kept.length = 0;
+    const { artifact } = await run(app, "share", { repository: "Acme/shop", week: LAST });
+    expect(artifact).not.toBe(id);
+    expect(artifacts.kept.map((one) => one.id)).toEqual([artifact]);
+    expect((await reportOf(app))!.artifact).toBe(artifact);
+  });
+
+  it("makes the same report without Artifacts, and says so when it is asked to open it there", async () => {
+    fakeGitHub(WEEK);
+    const app = await open(writingModel(() => WRITTEN));
+    expect(await run(app, "make", { week: null })).toEqual({});
+    expect(await reportOf(app)).toMatchObject({ artifact: null, wording: "model", merged: [{ n: 12, area: "cart", at: inLast(100) }, { n: 11, area: "mail" }, { area: "cart" }, { area: "specs" }, { area: "cart" }] });
+    expect(await shelfOf(app)).toMatchObject({ making: null, trouble: null });
+    expect((await run(app, "share", { repository: "Acme/shop", week: LAST })).refused).toMatch(/^Artifacts didn’t take the report/);
   });
 
   it("keeps the newer report when a run that was given up on ends after all, well or badly", async () => {
@@ -303,8 +388,8 @@ describe("what is copied", () => {
     branch: "main",
     at: new Date(2026, 11, 28, 9).getTime(),
     merged: [
-      { n: 1, title: "feat: a", kind: "added" },
-      { n: 2, title: "spec: <b>", kind: "plan" },
+      { n: 1, title: "feat: a", kind: "added", at: null, area: null },
+      { n: 2, title: "spec: <b>", kind: "plan", at: null, area: null },
     ],
     total: 2,
     aside: [],
@@ -313,7 +398,14 @@ describe("what is copied", () => {
     open: { total: 1, drafts: 0, still: [], stillTotal: 0 },
     wording: "model",
     partial: false,
+    artifact: null,
   };
+  it("keeps a name in code marks as code", () => {
+    const named = { ...report, lines: [{ section: "can" as const, text: "Run `keep_<cart>` or *it*", pulls: [1] }] };
+    expect(asMarkdown(named)).toContain("- Run `keep_<cart>` or \\*it\\* (");
+    expect(asHtml(named)).toContain("<li>Run <code>keep_&lt;cart&gt;</code> or *it* (");
+  });
+
   it("links each line, says what it left out, and can't be broken by a title", () => {
     const text = asMarkdown(report);
     expect(text).toContain("- Keep a \\*cart\\* \\<now\\> ([#1](https://github.com/acme/shop/pull/1))");

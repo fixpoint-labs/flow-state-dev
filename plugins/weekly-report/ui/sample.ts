@@ -1,5 +1,5 @@
 /** A made-up week of a made-up booking app. */
-import { DAY, endOf, kindOf, type Merged, type Report } from "./rules";
+import { DAY, endOf, kindOf, type Merged, type Report, startOf } from "./rules";
 
 const TITLES: Readonly<Record<number, string>> = {
   412: "feat(calendar): drag a booking to another day",
@@ -15,7 +15,13 @@ const TITLES: Readonly<Record<number, string>> = {
   396: "docs: how to import rooms",
   395: "chore: update the build tools",
 };
-const merged: readonly Merged[] = Object.entries(TITLES).map(([n, title]) => ({ n: Number(n), title, kind: kindOf(title) }));
+/** The day each was merged, Monday being 0, and where it is. */
+const PLACES: Readonly<Record<number, readonly [number, string]>> = {
+  395: [0, "build"], 396: [0, "docs"], 398: [1, "calendar"], 400: [1, "mail"], 401: [1, "calendar"], 403: [2, "login"],
+  405: [2, "export"], 407: [2, "docs"], 409: [3, "calendar"], 411: [3, "mail"], 412: [3, "calendar"], 414: [4, "calendar"],
+};
+const mergedIn = (week: string): readonly Merged[] =>
+  Object.entries(TITLES).map(([n, title]) => ({ n: Number(n), title, kind: kindOf(title), at: startOf(week) + PLACES[Number(n)]![0] * DAY + 11 * 3_600_000, area: PLACES[Number(n)]![1] }));
 
 export const sampleReport = (week: string): Report => {
   const at = endOf(week) + 9 * 3_600_000;
@@ -24,8 +30,8 @@ export const sampleReport = (week: string): Report => {
     week,
     branch: "main",
     at,
-    merged,
-    total: merged.length,
+    merged: mergedIn(week),
+    total: Object.keys(TITLES).length,
     aside: [],
     asideTotal: 0,
     lines: [
@@ -38,5 +44,6 @@ export const sampleReport = (week: string): Report => {
     open: { total: 9, drafts: 4, still: [{ n: 371, title: "Pay by invoice", since: at - 19 * DAY }, { n: 384, title: "Show rooms on a map", since: at - 11 * DAY }], stillTotal: 2 },
     wording: "model",
     partial: false,
+    artifact: null,
   };
 };

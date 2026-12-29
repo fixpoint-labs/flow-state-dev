@@ -29,21 +29,38 @@ export function useAsk() {
   const run = useRun(FLOW);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const ask = async (action: "make" | "choose", input: Record<string, unknown>): Promise<boolean> => {
+  const ask = async (action: "make" | "choose" | "share", input: Record<string, unknown>): Promise<{ ok: boolean; artifact?: string }> => {
     setBusy(true);
     setProblem(undefined);
     try {
-      const { refused } = await run<{ refused?: string }>(action, input);
+      const { refused, artifact } = await run<{ refused?: string; artifact?: string }>(action, input);
       setProblem(refused);
-      return refused === undefined;
+      return { ok: refused === undefined, ...(artifact === undefined ? {} : { artifact }) };
     } catch (error) {
       setProblem(errorText(error));
-      return false;
+      return { ok: false };
     } finally {
       setBusy(false);
     }
   };
   return { ask, busy, problem };
+}
+
+/** Whether the Artifacts plugin is there to keep a report too, and whether it still has one. */
+export function useArtifacts() {
+  const client = usePageClient();
+  const [hasArtifacts, setHas] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void client.flows().then((flows) => gone || setHas(flows.some((flow) => flow.id === "artifacts")), () => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [client]);
+  /** Yes when it can't be asked: its own page says what is wrong. */
+  const isThere = async (id: string | null): Promise<boolean> =>
+    id !== null && client.view(viewRef("artifacts", "one"), { id } as never).then(({ value }) => (value as { artifact: unknown }).artifact !== null, () => true);
+  return { hasArtifacts, isThere };
 }
 
 /** The repository of the folder Teammates works in: undefined while it is looked for, null when it has none. */

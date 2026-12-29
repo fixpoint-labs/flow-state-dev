@@ -1,5 +1,5 @@
 /** Dates, counts and the copied text, in the words a user reads. */
-import { endOf, isPartWeek, type Kind, type Line, linkTo, plainTitle, type Report, type Section, shift, startOf, unsaid } from "./rules";
+import { endOf, isPartWeek, type Kind, type Line, linkTo, plainTitle, type Report, type Section, shift, startOf, type Tone, unsaid } from "./rules";
 
 const format = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(undefined, options);
 const DAY = format({ weekday: "short", day: "numeric", month: "short" });
@@ -26,6 +26,15 @@ export const pulls = (n: number) => many(n, "pull request");
 
 export const HEADINGS: Readonly<Record<Section, string>> = { can: "What you can do now", fixed: "What was broken and isn’t now", careful: "What may surprise you" };
 export const GROUPS: Readonly<Record<Kind, string>> = { added: "Added", fixed: "Fixed", changed: "Other changes", plan: "Plans and specs", tests: "Tests", docs: "Documentation", upkeep: "Upkeep" };
+
+export const TONE_NAMES: Readonly<Record<Tone, string>> = { new: "New", fixed: "Fixed", other: "Other changes", behind: "Plans, tests, docs and upkeep" };
+const SHORT = format({ weekday: "short" });
+/** "Mon", for the day `at` days after the week began. Noon, for the nights the clocks change. */
+export const dayName = (week: string, at: number): string => SHORT.format(startOf(week) + at * 86_400_000 + 43_200_000);
+
+/** `text` in its plain parts and the ones in code marks. */
+export const inParts = (text: string): readonly { readonly text: string; readonly code: boolean }[] =>
+  text.split(/`([^`]+)`/).map((part, at) => ({ text: part, code: at % 2 === 1 })).filter((part) => part.text !== "");
 
 export const headline = (report: Report): string => (report.total === 0 ? `Nothing reached ${report.branch}` : `${pulls(report.total)} reached ${report.branch}`);
 export const openWords = ({ total, drafts, stillTotal }: NonNullable<Report["open"]>): string =>
@@ -61,8 +70,9 @@ export function outline(report: Report): Outline {
   const also = report.lines.length === 0 || count === 0 ? "" : ` Not described here: ${restWords(report)}.`;
   return { title: `${report.repository}, ${weekDates(report.week)}`, intro: `${headline(report)}${isPartWeek(report) ? ` up to ${moment(report.at)}` : ""}.${also}`, parts };
 }
-const inMarkdown = (words: string) => words.replace(/[\\`*_[\]<>#]/g, "\\$&");
-const inHtml = (words: string) => words.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const inMarkdown = (words: string) => inParts(words).map(({ text, code }) => (code ? `\`${text}\`` : text.replace(/[\\`*_[\]<>#]/g, "\\$&"))).join("");
+export const escaped = (words: string) => words.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const inHtml = (words: string) => inParts(words).map(({ text, code }) => (code ? `<code>${escaped(text)}</code>` : escaped(text))).join("");
 export function asMarkdown(report: Report): string {
   const { title, intro, parts } = outline(report);
   const item = ({ text, pulls }: Item) => `- ${inMarkdown(text)}${pulls.length === 0 ? "" : ` (${pulls.map((n) => `[#${n}](${linkTo(report.repository, n)})`).join(", ")})`}`;
