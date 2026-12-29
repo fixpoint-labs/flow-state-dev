@@ -1,6 +1,6 @@
 ---
-"@flow-state-dev/core": patch
-"@flow-state-dev/engine": patch
+"@flow-state-dev/core": minor
+"@flow-state-dev/engine": minor
 ---
 
 A flow's `tools: { defaults: { retry, timeoutMs } }` now applies to every tool call in the flow, where it used to reach only a generator that was itself an action's or another entry's block (FIX-1584). If your flow sets these defaults, tool calls in a generator inside a sequencer, a router or another generator's tool now retry and time out too. Setting `tools` also no longer sends a mixin's `context` entries to the model twice or drops a generator's `.connectOutput()` mapper.
