@@ -6,7 +6,7 @@ import type { AppContext } from "../../flows/lab-context.mts";
 import { useAppClient, useConversation, useConversationCalls, useTasks } from "../app";
 import { emptyLine, ownTeamFirst, starterLines } from "../lib/first-run";
 import type { Look } from "../lib/looks";
-import { displayName, settingOf, takesSetting, useWorkforce } from "../lib/roster";
+import { displayName, settingOf } from "../lib/roster";
 import { dayLabel } from "../lib/day-label";
 import { answeringStep, answeringText, PLAIN, turnStartedAt, useStatus } from "../lib/status";
 import { useNow } from "../lib/use-watch";
@@ -125,7 +125,6 @@ export function Conversation({
   const running = view?.running ?? false;
   const pending = pendingFor(worker.id, talk, lines, view?.since);
   const status = useStatus(worker.id, sessionId, nameOf, isCoding, stale);
-  const workforce = useWorkforce();
   const [panel, setPanel] = useState<"fire" | "edit">();
   // The header's ⋯ menu, and its button, where focus goes back to after Keep.
   const [menu, setMenu] = useState(false);

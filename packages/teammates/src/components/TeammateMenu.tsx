@@ -34,13 +34,13 @@ export function TeammateMenu({ worker, look, choices, defaults, children }: { wo
               item.current?.querySelector("button")?.focus();
               setEditing(true);
             }}
-            className="z-50 min-w-40 rounded-lg border border-border bg-card p-1 text-foreground shadow-(--shadow-card)"
+            className="z-50 min-w-40 rounded-md border border-border-strong bg-popover p-1 text-popover-foreground shadow-lg outline-none"
           >
             <ContextMenu.Item
               onSelect={() => {
                 picked.current = true;
               }}
-              className="flex w-full cursor-default rounded-md px-2.5 py-1.5 text-left text-sm outline-none select-none data-[highlighted]:bg-accent"
+              className="flex h-9 cursor-default items-center rounded-sm px-2 text-sm outline-none select-none data-highlighted:bg-accent"
             >
               Edit
             </ContextMenu.Item>
