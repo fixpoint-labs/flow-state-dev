@@ -2,13 +2,6 @@
 .wk-root {
   container-type: inline-size;
 }
-.wk-step path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
 .wk-meta,
 .wk-root small {
   font-size: 12.5px;
@@ -27,50 +20,71 @@
   padding: var(--s5, 24px) 20px 48px;
 }
 
-/* Which week */
-.wk-weeks {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-}
-.wk-weeks h2 {
-  flex: 1;
+.wk-week {
   font-size: 22px;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
-.wk-weeks h2 small {
+.wk-week small {
   display: block;
   margin-top: 2px;
   font-weight: 400;
   letter-spacing: 0;
 }
-.wk-step {
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
+
+/* The list beside the page */
+.wk-side p {
+  padding: 0 8px;
+}
+.wk-side ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
   padding: 0;
-  border: 0;
+  list-style: none;
+}
+.wk-side button {
+  display: block;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--ink3);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+  text-align: left;
   cursor: pointer;
-  transition: background var(--quick), color var(--quick);
 }
-.wk-step svg {
-  width: 16px;
-  height: 16px;
-}
-.wk-step:hover:not(:disabled) {
+.wk-side button:hover {
   background: var(--wash2);
-  color: var(--ink);
 }
-.wk-step:disabled {
-  opacity: 0.35;
-  cursor: default;
+.wk-side button[aria-current="page"] {
+  border-color: var(--line2);
+  background: var(--card);
+}
+.wk-side strong,
+.wk-side button small {
+  display: block;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-side button small {
+  font-weight: 400;
+}
+.wk-side summary {
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  color: var(--ink2);
+  cursor: pointer;
+}
+.wk-side summary:hover {
+  color: var(--ink);
 }
 
 .wk-start {
@@ -259,8 +273,7 @@ details.wk-rest {
   }
 }
 @media (pointer: coarse) {
-  .wk-step {
-    width: 44px;
-    height: 44px;
+  .wk-side button {
+    min-height: 44px;
   }
 }

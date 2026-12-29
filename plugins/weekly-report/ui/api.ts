@@ -1,12 +1,28 @@
 /** What the page reads and asks of the plugin's flow. */
 import { useEffect, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
+import { useView } from "@flow-state-dev/react";
 import type { Report, Shelf } from "./rules";
 import { errorText, useLive, usePageClient, useRun } from "./shared/page";
 
 const FLOW = "weekly-report";
 export const useShelf = () => useLive<Shelf>(FLOW, "shelf");
 export const useReport = (repository: string, week: string) => useLive<Report | null>(FLOW, "report", { repository, week });
+
+/** The same for the list, which stays drawn while another one is shown: then it asks twice a minute. */
+export function useShelfBeside(seen: boolean): { value: Shelf | undefined; failed: boolean } {
+  const { value, stale } = useView(viewRef(FLOW, "shelf"), {} as never, { client: usePageClient(), pollIntervalMs: seen ? 2_000 : 30_000 });
+  return { value: value as Shelf | undefined, failed: stale };
+}
+/** The time, moving on for a screen left open. */
+export function useNow(): number {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 20_000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 /** Run an action that may refuse. `problem` is why the last one gave nothing. */
 export function useAsk() {

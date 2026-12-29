@@ -1,33 +1,22 @@
 /** The report: one week at a time, a sample and one question when there is nothing yet. */
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import { useAsk, useOwnRepository, useReport, useShelf } from "./api";
+import { useAsk, useNow, useOwnRepository, useReport, useShelf } from "./api";
 import { Document } from "./document";
-import { dueWeek, isMaking, type Shelf, shift, weekOf, WEEKS_BACK } from "./rules";
+import { dueWeek, isMaking, openWeeks, type Shelf, shift, shownWeek, weekOf } from "./rules";
 import { sampleReport } from "./sample";
 import { weekDates, weekName } from "./words";
 import "./weekly-report.css";
 
-/** The time, moving on for a screen left open. */
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 20_000);
-    return () => clearInterval(timer);
-  }, []);
-  return now;
-}
-
 /** `week`: the one asked for, if any. */
-export function Reports({ week: asked, onWeek }: { week: string | undefined; onWeek: (week: string) => void }) {
+export function Reports({ week: asked }: { week: string | undefined }) {
   const shelf = useShelf();
   const now = useNow();
   const [sample, setSample] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const current = weekOf(now);
-  const weeks = useMemo(() => Array.from({ length: WEEKS_BACK + 1 }, (_, back) => shift(current, -back)), [current]);
-  const chosen = asked !== undefined && weeks.includes(asked) ? asked : shift(current, -1);
   const { value } = shelf;
+  const chosen = value === undefined ? "" : shownWeek(asked, value, current);
 
   if (sample) {
     return (
@@ -56,7 +45,10 @@ export function Reports({ week: asked, onWeek }: { week: string | undefined; onW
         </Welcome>
       ) : (
         <>
-          <Weeks weeks={weeks} week={chosen} current={current} onChoose={onWeek} />
+          <h2 className="wk-week">
+            {weekName(chosen, current)}
+            <small>{weekDates(chosen)}</small>
+          </h2>
           <Week key={`${value.repository} ${chosen}`} repository={value.repository} week={chosen} shelf={value} now={now} refresh={shelf.refresh} />
           {choosing ? (
             <Choose
@@ -114,27 +106,6 @@ function Choose({ label, now, onDone, onCancel }: { label: string; now?: string;
   );
 }
 
-function Weeks({ weeks, week, current, onChoose }: { weeks: readonly string[]; week: string; current: string; onChoose: (week: string) => void }) {
-  const at = weeks.indexOf(week);
-  const go = (to: number, label: string, path: string) => (
-    <button type="button" className="wk-step" aria-label={label} title={label} disabled={weeks[to] === undefined} onClick={() => onChoose(weeks[to]!)}>
-      <svg viewBox="0 0 12 12" aria-hidden="true">
-        <path d={path} />
-      </svg>
-    </button>
-  );
-  return (
-    <nav className="wk-weeks" aria-label="Weeks">
-      <h2>
-        {weekName(week, current)}
-        <small>{weekDates(week)}</small>
-      </h2>
-      {go(at + 1, "Earlier week", "M7.5 3 4.5 6l3 3")}
-      {go(at - 1, "Later week", "M4.5 3l3 3-3 3")}
-    </nav>
-  );
-}
-
 function Week({ repository, week, shelf, now, refresh }: { repository: string; week: string; shelf: Shelf; now: number; refresh: () => void }) {
   const { value: report, failed, refresh: reread } = useReport(repository, week);
   const { ask, busy, problem } = useAsk();
@@ -160,7 +131,7 @@ function Week({ repository, week, shelf, now, refresh }: { repository: string; w
     return (
       <>
         {trouble}
-        <Document report={report} again={{ busy: making, run: () => make(week) }} />
+        <Document report={report} again={{ busy: making, run: openWeeks(weekOf(now)).includes(week) ? () => make(week) : undefined }} />
       </>
     );
   }

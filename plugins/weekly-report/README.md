@@ -2,7 +2,7 @@
 
 What last week's merged pull requests changed, on one page you can read in two minutes.
 
-![A week's report: what you can do now, what was broken and isn't now, and what may surprise you, each line with links to its pull requests](screenshot.png)
+![The list of weeks, and a report beside it: what you can do now, what was broken and isn't now, and what may surprise you, each line with links to its pull requests](screenshot.png)
 
 ## What it's for
 
@@ -11,15 +11,16 @@ What last week's merged pull requests changed, on one page you can read in two m
 - **"What isn't it telling me?"** Pull requests that no line mentions are listed under the report, by type. Nothing is left out without saying so.
 - **"What is stuck?"** It ends with how many pull requests are open, how many are drafts, and the ones nobody touched for a week.
 
-Last week's report is there when you open the page. Press **Copy** if someone else needs it: it pastes with its headings and links. Nothing is sent anywhere, and nothing is written to GitHub.
+Last week's report is there when you open the page, and your past reports are in the list on the left. Press **Copy** if someone else needs it: it pastes with its headings and links. Nothing is sent anywhere, and nothing is written to GitHub.
 
 ## Try it in two minutes
 
 1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/weekly-report --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.0.2.fsd-plugin`, approve it and restart.
+2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/weekly-report-2.1.0.fsd-plugin`, approve it and restart.
 3. Press **Weekly Report** on the left rail, then **Show me a sample**. **Remove sample** takes you back.
 4. Check the repository. It is filled in when your project's folder comes from GitHub. Press **Write last week's report**.
 5. Press a number behind a line. It opens the pull request.
+6. Pick another week in the list on the left. **Weeks without a report** has the ones you can still have written.
 
 It needs a GitHub sign-in that can read the repository: `gh auth login`, or `GITHUB_TOKEN` in **Settings**.
 

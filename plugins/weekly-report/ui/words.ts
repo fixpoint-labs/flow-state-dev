@@ -17,8 +17,12 @@ export function weekName(week: string, current: string): string {
 /** "21 December to 27 December". The hour less is for the night the clocks change. */
 export const weekDates = (week: string): string => `${LONG.format(startOf(week))} to ${LONG.format(endOf(week) - 7_200_000)}`;
 
+/** "Dec 14 – 20", and the year when it isn't this one. */
+export const shortDates = (week: string, current: string): string =>
+  format({ day: "numeric", month: "short", ...(week.slice(0, 4) === current.slice(0, 4) ? {} : { year: "numeric" }) }).formatRange(startOf(week), endOf(week) - 7_200_000);
+
 export const many = (n: number, one: string, more = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : more}`;
-const pulls = (n: number) => many(n, "pull request");
+export const pulls = (n: number) => many(n, "pull request");
 
 export const HEADINGS: Readonly<Record<Section, string>> = { can: "What you can do now", fixed: "What was broken and isn’t now", careful: "What may surprise you" };
 export const GROUPS: Readonly<Record<Kind, string>> = { added: "Added", fixed: "Fixed", changed: "Other changes", plan: "Plans and specs", tests: "Tests", docs: "Documentation", upkeep: "Upkeep" };

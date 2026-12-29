@@ -16,6 +16,7 @@ afterEach(async () => {
   await closePlugins();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 const page = (app: OpenedPlugin, children: React.ReactNode) =>
   render(
@@ -23,15 +24,27 @@ const page = (app: OpenedPlugin, children: React.ReactNode) =>
       {children}
     </FlowProvider>,
   );
-/** The page as Teammates draws it: the week open in it is the address's, which only `openPage` moves. */
+/** The page and the list beside it, as Teammates draws them: the week open is the address's, which only `openPage` moves. */
 async function loadPage() {
-  const Page = await loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx");
+  const [Page, List] = await Promise.all([loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx"), loadScreen<Record<string, unknown>>(SLUG, "main-list.tsx")]);
   return function Opened() {
     const [item, setItem] = useState<string>();
-    return <Page item={item} openPage={(_page: string, next?: string) => setItem(next)} />;
+    return (
+      <>
+        <nav aria-label="List">
+          <List page={{ key: SLUG, item }} openPage={(_page: string, next?: string) => setItem(next)} />
+        </nav>
+        <main>
+          <Page item={item} />
+        </main>
+      </>
+    );
   };
 }
 const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEvent.click(within(at).getByRole("button", { name }));
+const list = () => screen.getByRole("navigation", { name: "List" });
+/** The list's weeks, the open one marked. */
+const weeksListed = () => within(list()).getAllByRole("button").map((week) => `${week.getAttribute("aria-current") === "page" ? "> " : ""}${[...week.children].map((part) => part.textContent).join(": ")}`);
 const setUp = async (type = "acme/shop") => {
   fireEvent.change(await screen.findByLabelText("GitHub repository", undefined, SLOW), { target: { value: type } });
   press("Write last week’s report");
@@ -73,14 +86,41 @@ describe("weekly-report page", () => {
     await setUp();
     await screen.findByText("5 pull requests reached main", undefined, SLOW);
 
-    press("Later week");
-    expect(await screen.findByText("This week so far")).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Later week" }).disabled).toBe(true);
+    await waitFor(() => expect(weeksListed().slice(0, 2)).toEqual(["This week so far: Not written yet", "> Last week: 5 pull requests"]), SLOW);
+    press(/^This week so far/, list());
+    expect(await within(screen.getByRole("main")).findByText("This week so far")).toBeTruthy();
     press(await waitFor(() => screen.getByRole("button", { name: "Write it" }) && "Write it", SLOW));
     expect(await screen.findByText("1 pull request reached main", undefined, SLOW)).toBeTruthy();
     github.pulls = [...WEEK, { number: 20, title: "feat: more of this week", merged: Date.now() - 1_000 }];
     press("Bring up to date");
     expect(await screen.findByText("2 pull requests reached main", undefined, SLOW)).toBeTruthy();
+    await waitFor(() => expect(weeksListed()[0]).toBe("> This week so far: 2 pull requests"), SLOW);
+  }, 30_000);
+
+  it("lists every report made, also one from too long ago to be written again, and the weeks without one", async () => {
+    fakeGitHub(WEEK);
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model: writingModel(() => WRITTEN).resolver }), loadPage()]);
+    page(app, <Page />);
+    expect(await within(list()).findByText("Your reports will be listed here.", undefined, SLOW)).toBeTruthy();
+    await setUp();
+    await screen.findByText("5 pull requests reached main", undefined, SLOW);
+    // This week, last week, and the 11 before.
+    await waitFor(() => expect(weeksListed()).toHaveLength(13), SLOW);
+    expect(within(list()).getByText("Weeks without a report").closest("details")!.querySelectorAll("li")).toHaveLength(11);
+    const older = within(list()).getAllByRole("button")[2]!;
+    fireEvent.click(older);
+    fireEvent.click(await within(screen.getByRole("main")).findByRole("button", { name: "Write it" }, SLOW));
+    await waitFor(() => expect(weeksListed()[2]).toMatch(/^> .*: \d+ pull requests?$/), SLOW);
+
+    // Half a year on, both are still there to read.
+    const now = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => now() + 26 * 7 * 86_400_000);
+    cleanup();
+    page(app, <Page />);
+    await waitFor(() => expect(weeksListed().filter((week) => /\d pull requests?$/.test(week))).toHaveLength(2), SLOW);
+    press(/5 pull requests$/, list());
+    expect(await screen.findByText("5 pull requests reached main", undefined, SLOW)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Write again" })).toBeNull();
   }, 30_000);
 
   it("says why there is no report, and tries again", async () => {
@@ -90,7 +130,7 @@ describe("weekly-report page", () => {
     await setUp("acme/secret");
     expect((await screen.findByRole("alert", undefined, SLOW)).textContent).toContain("GitHub doesn’t show that repository");
     await setUp();
-    await screen.findByText("Last week", undefined, SLOW);
+    await within(screen.getByRole("main")).findByText("Last week", undefined, SLOW);
     // The model being out leaves the titles, and says so.
     expect(await screen.findByText(/^No summary this time/, undefined, SLOW)).toBeTruthy();
     expect(screen.getByText("Save a cart for later")).toBeTruthy();

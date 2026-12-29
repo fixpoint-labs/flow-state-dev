@@ -213,7 +213,7 @@ var reportSchema = z.object({
 });
 var shelfSchema = z.object({
   repository: z.string().nullable(),
-  made: z.array(z.object({ repository: z.string(), week: weekSchema, at: z.number() })),
+  made: z.array(z.object({ repository: z.string(), week: weekSchema, at: z.number(), total: z.number().nullable().default(null) })),
   making: z.object({ week: weekSchema, at: z.number() }).nullable(),
   trouble: z.object({ week: weekSchema, said: z.string(), at: z.number() }).nullable()
 });
@@ -326,10 +326,10 @@ var keep = handler({
     const lines2 = said === null ? [] : kept(said, given.map((pull2) => ({ n: pull2.n, text: `${pull2.title}
 ${pull2.body}` })));
     await keepReport(ctx, { ...report2, lines: lines2, wording: given.length === 0 ? "none" : lines2.length === 0 ? "titles" : "model" });
-    const { repository, week, at } = report2;
+    const { repository, week, at, total } = report2;
     await end(ctx, now, (shelf2) => ({
       // The name as GitHub writes it, should it have been renamed.
-      made: [...shelf2.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200)
+      made: [...shelf2.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at, total }].sort((a, b) => a.at - b.at).slice(-200)
     }));
     return {};
   }
@@ -386,13 +386,14 @@ var createFlow = () => defineFlow({
 })({ id: "weekly-report" });
 
 // ../../plugins/weekly-report/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", sidebars: "teammates.sidebars" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "weekly-report",
   requires: [TEAMMATES],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "weekly-report": { title: "Weekly Report", icon: "calendar", entry: ui("main-page.tsx") } }
+    [TEAMMATES.slots.pages]: { "weekly-report": { title: "Weekly Report", icon: "calendar", entry: ui("main-page.tsx") } },
+    [TEAMMATES.slots.sidebars]: { "weekly-report": { title: "Weekly Report", icon: "calendar", opens: "weekly-report", entry: ui("main-list.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

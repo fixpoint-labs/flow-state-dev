@@ -23,7 +23,7 @@ export const reportSchema = z.object({
 });
 export const shelfSchema = z.object({
   repository: z.string().nullable(),
-  made: z.array(z.object({ repository: z.string(), week: weekSchema, at: z.number() })),
+  made: z.array(z.object({ repository: z.string(), week: weekSchema, at: z.number(), total: z.number().nullable().default(null) })),
   making: z.object({ week: weekSchema, at: z.number() }).nullable(),
   trouble: z.object({ week: weekSchema, said: z.string(), at: z.number() }).nullable(),
 });

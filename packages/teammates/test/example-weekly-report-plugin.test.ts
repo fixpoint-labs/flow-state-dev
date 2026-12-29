@@ -78,9 +78,9 @@ describe("weeks", () => {
   it("wants last week's report until one covers all of it", () => {
     expect(dueWeek(shelf({}), now)).toBe("2026-12-21");
     expect(dueWeek(shelf({ repository: null }), now)).toBeUndefined();
-    expect(dueWeek(shelf({ made: [{ repository: "a/b", week: "2026-12-21", at: now - 1_000 }] }), now)).toBeUndefined();
-    expect(dueWeek(shelf({ made: [{ repository: "a/b", week: "2026-12-21", at: startOf("2026-12-25") }] }), now)).toBe("2026-12-21");
-    expect(dueWeek(shelf({ made: [{ repository: "a/other", week: "2026-12-21", at: now }] }), now)).toBe("2026-12-21");
+    expect(dueWeek(shelf({ made: [{ repository: "a/b", week: "2026-12-21", at: now - 1_000, total: 4 }] }), now)).toBeUndefined();
+    expect(dueWeek(shelf({ made: [{ repository: "a/b", week: "2026-12-21", at: startOf("2026-12-25"), total: 4 }] }), now)).toBe("2026-12-21");
+    expect(dueWeek(shelf({ made: [{ repository: "a/other", week: "2026-12-21", at: now, total: 4 }] }), now)).toBe("2026-12-21");
   });
 });
 

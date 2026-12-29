@@ -7,7 +7,7 @@ import { asHtml, asMarkdown, day, GROUPS, headline, HEADINGS, many, moment, open
 interface DocumentProps {
   readonly report: Report;
   /** Absent for the sample, whose pull requests are nowhere. */
-  readonly again?: { readonly busy: boolean; readonly run: () => void };
+  readonly again?: { readonly busy: boolean; /** Absent for a week too long ago to be written again. */ readonly run: (() => void) | undefined };
 }
 export function Document({ report, again }: DocumentProps) {
   const titleOf = new Map(report.merged.map((pull) => [pull.n, pull.title]));
@@ -46,7 +46,7 @@ export function Document({ report, again }: DocumentProps) {
     <article className="wk-doc" aria-label="Report">
       <Bar report={report} again={again} />
       {report.partial ? <p className="wk-meta">GitHub said its answer may be incomplete, so a pull request could be missing here.</p> : null}
-      {report.wording === "titles" ? <p className="wk-meta">No summary this time: the team’s model didn’t answer with lines that match the pull requests. These are their titles. {again === undefined ? null : "Write it again to try once more."}</p> : null}
+      {report.wording === "titles" ? <p className="wk-meta">No summary this time: the team’s model didn’t answer with lines that match the pull requests. These are their titles. {again?.run === undefined ? null : "Write it again to try once more."}</p> : null}
       {SECTIONS.map((section) => {
         const lines = report.lines.filter((line) => line.section === section);
         return lines.length === 0 ? null : (
@@ -137,7 +137,7 @@ function Bar({ report, again }: DocumentProps) {
           <small role="status">{said !== "" ? said : `Read ${moment(report.at)}`}</small>
         </p>
         <div className="wk-buttons">
-          {again === undefined ? null : (
+          {again?.run === undefined ? null : (
             <Button look="quiet" disabled={again.busy} onClick={again.run}>
               {again.busy ? "Writing…" : isPartWeek(report) ? "Bring up to date" : "Write again"}
             </Button>

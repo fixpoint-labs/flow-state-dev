@@ -162,7 +162,8 @@ export function unsaid(report: Pick<Report, "merged" | "lines">): readonly { rea
 export const MAKING = 5 * 60_000;
 export interface Shelf {
   readonly repository: string | null;
-  readonly made: readonly { readonly repository: string; readonly week: string; readonly at: number }[];
+  /** `total`: how many pull requests it is about. Null for one made before that was kept. */
+  readonly made: readonly { readonly repository: string; readonly week: string; readonly at: number; readonly total: number | null }[];
   readonly making: { readonly week: string; readonly at: number } | null;
   /** Why the last try gave no report. */
   readonly trouble: { readonly week: string; readonly said: string; readonly at: number } | null;
@@ -174,4 +175,9 @@ export function dueWeek(shelf: Shelf, now: number): string | undefined {
   const made = shelf.made.find((one) => one.week === last && one.repository === shelf.repository);
   return made === undefined || isPartWeek(made) ? last : undefined;
 }
+/** The weeks a report can be made for, the newest first: this one, then `WEEKS_BACK` before it. */
+export const openWeeks = (current: string): string[] => Array.from({ length: WEEKS_BACK + 1 }, (_, back) => shift(current, -back));
+/** The week a page shows: the one asked for when it has a report or can get one, else last week. */
+export const shownWeek = (asked: string | undefined, shelf: Shelf, current: string): string =>
+  asked !== undefined && (openWeeks(current).includes(asked) || shelf.made.some((one) => one.week === asked && one.repository === shelf.repository)) ? asked : shift(current, -1);
 export const isMaking = (shelf: Shelf, now: number): boolean => shelf.making !== null && now - shelf.making.at < MAKING;

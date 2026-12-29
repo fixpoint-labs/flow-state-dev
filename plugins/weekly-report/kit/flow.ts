@@ -78,10 +78,10 @@ const keep = handler({
     if (!mine) return {};
     const lines = said === null ? [] : kept(said, given.map((pull) => ({ n: pull.n, text: `${pull.title}\n${pull.body}` })));
     await keepReport(ctx as never, { ...report, lines, wording: given.length === 0 ? "none" : lines.length === 0 ? "titles" : "model" });
-    const { repository, week, at } = report;
+    const { repository, week, at, total } = report;
     await end(ctx as never, now, (shelf) => ({
       // The name as GitHub writes it, should it have been renamed.
-      made: [...shelf.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at }].sort((a, b) => a.at - b.at).slice(-200),
+      made: [...shelf.made.filter((one) => one.week !== week || one.repository !== repository), { repository, week, at, total }].sort((a, b) => a.at - b.at).slice(-200),
     }));
     return {};
   },
