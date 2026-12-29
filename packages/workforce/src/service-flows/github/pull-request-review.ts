@@ -217,13 +217,12 @@ export interface ReviewBodyInput {
 }
 
 /**
- * The review's body, at most {@link MAX_SUBSCRIPTION_EVENT_TEXT} characters, and how many findings it
- * shows. Its first line says who wrote it, since it appears under the user's name. With several
+ * The review's body, at most {@link MAX_SUBSCRIPTION_EVENT_TEXT} characters. Its first line says who wrote it, since it appears under the user's name. With several
  * reviewers each summary and finding says whose it is, the summaries split the space one has, and
  * findings are taken from each reviewer in turn, so one with many can't crowd out another's. A finding
  * that doesn't fit is left out whole, and counted.
  */
-export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBodyInput): { body: string; shown: number } {
+export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBodyInput): string {
   const names = [...new Set(reviewers.map(defused))];
   const whose = (reviewer: string, before: string, after = "") => (names.length === 1 ? "" : `${before}${defused(reviewer)}${after}`);
   const share = Math.floor(MAX_SUMMARY_CHARS / Math.max(1, said.length));
@@ -248,7 +247,7 @@ export function reviewBody({ head, reviewers, said, unread, unlisted }: ReviewBo
     lines.push(line);
   }
   const findings = lines.length === 0 ? (found.length === 0 && unread.length + unlisted === 0 ? "\n\nNo findings." : "") : `\n\n${lines.join("\n")}`;
-  return { body: `${top}${findings}${omission(found.length - lines.length)}${notRead}`, shown: lines.length };
+  return `${top}${findings}${omission(found.length - lines.length)}${notRead}`;
 }
 
 /** How the act's line starts when the head wasn't reviewed and trying again at once would fail the same way. */
@@ -257,7 +256,7 @@ const FAILED = "couldn't review";
 /** Whether the act's line says it failed, so the user is asked. */
 export const reviewFailed = (did: string | null): did is string => did?.startsWith(FAILED) === true;
 
-/** The most of a failure's reason its line carries: it is asked of the user, and kept in the history. */
+/** The most of a failure's reasons its line carries, reviewers' names aside: it is asked of the user, and kept in the history. */
 const MAX_REASON_CHARS = 300;
 
 /** How long the act waits before it looks again at a head another of the user's sessions is posting a review on. */
@@ -318,7 +317,9 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
       const { userId } = ctx.session.identity;
       if (pr === null || userId === undefined) throw new Error("no pull request to review");
       const by = ctx.session.identity.id;
-      const { body, shown } = reviewBody({ head, reviewers: names, said, unread, unlisted });
+      const body = reviewBody({ head, reviewers: names, said, unread, unlisted });
+      // Every one counts, shown or not: a finding too long for the body still wakes the task, which reads that it was left out.
+      const found = said.reduce((sum, { review }) => sum + review.findings.length, 0);
       for (;;) {
         const now = await readPullRequest(read, ctx, pr);
         if (now.state !== "open") return `posted nothing: the pull request is ${now.state}`;
@@ -327,7 +328,7 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
         if (await appReviewed(read, ctx, pr, head)) return `head ${shortSha(head)} was already reviewed`;
         const account = await patiently(ctx, () => github.self?.(ctx, { sessionId: by }), (login) => login === undefined);
         if (account === undefined) throw new Error("GitHub didn't say whose account posts the review");
-        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: shown > 0, by })) break;
+        if (await claimAppReview(ctx, threadOf(pr), { userId, head, account, text: body, findings: found > 0, by })) break;
         // Another session is posting its own: wait until that one is on GitHub, or its claim lapses.
         await sleep(CLAIMED_WAIT_MS, ctx.signal, { onAbort: () => new Error("the review was stopped") });
       }
@@ -335,7 +336,7 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
       if (res === undefined) throw new Error("no GitHub token for this user");
       if (!res.ok) throw new Error(`GitHub answered ${res.status} to the review`);
       if (!(await matches(ctx, pr, head, (await res.json()) as Record<string, unknown>))) throw new Error("GitHub holds the review as another text or account than was posted, so its task can't recognise it");
-      return `reviewed ${shortSha(head)}: ${shown === 0 ? "no findings" : `${shown} finding${shown === 1 ? "" : "s"}`}`;
+      return `reviewed ${shortSha(head)}: ${found === 0 ? "no findings" : `${found} finding${found === 1 ? "" : "s"}`}`;
     }
   });
 
@@ -346,7 +347,7 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
     sequencerStateSchema: actStateSchema,
     execute: (error, ctx) => {
       const head = (ctx.sequencer?.state as z.infer<typeof actStateSchema> | undefined)?.head ?? "";
-      return `${FAILED} ${head === "" ? "the pull request" : `head ${shortSha(head)}`}: ${errorText(error).replace(/\s+/g, " ").slice(0, MAX_REASON_CHARS).replace(/[.\s]+$/, "")}`;
+      return `${FAILED} ${head === "" ? "the pull request" : `head ${shortSha(head)}`}: ${errorText(error).replace(/\s+/g, " ").slice(0, 2 * MAX_REASON_CHARS).replace(/[.\s]+$/, "")}`;
     }
   });
 
@@ -356,8 +357,8 @@ export function pullRequestReviewAct(options: { readonly reviewers: readonly Nam
     .map((answers) => {
       const asked = names.map((reviewer, i) => ({ reviewer, ...(answers[i] as z.infer<typeof judgedSchema>) }));
       const failures = asked.filter((each) => each.review === null);
-      const share = Math.floor(MAX_REASON_CHARS / Math.max(1, failures.length)) - 2;
-      if (failures.length > 0) throw new Error(failures.map(({ reviewer, failed }) => `${reviewer}: ${failed}`.slice(0, share)).join("; "));
+      const share = Math.floor(MAX_REASON_CHARS / Math.max(1, failures.length));
+      if (failures.length > 0) throw new Error(failures.map(({ reviewer, failed }) => `${reviewer}: ${failed!.slice(0, share)}`).join("; "));
       return asked.map(({ reviewer, review }) => ({ reviewer, review: review! }));
     });
 

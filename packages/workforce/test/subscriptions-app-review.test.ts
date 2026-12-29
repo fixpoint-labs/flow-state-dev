@@ -80,6 +80,12 @@ describe("a coding task hears the review the app posted from the task's own acco
     expect(heard[0]).toContain("`src/a.ts:1`");
   });
 
+  it("when its only finding is too long to show, so the task learns one was left out", async () => {
+    const { host, task, review } = await reviewed({ summary: "", findings: [{ path: "src/a.ts", line: 1, text: "x".repeat(4_000) }] });
+    await host.route(reviewEvent(412, review));
+    expect(await heardOf(host, task, "1 more finding not shown.")).toHaveLength(1);
+  });
+
   it("on a poll as on a push", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.parse("2026-11-09T10:00:00Z");

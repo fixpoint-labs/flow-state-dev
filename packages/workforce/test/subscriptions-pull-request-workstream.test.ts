@@ -585,6 +585,21 @@ describe("one review of a head", () => {
     }
   });
 
+  // With no model key every one fails at once, each for the same reason.
+  it("names every reviewer that failed, each with its reason", async () => {
+    const names = ["one", "two", "three", "four"].map((n) => `the ${n}-${"long".repeat(12)} plugin`);
+    const fails = () => {
+      throw new Error(`no API key for openai: ${"x".repeat(400)}`);
+    };
+    const { host, state } = await opened(443, () => undefined, undefined, names.map((name) => ({ ...second(fails), name })));
+    try {
+      const { question } = await state();
+      for (const name of names) expect(question).toContain(`${name}: no API key for openai`);
+    } finally {
+      await host.dispose();
+    }
+  });
+
   // A steer runs the task's turn. It was never told the review failed, so it has nothing to hear of a second try.
   it("doesn't wake the task to say a failed review is tried again", async () => {
     let release!: () => void;
