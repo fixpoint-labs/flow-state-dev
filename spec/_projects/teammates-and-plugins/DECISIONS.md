@@ -182,9 +182,9 @@ its report; Teammates 1.0 owns refusing its own old layout.
   shell-specific step and nothing macOS-only in the host, the app kit or plugins, because the
   desktop app ships for Windows and Linux too (FIX-3228).
 - **Plugin Builder starts on what the app kit and plugins landed.** Its first issue, FIX-3227, is
-  done: teammates install, export and manage plugins from inside the app, and
+  done, and so is FIX-3161 (2026-12-20): teammates install, export and manage plugins from inside the app, and
   `?screen=settings&plugins=preview` is the entry point the desktop app (FIX-3156) opens after
-  staging a dropped pack. FIX-3161 is next.
+  staging a dropped pack.
 - **A worker has four verbs, one meaning each** (settled as FIX-3298 wrapped, 2026-12-19, in
   [its D2 and D3](https://github.com/fixpoint-labs/flow-state-dev/blob/main/specs/epics/FIX-3298/DECISIONS.md#d2)).
   `tell` wants no reply. A task (`createTask`) is work, and nobody blocks on it. `askUser` asks a
@@ -208,6 +208,25 @@ its report; Teammates 1.0 owns refusing its own old layout.
 - **The Teammates chief of staff moves onto Workforce's coordinator flow**, in the follow-up epic
   FIX-3327. FIX-3298's closure found it writing work itself in one request of sixteen (F8), and
   prompt fixes only moved the miss.
+- **A project is long-lived and managed by its user; a workstream is bounded work** (the owner,
+  2026-12-21, as the workstream kit built). A project holds what lasts: its brief, repositories,
+  members and files. A workstream runs through milestones to a checked done, and is not an area of a
+  project. Binds every epic that tracks work: FIX-3307, and FIX-3435 if it is approved.
+- **Projects keeps files and per-project MCP servers, and has no coordinator** (the owner,
+  2026-12-21, [FIX-3312's amendment](https://github.com/fixpoint-labs/flow-state-dev/blob/main/specs/issues/FIX-3312/DECISIONS.md#amendment-2026-12-21)).
+  Projects live in `@flow-state-dev/projects`, which never imports Workforce. A worker in any
+  conversation works in a project through `setWorkProject`; `projectCoordinator` is refused by name.
+- **Screenshots are a plugin's detail, not the core's** (the owner, 2026-12-21). A project's
+  `screenshots` field is gone. The coding kit still has its own option until [FIX-3344](https://linear.app/fixpoint-labs/issue/FIX-3344)
+  (Backlog, no epic) moves it to a plugin on a hook. No epic builds on that option.
+- **Once a coding task's pull request is open, the task does not ask for Accept** (the owner,
+  2026-12-22, [FIX-3360](https://linear.app/fixpoint-labs/issue/FIX-3360), [#6740](https://github.com/fixpoint-labs/flow-state-dev/pull/6740)). It waits on the pull request, where the review happens. This holds
+  when the task opened the pull request itself and it carries the branch's last commit; in any other
+  case Accept is still asked. Binds Teammates, FIX-3307 and FIX-3435.
+- **The reviewer plugin and what is left of the workstream kit's closing check belong to Work Items**
+  (the owner, 2026-12-29). FIX-3353 moved to FIX-3435 and neither of its pull requests merges as it
+  is. Until FIX-3435 ships its Pull Request piece, the Pull Request workstream stays off in an
+  installed Teammates.
 - **After 1.0**: multi-session conversations (FIX-3168). The owner moved FIX-3236, FIX-3224 and
   FIX-3242 out of Teammates 1.0 on 2026-12-13.
 
@@ -218,7 +237,8 @@ in place of the `workdir` setting, left nav and command palette later) live in
 <a name="open"></a>
 ## Open
 
-None. Settled since the last refresh: whether a trusted folder asks again when its commands change,
+None at this altitude. Whether Work Items replaces the workstream kit is FIX-3435's own gate
+([#6974](https://github.com/fixpoint-labs/flow-state-dev/pull/6974), a draft). Settled earlier: whether a trusted folder asks again when its commands change,
 answered (b) by the owner on 2026-12-10 ([PD-6](#pd-6)); model keys ([PD-7](#pd-7)); a person's own
 plugins and workers on a shared base ([PD-8](#pd-8)). The gaps plugins carried at its wrap each
 have an owner, so they are in [the plan](PLAN.md#carried-from-plugins), not here.
