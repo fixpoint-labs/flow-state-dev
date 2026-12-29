@@ -536,27 +536,27 @@ export const STUCK_STEER_NOTE = "Kept for its next run. Nothing is working on th
  * and focus goes back to Stop.
  */
 function StopTask({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"] }) {
-  const [asking, setAsking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // A press outside closes it.
   useEffect(() => {
-    if (!asking) return;
+    if (!confirming) return;
     const away = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setAsking(false);
+      if (!root.current?.contains(event.target as Node)) setConfirming(false);
     };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
-  }, [asking]);
+  }, [confirming]);
   const stop = async () => {
     if (busy) return;
     setBusy(true);
     setRefusal(null);
     try {
       await cancel(id);
-      setAsking(false);
+      setConfirming(false);
     } catch (error) {
       setRefusal(errorText(error));
     } finally {
@@ -569,36 +569,36 @@ function StopTask({ id, cancel }: { id: string; cancel: TaskActionCalls["cancel"
       className="relative"
       // A Tab away closes it. Only a move to somewhere else counts: a click doesn't focus a button in Safari, so a
       // blur with nowhere to go is left to the outside-pointerdown check, or it would close before the click lands.
-      onBlur={(event) => asking && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && setAsking(false)}
+      onBlur={(event) => confirming && event.relatedTarget !== null && !root.current?.contains(event.relatedTarget as Node) && setConfirming(false)}
     >
       <button
         ref={button}
         type="button"
         aria-haspopup="dialog"
-        aria-expanded={asking}
+        aria-expanded={confirming}
         onClick={() => {
           setRefusal(null);
-          setAsking(!asking);
+          setConfirming(!confirming);
         }}
         className="h-8 shrink-0 rounded-md border border-border-strong px-2.5 text-sm font-medium text-danger transition-colors hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
       >
         Stop
       </button>
-      {asking ? (
+      {confirming ? (
         <div
           role="dialog"
           aria-label="Stop task?"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
-            setAsking(false);
+            setConfirming(false);
             button.current?.focus();
           }}
           className="absolute top-full right-0 z-20 mt-1 flex w-72 flex-col gap-2 rounded-lg border border-border bg-card px-3 py-2.5 text-sm shadow-(--shadow-card)"
         >
           <p>{STOP_CONFIRM}</p>
           <div className="flex justify-end gap-2">
-            <button type="button" autoFocus disabled={busy} onClick={() => setAsking(false)} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
+            <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(false)} className="h-8 rounded-md border border-border-strong px-3 text-sm font-medium hover:bg-accent disabled:opacity-50">
               Keep it
             </button>
             <button type="button" disabled={busy} onClick={() => void stop()} className="h-8 rounded-md border border-danger px-3 text-sm font-semibold text-danger hover:bg-accent disabled:opacity-50">
