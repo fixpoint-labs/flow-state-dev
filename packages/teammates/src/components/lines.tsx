@@ -38,6 +38,7 @@ import { movedLine } from "../lib/model-moves";
 import { landedLabel, safePullRequestUrl, teammatePullRequests } from "../lib/pull-requests";
 import { takesTasks } from "../lib/roster";
 import { workerOf } from "../lib/task";
+import { useStale } from "../lib/use-watch";
 import { Avatar } from "./Avatar";
 import { SuspensionCard } from "@flow-state-dev/ui/components/suspension-card.tsx";
 import { ApprovalLine, CompactSteps, conversationLineRenderers, useLineContext, type LineContextValue } from "@flow-state-dev/ui/components/conversation-lines.tsx";
@@ -521,7 +522,8 @@ function TaskLine({ item }: { item: DataItem }) {
   const { sessionId } = useFlowContext();
   const { client, pollIntervalMs } = useAppClient();
   // `useTasks`' read, made here: the same view and input, so one watch serves both.
-  const tasks = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined }).value ?? NO_TASKS;
+  const board = useView(codingBoardViewRef(), { sessionId: sessionId ?? "" }, { client, pollIntervalMs, enabled: sessionId !== undefined });
+  const tasks = board.value ?? NO_TASKS;
   const roster = useView(rosterView, {}, { client, pollIntervalMs }).value ?? NO_WORKERS;
   const value = item.value as Partial<FiledTaskValue>;
   const coderOf = (id: string) => roster.find((w) => w.id === id && takesTasks(w));
@@ -534,7 +536,9 @@ function TaskLine({ item }: { item: DataItem }) {
     (kept): kept is DataItem =>
       kept.type === "data" && PLUGIN_CARDS.includes((kept as DataItem).dataType) && (kept.taskId === task.id || kept.requestId === run?.requestId),
   );
-  const card = <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} onOpen={openTask ?? (() => undefined)} />;
+  // A stale feed, or a board read that failed, doesn't read a lease as lapsed, as the panel's sections don't.
+  const stale = useStale(sessionId) || board.stale;
+  const card = <TaskCard task={task} nameOf={nameOf} avatar={avatarOf?.(worker)} coding={coderOf(worker) !== undefined} stale={stale} onOpen={openTask ?? (() => undefined)} />;
   if (cards.length === 0) return card;
   return (
     <div className="flex w-full flex-col gap-2">
