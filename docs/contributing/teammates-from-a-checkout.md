@@ -279,7 +279,8 @@ only from where the server was started (never from a key file), are read over th
 | `GITHUB_TOKEN` | the token a routine that follows a GitHub pull request reads GitHub with, for the lab's own user alone | what `gh auth token` answers at start; none, and GitHub routines are refused |
 | `GITHUB_REVIEWERS` | the GitHub accounts, comma-separated, a coding run hears on the pull request it opens: their reviews and comments reach the run's session, which answers them in the pull request. List a bot by its login, such as `greptile-apps[bot]`; a person is heard only while they can also push to the repository. It is the default of the trusted-reviewers list until that list is first saved: after that the saved list wins, an empty one included, and Lead changes it on your own word, with your Approve in Inbox. The repository is public and a run acts on what it hears, so no one else is heard. A failed check on that pull request reaches the run whoever ran it, as its name, outcome, commit and link only; a passing one doesn't Renamed from `TEAMMATES_GITHUB_REVIEWERS`, which is no longer read | none: nobody is heard until the list is saved |
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
-| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key. Codex runs `contained`, so it can read a named key but reaches no service but GitHub | none: each coder gets only its own keys |
+| `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key | none: each coder gets only its own keys |
+| `TEAMMATES_CODEX_SANDBOX` | `true` sandboxes Codex runs: they read everything but write only their checkout, its git directories and temp folders, with the network open. The same as `teammates.codexSandbox` in the folder's settings (*Sandbox Codex* under Settings → Coding), which this wins over; there, on applies unconfirmed and off once `teammates init` confirms it; restart to apply it | off: Codex reaches what your account can, as Claude Code does |
 | `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `packages/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
 
@@ -287,12 +288,13 @@ The model for one type of work (`intent/utility`, `intent/plan`, `intent/synthes
 has a setting and no variable: *Models by type of work* in Settings, or `teammates.utilityModel`, `planModel`,
 `synthesizeModel`, `codeModel` and `reasonModel` in `settings.json`. `intent/chat` is `teammates.model`.
 
-Every model field offers the *Enabled models* in Settings. Teammates ships that list (`SHIPPED_MODELS` in
-`packages/teammates/server/model-list.ts`) with every model on. To write the list yourself, set
-`teammates.models`: it takes the shipped list's place, and a release no longer changes it. Settings never
-rewrites that list. On top of either, it saves only what you changed: `teammates.modelsOff`, which wins, and
-`teammates.modelsAdded` for a model the list doesn't have. The team's own model is always on. Each choice says where
-its calls go (a maker's key, Vercel AI Gateway or OpenRouter) or why it can't run.
+Only the *Enabled models* in Settings run, and every model field offers them. Core ships that list
+(`MODEL_LIST`) with every model on. To write the list yourself, set `teammates.models`: it takes the shipped
+list's place, and a release no longer changes it. Settings never rewrites that list. On top of either, it saves
+only what you changed: `teammates.modelsOff`, which wins, `teammates.modelsAdded` for a model the list doesn't
+have, and `teammates.routeFirst` for the account a model asks first. A call for any other model is refused by
+name. The team's own model is always on. Each choice says where its calls go (a maker's key, Vercel AI Gateway
+or OpenRouter) or why it can't run.
 
 ### The agents' own GitHub account
 

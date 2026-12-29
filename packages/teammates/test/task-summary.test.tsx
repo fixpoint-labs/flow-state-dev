@@ -110,6 +110,17 @@ function openByAddress(row: CodingBoardTask, data: Omit<StubData, "board"> = {})
 }
 
 describe("a coding task's popup", () => {
+  it.each([["queued", 60_000], ["running", -60_000]] as const)("hides the old run's note on an idle %s task", async (status, leaseOffset) => {
+    const popup = await openByAddress(finished("claude-code", { status, completedAt: undefined, statusNote: "Old activity", leaseUntil: Date.now() + leaseOffset }));
+    await waitFor(() => expect(within(popup).getByText(/pnpm docs:check/)).toBeTruthy());
+    expect(within(popup).queryByText("Old activity")).toBeNull();
+  });
+
+  it("shows the note on a run with a live lease", async () => {
+    const popup = await openByAddress(finished("claude-code", { status: "running", completedAt: undefined, statusNote: "Live activity", leaseUntil: Date.now() + 60_000 }));
+    expect(await within(popup).findByText("Live activity")).toBeTruthy();
+  });
+
   it("sums up a finished Claude Code run from what it recorded: files and commands, a chip per file", async () => {
     const popup = await openByAddress(finished("claude-code"), { recorded: { "run-1": { files: ["/work/README.md"] } } });
     await waitFor(() => expect(popup.querySelector("[data-summary-line]")?.textContent).toBe("Edited 1 file · ran 1 command · 12s"));

@@ -22,8 +22,7 @@
  * has no key or gateway in this server's environment.
  */
 import { containsSecret, handler, type JsonObject } from "@flow-state-dev/core";
-import { sameModel } from "@flow-state-dev/core/helpers";
-import { describeModelRoute } from "@flow-state-dev/core/models";
+import { describeModelRoute, modelKey, type ModelRouteOptions } from "@flow-state-dev/core/models";
 import type { BlockDefinition, ResourceCollectionRef } from "@flow-state-dev/core/types";
 import { z } from "zod";
 import { AGENT_FLOW } from "../agent-worker-flow";
@@ -117,11 +116,16 @@ export interface HireChecks {
    * The models a worker may name in `settings.model`, as model strings
    * (`openai/gpt-6-luna`, `openrouter:nvidia/…`). Each must also have a key or
    * gateway in the server's environment (`describeModelRoute`): a key handed
-   * to a model resolver in code isn't seen. Omitted: any model the flow takes.
+   * to a model resolver in code isn't seen. Either spelling of a version
+   * matches; a named account (`openrouter:…`) must be listed with it. A
+   * function is asked at each check, for a list that changes while the server
+   * runs. Omitted: any model the flow takes.
    */
-  models?: readonly string[];
+  models?: readonly string[] | (() => readonly string[]);
   /** The `routeOrder` the app gives its models, so a model only a route left out of it could serve is refused. */
-  routeOrder?: readonly string[];
+  routeOrder?: ModelRouteOptions["routeOrder"];
+  /** The `routeFirst` the app gives its models. */
+  routeFirst?: ModelRouteOptions["routeFirst"];
 }
 
 /** The hire input after the action or tool applies schema defaults. */
@@ -134,10 +138,13 @@ export type HireInput = z.output<typeof hireInput>;
  */
 function modelProblem(model: unknown, checks: HireChecks): string | undefined {
   if (checks.models === undefined || typeof model !== "string") return undefined;
-  if (!checks.models.some((listed) => sameModel(listed, model))) {
-    return `runs on "${model}", which isn't a model this app runs workers on (${checks.models.join(", ") || "none"})`;
+  const models = typeof checks.models === "function" ? checks.models() : checks.models;
+  // One that names its account is sent as written, so only the listed spelling reaches a model there.
+  const listed = models.some((each) => each === model || (!each.includes(":") && !model.includes(":") && modelKey(each) === modelKey(model)));
+  if (!listed) {
+    return `runs on "${model}", which isn't a model this app runs workers on (${models.join(", ") || "none"})`;
   }
-  const route = describeModelRoute(model, { ...process.env }, checks.routeOrder);
+  const route = describeModelRoute(model, { ...process.env }, checks);
   return route.available ? undefined : `runs on "${model}", which can't run on this server: ${route.reason}`;
 }
 
@@ -154,7 +161,8 @@ function refuseUnsafe(id: string, fields: unknown, model: unknown, checks: HireC
 
 /** Refuse a write that names a setting `flow` retired. */
 function refuseRetired(installation: WorkerInstallation, id: string, flow: string, settings: Record<string, unknown> | undefined): void {
-  const named = Object.keys(settings ?? {}).filter((key) => retiredOn(installation, flow).some(({ name }) => name === key));
+  const kept = withoutRetired(settings ?? {}, retiredOn(installation, flow));
+  const named = Object.keys(settings ?? {}).filter((key) => !Object.hasOwn(kept, key));
   if (named.length > 0) {
     throw new Error(
       `Worker "${id}" sets ${named.map((key) => `"${key}"`).join(", ")}, which flow "${flow}" no longer takes. Leave it out. Nothing was written.`
@@ -351,8 +359,8 @@ export function createWorkerHireBlocks(installation: WorkerInstallation, checks:
         ...(input.settings !== undefined ? { settings: input.settings } : {}),
         ...(input.settingsPatch !== undefined ? { settings: { ...current.settings, ...input.settingsPatch } } : {})
       };
-      refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       refuseUnsafe(input.id, input, input.settingsPatch?.model ?? input.settings?.model, checks);
+      refuseRetired(installation, input.id, edited.flow, { ...input.settings, ...input.settingsPatch });
       // A setting stored before its flow retired it goes with this write. A standard worker's copy
       // stores no grants: its file's stand.
       const kept = withoutRetired(edited.settings, retiredOn(installation, edited.flow));

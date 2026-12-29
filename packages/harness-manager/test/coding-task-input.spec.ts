@@ -160,6 +160,12 @@ describe("a coding task's mode, at filing", () => {
     expect((await app.stored(filedId(await app.file("core.coder", { issue: "FIX-2165" })))).input).toMatchObject({ mode: "implement" });
   });
 
+  it("keeps the open pull request a task names, by number only, so its run can start there", async () => {
+    const app = await boot();
+    expect((await app.stored(filedId(await app.file("core.coder", { pullRequest: 6933 })))).input).toMatchObject({ pullRequest: 6933 });
+    expect(refusal(await app.file("core.coder", { pullRequest: "the open one" }))).toContain("pullRequest");
+  });
+
   it("refuses an issue that isn't a tracker issue, saying what one is", async () => {
     const app = await boot();
     expect(refusal(await app.file("core.coder", { issue: "Typo in first line" }))).toMatch(/^issue_malformed: issue "Typo in first line" isn't a tracker issue\. An issue is a tracker key such as ENG-142/);

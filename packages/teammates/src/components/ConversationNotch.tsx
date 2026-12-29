@@ -244,8 +244,8 @@ export function ConversationNotch({
                 <>
                   <ContextStrip
                     context={context}
-                    // Its How to fix in the list below, which says what to do.
-                    onSignIn={() => coderList.current?.querySelector<HTMLElement>(`[data-coder="${preferred?.coder}"] button`)?.focus()}
+                    // Opens its How to fix in the list below, which says what to do.
+                    onFix={() => coderList.current?.querySelector<HTMLElement>(`[data-coder="${preferred?.coder}"] button`)?.click()}
                     model={model}
                     coder={preferred}
                   />

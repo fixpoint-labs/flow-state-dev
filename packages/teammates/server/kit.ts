@@ -6,7 +6,7 @@
  * `TEAMMATES_*` variables from the launch environment (`launchEnv`, never a found `.env` file) are
  * read over the settings, so a container or a service unit can pin a value without editing the folder.
  */
-import { kitSettings, openAppFolder, resolveTrust } from "@flow-state-dev/app/host";
+import { kitSettings, openAppFolder, resolveTrust, type ReadFrom } from "@flow-state-dev/app/host";
 import { z } from "zod";
 import { teammates } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
@@ -45,6 +45,7 @@ const SETTING_VARIABLES = {
   checks: "TEAMMATES_CHECKS",
   pass: "TEAMMATES_PASS",
   claudeUserSettings: "TEAMMATES_CLAUDE_USER_SETTINGS",
+  codexSandbox: "TEAMMATES_CODEX_SANDBOX",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
@@ -61,7 +62,10 @@ export interface PinnedSetting {
 export interface ResolvedSettings {
   readonly name: string;
   readonly model: string;
+  /** The only models Teammates calls (`enabledModels`). */
   readonly models: readonly string[];
+  /** A model's own first account, by model. */
+  readonly routeFirst: Readonly<Record<string, string>>;
   /** Who is asked to serve a model, in order. */
   readonly routeOrder: readonly string[];
   /** The models that answer when nobody can serve the one asked for. */
@@ -76,6 +80,8 @@ export interface ResolvedSettings {
   readonly pass: readonly string[];
   /** Whether Claude Code runs also load the operator's own `~/.claude` settings. */
   readonly claudeUserSettings: boolean;
+  /** Whether Codex runs are sandboxed to their checkout. */
+  readonly codexSandbox: boolean;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Plugin Manager on the team. */
@@ -89,6 +95,17 @@ class VariableError extends Error {
     super(`Teammates' variables are not valid:\n${problems.map((p) => `  - ${p}`).join("\n")}`);
     this.name = "VariableError";
   }
+}
+
+/**
+ * `settings`, with a folder's own `codexSandbox: true` kept when the operator hasn't confirmed the
+ * folder's values, or has since changed one. Every other unconfirmed value is left out because it would
+ * give a run more; leaving this one out would run Codex unsandboxed while Settings shows the box checked.
+ * An unconfirmed `false` stays out: it can't turn off the user file's `true`.
+ */
+export async function keepFolderSandbox(settings: TeammatesConfig, from: ReadFrom): Promise<TeammatesConfig> {
+  const own = await kitSettings(teammates).readScope(from, "folder");
+  return own?.codexSandbox === true ? { ...settings, codexSandbox: true } : settings;
 }
 
 /**
@@ -117,6 +134,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     name: s.name ?? "Teammates",
     model,
     models: enabledModels({ model, models: s.models, off: s.modelsOff, added: s.modelsAdded }),
+    routeFirst: s.routeFirst ?? {},
     routeOrder: s.routeOrder ?? ROUTES,
     backupModels: s.backupModels ?? [],
     workModels: Object.fromEntries(
@@ -130,6 +148,7 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     checks: s.checks ?? [],
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
+    codexSandbox: s.codexSandbox ?? false,
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pluginManager: s.pluginManager ?? true,
@@ -150,6 +169,7 @@ function variableValue(setting: keyof TeammatesConfig, value: string): unknown {
       return /^\d+$/.test(value) ? Number(value) : value;
     case "coding":
     case "claudeUserSettings":
+    case "codexSandbox":
       return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;

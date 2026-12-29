@@ -119,6 +119,12 @@ describe("the line a card reads", () => {
     expect(nowLine(codingTask({ id: "q", status: "queued" }))).toBe("Queued");
   });
 
+  it("shows live filed work instead of a queued task's previous run note", () => {
+    const now = Date.now();
+    const task = codingTask({ id: "q", status: "queued", statusNote: "Old activity", leaseUntil: now + 60_000, filedWork: { leaseUntil: now + 60_000, statusNote: "Child activity" } });
+    expect(nowLine(task, now)).toBe("Child activity");
+  });
+
   it("strips what would break one line of text", () => {
     expect(plainLine(" a\tb\r\nc\u0000d\u2066e ")).toBe("a b c d e");
     expect(plainLine(" \n ")).toBe("");
