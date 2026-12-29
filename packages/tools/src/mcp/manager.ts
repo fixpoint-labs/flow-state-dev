@@ -8,7 +8,7 @@
  * tools relayed to a coding run (`callTool` + the catalog's `jsonSchema`)
  * both go through it.
  */
-import { handler } from "@flow-state-dev/core";
+import { FlowError, handler } from "@flow-state-dev/core";
 import type { GeneratorTool } from "@flow-state-dev/core";
 import { z } from "zod";
 import { MCP_TOOL_META, type MCPToolMeta, type AiSdkMcpTool } from "./types";
@@ -22,7 +22,10 @@ import type {
   MCPManager,
   MCPServerConfig,
 } from "./types";
-import { errorText } from "@flow-state-dev/core/helpers";
+import { errorText, withDeadline } from "@flow-state-dev/core/helpers";
+
+/** A server's limit when its config sets none: the MCP TypeScript SDK's own request default. */
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 type ServerEntry = {
   config: MCPServerConfig;
@@ -62,7 +65,7 @@ function mcpToolToHandler(
     name: namespacedName,
     description: mcpTool.description ?? `Tool from MCP server: ${serverName}`,
     inputSchema: passthroughSchema,
-    execute: async (input: Record<string, unknown>) => {
+    execute: async (input: Record<string, unknown>, ctx) => {
       if (!mcpTool.execute) {
         // Deliberate soft-fail: surface the configuration issue to the model as a
         // tool result rather than throwing. A missing `execute` is an MCP server
@@ -71,7 +74,8 @@ function mcpToolToHandler(
           error: `Tool ${originalName} on server ${serverName} does not support execution.`,
         };
       }
-      return mcpTool.execute(input);
+      // A person's stop goes to the server's client, which cancels the request.
+      return mcpTool.execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal });
     },
   });
 
@@ -143,6 +147,39 @@ async function defaultCreateClient(config: MCPServerConfig): Promise<MCPClient> 
   }) as unknown as MCPClient;
 }
 
+/**
+ * Each tool's `execute`, bounded once by the server's limit, so an agent's tool
+ * block and `callTool` share one path: the caller's `abortSignal` joined with
+ * the deadline goes to the server's client, which cancels the request when it
+ * aborts.
+ */
+function bounded(config: MCPServerConfig, tools: Record<string, AiSdkMcpTool>): Record<string, AiSdkMcpTool> {
+  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return Object.fromEntries(
+    Object.entries(tools).map(([originalName, tool]) => {
+      const execute = tool.execute;
+      if (execute === undefined) return [originalName, tool];
+      return [
+        originalName,
+        {
+          ...tool,
+          execute: (args: unknown, options?: { abortSignal?: AbortSignal }) =>
+            withDeadline(
+              (signal) => execute(args, signal === undefined ? (options ?? {}) : { ...options, abortSignal: signal }),
+              {
+                signal: options?.abortSignal,
+                timeoutMs,
+                label: `tool "mcp__${config.name}__${originalName}"`,
+                // The server may already have acted on the call: whether to try again is the model's call.
+                onTimeout: (message) => new FlowError(message, { code: "mcp_timeout", retryable: false }),
+              },
+            ),
+        },
+      ];
+    }),
+  );
+}
+
 export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
   const { servers, _createClient = defaultCreateClient } = options;
   const entries: ServerEntry[] = servers.map((config) => ({
@@ -154,9 +191,34 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
   }));
   let loadPromise: Promise<GeneratorTool[]> | null = null;
 
+  /**
+   * Connect and list the server's tools within its limit. A client that
+   * arrives after the limit, or whose listing passed it, is closed rather
+   * than left open.
+   */
+  async function open(config: MCPServerConfig): Promise<{ client: MCPClient; tools: Record<string, AiSdkMcpTool> }> {
+    return withDeadline(
+      async (signal) => {
+        const client = await _createClient(config);
+        const closeIfLate = () => void client.close().catch(() => {});
+        if (signal?.aborted === true) {
+          closeIfLate();
+          throw signal.reason;
+        }
+        signal?.addEventListener("abort", closeIfLate, { once: true });
+        try {
+          return { client, tools: await client.tools() };
+        } finally {
+          signal?.removeEventListener("abort", closeIfLate);
+        }
+      },
+      { timeoutMs: config.timeoutMs ?? DEFAULT_TIMEOUT_MS, label: `MCP server "${config.name}"` },
+    );
+  }
+
   async function connect(entry: ServerEntry): Promise<void> {
-    const client = await _createClient(entry.config);
-    const mcpTools = await client.tools();
+    const { client, tools } = await open(entry.config);
+    const mcpTools = bounded(entry.config, tools);
     const handlers: GeneratorTool[] = [];
     const catalog: MCPCatalogTool[] = [];
     for (const [originalName, mcpTool] of Object.entries(mcpTools)) {

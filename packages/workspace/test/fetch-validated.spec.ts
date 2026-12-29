@@ -36,6 +36,13 @@ const routes: Record<string, (res: ServerResponse, accept: string) => void> = {
     res.writeHead(200, { "content-type": "text/html" });
     res.write("<html>");
   },
+  // Answers after a pause, so a deadline of zero would fail it.
+  "/slow": (res) => {
+    setTimeout(() => {
+      res.writeHead(200, { "content-type": "text/html" });
+      res.end("<p>late</p>");
+    }, 50);
+  },
   "/big": (res) => {
     res.writeHead(200, { "content-type": "text/html" });
     res.end("x".repeat(2048));
@@ -81,6 +88,29 @@ describe("fetchValidated bounds", () => {
     await expect(readBody()).rejects.toMatchObject({
       name: "TimeoutError",
     });
+  });
+
+  // `false` is how a fetch tool with no limit of its own reaches here; the tool's caller bounds it instead.
+  it("sets no deadline when told there is none", async () => {
+    const { readBody } = await fetchValidated(`${base}/slow`, { timeoutMs: false });
+
+    expect(await readBody()).toBe("<p>late</p>");
+  });
+
+  it("leaves no abort listener on the caller's signal once the body is read", async () => {
+    // With no deadline the caller's long-lived signal is used as is, so a
+    // listener left per read would pile up for the whole run.
+    const run = new AbortController();
+    const { readBody } = await fetchValidated(`${base}/small`, { timeoutMs: false, signal: run.signal });
+    // Watch only the body read, which is ours: the request itself is Node's fetch.
+    const added = vi.spyOn(run.signal, "addEventListener");
+    const removed = vi.spyOn(run.signal, "removeEventListener");
+    await readBody();
+
+    const abortAdds = added.mock.calls.filter(([type]) => type === "abort").length;
+    const abortRemoves = removed.mock.calls.filter(([type]) => type === "abort").length;
+    expect(abortAdds).toBeGreaterThan(0);
+    expect(abortRemoves).toBe(abortAdds);
   });
 
   it("cuts off a body past the byte cap", async () => {

@@ -61,7 +61,8 @@ describe("Claude Code mode's check (V9)", () => {
 
   it("checks readiness over the environment the run is handed", async () => {
     vi.stubEnv("KITCHEN_SINK_PLANTED_SECRET", "x");
-    vi.stubEnv("ANTHROPIC_API_KEY", "key");
+    vi.stubEnv("CLAUDE_CODE_API_KEY", "key");
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-direct");
     const seen: Record<string, string>[] = [];
     await check({
       readiness: async (env) => {
@@ -69,7 +70,8 @@ describe("Claude Code mode's check (V9)", () => {
         return { ready: true };
       },
     });
-    expect(seen[0]?.ANTHROPIC_API_KEY).toBe("key");
+    expect(seen[0]?.CLAUDE_CODE_API_KEY).toBe("key");
+    expect(seen[0]?.ANTHROPIC_API_KEY).toBeUndefined();
     expect(seen[0]?.KITCHEN_SINK_PLANTED_SECRET).toBeUndefined();
   });
 

@@ -8,11 +8,16 @@
  * pull requests only grow, and ten at a time is what was asked for. Each
  * links to the pull request on GitHub (plain text when its link isn't a
  * github.com address), gives its state as its run last saw it, and names its
- * task, which opens in the task popup. {@link PullRequestBadge} draws one on a
- * task card.
+ * task, which opens in the task popup. *Refresh* reads every one still open
+ * again from GitHub (harness-manager's `refreshPullRequests`), for a merge or
+ * close the server missed; the page does it once as it starts too (`App`). {@link PullRequestBadge}
+ * draws one on a task card.
  */
-import { Fragment, useState } from "react";
-import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon } from "lucide-react";
+import { Fragment, useCallback, useState } from "react";
+import { GitMergeIcon, GitPullRequestArrowIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, RefreshCwIcon } from "lucide-react";
+import { errorText } from "@flow-state-dev/core/helpers";
+import { refreshPullRequests } from "@flow-state-dev/harness-manager/browser";
+import { useAppClient } from "../app";
 import { isOpenPullRequest, type TeammatePullRequest } from "../lib/pull-requests";
 import { useOpenSections } from "../lib/task-sections";
 import { cn } from "../lib/utils";
@@ -41,6 +46,7 @@ export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
 }) {
   // Kept apart from the Tasks sections' state: that hook writes back only the ids its own instance holds.
   const [isOpen, toggle] = useOpenSections(`${workerId}/pull-requests`, SECTION_DEFAULTS);
+  const { refresh, refreshing, failure } = usePullRequestsRefresh();
   if (rows === undefined) return null;
   if (rows.length === 0) return <p className="text-xs text-text-3">No pull requests yet.</p>;
   const section = (id: keyof typeof SECTION_DEFAULTS, label: string, heading: string, list: readonly TeammatePullRequest[]) =>
@@ -51,10 +57,47 @@ export function PullRequestsList({ rows, workerId, sessionId, onOpen }: {
     );
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col items-end gap-1">
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={refreshing}
+          title="Check each open pull request on GitHub again"
+          className="flex items-center gap-1.5 rounded-md border border-border-strong px-2 py-0.5 text-xs text-text-2 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+        >
+          <RefreshCwIcon aria-hidden className={cn("size-3", refreshing && "animate-spin")} />
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+        {failure === undefined ? null : (
+          <p role="alert" className="text-xs text-destructive">
+            Couldn't refresh: {failure}
+          </p>
+        )}
+      </div>
       {section("open", "Open pull requests", "Open", rows.filter(isOpenPullRequest))}
       {section("ended", "Merged or closed pull requests", "Merged or closed", rows.filter((r) => !isOpenPullRequest(r)))}
     </div>
   );
+}
+
+// FIX-3442.
+/**
+ * *Refresh*: `refresh()` reads every still-open pull request again from GitHub,
+ * `refreshing` while it runs, and `failure` when the last one failed. One
+ * already running (another tab's, or the page's start-up one) is no failure.
+ */
+function usePullRequestsRefresh(): { refresh: () => void; refreshing: boolean; failure: string | undefined } {
+  const { client } = useAppClient();
+  const [refreshing, setRefreshing] = useState(false);
+  const [failure, setFailure] = useState<string>();
+  const refresh = useCallback(() => {
+    setRefreshing(true);
+    setFailure(undefined);
+    refreshPullRequests(client)
+      .catch((error: unknown) => setFailure(errorText(error)))
+      .finally(() => setRefreshing(false));
+  }, [client]);
+  return { refresh, refreshing, failure };
 }
 
 /** How many pull requests a section shows at first, and how many more each *Load more* adds. */

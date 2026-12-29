@@ -117,6 +117,19 @@ type RetryPolicy = {
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
 
+### Moving to the next account or model
+
+A list of models (an array, an intent, or the routes and `backupModels` of a resolver with `routeOrder`) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
+
+| The failure | What happens |
+|---|---|
+| Out of budget (each provider's own codes), a rejected key, no reply, a package that won't load | The next entry at once. The account rests 5 minutes |
+| The account doesn't serve this model | The next entry at once. That model rests there 5 minutes |
+| 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
+| Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
+
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with `routeOrder` or `backupModels` set. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+
 ## Rescue Boundaries
 
 Rescue handlers catch failures from prior steps in a sequencer and route them to recovery blocks:
@@ -248,6 +261,27 @@ Wiring details:
 - On the catch paths the heartbeat deliberately outlives the drain and is cleared immediately after it, before the terminal patch. Clearing it first (as the catch prologue used to) would let the request go stale during its own unbounded drain, and `detectInterruptedRequests` would write `interrupted` over a live request with no version guard.
 - The catch paths patch the record *before* publishing the terminal status event, matching the success path. A client closes its stream on that event and re-reads the record, so publishing first can permanently cache `in_progress`.
 - An abort accepted during the drain overrides a `failed`/`interrupted` branch already chosen: the terminal branch is selected before a wait that now lasts as long as the background work, and `/abort` keeps being accepted for all of it because the record is still `in_progress`.
+
+### Tool limits abort the attempt (FIX-3432)
+
+A tool's `timeoutMs` (the tool's own, else `tools.defaults.timeoutMs`) stops the tool, not only the wait for it. Each attempt runs in its own execution scope, with its own signal:
+
+```
+runAttempts                     ← retry loop, outside any attempt's scope;
+                                  waits on the call-level ctx.signal
+  runAttempt(i)
+    withDeadline(run, { signal: ctx.signal, timeoutMs, label: 'tool "<name>"' })
+      attemptSignal = AbortSignal.any([ctx.signal, deadline])
+      _withExecutionScope(parent, execute, attemptSignal)   ← signalOverride only
+        instance id ends with the attempt index
+        _requestSideChainSignal inherited unchanged
+```
+
+- At the limit the attempt's `ctx.signal` aborts and the call fails with `tool "<name>" timed out after <n>` (`1s`, `1.5s`, `60s`, `5m`). The error is named `TimeoutError`, so it is retryable and not abort-like; a person's stop still rejects with its own reason, abort-like, and starts no retry.
+- A retry starts only after the attempt before it was aborted. A result that arrives after its attempt timed out is dropped; it never answers the call.
+- A `.sideChain()` the tool started keeps `_requestSideChainSignal`, so a tool limit does not abort background work. Only an explicit cancellation of the request does.
+- `withDeadline` (`core/helpers/with-timeout.ts`) is the one helper: it joins the caller's signal with the deadline, races work that ignores its signal, and clears its timer and listener on every path. `false`, `undefined`, `Infinity` or `<= 0` sets no deadline and passes the signal through. `onTimeout` lets a caller throw its own error type. `withTimeout` stays for a wait that has nothing to abort.
+- Tools that talk to the outside set their own limit inside the tool, and the shorter of the two fires first: MCP tool calls (60s, per server `timeoutMs`; the connect and listing are bounded by the same value, and a server that misses it is marked errored while the others' tools are kept), `fetch` (30s) and `search` (60s). Each passes the signal to its HTTP call, so a stop or a limit cancels the request on the wire.
 
 ## Generator Repair
 
