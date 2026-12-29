@@ -118,6 +118,8 @@ async function build(opened: OpenedFolder<TeammatesConfig>, overrides: Teammates
     pass: settings.pass,
     claudeUserSettings: settings.claudeUserSettings,
     codexSandbox: settings.codexSandbox,
+    codingWorkIn: settings.codingWorkIn,
+    codingLandOn: settings.codingLandOn,
     routeOrder: settings.routeOrder,
     backupModels: settings.backupModels,
     // The team's own stands behind the helper calls' model, for when Settings turns that one off while the server runs.

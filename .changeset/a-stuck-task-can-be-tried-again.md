@@ -1,6 +1,5 @@
 ---
 "@flow-state-dev/orchestration": minor
-"@flow-state-dev/ui": minor
 "@flow-state-dev/teammates": minor
 ---
 

@@ -7,7 +7,9 @@
  *
  * - **The filer's fields.** `mode`, one of the app's registered modes;
  *   `issue`, the tracker issue the task works on; `pullRequest`, an open pull
- *   request to work on instead of a new branch; and `model`, one of the
+ *   request to work on instead of a new branch; `workIn` and `landOn`, where
+ *   it works and where its commits go, in an app that lets a task choose
+ *   (its `destination`); and `model`, one of the
  *   coder's own harness's models to run on instead of its default. With no
  *   `mode`, the app's `defaultMode` is written in at filing, then the mode is
  *   checked against the registered set (its own keys only, so `constructor`
@@ -36,6 +38,7 @@ import { CODER_FLOW } from "../coder-flow-name";
 import type { ResolvedModes } from "./coder-modes";
 import { quotedList as listed } from "./quoted-list";
 import { unlistedModel, variantParams } from "./model-check";
+import { landOnSchema, workDestinationProblem, workInSchema, type WorkDestination } from "../work-destination";
 
 /** What a filer may not set on a coding task: a mode's own done check and workspace. */
 const SERVER_OWNED = ["doneWhen", "workspace"] as const;
@@ -68,6 +71,19 @@ export const codingTaskInputSchema = z
       .describe(
         "The number of an open pull request to work on, when the change belongs on it: the work starts from its branch and is pushed there, " +
           "and no second pull request is opened. Leave it out for new work, and for a follow-up, which stays where its task works.",
+      ),
+    workIn: workInSchema
+      .optional()
+      .describe(
+        'Where the work happens: "worktree", a checkout and branch of its own, or "current-branch", the user\'s own checkout on the branch they have ' +
+          "checked out, where the commits stay. One task at a time works there, and none starts over uncommitted changes. " +
+          "Leave it out for the repository's default. A follow-up works where its task did.",
+      ),
+    landOn: landOnSchema
+      .optional()
+      .describe(
+        'Where a worktree\'s commits go when the work is done: "pull-request", a new one opened for the user, or "local-branch", which stays on this ' +
+          "machine. For an open pull request, name it in pullRequest instead. Leave it out for the repository's default. A follow-up lands where its task did.",
       ),
     model: harnessModelSchema
       .optional()
@@ -187,6 +203,8 @@ export interface CodingTaskInputOptions {
   readonly modes: ResolvedModes;
   /** The harnesses the kit was filled with, by id: a task's `model` is checked against its coder's. */
   readonly harnesses: Readonly<Record<string, Harness>>;
+  /** Where tasks work and land by default; absent, a task can't choose either. */
+  readonly destination?: WorkDestination;
   /** A coding task needs a project to work in (the kit's `project`). */
   readonly project?: boolean;
 }
@@ -210,6 +228,8 @@ export function codingTaskInput(options: CodingTaskInputOptions): TaskInputSchem
       if (checked.issue !== undefined && !isTrackerIssue(checked.issue)) {
         throw new TaskWriteRefusedError("issue_malformed", `issue ${JSON.stringify(checked.issue)} isn't a tracker issue. ${TRACKER_ISSUE_REFUSED} ${nothingFiled}`);
       }
+      const destination = workDestinationProblem(checked as CodingTaskInput, options.destination);
+      if (destination !== undefined) throw new TaskWriteRefusedError(destination.code, `${destination.text} ${nothingFiled}`);
       const { model } = checked as CodingTaskInput;
       const id = harnessOfWorker(worker.config, Object.keys(harnesses));
       const harness = id === undefined ? undefined : harnesses[id];

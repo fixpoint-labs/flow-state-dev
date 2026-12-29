@@ -2,7 +2,7 @@
  * The `teammates` kit's `config` (`kit.mts`): Teammates' settings, `.flow-state/settings.json` →
  * `teammates`. The fields that run a command on this machine, choose who runs it, or hand
  * a run the server's keys (`user`, `coding`, `setup`, `checks`, `pass`,
- * `claudeUserSettings`, `codexSandbox`) are `trustedOnly`:
+ * `claudeUserSettings`, `codexSandbox`, `codingWorkIn`, `codingLandOn`) are `trustedOnly`:
  * a folder nobody trusted can't set them.
  */
 import { trustedOnly } from "@flow-state-dev/app/kit";
@@ -77,6 +77,8 @@ export const configSchema = z
     pass: trustedOnly(pass).optional().describe("The server's keys every coding run is handed by name, beyond its coding agent's own, such as `LINEAR_API_KEY`."),
     claudeUserSettings: trustedOnly(z.boolean()).optional().describe("Whether Claude Code coding runs also load the operator's own Claude Code settings (`~/.claude`: their CLAUDE.md, skills, agents, plugins, MCP servers), as `claude` does in a terminal. Their hooks stay off. Default off."),
     codexSandbox: trustedOnly(z.boolean()).optional().describe("Whether Codex coding runs are sandboxed: they can read everything but write only their checkout, its git directories and temp folders. The network stays open. Default off: they reach what the server's user can, as Claude Code runs do."),
+    codingWorkIn: trustedOnly(z.enum(["worktree", "current-branch"])).optional().describe("Where a coding task works when it doesn't say: `worktree`, a checkout and branch of its own, or `current-branch`, this folder's own checkout on the branch you have checked out, one task at a time and never over uncommitted changes. Default `worktree`."),
+    codingLandOn: trustedOnly(z.enum(["pull-request", "local-branch"])).optional().describe("Where a worktree task's commits go when it doesn't say: `pull-request`, opened when it finishes, or `local-branch`, which stays on this machine. Default `pull-request`."),
     runTimeoutMs: z.number().int().positive().optional().describe("The wall-clock cap on one coding run, in milliseconds. Unset: a run stops after 20 quiet minutes or 4 hours."),
     user: trustedOnly(z.string().trim().min(1)).optional().describe("Who the page acts as: the folder's operator."),
     pluginManager: z.boolean().optional().describe("Plugin Manager on the team, the teammate that changes Teammates by writing plugins you apply. Default on; a change applies on the next restart."),

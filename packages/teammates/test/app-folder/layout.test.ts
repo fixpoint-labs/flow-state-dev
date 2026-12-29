@@ -115,6 +115,18 @@ describe("the teammates kit's settings", () => {
     expect((await read()).claudeUserSettings).toBe(true);
   });
 
+  it("reads where a coding task works and lands: a worktree and a pull request by default, the variables over it, trusted only", async () => {
+    expect(resolveSettings({}, {})).toMatchObject({ codingWorkIn: "worktree", codingLandOn: "pull-request" });
+    expect(resolveSettings({ codingWorkIn: "current-branch" }, { TEAMMATES_CODING_LAND_ON: "local-branch" })).toMatchObject({ codingWorkIn: "current-branch", codingLandOn: "local-branch" });
+    expect(() => resolveSettings({}, { TEAMMATES_CODING_WORK_IN: "here" })).toThrow(/TEAMMATES_CODING_WORK_IN/);
+    // A cloned folder must not put runs in the user's own checkout before they confirm its values.
+    const root = folder({ ".flow-state/settings.json": JSON.stringify({ teammates: { codingWorkIn: "current-branch" } }) });
+    const read = async () => kitSettings(teammates).read({ workingRoot: root, trust: await resolveTrust(root, [teammates]) });
+    expect((await read()).codingWorkIn).toBeUndefined();
+    await grantTrust(root, [teammates]);
+    expect((await read()).codingWorkIn).toBe("current-branch");
+  });
+
   it("reads whether Codex is sandboxed: off by default, TEAMMATES_CODEX_SANDBOX over it", () => {
     expect(resolveSettings({}, {}).codexSandbox).toBe(false);
     expect(resolveSettings({ codexSandbox: true }, {}).codexSandbox).toBe(true);

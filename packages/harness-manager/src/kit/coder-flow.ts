@@ -79,6 +79,7 @@ import { isTrackerIssue } from "../issue-spec";
 import type { ReviewReplyPoster } from "../replies";
 
 import { CODER_FLOW } from "../coder-flow-name";
+import { workDestinationOf, type WorkDestination } from "../work-destination";
 import { RECORDED_WORK_VIEW, RUN_CHANGES_VIEW } from "../coding-board-ref";
 import { harnessRunChangesView } from "../run-changes";
 import { recordedWorkView } from "../recorded-work-view";
@@ -105,6 +106,14 @@ export interface CoderFlowOptions {
   review?: boolean;
   /** A task whose run opened a pull request waits for it to merge or close. Default true. */
   pullRequests?: boolean;
+  /**
+   * Where a task works and where its commits go when it doesn't say, and that
+   * a task may say (`workIn`, `landOn`). In the `current-branch` needs a
+   * workspace that allows it (`localRepoHost`'s `live`). A `pull-request` is
+   * opened, or pushed to, when the run finishes, with nobody asked. Absent:
+   * every run works in a worktree, and a review asks where its work goes.
+   */
+  destination?: WorkDestination;
   /** The commands a run that changed files must pass in its worktree, and how long they may take together. */
   checks?: { readonly commands: readonly string[]; readonly timeoutMs?: number };
   /**
@@ -428,7 +437,7 @@ export function coderWorkerFlow(
   const settingsSchema = coderSettingsSchema(ids, options.worker?.settings);
   return workerFlow(
     (installation: WorkerInstallation) => {
-      const declaration = codingTaskInput({ modes: resolved, harnesses, ...(options.project === true ? { project: true } : {}) });
+      const declaration = codingTaskInput({ modes: resolved, harnesses, ...(options.destination === undefined ? {} : { destination: options.destination }), ...(options.project === true ? { project: true } : {}) });
       const follower = options.onPullRequestRecorded?.(installation);
       const board = async (ctx: Parameters<typeof filingTaskBoard>[0]) => {
         const filed = await filingTaskBoard(ctx);
@@ -538,6 +547,7 @@ export function coderWorkerFlow(
           plan: planHarnesses.has(harness),
           review: options.review === true || worker.config.review === true,
           mode: modeOfTask(input, resolved),
+          ...workDestinationOf(input as CodingTaskInput, options.destination),
         };
       };
       /**

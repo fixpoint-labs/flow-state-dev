@@ -156,6 +156,17 @@ export function waitsOnLine(task: Pick<CodingBoardTask, "status" | "pullRequests
 /** The harness a coding task runs on, by the screen's name for it; none for a teammate's task. */
 export const harnessOf = (task: Pick<CodingBoardTask, "harness">): string | undefined => (task.harness == null ? undefined : harnessName(task.harness));
 
+/** Where a coding task works or its commits go, for its card, until it lands somewhere; none in an app that settles neither. */
+export function destinationLabel(task: Pick<CodingBoardTask, "destination" | "landed" | "status">): string | undefined {
+  const to = task.destination;
+  if (to == null || task.landed != null) return undefined;
+  if (to.workIn === "current-branch") return "current branch";
+  if (to.pullRequest !== null) return `for #${to.pullRequest}`;
+  if (to.landOn === "local-branch") return "local branch";
+  // Ended with none opened (it changed nothing, or failed), the card promises none.
+  return taskStatus(task) === "running" ? "new pull request" : undefined;
+}
+
 /** The model its run reported, by its name for a person (`modelLabel`), when it reported one; never guessed. */
 export const modelOf = (task: Pick<CodingBoardTask, "spend">): string | undefined => (task.spend?.model == null ? undefined : modelLabel(task.spend.model));
 

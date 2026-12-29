@@ -12,6 +12,7 @@ import { teammates } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 import { enabledModels } from "./model-list.ts";
+import type { LandOn, WorkIn } from "@flow-state-dev/harness-manager/kit";
 
 /** The port `teammates start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
@@ -46,6 +47,8 @@ const SETTING_VARIABLES = {
   pass: "TEAMMATES_PASS",
   claudeUserSettings: "TEAMMATES_CLAUDE_USER_SETTINGS",
   codexSandbox: "TEAMMATES_CODEX_SANDBOX",
+  codingWorkIn: "TEAMMATES_CODING_WORK_IN",
+  codingLandOn: "TEAMMATES_CODING_LAND_ON",
   runTimeoutMs: "TEAMMATES_RUN_TIMEOUT_MS",
   user: "TEAMMATES_USER",
 } as const satisfies Partial<Record<keyof TeammatesConfig, string>>;
@@ -82,6 +85,9 @@ export interface ResolvedSettings {
   readonly claudeUserSettings: boolean;
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
+  /** Where a coding task works, and where its commits go, when it doesn't say. */
+  readonly codingWorkIn: WorkIn;
+  readonly codingLandOn: LandOn;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Plugin Manager on the team. */
@@ -149,6 +155,8 @@ export function resolveSettings(settings: TeammatesConfig, launchEnv: Readonly<R
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
     codexSandbox: s.codexSandbox ?? false,
+    codingWorkIn: s.codingWorkIn ?? "worktree",
+    codingLandOn: s.codingLandOn ?? "pull-request",
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     pluginManager: s.pluginManager ?? true,

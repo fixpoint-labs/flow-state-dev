@@ -48,6 +48,7 @@ import {
   type WorkspacePlace,
   type RunSourceAnswer,
 } from "@flow-state-dev/workspace";
+import { holdsLock } from "@flow-state-dev/workspace/internal";
 import { ASK_MARKER_DIR, isAskMarkerPath } from "./ask";
 import { REPLY_DIR } from "./replies";
 import { RUN_FILES_DIR, RUN_FILES_EXCLUDE_RULE } from "./run-files";
@@ -648,6 +649,11 @@ export function releaseCheckout(lease: CheckoutLease | undefined): void {
   } catch {
     // A cleanup failure must never fail a run.
   }
+}
+
+/** Whether a lease still holds its checkout: not released, nor taken over since. */
+export function holdsCheckout(lease: CheckoutLease): boolean {
+  return holdsLock(lease.lockPath, lease.token);
 }
 
 /**

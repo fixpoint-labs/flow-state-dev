@@ -7,7 +7,7 @@ import { itemRenderers } from "@flow-state-dev/app/kit";
 import type { ModelResolver, PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { createFlowState } from "@flow-state-dev/engine";
 import { ASK_MARKER_IGNORED, scriptedHarness, type ScreenshotCommand } from "@flow-state-dev/harness-manager";
-import { codingDrainBudgetMs, harnesses } from "@flow-state-dev/harness-manager/kit";
+import { codingDrainBudgetMs, harnesses, type LandOn, type WorkDestination, type WorkIn } from "@flow-state-dev/harness-manager/kit";
 import { system } from "@flow-state-dev/memory";
 import { sqliteScheduleIndex, sqliteStores } from "@flow-state-dev/store-sqlite";
 import { fetch, search } from "@flow-state-dev/tools";
@@ -83,6 +83,10 @@ export interface TeammatesOptions {
   claudeUserSettings?: boolean;
   /** Codex runs write only their checkout, its git directories and temp folders (`teammates.codexSandbox`). Default off. */
   codexSandbox?: boolean;
+  /** Where a coding task works when it doesn't say (`teammates.codingWorkIn`). Default `worktree`. */
+  codingWorkIn?: WorkIn;
+  /** Where a worktree task's commits go when it doesn't say (`teammates.codingLandOn`). Default `pull-request`. */
+  codingLandOn?: LandOn;
   /** Flows served beside the lab's own: an app folder's admin flow. */
   flows?: NonNullable<Parameters<typeof createFlowState>[0]["flows"]>;
   /** Routes served beside the flows, as transport adapters: an app folder's keys route. */
@@ -126,8 +130,9 @@ export async function openTeammates(options: TeammatesOptions) {
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
   const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
-  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
+  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
+  const destination: WorkDestination = { workIn: options.codingWorkIn ?? "worktree", landOn: options.codingLandOn ?? "pull-request" };
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   const listed = () => (typeof options.models === "function" ? options.models() : (options.models ?? []));
   const models = () => [...new Set([options.model, ...listed()])].filter(canReply);
@@ -156,7 +161,7 @@ export async function openTeammates(options: TeammatesOptions) {
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation)] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -166,6 +171,7 @@ export async function openTeammates(options: TeammatesOptions) {
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
+      destination,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),

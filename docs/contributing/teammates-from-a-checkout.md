@@ -157,9 +157,21 @@ agents, though each names its tools its own way. A Claude Code run loads the wor
 Claude Code settings and `CLAUDE.md`, not your user-level ones, so an output style set in yours
 doesn't show in its steps.
 
-A coding task that committed waits for your review before it completes. Its popup shows *Ready for
-review*: the run's report and the commits on its branch. To accept it, pick where the work goes. **Open a PR**
-pushes the run's branch and opens a pull request into the branch your working folder has checked
+**Where a task works and where its work goes** is said when it is filed. By default a task works in a
+worktree of its own, on a branch of its own, and a new pull request is opened when it finishes, with
+nothing to press. Ask Lead for another: an open pull request ("put it on #412"), a local branch that
+stays on this machine, or your current branch. A task in your current branch works in the working
+folder itself, on the branch you have checked out, and its commits land there. One such task runs at a
+time, and none starts over uncommitted changes. You can edit files while it works; it commits only its
+own. Switch branches and it stops, and says so. The task's card names the place. The folder's defaults
+are in Settings → Coding (*Where a coding task works*, *Where its work goes*).
+
+A task that committed and has nowhere it was told to go, or whose pull request couldn't be opened,
+waits for your review before it completes: one on a local branch, in your current branch, or on a
+pull request someone else opened from its branch. Its popup shows *Ready for
+review*: the run's report and the commits on its branch. In your current branch, accept is all there
+is to press. Otherwise, pick where the work goes. **Open a PR**, offered unless the task was
+filed to stay on a local branch, pushes the run's branch and opens a pull request into the branch your working folder has checked
 out. **Merge locally** merges the run's commits into that branch, in your working folder. Either way
 the task completes. Its popup shows the pull request's link, or the branch and commit it merged
 at, and what to do next. The task's line in the thread says *PR #n*, or *merged into* and the
@@ -281,6 +293,8 @@ only from where the server was started (never from a key file), are read over th
 | `TEAMMATES_CHECKS` | the commands a coding run's worktree must pass before its task is done, `;`-separated, such as `pnpm typecheck; pnpm test`; no shell, so a `;` inside one command, even quoted, isn't supported. A red one sends the run back with the command's output | none |
 | `TEAMMATES_PASS` | the server's keys every coding run is handed by name, comma-separated, such as `LINEAR_API_KEY` for a repository skill that calls Linear; every coder (Claude Code, Codex, Cursor) gets them, and a key not named reaches none. The same list as `teammates.pass` in a trusted folder's settings, which this wins over. A name that is not a variable name stops the lab at start, and so does a key for direct model calls (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and the others in Settings under *Direct API*): a coder runs on its own sign-in or its own key | none: each coder gets only its own keys |
 | `TEAMMATES_CODEX_SANDBOX` | `true` sandboxes Codex runs: they read everything but write only their checkout, its git directories and temp folders, with the network open. The same as `teammates.codexSandbox` in the folder's settings (*Sandbox Codex* under Settings → Coding), which this wins over; there, on applies unconfirmed and off once `teammates init` confirms it; restart to apply it | off: Codex reaches what your account can, as Claude Code does |
+| `TEAMMATES_CODING_WORK_IN` | where a coding task works when it doesn't say: `worktree`, or `current-branch`, the working folder itself. The same as `teammates.codingWorkIn` in the folder's settings, which this wins over | `worktree` |
+| `TEAMMATES_CODING_LAND_ON` | where a worktree task's commits go when it doesn't say: `pull-request`, or `local-branch`. The same as `teammates.codingLandOn`, which this wins over | `pull-request` |
 | `TEAMMATES_SCREENSHOTS`, `TEAMMATES_SCREENSHOT_PATHS` | the command that photographs the working folder's screens, and the `,`-separated paths (globs from the folder's root) whose change runs it. Once a coding run's checks pass and it changed a matching file, the command runs in the run's worktree and in a clean copy of its base, writing one PNG per screen into the folder `FSD_SCREENSHOTS_DIR` names; the review card shows the first changed screen before and after, and Open review shows them all. A failed capture never fails the run. For this repository: `pnpm --filter @flow-state-dev/teammates screenshots` and `packages/teammates/src/**` | none: no screenshots |
 | `TEAMMATES_AGENT_GITHUB_TOKEN`, `TEAMMATES_AGENT_GIT_NAME`, `TEAMMATES_AGENT_GIT_EMAIL` | the coding agents' own GitHub account: a token of it, and the name and email their commits carry. Set all three or none; some of them stops the lab at start. See "The agents' own GitHub account" | none: the agents commit, push and comment as you |
 

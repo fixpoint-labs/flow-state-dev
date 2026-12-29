@@ -349,6 +349,23 @@ describe("accepting a coding task's review says where its work goes", () => {
     expect(within(result).getByRole("link", { name: "pull request #7" }).getAttribute("href")).toBe("https://github.com/acme/relay/pull/7");
   }, 20_000);
 
+  it("says on its card where a coding task works and goes, until it lands", () => {
+    const goes = (destination: CodingBoardTask["destination"], more: Partial<CodingBoardTask> = {}) => {
+      const task = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", destination, ...more });
+      const { container, unmount } = render(<TaskCard task={task} coding nameOf={(id) => id} onOpen={() => {}} />);
+      const said = container.querySelector("[data-task-destination]")?.textContent;
+      unmount();
+      return said;
+    };
+    expect(goes({ workIn: "current-branch", landOn: null, pullRequest: null })).toBe("current branch");
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 })).toBe("for #12");
+    expect(goes({ workIn: "worktree", landOn: "local-branch", pullRequest: null })).toBe("local branch");
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: null })).toBe("new pull request");
+    // Ended with nothing opened: a card still naming a pull request would send the user looking for one.
+    expect(goes({ workIn: "worktree", landOn: "pull-request", pullRequest: null }, { status: "done" })).toBeUndefined();
+    expect(goes(null)).toBeUndefined();
+  });
+
   it("names where an accepted task's work landed on its line in the thread", () => {
     const landed = codingTask({ id: "t1", assignee: "teammates.cursor", harness: "cursor", title: "Fix the typo", status: "done", landed: { kind: "pull-request", url: "https://github.com/acme/relay/pull/7", number: 7, branch: BRANCH, base: "main" } });
     const { container } = render(<TaskCard task={landed} coding nameOf={(id) => id} onOpen={() => {}} />);

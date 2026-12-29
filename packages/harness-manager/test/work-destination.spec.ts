@@ -1,0 +1,274 @@
+// FIX-2297, FIX-3109, FIX-3110.
+/**
+ * Where a coding task works and where its commits go, through the harness
+ * kit's coder on a real repository, as a conversation files it.
+ *
+ * Why it matters: a run in the user's own checkout shares files with a person.
+ * Started over their uncommitted work, or let run on after they switch
+ * branches, it would mix with their edits or commit to the wrong branch, and
+ * nothing would say so. And a task that was told where its work goes must not
+ * stop to ask it again.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createFlowState, inMemoryStores, type FlowState } from "@flow-state-dev/engine";
+import { localRepoWorkspaceHost, type WorkspaceHost } from "@flow-state-dev/workspace";
+import { workforce } from "@flow-state-dev/workforce/kit";
+import type { Harness } from "@flow-state-dev/core/harness";
+import { harnessStub, type StubRun } from "../src/harness-stub";
+import { harnesses, type WorkDestination } from "../src/kit";
+import { workDestinationOf } from "../src/work-destination";
+import { seedRepo, workforceFolders } from "./fixtures";
+
+const states: FlowState[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const state of states.splice(0)) await state.dispose().catch(() => undefined);
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+const commit = (run: StubRun, file: string) => {
+  writeFileSync(join(run.cwd, file), `${file}\n`);
+  git(run.cwd, "add", file);
+  git(run.cwd, "commit", "-q", "-m", `add ${file}`);
+};
+const until = async (what: string, read: () => Promise<boolean> | boolean) => {
+  for (let n = 0; n < 1_000; n++) {
+    if (await read()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw new Error(`never saw ${what}`);
+};
+const ENDED = ["done", "failed", "cancelled"];
+const NOT_ASKED: WorkDestination = { workIn: "worktree", landOn: "local-branch" };
+
+async function boot(options: {
+  duringRun: (run: StubRun, n: number) => void | Promise<void>;
+  destination?: WorkDestination;
+  live?: boolean;
+  /** The run works for a while first, as long as nothing stops it. */
+  works?: boolean;
+  review?: boolean;
+  host?: Partial<WorkspaceHost>;
+}) {
+  const root = mkdtempSync(join(tmpdir(), "fsd-destination-"));
+  dirs.push(root);
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  seedRepo(repo);
+  const team = join(root, "workforce");
+  for (const [name, extra] of [["lead", "delegates:\n  - core.coder\n"], ["coder", "flow: coder\nharness: stub\n"]] as const) {
+    mkdirSync(join(team, "teams/core/workers", name), { recursive: true });
+    writeFileSync(join(team, "teams/core/workers", name, "WORKER.md"), `---\nname: ${name}\ndescription: ${name}.\n${extra}---\nYou are ${name}.`);
+  }
+  let ran = 0;
+  const stub = harnessStub({ finalMessage: "done", ...(options.works === true ? { steps: ["Working"], stepEveryMs: 8_000 } : {}), duringRun: (run) => options.duringRun(run, ran++) });
+  const harness: Harness = { id: "stub", label: "Stub", agent: stub.slot, readiness: async () => ({ ready: true }), pass: [] };
+  const workspace: WorkspaceHost = {
+    ...localRepoWorkspaceHost({ root: join(root, "runs"), repo, ...(options.live === false ? {} : { live: { userId: "alice" } }) }),
+    ...options.host,
+  };
+  const state = createFlowState({
+    kits: [harnesses({ workspace, pullRequests: false, review: options.review === true, destination: options.destination ?? NOT_ASKED }), workforce()],
+    folders: workforceFolders(team),
+    fill: { [harnesses.slots.harnesses]: [harness] },
+    stores: { default: { primary: inMemoryStores() } },
+    durable: true,
+  });
+  states.push(state);
+  await state.ready();
+  const router = await state.getRouter();
+  const stores = (await state.getRuntime()).stores;
+  const post = async (path: string[], body: unknown) => {
+    const res = await router.POST(
+      new Request(`http://localhost/api/flows/${path.join("/")}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+      { params: { path } },
+    );
+    return { status: res.status, body: (await res.json()) as any };
+  };
+  const conversation = (await post(["agent", "sessions"], { userId: "alice", state: { workerId: "core.lead" } })).body.session.id as string;
+  const task = async (id: string) =>
+    Object.values(await stores.resourceState.getByPrefix("session", conversation, "tasks/"))
+      .map((entry) => entry.state as Record<string, any>)
+      .find((entry) => entry.id === id)!;
+  let filed = 0;
+  const file = async (input: Record<string, unknown>) => {
+    const sent = await post(["agent", conversation, "actions", "createTask_tasks"], { userId: "alice", input: { goal: `Add thing ${(filed += 1)}`, assignee: "core.coder", input } });
+    expect(sent.status, JSON.stringify(sent.body)).toBe(202);
+    const id = sent.body.request.id as string;
+    await until("the filing", async () => (await stores.request.get(id))?.status !== "in_progress");
+    const output = (await stores.request.get(id))!.result?.output as any;
+    return { refused: output.ok === true ? undefined : JSON.stringify(output), id: (output.taskId ?? output.task?.id) as string };
+  };
+  const settled = async (id: string) => {
+    await until("the task to end", async () => ENDED.includes((await task(id)).status));
+    return task(id);
+  };
+  const board = async (id: string) => {
+    const read = await post(["harnesses", "views", "codingBoard"], { userId: "alice", input: { sessionId: conversation } });
+    return (read.body.output as Array<Record<string, unknown>>).find((entry) => entry.id === id)!;
+  };
+  return { repo, stub, file, settled, task, board };
+}
+
+describe("a coding task in the current branch", () => {
+  const current = { workIn: "current-branch" };
+
+  it("works in the repository's own checkout and leaves its commits on the branch checked out there, asking nobody", async () => {
+    const app = await boot({ review: false, duringRun: (run) => commit(run, "made.txt") });
+    git(app.repo, "checkout", "-q", "-b", "mine");
+    const done = await app.settled((await app.file(current)).id);
+    expect(done.status, JSON.stringify(done)).toBe("done");
+    expect(app.stub.runs[0]!.cwd).toBe(app.repo);
+    expect(app.stub.runs[0]!.prompt).toContain("(mine)");
+    expect(git(app.repo, "log", "--format=%s", "mine")).toContain("add made.txt");
+    expect(git(app.repo, "branch", "--format=%(refname:short)").split("\n").sort()).toEqual(["main", "mine"]);
+    expect(done.output).toMatchObject({ branch: "mine", commits: 1, landed: null });
+    expect((await app.board(done.id)).destination).toEqual({ workIn: "current-branch", landOn: null, pullRequest: null });
+  }, 60_000);
+
+  it("refuses to start over uncommitted changes, naming them, and touches none", async () => {
+    const app = await boot({ duringRun: (run) => commit(run, "made.txt") });
+    writeFileSync(join(app.repo, "tracked.txt"), "half an idea\n");
+    const failed = await app.settled((await app.file(current)).id);
+    expect(failed.status).toBe("failed");
+    expect(JSON.stringify(failed)).toContain("tracked.txt");
+    expect(app.stub.runs).toEqual([]);
+    expect(git(app.repo, "status", "--porcelain")).toBe("M tracked.txt");
+  }, 60_000);
+
+  it("runs one task at a time, the second on top of the first's commits", async () => {
+    let inside = 0;
+    const seen: Array<{ inside: number; log: string }> = [];
+    const app = await boot({
+      duringRun: async (run, n) => {
+        seen.push({ inside: ++inside, log: git(run.cwd, "log", "--format=%s") });
+        await new Promise((r) => setTimeout(r, 400));
+        commit(run, `made-${n}.txt`);
+        inside -= 1;
+      },
+    });
+    const [one, two] = [await app.file(current), await app.file(current)];
+    const ended = [await app.settled(one.id), await app.settled(two.id)];
+    expect(ended.map((task) => [task.status, task.output?.commits])).toEqual([["done", 1], ["done", 1]]);
+    expect(seen.map((run) => run.inside)).toEqual([1, 1]);
+    expect(seen[1]!.log).toContain("add made-0.txt");
+  }, 60_000);
+
+  it("leaves an edit the user made meanwhile uncommitted, and still finishes", async () => {
+    const app = await boot({
+      duringRun: (run) => {
+        writeFileSync(join(run.cwd, "tracked.txt"), "the user's own edit\n");
+        commit(run, "made.txt");
+      },
+    });
+    const done = await app.settled((await app.file(current)).id);
+    expect(done.status, JSON.stringify(done)).toBe("done");
+    expect(git(app.repo, "status", "--porcelain")).toBe("M tracked.txt");
+    expect(git(app.repo, "show", "--name-only", "--format=", "HEAD")).toBe("made.txt");
+  }, 60_000);
+
+  it("stops when the user switches branches under it, saying so, and commits nothing to the other branch", async () => {
+    const app = await boot({ works: true, duringRun: (run) => commit(run, "late.txt") });
+    const { id } = await app.file(current);
+    await until("the run to start", () => app.stub.runs.length === 1);
+    git(app.repo, "checkout", "-q", "-b", "elsewhere");
+    await until("the run to be stopped", async () => (await app.task(id)).status !== "running" || (await app.task(id)).attempts > 1);
+    expect(JSON.stringify(await app.task(id))).toContain("was switched from main to elsewhere");
+    await app.settled(id);
+    expect(git(app.repo, "log", "--format=%s", "elsewhere")).toBe("root");
+    expect(existsSync(join(app.repo, "..", "repo.lock"))).toBe(false);
+  }, 60_000);
+
+  it("is refused where the app doesn't allow the user's own checkout", async () => {
+    const app = await boot({ live: false, duringRun: (run) => commit(run, "made.txt") });
+    const failed = await app.settled((await app.file(current)).id);
+    expect(failed.status).toBe("failed");
+    expect(JSON.stringify(failed)).toContain("doesn't allow you that here");
+    expect(app.stub.runs).toEqual([]);
+  }, 60_000);
+});
+
+describe("where a worktree task's commits go", () => {
+  const opened = { kind: "pull-request" as const, url: "https://github.com/acme/app/pull/12", number: 12, branch: "b", base: "main", remote: "origin" };
+  /** A host whose pull requests are opened by `land`, on no network. */
+  const lands = (land: WorkspaceHost["land"]): Partial<WorkspaceHost> => ({
+    landWays: async () => ["pull-request", "merge"],
+    existingPullRequest: async () => null,
+    land: land!,
+  });
+
+  it("opens a pull request when the task finishes, with nobody asked, even where every run is reviewed", async () => {
+    const asked: unknown[] = [];
+    const app = await boot({
+      review: true,
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run) => commit(run, "made.txt"),
+      host: lands(async (_target, request) => (asked.push(request), opened as never)),
+    });
+    const done = await app.settled((await app.file({})).id);
+    expect(done.status, JSON.stringify(done)).toBe("done");
+    expect(asked).toHaveLength(1);
+    // Nobody reviewed it, so it isn't recorded as reviewed.
+    expect(done.output).toMatchObject({ review: null, landed: { kind: "pull-request", number: 12 } });
+    expect(app.stub.runs[0]!.prompt).toContain("one is opened from your commits");
+    expect(app.stub.runs[0]!.cwd).not.toBe(app.repo);
+  }, 60_000);
+
+  it("opens none for a run that changed nothing", async () => {
+    const asked: unknown[] = [];
+    const app = await boot({ destination: { workIn: "worktree", landOn: "pull-request" }, duringRun: () => undefined, host: lands(async (_t, request) => (asked.push(request), opened as never)) });
+    expect((await app.settled((await app.file({})).id)).status).toBe("done");
+    expect(asked).toEqual([]);
+  }, 60_000);
+
+  it("keeps the work on its local branch when the task says so, over a default that opens one", async () => {
+    const asked: unknown[] = [];
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run) => commit(run, "made.txt"),
+      host: lands(async (_target, request) => (asked.push(request), opened as never)),
+    });
+    const done = await app.settled((await app.file({ landOn: "local-branch" })).id);
+    expect(done.status, JSON.stringify(done)).toBe("done");
+    expect(asked).toEqual([]);
+    expect(git(app.repo, "log", "--format=%s", done.output.branch)).toContain("add made.txt");
+  }, 60_000);
+
+  it("asks the user once a pull request can't be opened, rather than ending as if it had been", async () => {
+    const app = await boot({
+      destination: { workIn: "worktree", landOn: "pull-request" },
+      duringRun: (run, n) => commit(run, `made-${n}.txt`),
+      host: lands(async () => {
+        throw new Error("GitHub is down");
+      }),
+    });
+    const { id } = await app.file({});
+    await until("the task to ask", async () => (await app.task(id)).status === "waiting");
+    const holds = JSON.stringify((await app.task(id)).holds);
+    expect(holds).toContain("GitHub is down");
+  }, 60_000);
+});
+
+describe("what a filer may say", () => {
+  it("refuses choices that contradict each other, naming the one to leave out", async () => {
+    const app = await boot({ duringRun: () => undefined });
+    expect((await app.file({ workIn: "current-branch", landOn: "pull-request" })).refused).toContain("Leave out landOn");
+    expect((await app.file({ workIn: "current-branch", pullRequest: 4 })).refused).toContain("Leave out pullRequest");
+    expect((await app.file({ landOn: "local-branch", pullRequest: 4 })).refused).toContain("Leave out landOn");
+    expect(app.stub.runs).toEqual([]);
+  }, 60_000);
+
+  it("reads a pull request, or a place for the commits, as asking for a worktree, whatever the default", () => {
+    const defaults: WorkDestination = { workIn: "current-branch", landOn: "local-branch" };
+    expect(workDestinationOf({}, defaults)).toEqual({ workIn: "current-branch", landOn: null });
+    expect(workDestinationOf({ pullRequest: 4 }, defaults)).toEqual({ workIn: "worktree", landOn: "pull-request" });
+    expect(workDestinationOf({ landOn: "pull-request" }, defaults)).toEqual({ workIn: "worktree", landOn: "pull-request" });
+    expect(workDestinationOf({ workIn: "worktree" }, defaults)).toEqual({ workIn: "worktree", landOn: "local-branch" });
+    expect(workDestinationOf({}, undefined)).toEqual({ workIn: null, landOn: null });
+  });
+});
