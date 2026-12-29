@@ -384,7 +384,7 @@ describe("start's secret", () => {
     await app.dispose();
   });
 
-  it("guards a settings write with no password set, and leaves it to the sign-in with one", async () => {
+  it("guards a key write with no password set, and leaves it to the sign-in with one", async () => {
     const open = await served();
     expect(await open.setKey(null)).toBe(401);
     expect(await open.setKey("handed-secret")).toBe(400);

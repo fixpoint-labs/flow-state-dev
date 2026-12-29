@@ -106,7 +106,8 @@ export interface AppAdminOptions {
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
    * route needs it, and so does a settings save and a key write unless {@link AppAdminOptions.signsIn}
-   * or the host serves many principals. Absent: every guarded one is refused.
+   * or the host serves many principals. Absent, as under `fsdev dev`: every guarded one is refused,
+   * and a settings save or a key write is left to the host's own resolver.
    */
   readonly startSecret?: string;
   /**
@@ -240,10 +241,10 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
   });
 
   const { startSecret } = options;
-  const guarded = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
+  const writesNeedSecret = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
   return defineFlow({
     kind: APP_ADMIN_FLOW,
-    ...(guarded ? { authentication: saveAuthentication(state, startSecret) } : {}),
+    ...(writesNeedSecret ? { authentication: saveAuthentication(state, startSecret) } : {}),
     actions: {
       [APP_ADMIN_SAVE]: saveAction(options, state),
       [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
@@ -447,7 +448,7 @@ async function guardResolver(state: AdminState, secret: string | undefined, cont
   return host(context);
 }
 
-/** The settings flow's views: read with POST, as every view is, and changing nothing. */
+/** The settings flow's views: read with POST, as every view is, and changing nothing. A view not named here needs the start secret. */
 const SETTINGS_VIEWS: ReadonlySet<string> = new Set([APP_ADMIN_SETTINGS_VIEW, APP_ADMIN_KEYS_VIEW]);
 
 // b′ (2026-12-14): a host on the development-default resolver keeps its settings saves as they are.
