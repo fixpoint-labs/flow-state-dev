@@ -398,9 +398,9 @@ describe("a follow-up of a finished coding task", () => {
     expect((await lab.runAttempt(CONVERSATIONS, "t-root", "conv-a")).result.error).toBeUndefined();
     await lab.seed({ ...at, id: "t-more", goal: "finish #42", input: { pullRequest: 42 }, followUpOf: "t-root" });
     await lab.runAttempt(CONVERSATIONS, "t-more", "conv-a");
-    const row = await lab.row(CONVERSATIONS, "t-more", "conv-a");
-    expect(row.status).toBe("failed");
-    expect(JSON.stringify(row)).toContain("can't work on pull request #42");
+    const refused = await lab.row(CONVERSATIONS, "t-more", "conv-a");
+    expect(refused.status).toBe("failed");
+    expect(JSON.stringify(refused)).toContain("can't work on pull request #42");
     expect(lab.seen).toHaveLength(1);
   }, 60_000);
 
