@@ -34,7 +34,7 @@ import { extractTenantId, jsonSchemaIssues, type JsonSchemaIssue } from "@flow-s
 import { z } from "zod";
 import { installKeyFile, launchEnv, readKeys, writeKeys } from "../keys";
 import { clearLastFailure, readLastFailure } from "../host/server/last-failure";
-import { resolveScopes, scopeFolderOf } from "../scopes";
+import { resolveScopes, scopeFolderOf, startWhere } from "../scopes";
 import { kitSettings } from "../settings";
 import { trustedOnlyValues } from "../trusted-only";
 import { readEnables, resolveTrust } from "../trust";
@@ -231,15 +231,6 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
         execute: async (_input: unknown, ctx: Caller) => read(await state.readFrom(ctx)),
       }),
     });
-  const action = <I extends z.ZodTypeAny, O extends z.ZodTypeAny>(name: string, description: string, inputSchema: I, outputSchema: O, run: (input: z.infer<I>, from: ReadFrom) => Promise<z.infer<O>>) => ({
-    block: handler({
-      name: `app-admin-${name}`,
-      description,
-      inputSchema,
-      outputSchema,
-      execute: async (input: z.infer<I>, ctx: Caller) => run(input, await state.readFrom(ctx)),
-    }),
-  });
 
   const { startSecret } = options;
   const writesNeedSecret = startSecret !== undefined && options.signsIn !== true && options.principals !== "multi";
@@ -248,7 +239,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
     ...(writesNeedSecret ? { authentication: saveAuthentication(state, startSecret) } : {}),
     actions: {
       [APP_ADMIN_SAVE]: saveAction(options, state),
-      [APP_ADMIN_CLEAR_FAILURE]: action("clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
+      [APP_ADMIN_CLEAR_FAILURE]: operatorAction(state, "clear-failure", "Forget the last failed start: it has been read.", z.object({}), z.object({ ok: z.literal(true) }), async () => {
         if (options.dataRoot !== undefined) clearLastFailure(options.dataRoot);
         return { ok: true as const };
       }),
@@ -563,7 +554,7 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
     const keyFile = installKeyFile(from);
     return [...resolveScopes(from).map(({ path }) => join(path, SETTINGS_FILE)), ...(keyFile === undefined ? [] : [keyFile])];
   };
-  const startRead: ReadFrom = { workingRoot: options.workingRoot, trust: { trusted: false }, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const startRead: ReadFrom = { ...startWhere(options.workingRoot, options.principals), trust: { trusted: false } };
   for (const file of scopeFiles(startRead)) startedFrom.set(file, fingerprint(file));
   /** The operator's user, and on a pinned host its org: the part of the check that needs no tenant. */
   const isOperatorUser = (who: { userId?: string; orgId?: string } | undefined): boolean =>
