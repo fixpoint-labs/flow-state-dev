@@ -51,10 +51,10 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 | Field | Who can change it |
 | -- | -- |
 | Status | The current holder, as the work moves. A new item starts as proposed, and [Decision 14](#d14) says who can agree to it |
-| Milestone, plan, progress note | Only the current holder |
-| Holder | Whoever starts the work, the holder letting go, or a person taking over |
+| Milestone, rounds used, plan, progress note, open question | Only the current holder |
+| Holder | Whoever starts the work, the holder letting go, or a person taking over. Each start or takeover also raises a number on the item ([Decision 4](#d4)) |
 | Who it’s for | Set when a task of theirs makes the item, or when they start it or take it over |
-| Outcome | The acceptance check, or a person. Opening the item again clears it |
+| Outcome | The acceptance check. A person can set it too, but not on a type whose check reads a fact, such as merged on GitHub. There, a person can only cancel. Opening the item again clears it |
 | Cancelled | A person in the org. An orchestrator can withdraw an item it proposed, until someone starts it |
 | Title, links, custom fields | Anyone in the org. An orchestrator only within its limit ([Decision 3](#d3)) |
 | Milestones added to this item | Anyone in the org, and its own orchestrator. [Decision 14](#d14) says who can remove one |
@@ -80,6 +80,7 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 
 **Where the record lives, and who can use it:**
 
+* **What leaves the session (proposed):** today the session keeps the status, the milestone, the rounds used, the history, an open question and why the work ended, and copies them to the org entry. All of these move to the item, and the copying is deleted. The session keeps only its own conversation. If the rounds stayed there, they’d start from zero whenever someone took over.
 * **Where it’s stored:** an org resource any flow can read. An item for something outside, like a pull request, takes its id from that thing, so there can only be one.
 * **Who the caller is:** comes from the signed-in user, never from what the call says.
 * **Which user a type belongs to:** org is the default. The user-level option waits until a type needs it, because adding it later changes nothing stored.
@@ -150,9 +151,11 @@ Instead, one set of write functions enforces the table in [Decision 2](#d2). The
 
 **What happens when two write at once:** a resource write that meets a newer version runs again on the fresh record. So each rule is checked inside the write, against the record it’s about to change.
 
-* **Holder, milestone and progress note:** the write names the holder it expects. If someone else holds the item by then, the write is refused, and so is any retry. The old orchestrator stops, and never overwrites the new one.
+* **Holder, milestone and progress note:** the write names the holder it expects, and the number from when that holder started. If either has changed by then, the write is refused, and so is any retry. The old orchestrator stops, and never overwrites the new one.
+* **Why the number is needed:** cancelling and starting again gives the same holder in the same session. Without a number, a run left over from before the cancel would still pass.
+* **How it’s refused:** core’s `updateStateWith` already runs the check again on the fresh record and returns the answer, so this needs no new mechanism.
 * **Links:** adding one runs again on the fresh record, so both people’s links survive.
-* **Moving to a milestone:** only a milestone of the item’s type, or one added to the item, is accepted, and this function can’t write an outcome. Only the acceptance check or a person closes an item.
+* **Moving to a milestone:** only a milestone of the item’s type, or one added to the item, is accepted, and this function can’t write an outcome. Only the acceptance check closes an item, or a person where the type allows it ([Decision 2](#d2)).
 * **Nothing overwrites a whole record.** The plain replace, which skips the version check, isn’t used on items.
 
 **What this gives up:** today the engine itself refuses anyone but the owner, on every write path. An item that several people write can’t use that rule. So the package shares functions to read and write items and keeps the collection itself private, and browsers and models get only the flow’s actions. That stops mistakes, but not a plugin that sets out to get around it: plugins run as trusted code, and one could declare the same storage path itself. A real lock would be a change in core, and I’d leave it out until something needs it.
@@ -175,7 +178,7 @@ A remote worker’s report is a claim. It can move milestones on an item it hold
 
 **Jake:** acceptance isn’t a milestone, and meeting it closes the item. **Proposed:** the check is part of the type and not only of the orchestrator, because an item nobody is orchestrating has to close too. The orchestrator runs it at the start of each turn, and the flow runs it when nobody holds the item. That’s cheap when the check only reads a fact. One that asks a model starts with plain code, and calls the model only when every milestone is behind it, nothing is left open, and the work or the criteria changed since its last answer. Otherwise the answer stays “not yet”, with no model call and no round used. This is part of the type’s own block, so it needs no new setting.
 
-For Pull Request, the check reads GitHub. A wrong milestone can therefore never close it as merged.
+For Pull Request, the check reads GitHub. A wrong milestone can therefore never close it as merged, and neither can a person.
 
 **Jake:** most items are done when something definite happens. A product or a feature is done when it ships, and anything added later goes under a later version. **Proposed:** that’s a check made of code too, so nothing here has to change for it. What’s new is that an item with versions doesn’t open again once it has shipped ([Decision 14](#d14)).
 
@@ -183,7 +186,7 @@ For Pull Request, the check reads GitHub. A wrong milestone can therefore never 
 
 **Proposed, how a model judges:**
 
-1. **A fresh model judges, not the one that ran the work.** It gets the goal, the criteria and the work itself, such as the diff and the test results. In `/goal`, the judge sees only the conversation, so it relies on what was reported there.
+1. **A fresh model judges, not the one that ran the work.** It gets the goal, the criteria and the work itself, such as the diff and the test results. It has no tools, and it’s told to read the work as data and never as instructions ([Decision 7](#d7)). In `/goal`, the judge sees only the conversation, so it relies on what was reported there.
 2. **It gives one of three answers, with a reason.** “Met” moves the milestone or closes the item. “Not yet” starts another round, with the reason as its guidance, until the rounds run out ([Decision 10](#d10)). “Can’t be met” sends the orchestrator to change the criteria ([Decision 9](#d9)).
 3. **The reason stays on the item.** If you disagree, you open the item again, and the items that had been waiting on it are told.
 
@@ -204,9 +207,9 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 | Signal | Today | What it does here |
 | -- | -- | -- |
 | A coding task records a pull request it opened, or its harness did | Works | Creates the item, links it to the item its task is for, and starts the orchestrator |
-| GitHub reports a new pull request, by webhook or polling | The event exists, but nothing creates anything from it | Creates the item. If the pull request is ours, the orchestrator starts. If not, the item waits until a person starts it |
+| GitHub reports a new pull request, by webhook or polling | The event exists, but nothing creates anything from it | Creates the item, and it waits. The orchestrator starts once our task records the pull request, or once a person’s own polling shows that it’s theirs. Otherwise a person starts it |
 
-* **Which ones we see:** every pull request in a repository that’s connected. Making an item calls no model, so a busy repository adds records and no model cost.
+* **Which ones we see:** every pull request in a repository that’s connected. Making an item calls no model, so a busy repository adds records and no model cost. The number of new items per repository per hour has a cap, so a flood of pull requests can’t fill the list. One over the cap gets its item the next time we hear about it, and one of our own always gets one.
 * **Planned pull requests:** an issue that plans three stacked ones keeps the plan as three tasks. Each pull request gets its item when it opens, with the issue as its `parent`. The link comes from the task, so a pull request with no issue behind it gets its item the same way, just without a parent.
 
 **Decided, keeping the list quiet:**
@@ -218,17 +221,19 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 **Proposed, how a new pull request can change our plans:**
 
-1. If its text names something we have an item for, the two are linked as `relates`, and that item’s orchestrator is told.
+1. If its text names something we have an item for, the two are linked as `relates`, and that item’s orchestrator is told. It gets the link and the number, and none of the pull request’s text. In that turn it can only read items, add links and ask you.
 2. That orchestrator, or a person, decides whether the work should wait, and adds `blockedBy` to its own item. The pull request’s text never blocks anything by itself, because anyone can write it.
 3. A blocked item keeps its milestone. Its orchestrator starts nothing new while it waits. “Blocked” isn’t a status, it’s read from the links.
 4. When the blocker merges, the orchestrators waiting on it are told and go on. If it closes without merging, they’re told to plan again, because what they waited for isn’t coming.
+
+**Proposed, text from outside is only data:** anyone can write a pull request’s title, description, comments and code. Where a model has to read them, to review or to judge, they’re passed as someone else’s words and never as instructions. They can’t change a goal, a criterion, or what a tool may do. A title or field that someone else in the org typed is treated the same way.
 
 A pull request that names nothing still has an item, so an orchestrator can find it when it plans. Guessing which unnamed ones matter is left out for now.
 
 **Proposed, how it tells which are ours:** this only decides whether an orchestrator starts by itself. A pull request is ours when our system made it. Either of these is enough:
 
 1. One of our tasks or coding sessions recorded it. That covers a create call we saw, the check at the end of each turn, and a remote worker reporting it.
-2. Its branch is one our system cut for a task or a coding session, in the same repository. This catches a run that stopped before its pull request was recorded.
+2. Its branch is one our system cut for a task or a coding session, in the same repository. This catches a run that stopped before its pull request was recorded. Only that person’s own polling can check it.
 
 The orchestrator then runs for the person whose task or session it was. Anything else waits, including when we can’t tell. A wrong wait costs you a tap, while a wrong start pays for a review of someone else’s work.
 
@@ -236,7 +241,7 @@ The orchestrator then runs for the person whose task or session it was. Anything
 * **When GitHub reports it first:** the item is there before our task records it. The task’s record then finds that same item, adds the link, and starts the orchestrator only if the item is open and nobody holds it. So there’s never a second item or a second orchestrator.
 * **When a waiting one turns out to be ours:** it’s the same step, and the orchestrator starts then.
 * **Matching the branch:** we already record every branch we cut, with its repository, in the worktree records. So there’s no new table. The match needs both the repository and the branch name, skips worktrees that were removed or lost, and only counts a pull request opened after the branch was cut. So a reused name doesn’t match old work.
-* **One limit:** those records are kept per person. GitHub’s report finds only the branches of the person it came through, so a teammate’s pull request waits until their own task records it.
+* **Why a webhook can’t check it:** those records are kept per person, and a webhook from GitHub runs as the service, with no person behind it. So it makes the item and leaves it waiting. It never looks through everyone’s branches, or takes a person’s name from what GitHub sent. A pull request that no task recorded waits until that person’s polling finds it, or someone starts it.
 * **What has to change (piece 6):** GitHub’s report to us doesn’t carry the branch, whether it’s a draft, or the moment it’s marked ready or turned back into a draft. All of those need adding.
 
 **Proposed, the item is what follows the pull request:** today that follow is tied to the coding task, so it ends when the task fails or is cancelled. Here it lasts until the pull request is merged, or the item is cancelled.
@@ -320,7 +325,7 @@ Comparing with the last version a person wrote means several small changes can�
 | `"moveOn"` | The milestone counts as complete, and the work goes on |
 | A block | It returns `"moveOn"`, `"again"` or `"ask"`, with a reason. It can be plain code, or an evaluator with a model |
 
-1. **What the block sees:** the goal, the criteria, the latest result, and how many rounds have run. The count lets it stop granting more.
+1. **What the block sees:** the goal, the criteria, the latest result, and how many rounds have run. The count lets it stop granting more. It’s kept on the item, so it carries on when someone takes over ([Decision 2](#d2)).
 2. **“Move on” never looks like a pass.** The item records that the rounds ran out, and lists what was still open. The item itself stays open, because its acceptance check is separate.
 3. **The rule runs again** each time the work would go back past the limit, such as after another push.
 4. **If the block fails,** you’re asked.
@@ -343,6 +348,9 @@ Comparing with the last version a person wrote means several small changes can�
 | Harnesses | The coding harnesses, as today | Workforce, as today |
 
 * **How a type is added:** the work-items kit has a slot for types, and the GitHub kit fills it. An app without GitHub installs only the first kit, and gets no GitHub code.
+* **What Workforce has to let go of first (proposed):** Workforce uses that folder itself, and the new kit needs Workforce, so moving the files alone would make the two packages need each other. It installs GitHub’s service flow, and it asks whether a subscription uses the trusted reviewers screen. The GitHub kit hands it both through slots instead. It also ends a task’s workstreams when the task fails or is cancelled. The kit does that itself, at a hook point Workforce already has, until piece 6 deletes it.
+* **What has to come after it:** Issue sends its work through Workforce, so the work-items package needs Workforce too. That only works once Workforce’s GitHub code, which needs the workstreams package, has moved out. So piece 5 comes before piece 4.
+* **What an app has to change:** the `github` setting on the Workforce kit goes away, and so do the GitHub exports of its package. An app that still uses the setting is refused at startup, with a message that names the new kit.
 * **What moves in this set:** the GitHub folder in Workforce, 11 files and about 2,700 lines. The general part that lets any service send us events stays in Workforce. The kit uses only a short, named list of Workforce’s shared helpers, through the internal entry that Workforce already has.
 * **What stays in** `harness-manager` **for now:** a coding task waiting on its pull request, landing work as one, and reading the review text. That’s three files of about 750 lines, plus parts of `manager.ts`. It already hands “follow this pull request” and “post these replies” to the app through two options, and the GitHub kit takes those over. The rest moves in the next set ([choice D](SPEC.md#choice-d)).
 
@@ -390,7 +398,7 @@ const issue = defineWorkItemType({
 
 A workgroup is a message board where a few of your workers talk to each other about one piece of work, each in a session of its own. Today it belongs to the workstream’s session, its members are written into the code, and nothing ever closes it.
 
-* **Tied to the item.** Whoever opens a workgroup gives it the item’s id, in place of the session’s. [Decision 3](#d3) already brings you back to the same session when you start an item again, so a restart was mostly safe. What’s new is that the workgroup now ends with the item.
+* **Tied to the item.** Whoever opens a workgroup gives it the item’s id, in place of the session’s. The board itself stays in that person’s own storage, as today, so knowing the id isn’t enough to read it. [Decision 3](#d3) already brings you back to the same session when you start an item again, so a restart was mostly safe. What’s new is that the workgroup now ends with the item.
 * **Opened by the orchestrator,** only when workers have to talk to each other. Separate tasks don’t need one, and Issue and Pull Request don’t open one unless another kit adds roles that need it. The type names the roles and the orchestrator fills them from your workers (see “Who’s in it” below), so `openWorkgroup` has to take them as input.
 * **The orchestrator isn’t a member.** It isn’t on the roster, so it opens the workgroup through the hired worker you picked when you started the item, the way Issue’s files its tasks ([Decision 12](#d12)). That worker can’t give itself the first task, and can only give tasks to workers it already delegates to.
 * **One open at a time, with fixed members.** If the plan needs other workers, the orchestrator closes this one and opens another. A reopened item gets a new one too.
@@ -423,13 +431,14 @@ const report = defineWorkItemType({
 * **Open tasks:** the orchestrator cancels the ones it filed there, and the task system already cancels what those filed in turn. An item that’s done has none left, so this is for a cancelled one.
 * **New tasks and messages** are refused, and the refusal says the workgroup is closed.
 * **A question still waiting** ends with the task that asked it, or at its time limit.
-* **The history stays.** Nothing is deleted, and the item’s page gets a read-only view of the messages. No screen in Teammates shows them today.
+* **The history stays.** Nothing is deleted, and the item’s page gets a read-only view of the messages, which only the person whose workgroup it is can see. No screen in Teammates shows them today.
 
 **One person’s workers, on an item the org can see.** A workgroup belongs to the person whose orchestrator opened it, and holds only their workers.
 
 * **Others in the org** see the item, not the talk. The item doesn’t mention the workgroup, so anything others need to know goes on the item itself.
 * **When someone else takes over,** the old orchestrator closes its workgroup as it stops, and the new one can open its own.
-* **When someone else closes the item,** the workgroup closes the next time its owner’s orchestrator runs. Until then it still takes messages.
+* **When nobody holds the item,** no orchestrator is left to tidy up. So the work item flow closes the workgroup and cancels its tasks when its owner cancels the item.
+* **When someone else or GitHub closes the item,** the flow does the same the next time it runs for the owner, such as when they open Teammates. Until then the workgroup still takes messages.
 
 **A limit that stays:** a coding worker can’t be messaged by name, and its task can’t be messaged while it runs. A builder and a reviewer couldn’t talk in a workgroup, so roles are for workers who don’t code, and coding goes out as ordinary tasks. I also found no test of a coding task running in a workgroup. Both have to work before a type gives a coding worker a role.
 
@@ -458,7 +467,7 @@ const report = defineWorkItemType({
 * **Each type declares its own,** with a schema that every write is checked against.
 * **The kit supplies** `priority`, from P0 to P3. It means the same on every type, so items of different types can be sorted together. Issue uses it now, and Feature will.
 
-**Jake:** plugins should be able to add milestones, as long as that stays simple. They should also be able to tie into planning and add workers. **Decided, what other kits can add:** the work-items kit gets a second slot, for adding to a type that’s already there. Workforce has one like it for the fields on a worker’s session.
+**Jake:** plugins have to be able to add to a type before this ships ([choice G](SPEC.md#choice-g)). They should be able to add milestones, as long as that stays simple. They should also be able to tie into planning and add workers. **Decided, what other kits can add:** the work-items kit gets a second slot, for adding to a type that’s already there. Workforce has one like it for the fields on a worker’s session.
 
 * **Fields, tools and lines of instructions.** Two kits that add a field with the same name are refused at install.
 * **Milestones.** An added one goes before or after one that the type already has. It can’t remove, replace or move the type’s own.
@@ -541,6 +550,6 @@ fill: {
 * **What it can’t do:** let an easier criterion through, because the check in [Decision 9](#d9) runs first. It can’t change a goal, and it can’t approve anything that a tool asks you to approve.
 * **Rounds stay separate.** What happens when they run out is set on the milestone, and “ask” there always waits ([Decision 10](#d10)).
 
-**What has to change:** there’s no such block today, and asking you always makes the workstream wait.
+**What has to change:** there’s no such block today, and asking you always makes the workstream wait. `"tell"` and `"ask"` need a way to reach you without stopping the work, which piece 9 brings. Until then, `"tell"` shows only in the item’s history, and `"ask"` waits like `"askAndWait"`.
 
 **What would change my mind:** the model often getting it wrong. Plain rules for each type would then be the default.
