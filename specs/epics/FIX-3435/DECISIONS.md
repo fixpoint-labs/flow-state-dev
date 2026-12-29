@@ -211,6 +211,7 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 * **Which ones we see:** every pull request in a repository that’s connected. Making an item calls no model, so a busy repository adds records and no model cost. The number of new items per repository per hour has a cap, so a flood of pull requests can’t fill the list. One over the cap gets its item the next time we hear about it, and one of our own always gets one.
 * **Planned pull requests:** an issue that plans three stacked ones keeps the plan as three tasks. Each pull request gets its item when it opens, with the issue as its `parent`. The link comes from the task, so a pull request with no issue behind it gets its item the same way, just without a parent.
+* **The task keeps a link to the item it opened (proposed).** Our code adds it when the task records the pull request, so no model has to remember to. The link says that this task opened the item. A later task that works on the same pull request gets its own link, which says it worked on it. The link is kept on the task, because a task is private to one person while the whole org can see the item. Cancelling the task leaves the item open.
 
 **Decided, keeping the list quiet:**
 
@@ -331,7 +332,7 @@ Comparing with the last version a person wrote means several small changes can�
 4. **If the block fails,** you’re asked.
 5. **The item’s own criteria can’t use “move on”,** because that would close the item with its criteria unmet. Changing the criteria ([Decision 9](#d9)) is the way out there.
 
-**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. The reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) also needs two more fields: the goal going in, and a priority on each finding coming out. Its findings have only a file and a line so far.
+**What has to change:** today the limit sits on each move back to a milestone, and reaching it always asks you. It becomes one setting on the milestone. The reviewer plugin’s spec ([FIX-3353](https://linear.app/fixpoint-labs/issue/FIX-3353/teammates-turns-the-pull-request-workstream-on-for-the-installed-app)) also needs one more field, the goal going in. Each finding it returns now has a priority, P0 to P3, in its spec and its build.
 
 **What would change my mind:** most types needing their own block. The two words would then be the wrong defaults.
 
