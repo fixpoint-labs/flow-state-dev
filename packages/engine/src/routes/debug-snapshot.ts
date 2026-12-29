@@ -170,7 +170,7 @@ interface ResourceGroup {
  * aliases preserves declaration order so `aliases[0]` is the first-encountered
  * name (the panel's primary label).
  */
-function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
+export function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
   const resources = flow.resources;
   if (
     resources === undefined ||
@@ -540,7 +540,7 @@ export function pageDebugRecords(opts: {
 /** A page size within the debug listings' bounds, the default when absent, `null` when out of them. */
 export function clampLimit(raw: number | null): number | null {
   if (raw === null) return DEFAULT_PAGE_LIMIT;
-  if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_PAGE_LIMIT) return null;
+  if (!Number.isFinite(raw) || raw < 1 || raw > MAX_PAGE_LIMIT) return null;
   return Math.floor(raw);
 }
 

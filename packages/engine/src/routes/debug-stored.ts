@@ -29,7 +29,6 @@ import type { FlowRegistry } from "../registry/flow-registry";
 import { isCollectionConfig } from "../resources/is-collection-config";
 import { ownerKeyMaySeed } from "../resources/owner-private";
 import { resolveFlowCaller, type AddressCaller, type AddressScope } from "../resources/scope-address";
-import { resourceStorageKeys } from "../resources/storage-keys";
 import { resolveResourceIsolation, resolveResourceScopeId } from "../stores/scope-keys";
 import { toBareStates } from "../stores/resource-state-views";
 import type { StoreRegistry } from "../stores/types";
@@ -41,10 +40,11 @@ import {
   decodeCursor,
   deriveContentType,
   describePermissions,
+  groupResources,
   pageDebugRecords
 } from "./debug-snapshot";
 import type { ParsedFlowRoute } from "./parseFlowRoute";
-import { getString, isResourceConfig, jsonResponse } from "./route-utils";
+import { getString, jsonResponse } from "./route-utils";
 
 type StoredContext = {
   host: InboundTransportHost;
@@ -84,29 +84,20 @@ async function callerAt(request: Request, flow: FlowInstance, action: string, ct
 
 /** Every user and org resource `flow` declares, one per definition under its first name. */
 function declarationsOf(flow: FlowInstance, caller: AddressCaller): Declaration[] {
-  const resources = flow.resources as Record<string, unknown> | undefined;
-  if (resources === undefined) return [];
-  const storageKeys = resourceStorageKeys(resources);
-  const seen = new Set<unknown>();
-  const found: Declaration[] = [];
-  for (const [ref, config] of Object.entries(resources)) {
-    if (!isCollectionConfig(config) && !isResourceConfig(config)) continue;
-    if ((config.scope !== "user" && config.scope !== "org") || seen.has(config)) continue;
-    seen.add(config);
-    const scope = config.scope;
+  return groupResources(flow).flatMap(({ config, aliases, scope, storageKey }) => {
+    if (scope === "session") return [];
     const isolated = resolveResourceIsolation(config.flowIsolation, flow, scope);
-    found.push({
+    return {
       flow,
-      ref,
+      ref: aliases[0]!,
       config,
       scope,
-      key: isCollectionConfig(config) ? config.pattern : (storageKeys[ref] ?? ref),
+      key: isCollectionConfig(config) ? config.pattern : storageKey,
       isolated,
       cellId: resolveResourceScopeId(caller, flow, scope, isolated),
       userId: caller.userId
-    });
-  }
-  return found;
+    };
+  });
 }
 
 async function readCell(stores: StoreRegistry, scope: AddressScope, cellId: string): Promise<Cell> {
@@ -122,25 +113,20 @@ function recordKeys(cell: Cell): string[] {
   return [...new Set([...Object.keys(cell.resources), ...Object.keys(cell.content)])];
 }
 
-/** The records of `cell` that belong to `declared` and that its user may see. */
-function keysOf(declared: Declaration, cell: Cell): string[] {
+/** Whether the record at `storageKey` belongs to `declared` and its user may see it. */
+function belongsTo(declared: Declaration, storageKey: string): boolean {
   const { config, key, userId } = declared;
-  if (isProjectedResourceCollection(config)) return [];
-  if (isCollectionConfig(config)) return recordKeys(cell).filter((stored) => collectionKeyVisible(config, stored, userId));
-  return key in cell.resources || key in cell.content ? [key] : [];
+  if (isProjectedResourceCollection(config)) return false;
+  return isCollectionConfig(config) ? collectionKeyVisible(config, storageKey, userId) : key === storageKey;
 }
+
+const keysOf = (declared: Declaration, cell: Cell): string[] => recordKeys(cell).filter((key) => belongsTo(declared, key));
 
 function sizeOf(state: JsonObject | undefined, content: string | undefined): number {
   return (
     (state === undefined ? 0 : Buffer.byteLength(JSON.stringify(state), "utf-8")) +
     (content === undefined ? 0 : Buffer.byteLength(content, "utf-8"))
   );
-}
-
-function matchesDeclared(declared: Declaration, storageKey: string): boolean {
-  return isCollectionConfig(declared.config)
-    ? !isProjectedResourceCollection(declared.config) && collectionKeyVisible(declared.config, storageKey, declared.userId)
-    : declared.key === storageKey;
 }
 
 /** `GET /debug/resources`: every user and org resource the caller has here, by size and count, no values. */
@@ -206,7 +192,7 @@ export async function handleDebugListStored(request: Request, ctx: StoredContext
     const here = declared.filter((one) => one.scope === cell.scope && one.cellId === cell.cellId);
     const { resources, content } = held.get(at)!;
     for (const storageKey of recordKeys({ resources, content })) {
-      if (here.some((one) => matchesDeclared(one, storageKey))) continue;
+      if (here.some((one) => belongsTo(one, storageKey))) continue;
       // Another user's row: absent, as every read has it.
       if (!ownerKeyMaySeed(storageKey, cell.userId)) continue;
       undeclared.push({ scope: cell.scope, storageKey, bytes: sizeOf(resources[storageKey], content[storageKey]) });
@@ -286,7 +272,7 @@ export async function handleDebugGetStoredContent(
   if (key === null) return jsonResponse(400, { error: "bad_request", details: "key is required" });
   const found = await addressed(request, route, ctx);
   if (found === undefined) return jsonResponse(404, { error: "resource_not_found", ref: route.ref });
-  const body = matchesDeclared(found, key) ? await ctx.stores.content.get(found.scope, found.cellId, key) : undefined;
+  const body = belongsTo(found, key) ? await ctx.stores.content.get(found.scope, found.cellId, key) : undefined;
   if (body === undefined) return jsonResponse(404, { error: "content_not_found", ref: route.ref });
   return new Response(body, {
     status: 200,

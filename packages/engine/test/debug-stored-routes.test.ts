@@ -116,6 +116,13 @@ describe("GET /debug/resources/:flow/:ref/items", () => {
     ]);
   });
 
+  // Rounded down, 0.5 was a page of no records with a cursor that never moves.
+  it("refuses a limit below one", async () => {
+    const get = await setup();
+    for (const limit of ["0.5", "0", "-1", "x"]) expect((await get(`/alpha/notes/items?limit=${limit}`)).status).toBe(400);
+    expect((await get("/alpha/notes/items?limit=1")).status).toBe(200);
+  });
+
   it("leaves out secret fields and other users' rows", async () => {
     const get = await setup();
     expect(items((await get("/alpha/keys/items")).text).map((one) => one.state)).toEqual([{ setAt: "today" }]);
