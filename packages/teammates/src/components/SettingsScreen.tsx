@@ -6,7 +6,7 @@
  * *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
  * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
  * variable. A key is shown as set or not, where from, by its last four characters and with the tokens
- * the person used of it, never its whole value; one set where Teammates was
+ * you used of it, never its whole value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
  * the kit's sign-in it also offers Sign out. Its Plugins section is the app kit's `PluginManager`, over

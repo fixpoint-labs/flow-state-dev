@@ -3,9 +3,9 @@
  * Token usage by the account that paid: the `workerUsage` view's `accounts`,
  * one entry per provider and key and per coding harness.
  *
- * Why it matters: a person whose accounts run out needs to see which key was
+ * Why it matters: a user whose accounts run out needs to see which key was
  * used, by everything the app ran for them. A total that misses a plugin's
- * calls, runs two keys together, or shows another person's use would send
+ * calls, runs two keys together, or shows another user's use would send
  * them to the wrong account.
  */
 import { afterEach, describe, expect, it } from "vitest";
