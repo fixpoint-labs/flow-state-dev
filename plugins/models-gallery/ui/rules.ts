@@ -67,11 +67,15 @@ export interface Catalog {
   readonly vercelRead: boolean;
   readonly models: readonly Model[];
 }
+/** An account a call can go to, by the name Settings has for it. */
+export type Account = "direct" | "openrouter" | "vercel";
 /** The account that would serve a model here and what to ask it for. `via` alone: that account doesn't list it, or its list is `unread`. */
 export interface Served {
   readonly via: string | null;
   readonly id: string | null;
   readonly unread?: true;
+  /** The account to ask first for it, or one that can't run it would be asked. */
+  readonly first?: Account;
 }
 /** Whether its maker's own key can run a model. OpenAI's API doesn't serve the open models OpenAI publishes. */
 export const ownKeyServes = ({ id, open }: Model) => !(open && id.startsWith("openai/"));
@@ -102,12 +106,15 @@ export const savedLists = (saved: Saved | null | undefined) => {
 /**
  * The folder's settings with `id` put on the list or taken off it. It goes in one list and leaves the
  * other, so this holds whichever models the list starts from. A save replaces all the settings, so
- * every other one is kept as it is.
+ * every other one is kept as it is. `first` is the account to ask for it before the others.
  */
-export function withModel(saved: Saved | null, id: string, on: boolean): Record<string, unknown> {
+export function withModel(saved: Saved | null, id: string, on: boolean, first?: Account): Record<string, unknown> {
   const { added, off } = savedLists(saved);
+  // Settings takes a model by its maker and name, and chooses the account itself.
+  const name = id.replace(/^[^:/]+:/, "");
   const without = (list: readonly string[]) => list.filter((one) => !sameModel(one, id));
-  return { ...saved?.folder, modelsAdded: on ? [...without(added), id] : without(added), modelsOff: on ? without(off) : [...without(off), id] };
+  const routes = first === undefined ? {} : { routeFirst: { ...(saved?.folder?.routeFirst ?? {}), [name]: first } };
+  return { ...saved?.folder, ...routes, modelsAdded: on ? [...without(added), name] : without(added), modelsOff: on ? without(off) : [...without(off), name] };
 }
 
 /** The line a model belongs to, without its version: `anthropic/claude-opus` for every Claude Opus. */

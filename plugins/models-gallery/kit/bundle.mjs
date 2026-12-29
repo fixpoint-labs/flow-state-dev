@@ -146,19 +146,24 @@ var refresh = handler({
     return { at: found.at };
   }
 });
-function servedBy(model, vercelRead, order) {
-  const ways = ownKeyServes(model) ? [""] : order.filter((one) => one !== "direct").map((one) => `${one}:`);
-  for (const way of ways) {
-    const route = describeModelRoute(way + model.id, process.env, order);
-    if (!route.available) continue;
-    if (route.via !== "Vercel AI Gateway") return { via: route.via, id: way + model.id };
-    if (!vercelRead) return { via: route.via, id: null, unread: true };
-    return { via: route.via, id: model.vercel === null ? null : way + model.vercel };
+function servedBy(model, vercelRead, { order, first }) {
+  const own = ownKeyServes(model);
+  const route = (routeOrder) => describeModelRoute(model.id, process.env, { routeOrder, routeFirst: first });
+  const gateways = order.filter((one) => one !== "direct");
+  for (const routeOrder of own ? [order] : gateways.map((one) => [one])) {
+    const found = route(routeOrder);
+    if (!found.available) continue;
+    const asked = route(order);
+    const ahead = !own && asked.available && asked.via !== found.via ? { first: routeOrder[0] } : {};
+    if (found.via !== "Vercel AI Gateway") return { via: found.via, id: model.id, ...ahead };
+    if (!vercelRead) return { via: found.via, id: null, unread: true };
+    return { via: found.via, id: model.vercel, ...model.vercel === null ? {} : ahead };
   }
   return { via: null, id: null };
 }
-var showInput = z3.object({ order: z3.array(z3.enum(["direct", "openrouter", "vercel"])).min(1).default(["direct", "openrouter", "vercel"]) });
-var shownSchema = z3.object({ catalog: catalogSchema.extend({ models: z3.array(modelSchema.extend({ served: z3.object({ via: z3.string().nullable(), id: z3.string().nullable(), unread: z3.literal(true).optional() }) })) }).nullable() });
+var account = z3.enum(["direct", "openrouter", "vercel"]);
+var showInput = z3.object({ order: z3.array(account).min(1).default(["direct", "openrouter", "vercel"]), first: z3.record(account).default({}) });
+var shownSchema = z3.object({ catalog: catalogSchema.extend({ models: z3.array(modelSchema.extend({ served: z3.object({ via: z3.string().nullable(), id: z3.string().nullable(), unread: z3.literal(true).optional(), first: account.optional() }) })) }).nullable() });
 var show = defineView({
   scope: "user",
   description: "The models a teammate could run on, as last fetched, and which of this machine's accounts would serve each. Null before the first time.",
@@ -167,9 +172,9 @@ var show = defineView({
     inputSchema: showInput,
     outputSchema: shownSchema,
     resources,
-    execute: ({ order }, ctx) => {
+    execute: (accounts, ctx) => {
       const kept = readKept(ctx);
-      return { catalog: kept === null ? null : { ...kept, models: kept.models.map((one) => ({ ...one, served: servedBy(one, kept.vercelRead, order) })) } };
+      return { catalog: kept === null ? null : { ...kept, models: kept.models.map((one) => ({ ...one, served: servedBy(one, kept.vercelRead, accounts) })) } };
     }
   })
 });

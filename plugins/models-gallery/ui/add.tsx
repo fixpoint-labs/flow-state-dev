@@ -16,7 +16,7 @@ export function Add({ model, gallery, onOpen, look }: { model: Shown; gallery: G
   if (gallery.locked !== null) return null;
   const add = async () => {
     setBusy(true);
-    setFailed(await gallery.turnOn(model.served.id!));
+    setFailed(await gallery.turnOn(model.served.id!, model.served.first));
     setBusy(false);
   };
   return (

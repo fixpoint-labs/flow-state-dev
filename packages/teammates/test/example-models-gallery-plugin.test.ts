@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { readCatalog } from "../../../plugins/models-gallery/kit/catalog";
 import { bare, lineOf, type Mine, picks, ranked, sameModel, withModel, workOf } from "../../../plugins/models-gallery/ui/rules";
-import { enabledModels, SHIPPED_MODELS } from "../server/model-list";
+import { MODEL_LIST } from "@flow-state-dev/core/helpers";
+import { configSchema } from "../server/config-schema";
+import { enabledModels } from "../server/model-list";
 import { closePlugins, openPlugin, packExample } from "./example-plugin-host";
 
 const SLUG = "models-gallery";
@@ -112,10 +114,17 @@ describe("saving which models are on", () => {
     expect(offered(withModel({ user: null, folder: on }, "deepseek/deepseek-v4.1-flash", false))).toEqual(offered({}));
   });
   it("turns one Teammates ships off and on, in either spelling, and never puts it on the list twice", () => {
-    const shipped = SHIPPED_MODELS[1]!.id;
+    const shipped = MODEL_LIST[1]!.id;
     const off = withModel(saved, shipped, false);
     expect(offered(off)).toHaveLength(offered({}).length - 1);
     expect(offered(withModel({ user: null, folder: off }, shipped.replace("5-6", "5.6"), true))).toHaveLength(offered({}).length);
+  });
+  it("saves settings Teammates takes: no account in front of a model, and the one to ask first beside it", () => {
+    const folder = { routeFirst: { "x/other": "vercel" } };
+    const on = withModel({ user: null, folder }, "openrouter:openai/gpt-oss-2", true, "openrouter");
+    expect(on).toEqual({ routeFirst: { "x/other": "vercel", "openai/gpt-oss-2": "openrouter" }, modelsAdded: ["openai/gpt-oss-2"], modelsOff: [] });
+    expect(configSchema.safeParse(on).success).toBe(true);
+    expect(configSchema.safeParse(withModel({ user: null, folder: on }, "openrouter:x/other", false)).success).toBe(true);
   });
   it("starts from the user's own lists while the folder has none, or a change would drop the rest", () => {
     const user = { modelsAdded: ["x/from-user"], modelsOff: ["x/off"] };
@@ -168,6 +177,17 @@ describe("models-gallery plugin", () => {
     expect((await show()).catalog!.models).toHaveLength(5);
   });
 
+  it("reaches every maker's models with one OpenRouter key", async () => {
+    const makers = ["mistralai/mistral-6", "x-ai/grok-5", "tencent/hy4", "openai/gpt-6-luna"];
+    const list = { data: makers.map((id) => listed(id, `Maker: ${id}`, "2026-10-01", 30, ["0.0000001", "0.0000005"])) };
+    vi.stubGlobal("fetch", async (url: string) => (String(url).includes("openrouter") ? Response.json(list) : Response.json(VERCEL)));
+    vi.stubEnv("OPENROUTER_API_KEY", "made-up");
+    const app = await openPlugin(SLUG);
+    await (await app.client().flow(SLUG).send("refresh", {}, { sessionId: "s1" })).result();
+    const shown = (await app.client().view(viewRef(SLUG, "show"), {} as never)).value as { catalog: { models: { served: unknown }[] } };
+    expect(shown.catalog.models.map((one) => one.served)).toEqual(makers.map((id) => ({ via: "OpenRouter", id })));
+  });
+
   it("asks a gateway for an open model its maker's own key can't run, and doesn't guess what an unread gateway serves", async () => {
     const open = { data: [listed("openai/gpt-oss-2", "OpenAI: gpt-oss 2", "2026-10-01", 30, ["0.0000001", "0.0000005"], { is_open_weight: true })] };
     vi.stubGlobal("fetch", async (url: string) => (String(url).includes("openrouter") ? Response.json(open) : new Response("", { status: 503 })));
@@ -178,9 +198,11 @@ describe("models-gallery plugin", () => {
     expect(await served()).toEqual({ via: null, id: null });
     vi.stubEnv("AI_GATEWAY_API_KEY", "made-up");
     expect(await served()).toEqual({ via: "Vercel AI Gateway", id: null, unread: true });
-    // By name: the plain id would be sent to OpenAI's own API first.
+    // Settings must ask OpenRouter first, or OpenAI's own API would be sent it.
     vi.stubEnv("OPENROUTER_API_KEY", "made-up");
-    expect(await served()).toEqual({ via: "OpenRouter", id: "openrouter:openai/gpt-oss-2" });
+    expect(await served()).toEqual({ via: "OpenRouter", id: "openai/gpt-oss-2", first: "openrouter" });
+    vi.stubEnv("OPENAI_API_KEY", "");
+    expect(await served()).toEqual({ via: "OpenRouter", id: "openai/gpt-oss-2" });
   });
 
   it("adds a page that builds", async () => {

@@ -1,7 +1,7 @@
 /** What the page reads and changes: the public list, the models Teammates may use (its own setting), and which teammate runs on which. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
-import { type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
+import { type Account, type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
 import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
 
 export type Shown = Model & { readonly served: Served };
@@ -28,7 +28,7 @@ export interface Gallery {
   readonly teamModel: string;
   /** Why the list of models can't be changed from here, or `null`. */
   readonly locked: string | null;
-  readonly turnOn: (id: string) => Done;
+  readonly turnOn: (id: string, first?: Account) => Done;
   readonly turnOff: (id: string) => Done;
   /** Give each teammate its model, or `null` to have it follow the team's again. Stops at the first refusal and says who that was. */
   readonly give: (gifts: readonly { readonly worker: string; readonly model: string | null }[]) => Done;
@@ -56,21 +56,23 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
   const context = useLive<Context>("lab-context", "context");
   // Only whoever runs Teammates may read these. Everyone else is refused, and can look and not change the list.
   const settings = useLive<Settings>("app-admin", "settings");
-  const order = settings.value?.app?.folder?.routeOrder ?? settings.value?.app?.user?.routeOrder;
-  const list = useLive<{ catalog: (Catalog & { models: readonly Shown[] }) | null }>("models-gallery", "show", Array.isArray(order) && order.length > 0 ? { order } : {}, 60_000);
+  const { user, folder } = settings.value?.app ?? {};
+  const order = folder?.routeOrder ?? user?.routeOrder;
+  const first = { ...(user?.routeFirst ?? {}), ...(folder?.routeFirst ?? {}) };
+  const list = useLive<{ catalog: (Catalog & { models: readonly Shown[] }) | null }>("models-gallery", "show", { ...(Array.isArray(order) && order.length > 0 ? { order } : {}), first }, 60_000);
   const roster = useLive<Listed[]>(ROSTER, "roster");
   const refresh = () => [context, settings, list, roster].forEach((one) => one.refresh());
 
   const saveModel = useCallback(
-    (id: string, on: boolean): Done => inTurn(async () => {
+    (id: string, on: boolean, first?: Account): Done => inTurn(async () => {
       try {
         // Read right before the save, which replaces the whole of the folder's settings.
         const now = (await client.view(viewRef("app-admin", "settings"), {} as never)).value as Settings;
         const save = async (flow: string) =>
-          (await client.flow(flow).send("saveSettings", { scope: "folder", value: withModel(now.app, id, on) }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
+          (await client.flow(flow).send("saveSettings", { scope: "folder", value: withModel(now.app, id, on, first) }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
         // The guarded save applies at once. A Teammates without it, or a page opened without its start secret, waits for a restart.
-        const first = await save("app-admin-guarded").catch(() => undefined);
-        const done = first?.status === "completed" ? first : await save("app-admin");
+        const live = await save("app-admin-guarded").catch(() => undefined);
+        const done = live?.status === "completed" ? live : await save("app-admin");
         return done.status === "completed" ? undefined : (done.error?.message ?? "Teammates didn't save that.");
       } catch (error) {
         return `Teammates didn't confirm that. ${errorText(error)}`;
@@ -117,7 +119,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
           : settings.value.folderTrusted
             ? null
             : "This folder isn't trusted yet, so its settings can't be changed. You can trust it in Settings.",
-      turnOn: (id) => saveModel(id, true),
+      turnOn: (id, first) => saveModel(id, true, first),
       turnOff: (id) => saveModel(id, false),
       give: async (gifts) => {
         try {
