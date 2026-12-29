@@ -112,6 +112,7 @@ npx @arethetypeswrong/cli --pack ./packages/<name>
 # publishable packages and installs them in ONE npm install, so each package's
 # workspace dependencies are your branch's tarballs, not the last published
 # version (it fails if npm pulls a registry copy instead).
+# On Node 24, which the Workstation part of it needs.
 pnpm release:build && node scripts/packed-install/run.mjs
 
 # Ensure no stray debug code in dist

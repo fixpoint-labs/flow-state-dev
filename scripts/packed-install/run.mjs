@@ -23,6 +23,10 @@
  *   5. install each application ({@link APPS}) into a project of its own, as
  *      a person installs it, and run {@link APP_CHECKS} there.
  *
+ * `--libraries` runs steps 2 to 4 alone and `--apps` step 5 alone. CI runs them
+ * apart because the libraries are checked on Node 22, the oldest they support,
+ * and Workstation's command refuses anything before 24.
+ *
  * `--control` runs the same install and import path against the published
  * `@flow-state-dev/core@0.1.1` tarball, pinned by its integrity hash, and
  * exits 0 only if it fails the way 0.1.1 is known to fail: `ERR_MODULE_NOT_FOUND`
@@ -69,7 +73,7 @@
  * reads `project.tree` (the repository tree under test) for a ratchet. A check
  * that throws reports `error`.
  *
- * Usage: `node scripts/packed-install/run.mjs [--control | --control=workspace-link | --goal | --control=adopter-goal | --control=moved-name] [--keep]`.
+ * Usage: `node scripts/packed-install/run.mjs [--libraries | --apps | --control | --control=workspace-link | --goal | --control=adopter-goal | --control=moved-name] [--keep]`.
  * `--keep` leaves the temporary project on disk and prints its path.
  * Needs network access to the npm registry for third-party dependencies, and
  * `REDIS_URL` pointing at a live Redis for the suite's queue case.
@@ -977,6 +981,7 @@ function main() {
   const goal = process.argv.includes("--goal");
   const goalControl = process.argv.includes("--control=adopter-goal");
   const movedNameControl = process.argv.includes("--control=moved-name");
+  const only = ["--libraries", "--apps"].find((flag) => process.argv.includes(flag));
   const keep = process.argv.includes("--keep");
   const work = mkdtempSync(join(tmpdir(), "fsd-packed-tarballs-"));
   const dir = emptyProject();
@@ -990,11 +995,14 @@ function main() {
     log("packing publishable packages…");
     const packed = packAll(work);
     log(`  ${packed.length} tarball(s)`);
-    const libraries = librariesOf(packed);
-    log("installing into an empty ESM project…");
-    npmInstall(dir, libraries.map((p) => p.tarball));
-    let failed = runChecks({ dir, packages: libraries }, CHECKS);
-    const apps = packed.filter((p) => APPS.has(p.name));
+    let failed = 0;
+    if (only !== "--apps") {
+      const libraries = librariesOf(packed);
+      log("installing into an empty ESM project…");
+      npmInstall(dir, libraries.map((p) => p.tarball));
+      failed += runChecks({ dir, packages: libraries }, CHECKS);
+    }
+    const apps = only === "--libraries" ? [] : packed.filter((p) => APPS.has(p.name));
     for (const app of apps) {
       const appDir = emptyProject();
       try {
@@ -1006,7 +1014,7 @@ function main() {
         else rmSync(appDir, { recursive: true, force: true });
       }
     }
-    const total = CHECKS.length + apps.length * APP_CHECKS.length;
+    const total = (only === "--apps" ? 0 : CHECKS.length) + apps.length * APP_CHECKS.length;
     if (failed > 0) {
       log(`\n✗ packed install: ${failed} of ${total} check(s) failed`);
       return 1;

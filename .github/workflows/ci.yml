@@ -24,7 +24,8 @@ concurrency:
 # Node versions. 22 is the default, and the published packages' floor. Only the
 # jobs that exist to run an app or lab on its own runtime use 24: e2e (the
 # testbed and lab browser tests), docs (the docs site build) and the test shard
-# holding Workstation, whose `flow-state` command refuses anything older. Their
+# holding Workstation, whose `flow-state` command refuses anything older
+# (packed-install moves to 24 for its last step, for the same reason). Their
 # Turborepo caches are keyed by Node major (`node24`) so a cache written on 22
 # can't replay passing results in place of a run on 24.
 jobs:
@@ -443,7 +444,7 @@ jobs:
         run: pnpm release:build
 
       - name: Pack, install, import each, serve, run the two-users suite on the install
-        run: node scripts/packed-install/run.mjs
+        run: node scripts/packed-install/run.mjs --libraries
 
       # The control: the same install-and-import path against the published
       # 0.1.1 core, pinned by its hash. It passes only if that tarball fails
@@ -459,6 +460,16 @@ jobs:
       # install turns this step red.
       - name: Control fails with a package linked to the workspace
         run: node scripts/packed-install/run.mjs --control=workspace-link
+
+      # Last, because it moves the job to Node 24: Workstation's `flow-state`
+      # command refuses anything older, and every check above is of the
+      # libraries, on the oldest Node they support.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pack, install Workstation by itself, run its command
+        run: node scripts/packed-install/run.mjs --apps
 
   guards:
     name: Process guards
