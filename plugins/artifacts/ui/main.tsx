@@ -61,7 +61,7 @@ export function Artifacts({ open, onOpen, ...links }: Links & { open?: string; o
         <>
           {problem === undefined ? null : <Problem>{problem}</Problem>}
           {failed === undefined ? null : <Problem onRetry={refresh}>{artifacts === undefined ? "This didn’t load." : "This may be out of date."}</Problem>}
-          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} asking={asking} from={asking ? open!.slice(newFrom("").length) : ""} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
+          {artifacts === undefined ? failed === undefined ? <Loading /> : null : <ListView artifacts={artifacts} asking={asking} from={asking ? open!.slice(newFrom("").length) : ""} openTask={links.openTask} onOpen={onOpen} onChanged={refresh} onSample={(action) => void sample(action)} />}
         </>
       )}
     </div>

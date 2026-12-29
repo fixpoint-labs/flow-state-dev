@@ -29,10 +29,10 @@ export function newId(prefix: string): string {
   return `${prefix}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The view `name` of flow `flow`, kept current. `failure` is set while the last read failed; `value` keeps the last answer. */
-export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}) {
+/** The view `name` of flow `flow`, kept current while `enabled`. `failure` is set while the last read failed; `value` keeps the last answer. */
+export function useLive<T>(flow: string, name: string, input: Record<string, unknown> = {}, enabled = true) {
   const client = usePageClient();
-  const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: 2_000 });
+  const { value, failure, stale, refresh } = useView(viewRef(flow, name), input as never, { client, pollIntervalMs: 2_000, enabled });
   return { value: value as T | undefined, failed: stale ? (failure?.message ?? "Teammates isn't answering.") : undefined, refresh };
 }
 

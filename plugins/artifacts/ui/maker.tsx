@@ -1,9 +1,10 @@
 /** Asking Maker, and how it is going. */
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Order } from "./api";
+import { forget, useHidden, useWork, type Order, type Standing, type Work } from "./api";
+import { exactly, when } from "./bits";
 import { Markdown, Words } from "./document-view";
 import { gist } from "./markdown";
-import { errorText } from "./shared/page";
+import { errorText, type Links } from "./shared/page";
 import { Button, Problem } from "./shared/parts";
 
 export interface MakerFormProps {
@@ -83,64 +84,110 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
   );
 }
 
-/** What Maker is doing, or said when it was done. With something `saved`, that is what matters and a long reply starts folded; without, the reply is all there is. */
-export function Progress({ order, saved, onForget, onStop, onAgain, children }: { order: Order; saved: boolean; onForget: () => void; onStop: () => Promise<void>; onAgain: (text: string) => void; children?: ReactNode }) {
+/** What Maker is doing, asks, or said when it was done. With something `saved`, that is what matters and a long reply starts folded; without, the reply is all there is. */
+export function Progress({ order, standing, saved, name = "Maker", onStop, onAgain, onOpen, children }: { order: Order; standing: Standing; saved: boolean; /** What was made, where several replies stand together. */ name?: string; onStop?: () => Promise<void>; onAgain?: (text: string) => void; onOpen?: () => void; children?: ReactNode }) {
   const [stopping, setStopping] = useState<string>();
   /** The reply the user folded or unfolded, and which of the two. */
-  const [turned, setTurned] = useState<{ requestId: string; open: boolean }>();
-  const said = order.said ?? "";
+  const [turned, setTurned] = useState<{ taskId: string; open: boolean }>();
+  const { state, said } = standing;
   const { line, more } = useMemo(() => gist(said), [said]);
-  const open = more && (turned?.requestId === order.requestId ? turned.open : !saved);
-  if (order.state === "failed")
+  const open = more && (turned?.taskId === order.taskId ? turned.open : !saved);
+  const look = (label: string) => (onOpen === undefined ? null : <Button onClick={onOpen}>{label}</Button>);
+  if (state === "failed")
     return (
-      <Problem
-        onRetry={() => {
-          onAgain(order.text);
-          onForget();
-        }}
-      >
-        Maker didn’t finish. {order.said}
-      </Problem>
+      <div role="alert" className="af-note" data-tone="problem">
+        <span>Maker didn’t finish. {said}</span>
+        {look("See what happened")}
+        <Button
+          onClick={() => {
+            onAgain?.(order.text);
+            forget(order);
+          }}
+        >
+          Try again
+        </Button>
+      </div>
+    );
+  if (state !== "done")
+    return (
+      <div className="af-note" role="status" data-working={state === "working" || undefined}>
+        <span>
+          <strong>{state === "waiting" ? "Maker needs your answer." : "Maker is working on it."}</strong> “{clip(state === "waiting" ? said : order.text)}”
+        </span>
+        {look(state === "waiting" ? "Answer" : "See its work")}
+        <Button
+          look="quiet"
+          disabled={stopping === order.taskId}
+          onClick={() => {
+            setStopping(order.taskId);
+            void onStop?.();
+          }}
+        >
+          {stopping === order.taskId ? "Stopping" : "Stop"}
+        </Button>
+      </div>
     );
   return (
-    <div className="af-note" role="status" data-working={order.state === "working" || undefined}>
-      {order.state === "working" ? (
-        <>
-          <span>
-            <strong>Maker is working on it.</strong> “{order.text.length > 140 ? `${order.text.slice(0, 139)}…` : order.text}”
-          </span>
-          <Button
-            look="quiet"
-            disabled={stopping === order.requestId}
-            onClick={() => {
-              setStopping(order.requestId);
-              void onStop();
-            }}
-          >
-            {stopping === order.requestId ? "Stopping" : "Stop"}
-          </Button>
-        </>
-      ) : (
-        <>
-          <span>
-            {open ? <strong>Maker’s reply</strong> : <><strong>Maker:</strong> {more ? line : line === "" ? "Done." : <Words>{said}</Words>}</>}
-          </span>
-          {more ? (
-            <Button look="quiet" aria-expanded={open} onClick={() => setTurned({ requestId: order.requestId, open: !open })}>
-              {open ? "Show less" : "Read all"}
-            </Button>
-          ) : null}
-          {children}
-          <Button look="quiet" onClick={onForget}>
-            Dismiss
-          </Button>
-          {open ? (
-            <div className="af-said" tabIndex={0} role="group" aria-label="Maker’s reply">
-              <Markdown>{said}</Markdown>
-            </div>
-          ) : null}
-        </>
-      )}
+    <div className="af-note" role="status">
+      <span>
+        {open ? <strong>Maker’s reply</strong> : <><strong>{name}:</strong> {more ? line : line !== "" ? <Words>{said}</Words> : saved ? "Done." : "It ended without saving anything or saying why. Its reply may have been cut off."}</>}
+      </span>
+      {more ? (
+        <Button look="quiet" aria-expanded={open} onClick={() => setTurned({ taskId: order.taskId, open: !open })}>
+          {open ? "Show less" : "Read all"}
+        </Button>
+      ) : null}
+      {saved ? null : look("See its work")}
+      {children}
+      <Button look="quiet" onClick={() => forget(order)}>
+        Dismiss
+      </Button>
+      {open ? (
+        <div className="af-said" tabIndex={0} role="group" aria-label="Maker’s reply">
+          <Markdown>{said}</Markdown>
+        </div>
+      ) : null}
     </div>
+  );
+}
+const clip = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` : text);
+
+/** What a task's line says under its title. */
+const says = (one: Work) =>
+  one.state === "failed" ? `Failed. ${one.said}` : one.state === "waiting" ? `Needs your answer. ${one.said}` : one.state === "queued" ? "Waiting to start" : "Working";
+
+/** Every task Maker has going, and those that failed lately, whoever gave them. Each opens as every task in Teammates does: what Maker did, its question, and a way to try again. */
+export function Tasks({ openTask }: { openTask: Links["openTask"] }) {
+  const [hidden, hide] = useHidden();
+  const work = useWork().filter((one) => !hidden.has(one.taskId));
+  const id = useId();
+  if (work.length === 0) return null;
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id}>Maker’s work</h3>
+      <ul className="af-list af-work">
+        {work.map((one) => (
+          <li key={one.sessionId + one.taskId} data-state={one.state}>
+            <button type="button" disabled={openTask === undefined} onClick={() => openTask?.({ sessionId: one.sessionId, taskId: one.taskId })}>
+              <i aria-hidden />
+              <span className="af-title">
+                <span title={one.title}>{one.title}</span>
+                <span className="af-quiet" title={one.said || undefined}>
+                  {says(one)}
+                </span>
+              </span>
+              <time className="af-quiet" dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>
+                {when(one.at)}
+              </time>
+            </button>
+            {one.state === "failed" ? (
+              <Button look="quiet" aria-label={`Dismiss ${one.title}`} onClick={() => hide(one.taskId)}>
+                Dismiss
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

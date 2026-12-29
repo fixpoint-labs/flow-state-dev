@@ -60,11 +60,11 @@ export function Viewer({ id, ...props }: ViewerProps) {
 
 type Panel = "template" | "rename" | "join" | "delete";
 
-function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
+function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpen, onClose, openTeammate, openTask, openPage }: Omit<ViewerProps, "id"> & { artifact: Artifact; refresh: () => void; back: ReactNode; stale: boolean }) {
   const kinds = useKinds();
   const names = useNames();
   const act = useAct();
-  const { order, send, forget, stop } = useMaker(artifact.id);
+  const { order, standing, send, stop } = useMaker(artifact.id);
   const newest = latest(artifact);
   const kind = kinds.find((one) => one.id === artifact.kind);
 
@@ -203,14 +203,14 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
   };
 
   // What Maker saved since it was asked. The user, or another teammate, may have saved something too.
-  const made = order?.state !== "done" || order.from === undefined ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === order.sessionId).at(-1);
+  const made = order?.from === undefined || standing?.state !== "done" ? undefined : artifact.versions.filter((one) => one.n > (order.newest ?? newest.n) && one.session === standing.ran).at(-1);
   const others = made !== undefined && artifact.versions.some((one) => one.n > order!.newest! && one.n < made.n && one.session !== made.session);
   const came = made === undefined ? undefined : { from: others ? artifact.versions[artifact.versions.indexOf(made) - 1]!.n : order!.from!, to: made.n };
   /** Maker answered without saving anything, so with a question or a reason. */
-  const answered = order?.state === "done" && made === undefined;
+  const answered = standing?.state === "done" && made === undefined;
 
   const change = (text: string) =>
-    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { session: answered ? order.sessionId : version.session, from: version.n, newest: newest.n }).then(() => {
+    send(text, `Change artifact ${artifact.id}, starting from ${version === newest ? `its newest version, ${version.n}` : `version ${version.n}, not the newest`}:\n\n${text}`, { ran: answered ? standing.ran : version.session, from: version.n, newest: newest.n }).then(() => {
       setPicked(undefined);
       setPair(undefined);
     });
@@ -237,7 +237,7 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       )}
     </div>
   ) : (
-    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order?.state === "working"} start={start} />
+    <MakerForm label={answered ? "Reply to Maker" : "Ask for a change"} hint={answered ? "Your answer, or another change" : (HINTS[artifact.kind] ?? "Say what should be different")} button="Send to Maker" text={draft} onText={setDraft} onSend={change} busy={order !== undefined && standing?.state !== "done" && standing?.state !== "failed"} start={start} />
   );
   const notice = pair !== undefined || editing !== undefined ? null : link?.key === version.key ? (
     <div className="af-note" role="status">
@@ -332,8 +332,8 @@ function Opened({ version: wanted, artifact, refresh, back, stale, onBack, onOpe
       </div>
 
       {said === undefined ? null : said.bad ? <Problem>{said.text}</Problem> : <p className="af-quiet" role="status">{said.text}</p>}
-      {order === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
-        <Progress order={order} saved={came !== undefined} onForget={forget} onStop={stop} onAgain={ask}>
+      {order === undefined || standing === undefined || artifact.sample || (came !== undefined && Date.now() - order.at > OLD) ? null : (
+        <Progress order={order} standing={standing} saved={came !== undefined} onStop={stop} onAgain={ask} onOpen={openTask && (() => openTask(order))}>
           {came === undefined ? null : (
             <Button look="primary" onClick={() => compareWith(came)}>
               See what changed

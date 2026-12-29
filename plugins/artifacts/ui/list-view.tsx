@@ -1,11 +1,11 @@
 /** Everything kept, newest change first, and the ways to add to it. */
 import { useEffect, useId, useRef, useState } from "react";
-import { useAct, useMaker, useMatches, useModels, useNames, useTemplates, useWords } from "./api";
-import { MakerForm, Progress } from "./maker";
+import { forget, useAct, useMatches, useModels, useNames, useOrders, useSend, useStanding, useTemplates, useWords, type Order } from "./api";
+import { MakerForm, Progress, Tasks } from "./maker";
 import { exactly, settleOn, Sign, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { kindOf, LIMITS, titleOf, type Listed } from "./rules";
-import { errorText } from "./shared/page";
+import { errorText, type Links } from "./shared/page";
 import { isSameModel, shortModel, type Template } from "./templates";
 import { Button, Problem, SampleNote, Welcome } from "./shared/parts";
 
@@ -15,12 +15,19 @@ const MANY = 6;
 const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
 
 /** `asking` starts on the form for something new, with the template `from`. Closing that goes back to the list's own address. */
-export function ListView({ artifacts, asking = false, from = "", onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
+export function ListView({ artifacts, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; openTask: Links["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
-  const { order, send, forget, stop } = useMaker("");
+  const orders = useOrders();
+  const send = useSend("");
+  /** The conversation of Maker's that the form answers in. */
+  const [answering, setAnswering] = useState<string>();
   const [adding, setAdding] = useState<"ask" | "file" | undefined>(asking ? "ask" : undefined);
-  const close = () => (asking ? onOpen() : setAdding(undefined));
+  const close = () => {
+    setAnswering(undefined);
+    if (asking) onOpen();
+    else setAdding(undefined);
+  };
   const [draft, setDraft] = useWords("");
   const [as, setAs] = useState("");
   const { templates = [] } = useTemplates();
@@ -38,12 +45,6 @@ export function ListView({ artifacts, asking = false, from = "", onOpen, onChang
   const only = there.some((kind) => kind.id === picked) ? picked : "";
   const { found, searching, around } = useMatches(artifacts, search);
   const shown = found.filter((one) => only === "" || one.kind === only);
-  // What the last ask made: the newest thing from the conversation it was put in.
-  const made = order?.state === "done" ? artifacts.find((one) => one.sessions.includes(order.sessionId)) : undefined;
-
-  /** It answered without making anything, so with a question or a reason. */
-  const answered = order?.state === "done" && made === undefined;
-
   useEffect(() => {
     left.search = search;
     left.only = only;
@@ -67,55 +68,40 @@ export function ListView({ artifacts, asking = false, from = "", onOpen, onChang
 
   const forms = (
     <>
-      {order === undefined ? null : (
-        <Progress
+      <Tasks openTask={openTask} />
+      {orders.map((order) => (
+        <Outcome
+          key={order.taskId}
           order={order}
-          saved={made !== undefined}
-          onForget={forget}
-          onStop={stop}
-          onAgain={(text) => {
-            setDraft(text);
+          artifacts={artifacts}
+          openTask={openTask}
+          onOpen={open}
+          onReply={(ran) => {
+            forget(order);
+            setAnswering(ran);
             setAdding("ask");
           }}
-        >
-          {made === undefined ? (
-            answered && adding !== "ask" ? (
-              <Button look="primary" onClick={() => setAdding("ask")}>
-                Reply
-              </Button>
-            ) : null
-          ) : (
-            <Button
-              look="primary"
-              onClick={() => {
-                forget();
-                open(made.id);
-              }}
-            >
-              Open
-            </Button>
-          )}
-        </Progress>
-      )}
+        />
+      ))}
       {adding === "ask" ? (
         <div className="af-panel">
           <MakerForm
-            label={answered ? "Reply to Maker" : "What do you need?"}
-            hint={answered ? "Your answer" : "A one-page brief for the spring launch, from the notes in this folder"}
-            button={answered ? "Send" : "Ask Maker"}
+            label={answering !== undefined ? "Reply to Maker" : "What do you need?"}
+            hint={answering !== undefined ? "Your answer" : "A one-page brief for the spring launch, from the notes in this folder"}
+            button={answering !== undefined ? "Send" : "Ask Maker"}
             text={draft}
             onText={setDraft}
             autoFocus
-            busy={order?.state === "working" || (!answered && off !== undefined && !own)}
+            busy={(answering === undefined && off !== undefined && !own)}
             onSend={async (text) => {
               const kind = kinds.find((one) => one.id === as);
-              if (answered) await send(text, text, { session: order.sessionId });
+              if (answering !== undefined) await send(text, text, { ran: answering });
               else if (template !== undefined) await send(text, `Make this from template ${template.id} and save it as a new artifact.${own ? " Make it on your own model this time, not the template's." : ""}\n\n${text}`);
               else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
               close();
             }}
           >
-            {answered || templates.length === 0 ? null : (
+            {answering !== undefined || templates.length === 0 ? null : (
               <select
                 className="af-select"
                 aria-label="Template"
@@ -133,7 +119,7 @@ export function ListView({ artifacts, asking = false, from = "", onOpen, onChang
                 ))}
               </select>
             )}
-            {answered || template !== undefined ? null : (
+            {answering !== undefined || template !== undefined ? null : (
               <select className="af-select" aria-label="Kind" value={as} onChange={(event) => setAs(event.target.value)}>
                 <option value="">Any kind</option>
                 {kinds.map((kind) => (
@@ -150,7 +136,7 @@ export function ListView({ artifacts, asking = false, from = "", onOpen, onChang
               Cancel
             </Button>
           </MakerForm>
-          {answered || template === undefined ? null : off === undefined ? (
+          {answering !== undefined || template === undefined ? null : off === undefined ? (
             <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
           ) : (
             <div className="af-note" data-tone={own ? undefined : "problem"} role="status">
@@ -266,6 +252,34 @@ export function ListView({ artifacts, asking = false, from = "", onOpen, onChang
       )}
       {kept}
     </>
+  );
+}
+
+/** What came of something asked for here, once Maker is done: until then it is among Maker's work. */
+function Outcome({ order, artifacts, openTask, onOpen, onReply }: { order: Order; artifacts: readonly Listed[]; openTask: Links["openTask"]; onOpen: (id: string) => void; onReply: (ran: string) => void }) {
+  const standing = useStanding(order);
+  if (standing?.state !== "done") return null;
+  const { ran } = standing;
+  // The newest thing from the conversation Maker worked in.
+  const made = artifacts.find((one) => ran !== undefined && one.sessions.includes(ran));
+  return (
+    <Progress order={order} standing={standing} saved={made !== undefined} name={made?.title} onOpen={openTask && (() => openTask(order))}>
+      {made !== undefined ? (
+        <Button
+          look="primary"
+          onClick={() => {
+            forget(order);
+            onOpen(made.id);
+          }}
+        >
+          Open
+        </Button>
+      ) : ran === undefined ? null : (
+        <Button look="primary" onClick={() => onReply(ran)}>
+          Reply
+        </Button>
+      )}
+    </Progress>
   );
 }
 

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { createInboxClient, type InboxHold } from "@flow-state-dev/orchestration/inbox";
 import { FlowProvider } from "@flow-state-dev/react";
 import { callTool, closePlugins, loadScreen, openPlugin, say, scriptedModel, type OpenedPlugin } from "./example-plugin-host";
 
@@ -210,7 +211,7 @@ describe("artifacts screens", () => {
     let lost = 0;
     const deaf = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const answer = await app.fetcher(input as never, init);
-      if (!/\/respond(\?|$)/.test(String(input instanceof Request ? input.url : input))) return answer;
+      if (!/\/createTask_tasks(\?|$)/.test(String(input instanceof Request ? input.url : input))) return answer;
       lost += 1;
       throw new TypeError("Failed to fetch");
     }) as typeof app.fetcher;
@@ -219,6 +220,51 @@ describe("artifacts screens", () => {
     await press("Send to Maker");
     expect(await screen.findByText("Nothing to change.", {}, { timeout: 12_000 })).toBeTruthy();
     expect(lost).toBe(1);
+  });
+
+  it("lists every task Maker has, opens each, and says what it asks or why it failed", async () => {
+    const { resolver } = scriptedModel([
+      callTool("askUser", { questions: [{ kind: "question", prompt: "Which parts should it show?" }] }),
+      say("I need to know the parts."),
+      callTool("saveArtifact", { artifact: "", newest: 0, kind: "app", title: "Parts", note: "", content: "<p>Parts</p>" }),
+      say("Made it."),
+    ]);
+    const quick = resolver("any").generateStep!;
+    const step = async (...input: Parameters<typeof quick>) => {
+      if (JSON.stringify(input[0].messages).includes("the lead's own")) throw new Error("The prompt is too long for this model.");
+      // The lead hears of its failed task, and needs none of Maker's steps for that.
+      return (input[0].tools ?? []).some((tool) => tool.name === "saveArtifact") ? quick(...input) : say("I see.");
+    };
+    const model = Object.assign(() => ({ modelId: "scripted/tasks", generate: step, generateStep: step }), { resolveId: (id: string) => id }) as typeof resolver;
+    const [app, Page] = await Promise.all([openPlugin(SLUG, { model }), loadScreen<object>(SLUG, "main-page.tsx")]);
+    const opened: { sessionId: string; taskId: string }[] = [];
+    render(over(app, <Page {...{ openPage: () => {}, openTask: (task: { sessionId: string; taskId: string }) => void opened.push(task) }} />));
+    await press("Ask for something");
+    fireEvent.change(await screen.findByRole("textbox", { name: "What do you need?" }), { target: { value: "Draw the parts" } });
+    await press("Ask Maker");
+    const list = await screen.findByRole("region", { name: "Maker’s work" }, { timeout: 5_000 });
+    fireEvent.click(await within(list).findByRole("button", { name: /Draw the parts.*Needs your answer\. Which parts should it show\?/ }, { timeout: 10_000 }));
+
+    // One another teammate gave Maker, which fails.
+    const client = app.client();
+    const LEAD = "teammates.chief-of-staff";
+    const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
+    const flow = client.flow(roster.find((one) => one.id === LEAD)!.flow);
+    const lead = await flow.createSession({ state: { workerId: LEAD } });
+    await flow.send("createTask_tasks", { goal: "This is the lead's own", title: "A map", assignee: "artifacts.maker", maxAttempts: 1 }, { sessionId: lead.id });
+    const failed = await within(list).findByRole("button", { name: /A map.*Failed\..*prompt is too long/ }, { timeout: 15_000 });
+    fireEvent.click(failed);
+    expect(opened).toEqual([{ sessionId: expect.any(String), taskId: expect.any(String) }, { sessionId: lead.id, taskId: expect.any(String) }]);
+    expect(opened[0]!.sessionId).not.toBe(lead.id);
+    await press("Dismiss A map");
+    expect(within(list).queryByText("A map")).toBeNull();
+
+    // Answered where the task opens, it goes on from there.
+    const tasks = (await client.view(viewRef("harnesses", "codingBoard"), { sessionId: opened[0]!.sessionId } as never)).value as { asks: InboxHold[] }[];
+    await createInboxClient(client).answerOne(tasks[0]!.asks[0]!, { text: "All of them" });
+    expect(await screen.findByText("Made it.", {}, { timeout: 15_000 })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Open" }, { timeout: 5_000 })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Maker’s work" })).toBeNull(), { timeout: 5_000 });
   });
 
   it("leaves another window's unsaved changes alone", async () => {

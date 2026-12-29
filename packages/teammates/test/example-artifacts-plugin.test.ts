@@ -195,12 +195,13 @@ describe("artifacts plugin", () => {
     vi.stubEnv("OPENAI_API_KEY", "made-up");
     const calls: { id: string; tools: readonly string[]; prompt: string }[] = [];
     let next: GeneratorModelResult[] = [];
+    let drawing = "```html\n<p>Payments</p>\n```";
     const written = () => calls.filter((call) => call.tools.length === 0 && call.prompt.includes("You make a new app"));
     const app = await openPlugin(SLUG, {
       model: modelsBy((id, tools, prompt) => {
         calls.push({ id, tools, prompt });
         if (tools.length > 0) return next.shift() ?? say("Done.");
-        return prompt.includes("You make a new app") ? say("```html\n<p>Payments</p>\n```") : say('{"items":[]}');
+        return prompt.includes("You make a new app") ? say(drawing) : say('{"items":[]}');
       }),
     });
     const { act, list, one, save, view } = using(app);
@@ -252,6 +253,13 @@ describe("artifacts plugin", () => {
     next = [callTool("makeFromTemplate", { ...make, ownModel: true }), say("Made it.")];
     await turn(app, MAKER, "On your own model");
     expect(written().map((call) => call.id)).toEqual([madeOn]);
+
+    // An app that stops in the middle doesn't work, so it isn't kept.
+    drawing = "<!doctype html><p>Payments</p><script>const steps = [1, 2";
+    next = [callTool("makeFromTemplate", make), say("It was cut off.")];
+    await turn(app, MAKER, "A big one");
+    expect(calls.some((call) => call.prompt.includes("gemini-helium stopped after 57 characters, before the end"))).toBe(true);
+    expect(await list()).toHaveLength(2);
 
     // Without a key for its model nothing is made, and Maker is told to leave the choice to the user.
     for (const key of ["GOOGLE_GENERATIVE_AI_API_KEY", "AI_GATEWAY_API_KEY", "OPENROUTER_API_KEY"]) vi.stubEnv(key, "");

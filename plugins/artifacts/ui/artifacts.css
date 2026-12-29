@@ -208,6 +208,62 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Maker's work */
+.af-list.af-work {
+  gap: 0;
+}
+.af-list.af-work > li {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  border-bottom: 1px solid var(--line);
+}
+.af-work li > button {
+  border: 0;
+}
+.af-work li > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.af-work li > button:first-child:disabled {
+  cursor: default;
+}
+.af-list.af-work .af-btn {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  padding: var(--s1) var(--s3);
+}
+.af-work i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: 0 14px;
+  border-radius: 50%;
+  background: var(--ink4);
+}
+.af-work [data-state="working"] i {
+  background: var(--accent);
+  animation: af-breathe 1.6s ease-in-out infinite alternate;
+}
+.af-work [data-state="waiting"] i {
+  background: var(--blue);
+}
+.af-work [data-state="waiting"] .af-title > .af-quiet {
+  color: var(--ink);
+}
+.af-work [data-state="failed"] i {
+  background: var(--red);
+}
+.af-work [data-state="failed"] .af-title > .af-quiet {
+  color: var(--red);
+}
+@keyframes af-breathe {
+  to {
+    opacity: 0.35;
+  }
+}
+
 /* Adding */
 .af-panel {
   display: flex;
@@ -227,7 +283,8 @@ a.af-btn {
   font-size: 13px;
 }
 .af-panel h3,
-section > h3#af-templates {
+section > h3#af-templates,
+section:has(> .af-work) > h3 {
   font-size: 14px;
   font-weight: 600;
 }
