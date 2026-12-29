@@ -25,6 +25,7 @@ import { analyzeSettingsSchema, type SettingsField } from "@flow-state-dev/contr
 import { defineFlow, defineView, handler } from "@flow-state-dev/core";
 import { PLUGIN_MAX_BYTES, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
+import { keyEnding } from "@flow-state-dev/core/internal";
 import { GATEWAY_ENV_VARS, PROVIDER_ENV_VARS } from "@flow-state-dev/core/models";
 import type { PrincipalResolutionContext } from "@flow-state-dev/core/types";
 import { PrincipalResolutionError } from "@flow-state-dev/engine";
@@ -261,7 +262,7 @@ function buildFlow(options: AppAdminOptions, state: AdminState) {
           };
         },
       ),
-      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set and where from, never its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
+      [APP_ADMIN_KEYS_VIEW]: view("keys", "Each key this app takes: whether it is set, where from and its last four characters, never the rest of its value; and the key file a key saved here goes to.", keysAnswer, async (from) => ({
         keys: await keyStates(from, state.keys, options.dotenv ?? []),
         keyFile: installKeyFile(from) ?? null,
       })),
@@ -443,10 +444,10 @@ async function keyStates(from: ReadFrom, names: readonly string[], dotenv: reado
   // `files` is highest first: the `dotenv` files, then the install's and the walk-up's.
   const read = files.map((file) => ({ file, vars: parseEnv(readFileSync(file, "utf8")) as Record<string, string> }));
   return names.map((name) => {
-    if (launch[name] !== undefined) return { name, from: "environment" as const };
+    if (launch[name] !== undefined) return { name, from: "environment" as const, ending: keyEnding(launch[name]) };
     const holder = read.find((entry) => entry.vars[name] !== undefined);
-    if (holder === undefined) return { name, from: null };
-    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const) };
+    if (holder === undefined) return { name, from: null, ending: null };
+    return { name, from: read.indexOf(holder) < dotenv.length ? ("dotenv" as const) : ("folder" as const), ending: keyEnding(holder.vars[name]) };
   });
 }
 
