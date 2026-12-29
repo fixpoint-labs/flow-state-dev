@@ -21,15 +21,17 @@
  *
  * Only this subpath imports workforce: the package root never does.
  */
-import { defineFlow, defineKit, slot } from "@flow-state-dev/core";
+import { defineFlow, defineKit, handler, slot } from "@flow-state-dev/core";
 import { workforce } from "@flow-state-dev/workforce/kit";
 import { screenshotCommandSchema } from "../screenshots";
 import type { WorkerInstallation } from "@flow-state-dev/workforce";
 import { codingBoardView } from "./coding-board";
-import { CODING_BOARD_VIEW, HARNESSES_FLOW } from "../coding-board-ref";
+import { CODING_BOARD_VIEW, HARNESSES_FLOW, REFRESH_PULL_REQUESTS } from "../coding-board-ref";
+import { refreshOpenPullRequests } from "../await-pull-requests";
+import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import type { WorkspaceHost } from "@flow-state-dev/workspace";
 import { z } from "zod";
-import { harnessSchema, type Harness } from "@flow-state-dev/core/harness";
+import { harnessSchema, OBSERVED_PULL_REQUESTS, observedPullRequestsCollection, type Harness } from "@flow-state-dev/core/harness";
 import { isZodSchema } from "@flow-state-dev/core/helpers";
 import {
   formatHarnessReadiness,
@@ -160,12 +162,28 @@ const readinessOf = (() => {
   };
 })();
 
-/** The kit's own flow, `harnesses`, serving `views`. Nobody talks to it. */
+// FIX-3442: a close the follow couldn't deliver, or one heard by nothing, leaves its entry `open` for
+// good; this reads every not-ended one again. One at a time per user; a second send while one runs is refused.
+const refreshPullRequestsAction = {
+  inputSchema: z.object({}),
+  concurrency: { policy: "reject", key: "user" },
+  autoResume: false,
+  block: handler({
+    name: `${HARNESSES_FLOW}-refresh-pull-requests`,
+    inputSchema: z.object({}),
+    outputSchema: z.object({ read: z.number(), unreadable: z.number() }),
+    resources: { [OBSERVED_PULL_REQUESTS]: observedPullRequestsCollection },
+    // Every entry names its host and repository, and `gh` signs in per host, so any directory reads alike.
+    execute: (_input, ctx) => refreshOpenPullRequests(ctx, { cwd: process.cwd(), timeoutMs: NETWORK_CALL_TIMEOUT_MS, signal: ctx.signal }),
+  }),
+} as const;
+
+/** The kit's own flow, `harnesses`, serving `views` and the pull requests' refresh. No conversation runs on it. */
 const harnessesFlow = (views: Record<string, unknown>) =>
   defineFlow({
     kind: HARNESSES_FLOW,
-    actions: {},
-    description: "The coding harnesses' readiness and the coding board, read as views. Nobody talks to it.",
+    actions: { [REFRESH_PULL_REQUESTS]: refreshPullRequestsAction },
+    description: "The coding harnesses' readiness and the coding board, read as views, and the recorded pull requests' refresh.",
     views,
   } as Parameters<typeof defineFlow>[0])({ id: HARNESSES_FLOW });
 
