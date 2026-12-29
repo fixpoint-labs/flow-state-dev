@@ -74,18 +74,25 @@ const UNTRUSTED: HarnessTrust = { trusted: false, pass: [] };
 /**
  * Read the trust settings. Off on Vercel, whatever they say. Only `1` turns
  * trust on. A name in `KITCHEN_SINK_HARNESS_PASS` that is not a variable name
- * is a mistake to say, not one to skip: it comes back as `reason`, untrusted,
+ * is a mistake to say, not one to skip, and so is a key for direct model
+ * calls, which no harness is handed: it comes back as `reason`, untrusted,
  * and {@link readHarnessWorkspace} turns the harness modes off with it.
  *
  * @param env The environment to read; the process's own by default.
  */
 export function readHarnessTrust(env: HarnessWorkspaceEnv = process.env): HarnessTrust & { readonly reason?: string } {
   if (env.VERCEL || env[HARNESS_TRUSTED_SETTING] !== "1") return UNTRUSTED;
-  const { names, invalid: bad } = parseHarnessPass(env[HARNESS_PASS_SETTING]);
+  const { names, invalid: bad, direct } = parseHarnessPass(env[HARNESS_PASS_SETTING]);
   if (bad.length > 0) {
     return {
       ...UNTRUSTED,
       reason: `${HARNESS_PASS_SETTING} names ${bad.map((name) => JSON.stringify(name)).join(", ")}, which ${bad.length === 1 ? "is not a variable name" : "are not variable names"}. List variable names, separated by commas.`,
+    };
+  }
+  if (direct.length > 0) {
+    return {
+      ...UNTRUSTED,
+      reason: `${HARNESS_PASS_SETTING} names ${direct.join(", ")}, which ${direct.length === 1 ? "is a key" : "are keys"} for direct model calls. A harness runs on its own sign-in or its own key, so take ${direct.length === 1 ? "it" : "them"} out.`,
     };
   }
   return { trusted: true, pass: names };

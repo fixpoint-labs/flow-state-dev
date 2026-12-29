@@ -263,10 +263,12 @@ export interface CursorAgentOptions {
   /**
    * The environment Cursor's runtime sees, and all of it. Default: unset,
    * which runs the runtime in this process, where every command Cursor runs
-   * inherits the server's whole `process.env`.
+   * inherits the server's whole `process.env`, keys for direct model calls
+   * included: set it for a run that must not see them.
    *
    * Set, the block runs Cursor's local runtime in a separate Node process
-   * whose environment is exactly this, nothing inherited, so the commands
+   * whose environment is this, less any key for direct model calls (core's
+   * `DIRECT_API_KEY_NAMES`), nothing inherited, so the commands
    * Cursor runs start with only these variables. Cursor's SDK has no
    * environment option of its own and copies its process's environment into
    * every shell it starts, so the process is the only lever.

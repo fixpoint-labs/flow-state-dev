@@ -32,7 +32,7 @@ describe("the model field", () => {
   it("lists every model with its route, and an unreachable one with why, which can't be picked", () => {
     render(<EditForm name="Lead" choices={CHOICES} current={{ model: "openai/gpt-6-luna" }} onSave={vi.fn()} onCancel={() => {}} />);
     expect(options(screen.getByLabelText("Model for Lead"))).toEqual([
-      { text: "gpt-6-luna · via Vercel AI Gateway", disabled: false },
+      { text: "GPT-6 Luna · via Vercel AI Gateway", disabled: false },
       { text: "claude-opus-5-5 · via anthropic key", disabled: false },
       { text: "grok-5 · no key or gateway for xai", disabled: true },
     ]);

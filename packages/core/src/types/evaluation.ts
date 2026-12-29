@@ -131,3 +131,11 @@ export type EvaluatorAnswers<TQuestions extends EvaluatorQuestions = EvaluatorQu
 export type EvaluatorOutput<TQuestions extends EvaluatorQuestions = EvaluatorQuestions> = {
   answers: EvaluatorAnswers<TQuestions>;
 };
+
+/**
+ * The limit on an evaluator's one model call: `stepMs`, the longest the call
+ * may take before it fails with a named error. Omitted, it is 4 minutes.
+ */
+export type EvaluatorTimeout = {
+  stepMs?: number;
+};
