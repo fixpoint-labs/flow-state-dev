@@ -57,7 +57,6 @@ Each entry also carries an id, a created date, and the confidence, dates and sou
 | Outcome | The acceptance check. A person can set it too, but not on a type whose check reads a fact, such as merged on GitHub. There, a person can only cancel. Opening the item again clears it |
 | Cancelled | A person in the org. An orchestrator can withdraw an item it proposed, until someone starts it |
 | Title, links, custom fields | Anyone in the org. An orchestrator only within its limit ([Decision 3](#d3)) |
-| Milestones added to this item | Anyone in the org, and its own orchestrator. [Decision 14](#d14) says who can remove one |
 | Written criteria | A person, or the holder with a reason that passes a check ([Decision 9](#d9)) |
 | Goal | A person. An orchestrator can only suggest a change ([Decision 9](#d9)) |
 
@@ -222,7 +221,7 @@ A check made of code still comes first wherever there’s a fact to read. Today 
 
 **Proposed, how a new pull request can change our plans:**
 
-1. If its text names something we have an item for, the two are linked as `relates`, and that item’s orchestrator is told. It gets the link and the number, and none of the pull request’s text. In that turn it can only read items, add links and ask you.
+1. If its text names something we have an item for, the two are linked as `relates`, and that item’s orchestrator is told. It gets the link and the number, and none of the pull request’s text. In that turn it can only read items, add links and raise a flag for you.
 2. That orchestrator, or a person, decides whether the work should wait, and adds `blockedBy` to its own item. The pull request’s text never blocks anything by itself, because anyone can write it.
 3. A blocked item keeps its milestone. Its orchestrator starts nothing new while it waits. “Blocked” isn’t a status, it’s read from the links.
 4. When the blocker merges, the orchestrators waiting on it are told and go on. If it closes without merging, they’re told to plan again, because what they waited for isn’t coming.
