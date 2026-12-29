@@ -742,7 +742,7 @@ describe("security-review rules", () => {
     expect(register.findings).toHaveLength(2);
   });
 
-  it("names a project's areas as a person would, and leaves out only packages and top folders by their names", () => {
+  it("names a project's areas by their folders, and leaves out only packages and top folders by their names", () => {
     const many = (folder: string, n: number) => Array.from({ length: n }, (_, at) => `${folder}/f${at}.ts`);
     const names = (paths: string[], homes: string[] = []) => areasOf({ paths, homes }).areas.map((area) => `${area.path}${area.why === "" ? "" : " off"}`);
     // One app: the folder that holds nearly all of it says nothing.

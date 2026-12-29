@@ -1,4 +1,4 @@
-/** The project as areas a person would name: `packages/engine`, `src/app`. Worked out from the paths each time, so nothing has to be set up. */
+/** The project as areas with familiar names: `packages/engine`, `src/app`. Worked out from the paths each time, so nothing has to be set up. */
 import type { Area } from "../ui/rules";
 
 /** A package that is there to show or to check the others. */
