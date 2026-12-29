@@ -5,7 +5,8 @@
  * under the one job it does: *Direct API* (model calls, its rows the order accounts are tried in),
  * *Harnesses* (the coding agents, each on its own key or sign-in) and *Other services*. A setting a
  * variable pins (`TEAMMATES_*` where Teammates was started) is shown but not offered, naming the
- * variable. A key is shown as set or not and where from, never its value; one set where Teammates was
+ * variable. A key is shown as set or not, where from, by its last four characters and with the tokens
+ * you used of it, never its whole value; one set where Teammates was
  * started, or in a `--dotenv` file, wins over the folder's file, so the screen says so instead of
  * offering to change it. Every change applies on a restart (`AppScreen`'s banner). Behind
  * the kit's sign-in it also offers Sign out. Its Plugins section is the app kit's `PluginManager`, over
@@ -16,6 +17,8 @@ import { useView } from "@flow-state-dev/react";
 import { APP_ADMIN_KEYS_PATH, PluginManager, SettingsStatus, signInMeta, useAppSettings, type KeysAnswer, type ListedKey, type SaveAnswer } from "@flow-state-dev/app/react";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import { harnessReadinessViewRef } from "@flow-state-dev/harness-manager/browser";
+import { tokenCount } from "@flow-state-dev/ui/components/spend.tsx";
+import { workerUsageView } from "@flow-state-dev/workforce/browser";
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import type { AppConnection } from "../lib/files";
@@ -109,7 +112,7 @@ export function SettingsScreen() {
     if (pluginsWanted !== undefined) clearPluginsRequest();
   }, [pluginsWanted]);
   // `plugins=open` brings the section into view once, when it first draws; later renders and the
-  // view's polls leave the person's scrolling alone.
+  // view's polls leave the user's scrolling alone.
   const scrolledToPlugins = useRef(false);
   const pluginsSection = useCallback(
     (section: HTMLElement | null) => {
@@ -327,6 +330,43 @@ const READINESS_VIEW = harnessReadinessViewRef("harnesses");
 /** Each coding agent's own key, by the agent it belongs to. */
 const HARNESS_OF_KEY: Readonly<Record<string, string>> = { CLAUDE_CODE_API_KEY: "claude-code", CODEX_API_KEY: "codex", CURSOR_API_KEY: "cursor" };
 
+/** Who a model call made with each key is asked of, as a usage record names them. */
+const PROVIDER_OF_KEY: Readonly<Record<string, string>> = { OPENAI_API_KEY: "openai", ANTHROPIC_API_KEY: "anthropic", GOOGLE_GENERATIVE_AI_API_KEY: "google", AI_GATEWAY_API_KEY: "vercel", OPENROUTER_API_KEY: "openrouter" };
+
+/** How far back the tokens beside each key go, in UTC days ending today. */
+const USAGE_DAYS = 30;
+
+/** What each account was used for, as the usage view answers it. */
+type AccountUsage = NonNullable<ReturnType<typeof useView<typeof workerUsageView>>["value"]>["accounts"][number];
+
+const tokensOf = (used: readonly AccountUsage[]) => used.reduce((sum, { tokens }) => sum + tokens.input + tokens.output, 0);
+/** `used` in words. Runs that reported no tokens are said, so an unknown count never reads as none. */
+const usedText = (used: readonly AccountUsage[]) => {
+  const tokens = tokensOf(used);
+  const unreported = used.some((each) => each.unreported > 0);
+  return tokens === 0 && unreported ? "tokens not reported" : `${tokenCount(tokens)} tokens${unreported ? ", some runs not reported" : ""}`;
+};
+
+/**
+ * What one key's row says was used: `now`, by the key set today (or a coding agent's sign-in when none
+ * is), and `earlier`, one line per other key or sign-in that was used in the period.
+ */
+function usageOf(entry: ListedKey, accounts: readonly AccountUsage[]): { now: string; earlier: string[] } {
+  const harness = HARNESS_OF_KEY[entry.name];
+  const provider = PROVIDER_OF_KEY[entry.name];
+  const mine = accounts.filter((each) => (harness === undefined ? each.harness === null && provider !== undefined && each.provider === provider : each.harness === harness));
+  /** A coding agent's runs with no key named: on its sign-in, unless it said they were billed to a key. */
+  const signedIn = (each: AccountUsage) => harness !== undefined && each.key === null && each.billing !== "api-key";
+  const current = (each: AccountUsage) => each.key === entry.ending && (entry.from === null ? signedIn(each) : !signedIn(each));
+  const now = mine.filter(current);
+  const named = entry.ending === null ? "" : `…${entry.ending}`;
+  const paidBy = (each: AccountUsage) => (each.key !== null ? `…${each.key}, another key` : signedIn(each) ? "Its sign-in" : "Key not known");
+  const others = mine.filter((each) => !current(each));
+  const earlier = [...new Set(others.map(paidBy))].map((by) => `${by} · ${usedText(others.filter((each) => paidBy(each) === by))}`);
+  const counted = now.length > 0 ? usedText(now) : entry.from !== null ? "0 tokens" : "";
+  return { now: [named, counted].filter(Boolean).join(" · "), earlier };
+}
+
 /** Draws the key rows of one account in the order, or says why it has none. */
 type KeyEntries = (route: string) => ReactNode;
 
@@ -341,6 +381,9 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
   const agents = useView(READINESS_VIEW, {}, { client, pollIntervalMs, enabled: coding }).value;
   const answer = read.value as KeysAnswer | undefined;
   const file = answer?.keyFile;
+  // Undefined until read, so a key shows no count rather than none used.
+  const used = useView(workerUsageView, { days: USAGE_DAYS }, { client, pollIntervalMs }).value?.accounts;
+  const unknown = used?.filter((each) => each.harness === null && each.provider === null && tokensOf([each]) > 0) ?? [];
   const changed = () => {
     read.refresh();
     onSaved();
@@ -351,7 +394,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
     ) : (
       <ul className="flex flex-col divide-y divide-border">
         {answer.keys.filter((key) => wanted(key.name)).map((key) => (
-          <KeyRow key={key.name} entry={key} {...more?.(key)} onSaved={changed} />
+          <KeyRow key={key.name} entry={key} {...more?.(key)} {...(used === undefined || routeOfKey(key.name) === undefined && !(key.name in HARNESS_OF_KEY) ? {} : { usage: usageOf(key, used) })} onSaved={changed} />
         ))}
       </ul>
     );
@@ -369,13 +412,13 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
       {children({
         description: (
           <>
-            The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Teammates never shows a key once it is saved.
+            The keys your teammates' replies and other model calls use. Accounts are tried from the top: when one is out of budget, the next is asked for the same model. Keys are saved in this folder's key file{file ? <>, <code className="font-mono text-xs">{file}</code>,</> : null} which every app opened on this folder shares. Teammates shows only the last four characters of a saved key. Beside each is what you used of it in the last {USAGE_DAYS} days.{unknown.length === 0 ? null : ` Another ${usedText(unknown)} can't be placed on a key: they were used before Teammates kept count by key, or in a run that was cut off.`}
           </>
         ),
         keyEntries: (route) => entries((name) => routeOfKey(name) === route),
         keysSet: answer === undefined ? undefined : new Set(answer.keys.filter((key) => key.from !== null).map((key) => key.name)),
       })}
-      <ScreenSection title="Harnesses" description="The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API.">
+      <ScreenSection title="Harnesses" description={`The coding agents. Each runs on its own key when one is set here, else on its own sign-in on this machine. None ever uses a key from Direct API. Beside each is what you used of it in the last ${USAGE_DAYS} days.`}>
         {entries((name) => name in HARNESS_OF_KEY, signInOf)}
       </ScreenSection>
       <ScreenSection title="Other services" description="Keys that no model call uses.">
@@ -474,8 +517,8 @@ const KEY_STATUS: Readonly<Record<NonNullable<ListedKey["from"]> | "none", { tex
   none: { text: "Not set", editable: true },
 };
 
-/** One key: whether it is set, and its Add, Replace and Remove. `signIn` says what is used while no key is set; `note`, what to do about it. */
-function KeyRow({ entry, signIn, note, onSaved }: { entry: ListedKey; signIn?: string; note?: string; onSaved: () => void }) {
+/** One key: whether it is set, what it was used for, and its Add, Replace and Remove. `signIn` says what is used while no key is set; `note`, what to do about it. */
+function KeyRow({ entry, signIn, note, usage, onSaved }: { entry: ListedKey; signIn?: string; note?: string; usage?: ReturnType<typeof usageOf>; onSaved: () => void }) {
   const { connection } = useAppClient();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -503,6 +546,16 @@ function KeyRow({ entry, signIn, note, onSaved }: { entry: ListedKey; signIn?: s
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-foreground">{label}</p>
           <p className="font-mono text-xs text-text-3">{entry.name}</p>
+          {usage === undefined || usage.now === "" ? null : (
+            <span data-key-usage="now" className="block text-xs text-text-2">
+              {usage.now}
+            </span>
+          )}
+          {usage?.earlier.map((line) => (
+            <span key={line} data-key-usage="other" className="block text-xs text-text-3">
+              {line}
+            </span>
+          ))}
         </div>
         <span data-key-status={entry.from ?? "none"} className={cn("rounded-full px-2 py-0.5 text-xs", entry.from === null ? "bg-accent text-text-2" : "bg-success-soft text-success-text")}>
           {(entry.from === null ? signIn : undefined) ?? status.text}

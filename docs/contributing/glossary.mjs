@@ -1960,9 +1960,10 @@ const KEPT_EXAMPLES = /^\.agents\/skills\/concept-doc\/example\//;
 
 /**
  * Tooling the checks can't read as prose: scripts, CI and hook config, other harnesses' settings
- * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin.
+ * (`.claude/skills` and `.claude/workflows` are symlinks to `.agents/`, read there), the plugin,
+ * patches to other projects' packages.
  */
-const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\//;
+const TOOLING = /^scripts\/|^\.github\/|^\.husky\/|^\.omp\/|^\.claude\/|^\.cursor\/|^plugins\/|^integrations\/|^patches\//;
 
 /** Tracked files the sweep deliberately does not read, each with its reason. */
 export const EXCLUDE = [
@@ -1970,7 +1971,7 @@ export const EXCLUDE = [
   { path: /^docs\/contributing\/docs-revamp\/pages\/reference\/glossary\.(facts|record)\.md$/, over: true, why: "the Glossary page's fact sheet and record: they read the glossary's retired words, to keep the page off them" },
   { path: HISTORY, over: true, why: "history: specs, internal notes, changelogs, blog posts, the lockfile" },
   { path: KEPT_EXAMPLES, over: true, why: "a skill's worked example, kept for its shape: history" },
-  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin" },
+  { path: TOOLING, over: true, why: "tooling: scripts, CI and hook config, other harnesses' settings, the plugin, patches to other projects' packages" },
   {
     path: /^goals\/hand-offs\//,
     over: true, why: "the FIX-1816 and FIX-1820 regression checks: ER-11 allows names only, and the closure renames them by map"

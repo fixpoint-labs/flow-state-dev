@@ -79,6 +79,7 @@ import { hireWorkersMixin } from "../workers/roster-tools";
 import { createWorkerInstallation, type WorkerInstallation } from "../workers/installation";
 import { reassertRoutineIndexes } from "../routines/reassert-indexes";
 import { hireWorkforce } from "../workers/register";
+import { countingSpend } from "../workers/worker-usage";
 import { workerFlow, type RetiredSetting } from "../workers/worker-flow";
 
 /** The built-in agent flow's options, as the kit's config takes them. */
@@ -223,6 +224,8 @@ export const workforce = defineKit({
   },
   install: ({ config, slots }) => ({
     flows: installWorkforce(config, slots),
+    // Every kit's flows, so a plugin's model calls are counted beside the workers'.
+    everyFlow: countingSpend,
     // A schedule index is mirrored only on write: one lost or reset while the app was down is put back once it serves.
     onStarted: async (host) => {
       const healed = await reassertRoutineIndexes(host, { index: config.routines?.index, pollIndex: config.routines?.poll?.index });

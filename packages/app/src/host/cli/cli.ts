@@ -28,7 +28,7 @@ import { SettingsError, kitSettings } from "../../settings";
 import { resolveTrust, type TrustedKit } from "../../trust";
 import { isKitConfirmed } from "../../where";
 import { confirmTrust, terminalPrompt } from "./confirm-trust";
-import { folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
+import { applyKeys, folderLine, IGNORED_HOME_KEYS, keysGoIn, openAppFolder, resolveFolder, type OpenedFolder, type Principals, type SettingsKit } from "./folder";
 import { pluginCommands } from "./plugin-commands";
 import { hashPasswordCommand, hostSignIn, signInVariables } from "./sign-in";
 import { signInMeta } from "../../sign-in-meta";
@@ -38,7 +38,7 @@ import { restartPutBack } from "../server/put-back";
 import { launcherPrompt, reportStartFailed, signInFromParent } from "../server/restart-parent";
 import { DEFAULT_HOST, runAppHost, type AppHostSignIn } from "../server/serve-host";
 import { START_SECRET_FILE } from "../../admin/start-secret";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { isLoopbackHost } from "@flow-state-dev/node/sign-in";
 
 /** The banner line of a `start` behind the sign-in. A restart keeps sessions: the restart parent holds the cookie key. */
@@ -90,7 +90,10 @@ export interface AppCliOptions<C extends z.ZodTypeAny> {
    * the folder the command opened, before `start` serves it. Default: none.
    */
   readonly notices?: (workingRoot: string) => Promise<readonly string[]>;
-  /** For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor` opened. */
+  /**
+   * For `doctor`: each coding harness's readiness, from `harnessReadiness`, for the folder `doctor`
+   * opened, asked with that folder's keys in `process.env` as `start` sets them.
+   */
   readonly readiness?: (workingRoot: string) => Promise<readonly ReadinessReport[]>;
   /**
    * Build the server for an opened folder: the app's FlowState, with
@@ -375,6 +378,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
             dotenv: values.dotenv ?? [],
             oldLayout: options.oldLayout ?? [],
             ...(startSecret === undefined ? {} : { startSecret }),
+            signsIn: signIn !== undefined,
             gitSources: ownMachine,
             // With a sign-in, a loopback bind may still sit behind a proxy others reach.
             local: ownMachine && signIn === undefined,
@@ -433,7 +437,7 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     if (!trust.trusted) line("off", "Trust", "not trusted: its settings that run commands, and its .env, are unused", `To use them: ${app} init --trust`);
     else if (changed) line("warn", "Trust", "trusted, but values only a trusted folder may set changed since", `Confirm them: ${app} init`);
     else line("ok", "Trust", "trusted");
-    const where = { workingRoot, trust, ...(principals === "multi" ? { principal: null, principals: "multi" as const } : {}) };
+    const where = { ...startWhere(workingRoot, principals), trust };
     try {
       await kitSettings(options.kit).read(where);
       line("ok", "Settings", `${SETTINGS_FILE} reads`);
@@ -445,6 +449,8 @@ With no folder: this one if it has ${FLOW_STATE_DIR}/${SETTINGS_FILE}, else ${op
     for (const { name, file } of keys.refused) line("warn", "Keys", `${name} in ${file} is ignored: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs`, "Set it in the shell, or remove it");
     if (keys.refused.length === 0) line("ok", "Keys", `${keys.files.length} env file${keys.files.length === 1 ? "" : "s"} read`);
     for (const file of keys.ignored) line("off", "Keys", `${file} is not read: ${IGNORED_HOME_KEYS}`, keysGoIn(workingRoot));
+    // `start` runs the app on these keys, so the app is asked what is ready with them.
+    applyKeys(keys);
     for (const harness of (await options.readiness?.(workingRoot)) ?? []) {
       if (harness.ready) line("ok", harness.label, "ready");
       else line("off", harness.label, `not set up: ${harness.reason ?? "unknown"}`, harness.remedy ?? undefined);

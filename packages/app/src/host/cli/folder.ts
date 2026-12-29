@@ -15,7 +15,7 @@ import type { InboundTransportAdapter } from "@flow-state-dev/engine/host";
 import type { ModelResolver } from "@flow-state-dev/core/types";
 import { FLOW_STATE_DIR, oldLayoutProblem, SETTINGS_FILE } from "@flow-state-dev/core/flow-state-dir";
 import { installKeyFile, launchEnv, readKeys, type ReadKeysResult } from "../../keys";
-import { dataDir } from "../../scopes";
+import { dataDir, startWhere } from "../../scopes";
 import { kitSettings } from "../../settings";
 import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
@@ -122,6 +122,16 @@ export interface OpenedFolder<S = unknown> {
 }
 
 /**
+ * Set each key `read` found in `process.env` where it is unset, never over a launch name: the one
+ * place start-up keys reach it. They are the launch environment's, `--dotenv`'s and the trusted
+ * install's `.env`, the keys every principal's model calls use (`readKeys` reads no user scope).
+ */
+export function applyKeys(read: ReadKeysResult): void {
+  const launched = launchEnv();
+  for (const [name, value] of Object.entries(read.keys)) if (!(name in launched)) process.env[name] ??= value;
+}
+
+/**
  * Open `workingRoot` for `app`.
  *
  * Keys are per install, on any host: every key `readKeys` finds (the launch
@@ -147,6 +157,8 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   write?: (line: string) => void;
   /** The start secret the restart parent made: the admin flow's guarded changes need it. Absent: they are refused. */
   startSecret?: string;
+  /** Whether the host signs callers in with a password: without it, a settings save and a key write need the start secret too. Default `false`. */
+  signsIn?: boolean;
   /** Whether the admin flow may stage a git address: `start` decides it from where it listens, whom it serves and its proxy setting. Default `false`. */
   gitSources?: boolean;
   /** {@link OpenedFolder.local}: `start` decides it from its own bind and sign-in. Default `false`. */
@@ -158,17 +170,13 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
   const oldLayout = oldLayoutProblem(workingRoot, o.oldLayout);
   if (oldLayout !== undefined) throw new AppHostError(oldLayout);
   const trust = await resolveTrust(workingRoot, [o.kit]);
-  const multi = o.principals === "multi";
   // Start-up reads no principal's user scope on a multi-principal host (`principal: null`).
-  const where = { workingRoot, trust, ...(multi ? { principal: null, principals: "multi" as const } : {}) };
+  const where = { ...startWhere(workingRoot, o.principals), trust };
   const keys = await readKeys(where, { dotenv: o.dotenv ?? [] });
   for (const file of keys.skipped) write(`skipped ${file}: ${workingRoot} is not a trusted folder. Trust it with init --trust.`);
   for (const { name, file } of keys.refused) write(`ignored ${name} in ${file}: a found env file can't set a proxy, a provider base URL, or what a child process loads or runs.`);
   for (const file of keys.ignored) write(`ignored ${file}: ${IGNORED_HOME_KEYS} ${keysGoIn(workingRoot)}`);
-  // The one place start-up keys reach process.env, never over a launch name: the launch environment,
-  // --dotenv and the trusted install's .env, the keys every principal's model calls use (`readKeys`
-  // reads no user scope).
-  for (const [name, value] of Object.entries(keys.keys)) if (!(name in launched)) process.env[name] ??= value;
+  applyKeys(keys);
 
   const settings = await kitSettings(o.kit).read(where);
   const dataRoot = dataDir(workingRoot, o.app);
@@ -188,6 +196,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
+      signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,
     });
   return { workingRoot, trust, keys, settings, dataRoot, launchEnv: launched, local: o.local === true, models, uiFills, admin };
