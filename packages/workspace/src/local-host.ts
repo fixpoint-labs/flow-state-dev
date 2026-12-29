@@ -115,6 +115,7 @@ import {
   type SourceReadResult,
 } from "./source-read";
 import type { FlushReport, Place } from "./types";
+import { readPullRequest } from "./branch-pull-requests";
 import { pinnedDefaultBranch, singleRemote } from "./remote-default";
 import { pinFetchSettings, readCredentialHelpers } from "./repository";
 import { checkedOutBranch, worktreeLockPath } from "./occupancy";
@@ -767,6 +768,30 @@ export interface WorkspaceHost {
    * Never rejects. Optional, as `remove` is.
    */
   baseTip?(target: Pick<LandTarget, "cwd" | "baseRef"> & { readonly baseBranch?: string | null }): Promise<string | undefined>;
+  /**
+   * Where a run on open pull request `number` of `repo` starts: the pull
+   * request, and the `baseRef` that cuts the run's branch from its head,
+   * freshly fetched. Read from GitHub in the repository the pinned remote
+   * names. The run keeps a branch of its own, so it never collides with a
+   * checkout already on the pull request's; its work lands there with
+   * `LandTarget.pullRequest`.
+   *
+   * Rejects with a `WorkspaceRefusedError`: `pull-request-unsupported` for a
+   * repository the operator didn't list or one with no GitHub remote, or a
+   * pull request from a fork; `pull-request-gone` for one merged or closed;
+   * `pull-request-unreadable` when GitHub can't say.
+   */
+  pullRequestStart?(repo: string, number: number, options?: { readonly gh?: string }): Promise<PullRequestStart>;
+}
+
+/** An open pull request a run starts on: {@link WorkspaceHost.pullRequestStart}. */
+export interface PullRequestStart {
+  readonly number: number;
+  readonly url: string;
+  /** The branch it is open from. */
+  readonly branch: string;
+  /** That branch on the pinned remote (`origin/<branch>`): the run's `baseRef`. */
+  readonly baseRef: string;
 }
 
 /**
@@ -2604,6 +2629,27 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     return (options.pullRequestRepo ?? repoOf)(target.remote);
   }
 
+  /** `WorkspaceHost.pullRequestStart`. */
+  async function pullRequestStart(asked: string, number: number, { gh }: { readonly gh?: string } = {}): Promise<PullRequestStart> {
+    const unsupported = (why: string) => new WorkspaceRefusedError("pull-request-unsupported", `A run can't start on pull request #${number}: ${why}.`);
+    const repo = localRepository(asked);
+    if (repo === undefined) throw unsupported(`${redactRemote(asked)} isn't a repository listed on this machine`);
+    const pins = fetchPins.get(repo);
+    const remoteName = singleRemote(pins);
+    const named = remoteName === undefined ? undefined : (options.pullRequestRepo ?? repoOf)(pins!.remotes.get(remoteName)!);
+    if (remoteName === undefined || named === undefined) throw unsupported(`${repo} had no single GitHub remote when the host started`);
+    const [forge, owner, name] = named.split("/") as [string, string, string];
+    const repository = `${owner}/${name}`;
+    const read = await readPullRequest({ cwd: repo, number, repository, host: forge, ...(gh === undefined ? {} : { gh }) });
+    if (read.merged || read.state !== "open") {
+      throw new WorkspaceRefusedError("pull-request-gone", `Pull request #${number} is ${read.merged ? "merged" : "closed"}, so no run can start on it.`);
+    }
+    if (read.branch === null || read.headRepository?.toLowerCase() !== repository.toLowerCase()) {
+      throw unsupported("it is open from another repository, where this host can't push");
+    }
+    return { number, url: read.url ?? `https://${forge}/${repository}/pull/${number}`, branch: read.branch, baseRef: `${remoteName}/${read.branch}` };
+  }
+
   /** Each listed repository's remote default branch, once read: stable for the host's life, so asked once. */
   const defaultBranches = new Map<string, string>();
 
@@ -2834,6 +2880,7 @@ export function localWorkspaceHost(options: LocalWorkspaceHostOptions): Workspac
     existingPullRequest: existing,
     pullRequestRepository: repositoryFor,
     baseTip,
+    pullRequestStart,
     async checkpoint(place, recorded) {
       const holding = place.holding;
       if (heldWork === undefined || holding === undefined || place.kind !== "repo") return null;

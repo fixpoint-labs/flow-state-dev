@@ -126,6 +126,7 @@ import {
   readConfirmedSession,
   readRunRecord,
   runRecordCollection,
+  startedPullRequestSchema,
   runTopic,
   writeRunRecord,
   type AttemptIdentity,
@@ -232,6 +233,8 @@ export interface ModeRunContext {
    * `trackerIssueOf` reads off the row.
    */
   trackerIssue: string | null;
+  /** The open pull request the run was started on, whose branch its work lands on; absent for a run with a branch of its own. */
+  pullRequest?: { readonly number: number; readonly url: string; readonly branch: string; readonly baseRef: string };
   /** Which attempt this is, as the board counted it. */
   attempt: number;
   /** The run's own checkout. */
@@ -463,6 +466,13 @@ export interface ManagerOptions {
    */
   trackerIssueOf?: (input: unknown) => string | undefined;
   /**
+   * The open pull request a task's `input` says to work on, by number, or
+   * `undefined`. Its run's branch is cut from that pull request's head, and
+   * its accepted work is pushed there, never to a second one. Needs a
+   * workspace host with `pullRequestStart`; without one the run is refused.
+   */
+  pullRequestOf?: (input: unknown) => number | undefined;
+  /**
    * Ask a person (`suspendForUser({ kind: "approval" })`) before each tool call
    * the harness hasn't pre-allowed. Off by default. A yes grants the call once,
    * or for the try with `{ scope: "run" }`; a no, or the deadline, tells the
@@ -676,6 +686,8 @@ const managerStateSchema = z.object({
   issue: z.string().nullable().default(null),
   /** The tracker issue the task names (`ModeRunContext.trackerIssue`); `null` for none. */
   trackerIssue: z.string().nullable().default(null),
+  /** The pull request the run was started on, off its record. */
+  pullRequest: startedPullRequestSchema.nullable().default(null),
   phase: z.string().nullable().default(null),
   topic: z.string().nullable().default(null),
   taskId: z.string().nullable().default(null),
@@ -1263,6 +1275,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
     replies,
     issueSpec,
     trackerIssueOf,
+    pullRequestOf,
     approveTools = false,
     tenant,
     mode: callerMode,
@@ -1877,8 +1890,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         recordedPlace: recorded?.place ?? null,
         held: recorded?.held ?? null,
       });
-      const answer = pinnedAnswer(await host.source(ctx), pinned);
-      if (answer.kind === "refused") throw runRefused(ctx, refusedMessage("source", answer));
+      const source = pinnedAnswer(await host.source(ctx), pinned);
+      if (source.kind === "refused") throw runRefused(ctx, refusedMessage("source", source));
+      const pullRequest = await startedPullRequest(ctx, source, recorded, pullRequestOf?.(input.input));
+      await ctx.sequencer!.patchState({ pullRequest });
+      const answer = onPullRequestBase(source, pinned.remote, pullRequest);
       // Named from the task's title. A recorded run keeps its branch; a new one
       // takes the first spelling the host reserves.
       let location = locationFor(
@@ -1951,6 +1967,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             run,
             runKey,
             landedPullRequests,
+            pullRequest,
             ...(requestIds !== undefined ? { requestIds } : {}),
             // Written on every attempt: a follow-up that names a model runs its chain's settings with that model.
             ...(input.runSettings === undefined ? {} : { frozen: input.runSettings, frozenModels: sameChain ? recorded.frozenModels : {} }),
@@ -1961,6 +1978,44 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       );
     },
   });
+
+  /**
+   * The pull request this run works on: the one its record names, or for a run
+   * not provisioned yet, the one its task asks for, read from GitHub now. A
+   * follow-up works where its chain does, so one that asks for another pull
+   * request is refused rather than run on the wrong branch.
+   */
+  const startedPullRequest = async (
+    ctx: ManagerContext,
+    source: RunSourceAnswer,
+    recorded: Awaited<ReturnType<typeof readRunRecord>>,
+    asked: number | undefined,
+  ): Promise<ManagerState["pullRequest"]> => {
+    if (recorded?.remote != null || recorded?.filesOnly === true) {
+      const kept = recorded.pullRequest ?? null;
+      if (asked === undefined || asked === kept?.number) return kept;
+      const own = [
+        ...(recorded.landedPullRequests ?? []).map((key) => Number(key.slice(key.lastIndexOf("/") + 1))),
+        ...(await taskPullRequests(ctx, recorded.requestIds ?? [])).map((pr) => pr.number),
+      ];
+      if (own.includes(asked)) return kept;
+      throw runRefused(
+        ctx,
+        `[harness-manager] this task continues a run on ${kept === null ? `its own branch, ${recorded.branch}` : `pull request #${kept.number}`}, ` +
+          `so it can't work on pull request #${asked}. File a new task for that one.`,
+      );
+    }
+    if (asked === undefined) return null;
+    if (source.kind !== "repo" || source.live === true || host.pullRequestStart === undefined) {
+      throw runRefused(ctx, `[harness-manager] this task asks to work on pull request #${asked}, and its workspace can't check one out.`);
+    }
+    try {
+      return await host.pullRequestStart(source.repo, asked);
+    } catch (cause) {
+      if (cause instanceof WorkspaceRefusedError && cause.reason !== "pull-request-unreadable") throw runRefused(ctx, refusedMessage("host", cause));
+      throw cause;
+    }
+  };
 
   /** Provision the place the run's record and prompt name; refused when the source moved the run since it opened. */
   const provisionRunPlace = async (ctx: ManagerContext): Promise<WorkspacePlace> => {
@@ -1976,8 +2031,9 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       },
       state.branch,
     );
-    const answer = pinnedAnswer(await host.source(ctx), state);
-    if (answer.kind === "refused") throw runRefused(ctx, refusedMessage("source", answer));
+    const source = pinnedAnswer(await host.source(ctx), state);
+    if (source.kind === "refused") throw runRefused(ctx, refusedMessage("source", source));
+    const answer = onPullRequestBase(source, state.remote, state.pullRequest);
     if (host.locate(answer, { place: placeFor(location) }).cwd !== state.workspacePath) {
       throw new HarnessAttemptFailed(
         `[harness-manager] the run's workspace source changed between opening the run and ` +
@@ -2072,6 +2128,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         epic: state.epic!,
         issue: state.issue!,
         trackerIssue: state.trackerIssue ?? null,
+        ...(state.pullRequest === null ? {} : { pullRequest: state.pullRequest }),
         mode: state.phase!,
         attempt: input.attempts,
         workspacePath: state.workspacePath,
@@ -3001,7 +3058,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const probe = async (): Promise<LandHow[]> =>
         host.land === undefined || host.landWays === undefined || decision.output.branch === null || state.branch == null
           ? []
-          : await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef }).catch(() => []);
+          : await host.landWays({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, pullRequest: state.pullRequest?.number ?? null }).catch(() => []);
       const ways: LandHow[] = ctx.runOnce === undefined ? await probe() : await ctx.runOnce(`review:lands:${state.steerSteps ?? 0}`, probe);
       // **A branch with a pull request open from it lands there, unasked**: its
       // commits are pushed to that pull request, which is where a person reviews them, and
@@ -3013,7 +3070,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
       const probeOpen = async (): Promise<Probed> => {
         if (host.existingPullRequest === undefined || !ways.includes("pull-request")) return { open: null, unread: null, notOurs: null };
         try {
-          const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit };
+          const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, pullRequest: state.pullRequest?.number ?? null };
           const open = await host.existingPullRequest(target);
           if (open === null) return { open: null, unread: null, notOurs: null };
           const link = pullRequestRefFromUrl(open.url);
@@ -3047,7 +3104,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         }
       }
       // One the run opened from a branch it switched to is never pushed to, whoever opened it: the prompt says so.
-      if (probed.notOurs !== null && probed.notOurs.unreachable !== true) {
+      if (probed.notOurs !== null && probed.notOurs.unreachable !== true && state.pullRequest === null) {
         ctx.emit.status(
           `Pull request #${probed.notOurs.number} is open from ${probed.notOurs.branch}, but this task didn't open it, so nothing was pushed to it unasked.`,
           { transient: false },
@@ -3555,7 +3612,7 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
             "this run's decision was stored before its branch was checked for changes to .flow-state/, so nothing lands. Send it back to the run so it is decided again.",
           );
         }
-        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked };
+        const target = { cwd: state.workspacePath, branch: state.branch!, baseRef: state.baseRef, baseCommit: state.baseCommit, ownPullRequests, checkedCommit: decision.checked, pullRequest: state.pullRequest?.number ?? null };
         const landed =
           how === "merge"
             ? await host.land(target, { kind: "merge" })
@@ -4103,11 +4160,11 @@ export function harnessManager(options: ManagerOptions): TaskWorker {
         let open: { host: string; repository: string; number: number } | null = null;
         if (host.existingPullRequest !== undefined && state.branch != null) {
           try {
-            const found = await host.existingPullRequest({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, baseCommit: state.baseCommit });
+            const found = await host.existingPullRequest({ cwd: state.workspacePath, branch: state.branch, baseRef: state.baseRef, baseCommit: state.baseCommit, pullRequest: state.pullRequest?.number ?? null });
             // Only from the run's own branch: with it gone, the lookup falls back to whatever branch the
             // checkout is on, and `gh pr list --head` matches by name, so an unrelated pull request's
             // branch checked out here would otherwise count as this task's.
-            const ref = found === null || found.branch !== state.branch ? null : pullRequestRefFromUrl(found.url);
+            const ref = found === null || (state.pullRequest === null && found.branch !== state.branch) ? null : pullRequestRefFromUrl(found.url);
             if (ref !== null) open = { host: ref.host, repository: `${ref.owner}/${ref.name}`, number: ref.number };
           } catch (error) {
             say(`Couldn't tell whether a pull request is open from ${state.branch}, so replies go only to one this task landed on: ${errorText(error)}`);
@@ -4345,6 +4402,11 @@ function pinnedAnswer(
     // context, like the kept files: never pinned from the record.
     ...(answer.kind === "repo" && answer.heldPrefix !== undefined ? { heldPrefix: answer.heldPrefix } : {}),
   };
+}
+
+/** `answer`, cut from the pull request's head for a run started on one and not provisioned yet; a provisioned run's base is pinned. */
+function onPullRequestBase<A extends RunSourceAnswer>(answer: A, pinnedRemote: string | null, pullRequest: ManagerState["pullRequest"]): A {
+  return pullRequest === null || pinnedRemote !== null || answer.kind !== "repo" ? answer : { ...answer, baseRef: pullRequest.baseRef };
 }
 
 /** A source's or host's refusal, as the reason the run records. */
