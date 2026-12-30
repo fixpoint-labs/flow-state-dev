@@ -989,14 +989,14 @@ var createFlow = () => defineFlow({
 })({ id: "questionnaires" });
 
 // ../../plugins/questionnaires/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages", replyButtons: "teammates.replyButtons" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages", replyButtons: "workstation.replyButtons" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "questionnaires",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { questionnaires: { title: "Questionnaires", icon: "clipboard-check", waiting: "questionnaires/count", entry: ui("main-page.tsx") } },
-    [TEAMMATES.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } }
+    [WORKSTATION.slots.pages]: { questionnaires: { title: "Questionnaires", icon: "clipboard-check", waiting: "questionnaires/count", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.replyButtons]: { questionnaires: { title: "Use as an answer", entry: ui("reply-button.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

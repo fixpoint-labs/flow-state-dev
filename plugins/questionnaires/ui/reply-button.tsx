@@ -1,4 +1,4 @@
-/** The button under a teammate's reply (`teammates.replyButtons`), there only while a questionnaire has questions without an answer. */
+/** The button under a teammate's reply (`workstation.replyButtons`), there only while a questionnaire has questions without an answer. */
 import type { ComponentType, ReactNode } from "react";
 import { holdReply, useGaps } from "./api";
 import { LONGEST } from "./rules";

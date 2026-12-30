@@ -1,4 +1,4 @@
-/** The `questionnaires` plugin in the real Teammates host: what is packed, and the rules its server keeps. Its screens: `example-questionnaires-ui.test.tsx`. */
+/** The `questionnaires` plugin in the real Workstation host: what is packed, and the rules its server keeps. Its screens: `example-questionnaires-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { viewRef } from "@flow-state-dev/client";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
@@ -33,7 +33,7 @@ describe("questionnaires plugin", () => {
 
   it("adds its page and its reply button, and nothing to the side", async () => {
     const client = (await openPlugin(SLUG)).client();
-    const fills = async (slot: string) => ((await client.view(viewRef("app-ui", "fills"), { slot: `teammates.${slot}` } as never)).value as { key: string; error?: string }[]).filter((one) => one.key.startsWith(SLUG)).map(({ key, error }) => [key, error]);
+    const fills = async (slot: string) => ((await client.view(viewRef("app-ui", "fills"), { slot: `workstation.${slot}` } as never)).value as { key: string; error?: string }[]).filter((one) => one.key.startsWith(SLUG)).map(({ key, error }) => [key, error]);
     expect(await Promise.all(["pages", "replyButtons", "sectionItems", "sheets"].map(fills))).toEqual([[[SLUG, undefined]], [[SLUG, undefined]], [], []]);
   });
 

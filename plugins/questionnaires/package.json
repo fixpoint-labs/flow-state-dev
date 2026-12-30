@@ -1,6 +1,6 @@
 {
   "name": "questionnaires",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Answer security questionnaires, tenders and grant forms from answers you have already approved.",
   "files": ["kit", "ui", "README.md", "icon.svg"],

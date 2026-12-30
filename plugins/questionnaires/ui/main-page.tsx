@@ -1,4 +1,4 @@
-/** The plugin's page (`teammates.pages`). Where it is stands in the address, so a reload, Back and a second window land there. */
+/** The plugin's page (`workstation.pages`). Where it is stands in the address, so a reload, Back and a second window land there. */
 import { useCallback } from "react";
 import { addressOf, type Go, placeAt } from "./places";
 import { Questionnaires } from "./questionnaires";

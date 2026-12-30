@@ -16,7 +16,7 @@ afterEach(async () => {
   cleanup();
   await closePlugins();
 });
-/** The page as Teammates draws it: which record is open is held outside it. */
+/** The page as Workstation draws it: which record is open is held outside it. */
 async function loadPage() {
   const Page = (await loadScreen(SLUG, "main-page.tsx")) as ComponentType<{ item?: string; openPage: (page: string, item?: string) => void }>;
   return function Opened({ item: first }: { item?: string }) {
