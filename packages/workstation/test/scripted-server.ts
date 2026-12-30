@@ -87,6 +87,8 @@ export interface ScriptedOptions {
   retrySources?: readonly string[];
   /** The settings a worker's flow shows, by worker id, for one on a flow of its own. Default: the team's own flow's. */
   shownSettings?: Record<string, string[]>;
+  /** The `userSession` each worker says, by worker id, in place of its own above. */
+  userSessions?: Record<string, "ongoing" | "as-needed">;
   /** The plugin each worker came with, by worker id, as the lab's context says it. Default none. */
   plugins?: Record<string, string>;
   /** Every read of a conversation's items fails, as a server that can't read the session's history does. */
@@ -149,7 +151,7 @@ const RESPOND = "respond";
 const RECEIVE = TURN_ACTIONS.find((action) => action !== RESPOND && /receive/i.test(action)) ?? "messageReceived";
 
 const ROSTER: ScriptedTeammate[] = [
-  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
+  { id: "teammates.chief-of-staff", name: "Lead", icon: "pip", color: "amber", userSession: "ongoing", delegates: "all", role: "Plans the launch with you, and asks the other workers when it needs a fact or a draft." },
   { id: "teammates.researcher", name: "Researcher", icon: "hex", color: "teal", role: "Finds facts for the team. File it a task for a fact or a lookup." },
   { id: "teammates.writer", name: "Writer", icon: "tally", color: "violet", role: "Drafts and tightens copy. File it a task for a draft." },
   { id: "teammates.plugin-builder", name: "Plugin Builder", role: "Builds plugin drafts in the background.", userSession: "none" },
@@ -515,7 +517,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       teamName: null,
       forkedFrom: null,
       edited: teammate.edited === true,
-      userSession: teammate.takesTasks ? "none" : (teammate.userSession ?? "as-needed"),
+      userSession: teammate.takesTasks ? "none" : (options.userSessions?.[teammate.id] ?? teammate.userSession ?? "as-needed"),
       settings: { ...(teammate.harness === undefined ? {} : { harness: teammate.harness }), ...(teammate.icon === undefined ? {} : { icon: teammate.icon }), ...(teammate.color === undefined ? {} : { color: teammate.color }), ...(teammate.delegates === undefined ? {} : { delegates: teammate.delegates }), ...(teammate.delegatesExcept === undefined ? {} : { delegatesExcept: teammate.delegatesExcept }), ...(teammate.preferredCoder === undefined ? {} : { preferredCoder: teammate.preferredCoder }) },
       shownSettings: options.shownSettings?.[teammate.id] ?? (teammate.takesTasks ? ["harness"] : ["icon", "color", "model", "suggestions", "preferredCoder"]),
     }));

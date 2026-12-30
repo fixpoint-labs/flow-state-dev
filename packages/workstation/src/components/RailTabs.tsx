@@ -1,18 +1,21 @@
 /**
- * The left rail's tabs, drawn: Team, then each plugin's, one icon each. With more than the window is
- * tall enough for, the ones that don't fit are under *More*, by name, and their waiting counts add up
+ * The left rail's tabs, drawn: the two lists of teammates and each plugin's, one icon each, in the user's
+ * order: dragged, or moved with Alt+Shift+↑/↓ (`useRailMove`). With more than the window is
+ * tall enough for, the ones that don't fit are under *More*, by name, and what waits in them shows
  * on it. The open tab is always on the rail: when it is one of those, it takes the last place.
  */
-import { EllipsisIcon, UsersIcon } from "lucide-react";
+import { EllipsisIcon, MessagesSquareIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useView } from "@flow-state-dev/react";
 import { namedViewRef } from "../../server/named-view-ref.ts";
 import { useAppClient } from "../app";
+import type { TeammateListKey } from "../lib/roster";
 import { cn } from "../lib/utils";
 import { RailTip } from "./RailTip";
 import { TabIcon } from "./TabIcon";
-import { TEAM_TAB, type RailTab } from "./rail-tabs";
+import { tabId, type RailTab } from "./rail-tabs";
+import { useRailMove } from "./rail-move";
 
 /** A rail entry: one 36px square. */
 export const RAIL_BUTTON =
@@ -20,31 +23,42 @@ export const RAIL_BUTTON =
 /** The rail entry that is open now. */
 export const RAIL_ON = "border-border bg-card text-foreground shadow-(--shadow-card)";
 
-/** One entry and the gap under it, and the dashed rule after Team, in pixels. */
+/** One entry and the gap under it, in pixels. */
 const ENTRY = 40;
-const RULE = 13;
 
-const isTeam = (tab: RailTab) => tab.kind === TEAM_TAB.kind && tab.key === TEAM_TAB.key;
-const idOf = (tab: RailTab) => `${tab.kind}:${tab.key}`;
+/** Each built-in list's icon, and the line its preview says. */
+const LISTS: Record<TeammateListKey, { readonly icon: LucideIcon; readonly hint: string }> = {
+  "direct-reports": { icon: UsersIcon, hint: "The teammates you talk to all the time" },
+  sessions: { icon: MessagesSquareIcon, hint: "The teammates you turn to for a piece of work" },
+};
+
+/** A tab's mark: a built-in list's own icon, else the one its plugin names. */
+function TabMark({ tab }: { tab: RailTab }) {
+  if (tab.list === undefined) return <TabIcon icon={tab.icon} title={tab.title} />;
+  const Icon = LISTS[tab.list].icon;
+  return <Icon aria-hidden className="size-4 shrink-0" />;
+}
 
 /** Which tabs stand on the rail when `height` pixels are free, and which go under *More*. */
 export function fitTabs(tabs: readonly RailTab[], height: number, isOn: (tab: RailTab) => boolean): { shown: readonly RailTab[]; more: readonly RailTab[] } {
-  const places = Math.floor((height - RULE + ENTRY - 36) / ENTRY);
+  const places = Math.floor((height + ENTRY - 36) / ENTRY);
   if (tabs.length <= places) return { shown: tabs, more: [] };
-  // One place is the More button's. Team and one plugin's stay whatever the height; the rail scrolls then.
+  // One place is the More button's. Two tabs stay whatever the height; the rail scrolls then.
   const shown = tabs.slice(0, Math.max(places - 1, 2));
   const open = tabs.slice(shown.length).find(isOn);
   if (open !== undefined) shown[shown.length - 1] = open;
   return { shown, more: tabs.filter((tab) => !shown.includes(tab)) };
 }
 
-export function RailTabs({ tabs, isOn, onPick, needsYou }: {
+export function RailTabs({ tabs, isOn, onPick, onMove, needsYou }: {
   tabs: readonly RailTab[];
   /** Whether a tab is the open one. */
   isOn: (tab: RailTab) => boolean;
   onPick: (tab: RailTab) => void;
-  /** Whether a teammate waits on the user, said on Team's tab. */
-  needsYou: boolean;
+  /** Put a tab in another's place, both by id. */
+  onMove: (tab: string, place: string) => void;
+  /** Whether a teammate in a built-in list waits on the user, said on that list's tab. */
+  needsYou: (list: TeammateListKey) => boolean;
 }) {
   const list = useRef<HTMLUListElement>(null);
   const [height, setHeight] = useState(Number.POSITIVE_INFINITY);
@@ -63,26 +77,26 @@ export function RailTabs({ tabs, isOn, onPick, needsYou }: {
     return () => observer.disconnect();
   }, [measure]);
   const { shown, more } = fitTabs(tabs, height, isOn);
+  const waits = (tab: RailTab) => tab.list !== undefined && needsYou(tab.list);
+  // A step down from the last one shown goes under More, and brings the next one out.
+  const movable = useRailMove([...shown, ...more.slice(0, 1)].map(tabId), onMove);
   return (
     <ul ref={list} aria-label="Tabs" className="flex flex-col items-center gap-1">
-      {shown.map((tab, place) => {
-        const team = isTeam(tab);
+      {shown.map((tab) => {
         const on = isOn(tab);
         const at = tabs.indexOf(tab);
         return (
-          <li key={idOf(tab)} className="flex flex-col items-center gap-1">
-            {/* Plugins' tabs sit below a divider, after the default one. */}
-            {place === 1 ? <RailDivider dashed /> : null}
-            <RailTip side="right" label={tab.title} hint={team ? "Your teammates and what each is doing" : undefined} note={at < 9 ? `⌥${at + 1}` : undefined}>
+          <li key={tabId(tab)}>
+            <RailTip side="right" label={tab.title} hint={tab.list === undefined ? undefined : LISTS[tab.list].hint} note={at < 9 ? `⌥${at + 1}` : undefined}>
               <button
                 type="button"
                 {...(tab.kind === "page" ? { "data-rail-page": tab.key, "aria-current": on ? ("page" as const) : undefined } : { "data-rail-sidebar": tab.key, "aria-pressed": on })}
                 aria-label={tab.title}
                 onClick={() => onPick(tab)}
-                className={cn(RAIL_BUTTON, "relative", on && RAIL_ON)}
+                {...movable(tabId(tab), cn(RAIL_BUTTON, "relative", on && RAIL_ON))}
               >
-                {team ? <UsersIcon aria-hidden className="size-4" /> : <TabIcon icon={tab.icon} title={tab.title} />}
-                {team ? <RailDot waits={needsYou} asks={false} /> : null}
+                <TabMark tab={tab} />
+                <RailDot waits={waits(tab)} asks={false} />
                 {tab.waiting === undefined ? null : <WaitingCount view={tab.waiting} />}
               </button>
             </RailTip>
@@ -91,38 +105,41 @@ export function RailTabs({ tabs, isOn, onPick, needsYou }: {
       })}
       {more.length === 0 ? null : (
         <li>
-          <MoreTabs tabs={more} onPick={onPick} />
+          <MoreTabs tabs={more} onPick={onPick} waits={waits} />
         </li>
       )}
     </ul>
   );
 }
 
-/** The tabs that didn't fit, by name, with what waits in each and the sum of it on the button. */
-function MoreTabs({ tabs, onPick }: { tabs: readonly RailTab[]; onPick: (tab: RailTab) => void }) {
+/** The tabs that didn't fit, by name, with what waits in each, and on the button the sum of it, or a dot for a teammate in a list. */
+function MoreTabs({ tabs, onPick, waits }: { tabs: readonly RailTab[]; onPick: (tab: RailTab) => void; waits: (tab: RailTab) => boolean }) {
   const [counts, setCounts] = useState<Readonly<Record<string, number>>>({});
   const report = useCallback((view: string, count: number) => setCounts((had) => (had[view] === count ? had : { ...had, [view]: count })), []);
   const countOf = (tab: RailTab) => (tab.waiting === undefined ? 0 : (counts[tab.waiting] ?? 0));
+  const count = tabs.reduce((sum, tab) => sum + countOf(tab), 0);
   return (
     <DropdownMenu.Root>
-      {tabs.map((tab) => (tab.waiting === undefined ? null : <ReportWaiting key={idOf(tab)} view={tab.waiting} onCount={report} />))}
+      {tabs.map((tab) => (tab.waiting === undefined ? null : <ReportWaiting key={tabId(tab)} view={tab.waiting} onCount={report} />))}
       <RailTip side="right" label="More" hint={tabs.length === 1 ? tabs[0]!.title : `${tabs.length} more`}>
         <DropdownMenu.Trigger aria-label="More" data-rail-more className={cn(RAIL_BUTTON, "relative data-[state=open]:bg-accent data-[state=open]:text-foreground")}>
           <EllipsisIcon aria-hidden className="size-4" />
-          <CountBadge count={tabs.reduce((sum, tab) => sum + countOf(tab), 0)} className="absolute -top-1 -right-1" />
+          <CountBadge count={count} className="absolute -top-1 -right-1" />
+          <RailDot waits={count === 0 && tabs.some(waits)} asks={false} />
         </DropdownMenu.Trigger>
       </RailTip>
       <DropdownMenu.Portal>
         <DropdownMenu.Content side="right" align="end" sideOffset={8} collisionPadding={12} className="z-50 max-h-(--radix-dropdown-menu-content-available-height) w-60 overflow-y-auto rounded-md border border-border-strong bg-popover p-1 text-popover-foreground shadow-lg">
           {tabs.map((tab) => (
             <DropdownMenu.Item
-              key={idOf(tab)}
+              key={tabId(tab)}
               data-rail-more-tab={tab.key}
               onSelect={() => onPick(tab)}
-              className="flex h-9 cursor-default items-center gap-2.5 rounded-sm px-2 text-sm outline-none select-none data-highlighted:bg-accent"
+              className="relative flex h-9 cursor-default items-center gap-2.5 rounded-sm px-2 text-sm outline-none select-none data-highlighted:bg-accent"
             >
-              <TabIcon icon={tab.icon} title={tab.title} />
+              <TabMark tab={tab} />
               <span className="min-w-0 flex-1 truncate">{tab.title}</span>
+              <RailDot waits={waits(tab)} asks={false} />
               <CountBadge count={countOf(tab)} />
             </DropdownMenu.Item>
           ))}
@@ -132,9 +149,9 @@ function MoreTabs({ tabs, onPick }: { tabs: readonly RailTab[]; onPick: (tab: Ra
   );
 }
 
-/** A thin rule between the rail's groups; dashed before the plugins' tabs. */
-export function RailDivider({ dashed = false }: { dashed?: boolean }) {
-  return <span aria-hidden className={cn("my-1 block w-6 border-t border-border", dashed && "border-dashed border-border-strong")} />;
+/** A thin rule between the rail's groups. */
+export function RailDivider() {
+  return <span aria-hidden className="my-1 block w-6 border-t border-border" />;
 }
 
 /** A rail entry's corner dot: the attention colour when something waits on you, else the brand's when there is something new. */

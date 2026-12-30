@@ -11,18 +11,17 @@
  *
  * Signals:
  *   a:section      the usage plugin's section is in the sidebar, its body drawn, under a header built
- *                  as the built-in Team section's is
- *   a:no-rail      with no plugin sidebar and no pin, no rail is drawn: a section is part of the
- *                  default sidebar
+ *                  as the built-in Direct Reports section's is
+ *   a:no-tab       a section is part of the default sidebar, so the rail has no tab for it
  *   a:item-opens   the usage section's item opens its sheet over the conversation
- *   a:item-only    a plugin with only an item in the built-in Team section: the item is drawn there,
+ *   a:item-only    a plugin with only an item in the built-in Direct Reports section: the item is drawn there,
  *                  after the team's rows, and opens its sheet
  *   a:panel-tab    a plugin's panel tab is on the right panel's rail, after Routines
  *   a:panel-body   clicking it draws its body for the open teammate; another teammate's panel draws it for that one
  *   a:panel-sheet  the tab's button opens the plugin's sheet
  *   a:panel-kept   after a reload, the teammate opens on the plugin's tab again
- *   b:withheld     restarted with the built-in Contributors section withheld, it is gone
- *   b:others       ...and the Team section, its rows and the plugin's section draw as before
+ *   b:withheld     restarted with the built-in Direct Reports section withheld, it is gone
+ *   b:others       ...and the plugin's section draws as before
  *
  * Controls:
  *   GOAL_CONTROL=hand-drawn-built-ins  the page draws the built-in sections by hand beside the slot's
@@ -37,7 +36,7 @@ import type { Page } from "playwright";
 import { fixturePath, freePort, REPO_ROOT, repoPath, type Host } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, pickList, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const USER = "u_goal";
 
@@ -47,14 +46,14 @@ const CONTROLS: Record<string, PagePatch[]> = {
     {
       file: "src/components/SidebarSections.tsx",
       from: 'import { SidebarSection } from "./SidebarSection";',
-      to: 'import { SidebarSection } from "./SidebarSection";\nimport { ContributorsSection, WorkersSection } from "./sidebar-bodies";',
+      to: 'import { SidebarSection } from "./SidebarSection";\nimport { PluginTeammatesSection, WorkersSection } from "./sidebar-bodies";',
       why: "the sidebar imports the built-in bodies to draw them itself",
     },
     {
       file: "src/components/SidebarSections.tsx",
       from: "const ordered = useMemo(() => inOrder(sections.fills), [sections.fills]);",
       to:
-        'const ordered = useMemo(() => inOrder([...([["workers", "Team", 10, WorkersSection], ["contributors", "Contributors", 20, ContributorsSection]] as const).filter(([key]) => !sections.fills.some((f) => f.key === key)).map(([key, title, order, component]) => ({ key, title, fields: { order }, state: "ready" as const, component })), ...sections.fills]), [sections.fills]);',
+        'const ordered = useMemo(() => inOrder([...([["workers", "Direct Reports", 10, WorkersSection], ["plugins", "From plugins", 20, PluginTeammatesSection]] as const).filter(([key]) => !sections.fills.some((f) => f.key === key)).map(([key, title, order, component]) => ({ key, title, fields: { order }, state: "ready" as const, component })), ...sections.fills]), [sections.fills]);',
       why: "the built-in sections are drawn whatever the slot lists, the plugins' fills beside them",
     },
   ],
@@ -92,7 +91,8 @@ function startWorkstation(host: LegContext["host"], scratch: string, pages: stri
 async function readSidebar(page: Page): Promise<{ key: string; header: string | null; headerClass: string | null; text: string }[]> {
   const nav = page.getByRole("navigation", { name: "Workers" });
   // Every section had its chance to load: the team list's rows are the last to land.
-  await nav.locator("[data-worker]").first().waitFor({ timeout: 30_000 });
+  await nav.locator("[data-worker]").first().waitFor({ state: "attached", timeout: 30_000 });
+  await pickList(page, "Direct Reports");
   await page.waitForTimeout(1_000);
   return nav.locator("[data-sidebar-section]").evaluateAll((sections) =>
     sections.map((section) => {
@@ -131,7 +131,7 @@ async function panelTab(page: Page, { fail, evidence }: Pick<LegContext, "fail" 
   const rows = page.getByRole("navigation", { name: "Workers" }).locator("[data-worker]");
   const first = (await rows.nth(0).getAttribute("data-worker")) ?? "";
   const second = (await rows.nth(1).getAttribute("data-worker")) ?? "";
-  await rows.nth(0).click();
+  await openTeammate(page, first);
   await panelRail(page).waitFor({ timeout: 15_000 }).catch(() => undefined);
   await page.waitForTimeout(1_000);
   const tabs = await railTabs(page).catch(() => [] as string[]);
@@ -144,7 +144,7 @@ async function panelTab(page: Page, { fail, evidence }: Pick<LegContext, "fail" 
 
   await panelRail(page).getByRole("tab", { name: "Log" }).click();
   const one = await logBody(page);
-  await rows.nth(1).click();
+  await openTeammate(page, second);
   await page.waitForTimeout(500);
   await panelRail(page).getByRole("tab", { name: "Log" }).click();
   const two = await logBody(page);
@@ -162,7 +162,7 @@ async function panelTab(page: Page, { fail, evidence }: Pick<LegContext, "fail" 
   await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => undefined);
 
   await page.reload();
-  await rows.nth(1).click({ timeout: 30_000 });
+  await openTeammate(page, second);
   await panelRail(page).waitFor({ timeout: 15_000 }).catch(() => undefined);
   const kept = await panelRail(page).getByRole("tab", { name: "Log" }).getAttribute("aria-selected", { timeout: 10_000 }).catch(() => null);
   const body = await logBody(page);
@@ -197,18 +197,18 @@ await goal("app-kit › a plugin section in teammates", { model: "n/a", issue: "
     const usage = first.find((section) => section.key === "usage");
     if (usage === undefined || !usage.text.includes("Spent this week: $12.40")) fail("section", `the usage plugin's section isn't in the sidebar with its body; sections: ${JSON.stringify(first)}`);
     else if (team === undefined || usage.header !== "Usage" || usage.headerClass !== team.headerClass) {
-      fail("section", `the usage section's header isn't the frame the built-in Team section has: ${JSON.stringify({ usage: [usage.header, usage.headerClass], team: [team?.header, team?.headerClass] })}`);
-    } else evidence(`section: sections ${first.map((section) => section.key).join(", ")}; usage header "${usage.header}" in Team's frame`);
+      fail("section", `the usage section's header isn't the frame the built-in Direct Reports section has: ${JSON.stringify({ usage: [usage.header, usage.headerClass], team: [team?.header, team?.headerClass] })}`);
+    } else evidence(`section: sections ${first.map((section) => section.key).join(", ")}; usage header "${usage.header}" in Direct Reports' frame`);
 
-    const rails = await page.getByRole("navigation", { name: "Rail" }).count();
-    if (rails !== 0) fail("no-rail", `a rail is drawn though the default sidebar is all there is (${rails})`);
-    else evidence("no-rail: no rail beside the default sidebar");
+    const tabs = await page.getByRole("navigation", { name: "Rail" }).locator("[data-rail-sidebar], [data-rail-page]").evaluateAll((all) => all.map((tab) => tab.getAttribute("aria-label") ?? ""));
+    if (tabs.join() !== "Direct Reports,Sessions") fail("no-tab", `the rail's tabs read ${JSON.stringify(tabs)}; a section adds none to Direct Reports and Sessions`);
+    else evidence("no-tab: the rail has the two built-in lists alone");
 
     const spend = await openSheet(page, "Spend by teammate", "Spend this week");
     if (spend === undefined || !spend.includes("Chief of staff spent $9.10")) fail("item-opens", `the usage section's item didn't open its sheet; read ${JSON.stringify(spend)}`);
     else evidence(`item-opens: ${JSON.stringify(spend.split("\n").filter(Boolean))}`);
 
-    // Where the item is: in the Team section, after the team's rows (a DOM order read, not a slot read).
+    // Where the item is: in the Direct Reports section, after the team's rows (a DOM order read, not a slot read).
     const placed = await page
       .getByRole("navigation", { name: "Workers" })
       .locator('[data-sidebar-section="workers"]')
@@ -218,33 +218,33 @@ await goal("app-kit › a plugin section in teammates", { model: "n/a", issue: "
         return item === undefined ? "absent" : lastTeammate === undefined || lastTeammate.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING ? "after" : "before";
       })
       .catch(() => "absent");
-    if (placed === "absent") fail("item-only", `the team-notes item isn't in the Team section; it reads ${JSON.stringify(team?.text)}`);
+    if (placed === "absent") fail("item-only", `the team-notes item isn't in the Direct Reports section; it reads ${JSON.stringify(team?.text)}`);
     else if (placed === "before") fail("item-only", `the team-notes item is drawn before the team's rows: ${JSON.stringify(team?.text)}`);
     else {
       const sheet = await openSheet(page, "Team notes", "Team notes");
       if (sheet === undefined || !sheet.includes("Standup moves to Thursday")) fail("item-only", `the team-notes item didn't open its sheet; read ${JSON.stringify(sheet)}`);
-      else evidence("item-only: Team section item opens its sheet");
+      else evidence("item-only: Direct Reports item opens its sheet");
     }
     await panelTab(page, { fail, evidence });
   })
-  .leg("b", "restarted with the built-in Contributors section withheld, it is gone and the rest draw as before", async ({ scratch, pages, port, page, pageErrors, first: firstHost, memo, host, fail, evidence, over }) => {
+  .leg("b", "restarted with the built-in Direct Reports section withheld, it is gone and the rest draw as before", async ({ scratch, pages, port, page, pageErrors, first: firstHost, memo, host, fail, evidence, over }) => {
     const first = memo.sidebar ?? [];
-    if (!first.some((section) => section.key === "contributors")) {
-      fail("setup", `the Contributors section isn't drawn before it is withheld, so withholding it proves nothing; sections: ${JSON.stringify(first.map((section) => section.key))}`);
+    if (!first.some((section) => section.key === "workers")) {
+      fail("setup", `the Direct Reports section isn't drawn before it is withheld, so withholding it proves nothing; sections: ${JSON.stringify(first.map((section) => section.key))}`);
     }
 
     firstHost.stop();
     await firstHost.exited;
-    const restarted = await startWorkstation(host, scratch, pages, port, "usage,team-notes", "contributors");
+    const restarted = await startWorkstation(host, scratch, pages, port, "usage,team-notes", "workers");
     await page.goto(restarted.origin);
     const second = await readSidebar(page);
-    over("the sidebar's sections, Contributors withheld", second.map((section) => `${section.key}: ${JSON.stringify(section.text)}`));
-    if (second.some((section) => section.key === "contributors" || section.header === "Contributors")) fail("withheld", `the withheld Contributors section is still drawn: ${JSON.stringify(second.map((section) => section.key))}`);
+    over("the sidebar's sections, Direct Reports withheld", second.map((section) => `${section.key}: ${JSON.stringify(section.text)}`));
+    if (second.some((section) => section.key === "workers" || section.header === "Direct Reports")) fail("withheld", `the withheld Direct Reports section is still drawn: ${JSON.stringify(second.map((section) => section.key))}`);
     else evidence(`withheld: sections ${second.map((section) => section.key).join(", ")}`);
     const same = (key: string) => second.find((section) => section.key === key)?.text === first.find((section) => section.key === key)?.text;
-    if (!same("workers") || !same("usage")) {
-      fail("others", `the Team and Usage sections don't draw as before: before ${JSON.stringify(first.filter((section) => section.key !== "contributors"))}, after ${JSON.stringify(second)}`);
-    } else evidence("others: Team and Usage unchanged");
+    if (!same("usage")) {
+      fail("others", `the Usage section doesn't draw as before: before ${JSON.stringify(first.filter((section) => section.key !== "workers"))}, after ${JSON.stringify(second)}`);
+    } else evidence("others: Usage unchanged");
 
     if (pageErrors.length > 0) fail("page-errors", pageErrors.join(" | "));
   })

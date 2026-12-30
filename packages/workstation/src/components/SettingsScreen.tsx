@@ -27,6 +27,7 @@ import { adminKeysView } from "../../server/admin-ref.ts";
 import { canReply, enabledModels, modelName, namesModel, startingModels } from "../../server/model-list.ts";
 import { DEFAULT_MODEL, MODEL_NAME, ROUTES, routeOfKey, WORK_MODELS, type WorkModelSetting } from "../../server/work-models.ts";
 import { clearPluginsRequest, pluginsRequest } from "../lib/address";
+import { moved } from "../lib/moved";
 import { HARNESS_STATUS_WORDS, harnessCredentialWords, harnessState } from "../lib/harness";
 import { cn } from "../lib/utils";
 import { ScreenFrame, ScreenSection, useRestart, useSaveSettings } from "./AppScreen";
@@ -434,11 +435,7 @@ function Accounts({ coding, onSaved, children }: { coding: boolean; onSaved: () 
  */
 function RouteOrder({ order, onOrder, keyEntries }: OrderDraft & { keyEntries: KeyEntries }) {
   const [dragged, setDragged] = useState<string>();
-  const move = (route: string, to: number) => {
-    const next = order.filter((each) => each !== route);
-    next.splice(to, 0, route);
-    onOrder?.(next);
-  };
+  const move = (route: string, to: number) => onOrder?.(moved(order, route, to));
   const out = ROUTES.filter((route) => !order.includes(route));
   const labelOfRoute = (route: string) => ROUTE_LABELS[route] ?? route;
   const small = cn(plain, "text-xs disabled:opacity-40");
