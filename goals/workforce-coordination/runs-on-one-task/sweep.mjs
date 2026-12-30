@@ -67,7 +67,7 @@ function plantsOf(root) {
     {
       // A name FIX-2058's ratchet removed (PERSON_STOPS_REMOVED), back in package source.
       rule: "removed",
-      path: "packages/shift-manager/src/lib/__planted_person_stop__.ts",
+      path: "packages/workforce/src/__planted_person_stop__.ts",
       text: 'export const REOPENED_SOURCES: ReadonlySet<string> = new Set(["http"]);\n',
     },
     {
@@ -201,7 +201,7 @@ function inboxPlants() {
   return [
     {
       rule: "inbox",
-      path: "packages/shift-manager/src/lib/__planted_inbox_item__.ts",
+      path: "packages/workforce/src/__planted_inbox_item__.ts",
       text:
         'import type { InboxItem } from "@flow-state-dev/orchestration/inbox";\n' +
         `export function myList(ids: string[]): InboxItem[] {\n  return ids.map((id) => ({ id, ${fields} }));\n}\n` +

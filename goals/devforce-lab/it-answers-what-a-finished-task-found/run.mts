@@ -30,10 +30,10 @@ import { inMemoryStores } from "@flow-state-dev/engine";
 import { DEFAULT_MODEL, gatewayModel, keysServing, loadFixture, silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { harnessStub } from "@flow-state-dev/harness-manager";
-import { LAB_USERS, openLab, type Lab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { createBareRemote } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
+import { LAB_USERS, openLab, type Lab } from "../../lib/devteam/host.mts";
+import { createBareRemote } from "../../lib/devteam/scratch-repo.mts";
 import { sleep } from "../../lib/time.mts";
-import { readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { readyHarness } from "../../lib/devteam/harness.mts";
 
 interface Fixture {
   scanGoal: string;

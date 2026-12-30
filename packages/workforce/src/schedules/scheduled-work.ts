@@ -7,7 +7,8 @@
  *   `{ cron, timezone, kind: "task", input: { filer, goal, assignee, ... } }`.
  *   `input.filer` names the worker whose board the task lands on; the rest of
  *   `input` is the task, as the board's filing takes it. `metadata.madeBy`
- *   names who made it, when the schedule says.
+ *   names who made it, when the schedule says. A worker's own is stored as
+ *   `"worker-task"`, and its fires are checked as that worker's filings.
  * - **The fire.** The roster flow resolves a dispatch id to its row
  *   (`createResourceCollectionScheduleResolver`), and the endpoint fires each
  *   scheduled time at most once. The `task` handler runs as the
@@ -50,7 +51,7 @@ import { z } from "zod";
 import { fileOnFilersTaskBoard } from "../conversation-board/file-on-filers-task-board";
 import type { WorkerInstallation } from "../workers/installation";
 import { ROSTER_FLOW } from "../workers/keys";
-import { SCHEDULES_PATTERN, SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER } from "./keys";
+import { SCHEDULES_PATTERN, SCHEDULES_RESOURCE, TASK_SCHEDULE_HANDLER, WORKER_TASK_SCHEDULE_HANDLER } from "./keys";
 
 /** The accessor a flow declares the dispatch endpoint's fired records under. */
 const FIRED_RECORDS_RESOURCE = "workforceScheduledFires";
@@ -158,16 +159,16 @@ export const scheduleKeyOf = (path: string): string => {
 };
 
 /**
- * The `task` schedule handler: file the row's task on its filer's
- * board, in the user's conversation with the filer, as the user.
+ * The `task` and `worker-task` schedule handlers: file the row's task on its
+ * filer's board, in the user's conversation with the filer, as the user.
  */
-function scheduledTaskBlock(installation: WorkerInstallation) {
+function scheduledTaskBlock(installation: WorkerInstallation, byWorker: boolean) {
   return handler({
-    name: "workforce-scheduled-task",
+    name: byWorker ? "workforce-worker-scheduled-task" : "workforce-scheduled-task",
     inputSchema: scheduledTaskInputSchema,
     outputSchema: z.object({ sessionId: z.string() }),
     resources: { ...installation.resources },
-    execute: (input, ctx) => fileOnFilersTaskBoard(ctx, installation, input, "The scheduled task wasn't filed:")
+    execute: (input, ctx) => fileOnFilersTaskBoard(ctx, installation, input, "The scheduled task wasn't filed:", byWorker)
   });
 }
 
@@ -179,7 +180,7 @@ export function defineScheduledWork(installation: WorkerInstallation, index?: Sc
   return {
     resolve: createResourceCollectionScheduleResolver({
       collection: installation.resources[SCHEDULES_RESOURCE],
-      blocks: { [TASK_SCHEDULE_HANDLER]: scheduledTaskBlock(installation) }
+      blocks: { [TASK_SCHEDULE_HANDLER]: scheduledTaskBlock(installation, false), [WORKER_TASK_SCHEDULE_HANDLER]: scheduledTaskBlock(installation, true) }
     }),
     ...(index === undefined ? {} : { index })
   };

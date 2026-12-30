@@ -1,31 +1,29 @@
 /**
- * The install a run grades: Shift Manager's DevTeam profile from one commit,
- * served by its own command over a store the run owns, with each person's
- * shipped clients and a browser context per person.
+ * The install a run grades: the DevTeam sample from one commit,
+ * served by `fsdev dev` over a store the run owns, with each person's
+ * shipped clients.
  *
  * - {@link checkoutFor}: the commit under test. By default the checkout this
  *   goal runs from; with `GOAL_COMMIT=<sha>`, a detached worktree of that
  *   commit, installed on its own, so the milestone reruns on a fix's merge
  *   commit (QR-15) without merging anything into it.
- * - {@link Install}: one store, booted and restarted, the people connected to
- *   whatever is serving it, and the screens they read.
+ * - {@link Install}: one store, booted and restarted, and the people connected to
+ *   whatever is serving it.
  */
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, Page } from "playwright";
 import { REPO_ROOT } from "../../lib/index.mts";
-import { openShiftManager, personPage, startShiftManager, type ServedShiftManager } from "../../lib/shift-manager.mts";
+import { serveLab, type ServedLab } from "../../lib/lab-server.mts";
 import { connect, type Connected, type Person, type Shipped } from "./people.mts";
-import { messageOf, type RunRecord } from "./record.mts";
-import { sleep } from "../../lib/time.mts";
+import type { RunRecord } from "./record.mts";
 
 const git = (...args: string[]) => execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8" }).trim();
 
 /** The commit a run serves, and where its tree is. */
 export interface Checkout {
   root: string;
-  /** The tsx that runs this checkout's Shift Manager command. */
+  /** The tsx that runs this checkout's `fsdev`. */
   tsx: string;
   commit: string;
   /** How the report describes where the tree came from. */
@@ -67,32 +65,13 @@ export function checkoutFor(commit: string | undefined, scratch: string): Checko
   };
 }
 
-/** What a served install's screen drew for one person. */
-export interface Drawn {
-  /** The page's visible text and every `data-*-id` attribute on it. */
-  text: string;
-  /** How many worker rows the Roster drew. */
-  rows: number;
-  errors: string[];
-  /**
-   * Set when the person's own workers can't be on what was read: their read
-   * never landed, or it returned workers the screen never drew. An absence
-   * on such a screen shows nothing.
-   */
-  ownUnread?: string;
-}
-
-/** The read the Roster makes for the person's own workers: the workforce client listing `workforceWorkers`. */
-const OWN_WORKERS_READ = /\/sessions\/[^/]+\/resources\/workforceWorkers$/;
-
 /** One store, the install serving it, and the people using it. */
 export class Install {
-  served: ServedShiftManager | undefined;
+  served: ServedLab | undefined;
   constructor(
-    readonly browser: Browser,
     readonly shipped: Shipped,
     readonly checkout: Checkout,
-    readonly opts: { pages: string; scratch: string; store: string; record: RunRecord; env?: Record<string, string> },
+    readonly opts: { scratch: string; store: string; record: RunRecord; env?: Record<string, string> },
   ) {}
 
   get origin(): string {
@@ -103,13 +82,12 @@ export class Install {
   /** Start (or restart, on the same store) the install from `config`. */
   async boot(label: string, config: string, env: Record<string, string> = {}): Promise<void> {
     const started = Date.now();
-    this.served = await startShiftManager({
+    this.served = await serveLab({
       scratch: this.opts.scratch,
       label: label.replace(/\W+/g, "-"),
       config,
-      pages: this.opts.pages,
       env: { DEVTEAM_STORE: this.opts.store, ...(this.opts.env ?? {}), ...env },
-      root: join(this.checkout.root, "packages", "shift-manager"),
+      root: this.checkout.root,
       tsx: this.checkout.tsx,
       timeoutMs: 180_000,
     });
@@ -128,48 +106,6 @@ export class Install {
     return connect(this.shipped, this.origin, person);
   }
 
-  /**
-   * Open `path` in a browser context as `person`, and read what it drew.
-   * `owner` leaves the page as served (it names the Lab's owner, with the
-   * shipped bearer); anyone else gets their own user id and bearer.
-   */
-  async screen(step: string, person: Person, owner: boolean, path: string, shot: string): Promise<Drawn> {
-    const opened = await personPage(this.browser, this.origin, { userId: person.userId, bearer: person.bearer }, owner);
-    try {
-      // The Roster draws the inventory's workers at once and the person's own
-      // only when their read lands, so the screen is read once that read has
-      // landed and every worker it returned is drawn.
-      const ownRead = opened.page
-        .waitForResponse((res) => res.request().method() === "GET" && OWN_WORKERS_READ.test(new URL(res.url()).pathname), { timeout: 45_000 })
-        .then(async (res) => (res.ok() ? ((await res.json()) as { items: Array<{ topic: string }> }).items.map((i) => i.topic.slice(i.topic.lastIndexOf("/") + 1)) : `answered ${res.status()}`))
-        .catch((error: unknown) => `failed (${messageOf(error)})`);
-      await openShiftManager(opened.page, this.origin, path);
-      await opened.page.locator("[data-testid=roster-worker]").first().waitFor({ timeout: 15_000 }).catch(() => undefined);
-      const read = await ownRead;
-      let drawn = await readDrawn(opened.page);
-      const undrawn = () => (typeof read === "string" ? [] : read.filter((id) => !drawn.text.includes(id)));
-      for (const until = Date.now() + 15_000; undrawn().length > 0 && Date.now() < until; ) {
-        await sleep(250);
-        drawn = await readDrawn(opened.page);
-      }
-      await this.opts.record.shot(opened.page, `${step}-${shot}`);
-      const ownUnread = typeof read === "string" ? `their own-worker read ${read}` : undrawn().length > 0 ? `their own-worker read returned ${undrawn().join(", ")}, which the screen never drew` : undefined;
-      return { ...drawn, errors: opened.errors, ...(ownUnread === undefined ? {} : { ownUnread }) };
-    } catch (error) {
-      return { text: "", rows: 0, errors: [...opened.errors, messageOf(error)], ownUnread: "the screen failed to open" };
-    } finally {
-      await opened.context.close().catch(() => undefined);
-    }
-  }
-}
-
-async function readDrawn(page: Page): Promise<{ text: string; rows: number }> {
-  return page.evaluate(() => {
-    const ids = [...document.querySelectorAll("*")].flatMap((el) =>
-      [...el.attributes].filter((a) => a.name.startsWith("data-") && a.name.endsWith("-id")).map((a) => a.value),
-    );
-    return { text: `${document.body.innerText}\n${ids.join("\n")}`, rows: document.querySelectorAll("[data-testid=roster-worker]").length };
-  });
 }
 
 /**

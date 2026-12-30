@@ -450,6 +450,14 @@ export type MessageItem = OutputItemBase & {
    * messages (via `ctx.emit.message`) leave this field absent.
    */
   model?: ModelIdentity;
+  /**
+   * Why the model stopped a reply that may not be whole: `"length"` when it
+   * reached the generator's `maxTokens`, `"content-filter"` when the
+   * provider's content filter stopped it. Stamped by a generator from its last
+   * step's finish, on a reply with text. Absent on a normal reply and on a
+   * handler's message, and never sent to a model.
+   */
+  finishReason?: "length" | "content-filter";
   // see FIX-479.
   /**
    * Message content parts. `output_text` parts accumulate `text` in-place

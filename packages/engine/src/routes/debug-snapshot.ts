@@ -410,9 +410,8 @@ const MAX_PAGE_LIMIT = 500;
 const DEFAULT_PAGE_LIMIT = 50;
 
 /**
- * Build a paginated debug listing of a collection's items. Topic filter is a
- * case-sensitive substring match on the bare topic. Pagination uses an opaque
- * base64 cursor encoding the last-yielded storage key in sorted order.
+ * Build a paginated debug listing of a collection's items, a page at a time
+ * ({@link pageDebugKeys}).
  */
 export async function buildDebugCollectionResources(opts: {
   sessionId: string;
@@ -476,7 +475,7 @@ export async function buildDebugCollectionResources(opts: {
   const { page, nextCursor } = pageDebugKeys({
     keys: Object.keys(persisted.resources).filter((k) => collectionKeyVisible(config, k, session.userId)),
     topicOf: (storageKey) => extractBareTopic(config.pattern, storageKey),
-    matches: (topic) => topic.includes(opts.topicFilter ?? ""),
+    topicFilter: opts.topicFilter,
     limit,
     after
   });
@@ -486,22 +485,27 @@ export async function buildDebugCollectionResources(opts: {
   return { ok: true, data: { items, nextCursor } };
 }
 
-/** One page of `keys` in key order, each with its topic, for either debug listing. */
+/**
+ * One page of `keys` in key order, each with its topic, for either debug
+ * listing. `topicFilter` keeps the topics that contain it, in any case. The
+ * cursor is opaque: the last key looked at, in base64url.
+ */
 export function pageDebugKeys(opts: {
   keys: string[];
   topicOf: (storageKey: string) => string;
-  matches: (topic: string) => boolean;
+  topicFilter: string | null;
   limit: number;
   after: string | null;
 }): { page: Array<{ topic: string; storageKey: string }>; nextCursor: string | null } {
   const { limit, after } = opts;
+  const wanted = (opts.topicFilter ?? "").toLowerCase();
   const allKeys = [...opts.keys].sort();
   const page: Array<{ topic: string; storageKey: string }> = [];
   let scanned = after === null ? 0 : findCursorIndex(allKeys, after);
   for (; scanned < allKeys.length && page.length < limit; scanned++) {
     const storageKey = allKeys[scanned]!;
     const topic = opts.topicOf(storageKey);
-    if (opts.matches(topic)) page.push({ topic, storageKey });
+    if (topic.toLowerCase().includes(wanted)) page.push({ topic, storageKey });
   }
   return { page, nextCursor: scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null };
 }

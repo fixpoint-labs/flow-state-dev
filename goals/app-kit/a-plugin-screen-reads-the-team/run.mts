@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { fixturePath, freePort, REPO_ROOT, repoPath } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
-import { buildWorkstationPages, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
+import { buildWorkstationPages, openTeammate, workstationFolder, type PagePatch } from "../../workstation-lab/lab.mts";
 
 const ASKED = "What did you finish this week?";
 const NO_LIBRARY: PagePatch[] = [{ file: "src/main.tsx", from: '"@flow-state-dev/workforce/browser": workforce,', to: "", why: "the page doesn't supply Workforce's client" }];
@@ -50,7 +50,6 @@ await goal("app-kit › a plugin's screen reads the team", { model: "n/a", issue
   })
   .leg("a", "the sheet reads the team and its tasks, and asks Writer in Writer's own conversation", async ({ page, equal, check, evidence }) => {
     const rows = page.locator('nav[aria-label="Workers"] button[data-worker]');
-    const worker = (name: string) => page.locator(`nav[aria-label="Workers"] button[data-worker="${name}"]`);
     const sheet = page.getByRole("dialog", { name: "Team digest" });
     const open = () => page.getByRole("button", { name: "Team digest" }).click();
     const close = async () => {
@@ -59,7 +58,7 @@ await goal("app-kit › a plugin's screen reads the team", { model: "n/a", issue
     };
     const task = () => sheet.locator("[data-task]").evaluateAll((all) => all.map((one) => `${one.textContent}: ${one.getAttribute("data-task")}`));
 
-    await worker("Chief of Staff").click({ timeout: 60_000 });
+    await openTeammate(page, "Chief of Staff");
     await open();
     await sheet.locator("[data-mate]").first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     const listed = (await sheet.locator("[data-mate]").allTextContents()).sort();
@@ -81,7 +80,7 @@ await goal("app-kit › a plugin's screen reads the team", { model: "n/a", issue
     await page.waitForTimeout(1_500);
     const refused = await sheet.locator("p[role=alert]").allTextContents();
     await close();
-    await worker("Writer").click();
+    await openTeammate(page, "Writer");
     const asked = page.locator('[data-entry="user"]', { hasText: ASKED });
     await asked.first().waitFor({ timeout: 10_000 }).catch(() => undefined);
     if (equal("message", [refused, await asked.count()], [[], 1], "what the sheet's send answered, and how often its words are in Writer's conversation")) evidence("message: in Writer's conversation, once");
