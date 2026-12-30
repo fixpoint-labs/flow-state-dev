@@ -85,7 +85,8 @@ sees it ([thread](https://forum.cursor.com/t/native-posttooluse-hooks-accept-and
 - **A delivery is checked after the screens,** so refused events cost nothing. A webhook is checked once per event. A poll
   is checked once for each user polling. A subscription that skips the screens is still checked.
 - **No key for the check's own model means the team's model does it,** as Workstation's reviewers' check already does.
-  Whether every team model can answer it is untested. If one can't, the text is marked "not checked".
+  Tried in the build: through Vercel's AI Gateway a team model can't answer (`openai/gpt-6-luna` is refused as "not a decision
+  model"). It can only help on a provider's own key, which wasn't run. If it can't answer, the text is marked "not checked".
 - **All of a long text is checked, in pieces.** Any flagged piece flags the text. If a limit cuts it short, the text is
   flagged, and the warning says it was too long to check in full. A long honest page then carries a warning, which D1 makes cheap.
 - **Who wrote it doesn't skip the check.** A trusted bot can relay an attacker's words.

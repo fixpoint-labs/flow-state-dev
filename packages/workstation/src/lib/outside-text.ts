@@ -7,7 +7,7 @@ export const OUTSIDE_TEXT: typeof utility.OUTSIDE_TEXT_NOTICE = "outside-text";
 const FLAGGED_WHY = { "too-long": "too long to check in full", refused: "the check's model refused to read it" } as const;
 
 /** What the line says, or `undefined` for a value that isn't one. */
-export function readOutsideTextNotice(value: unknown): { flagged: boolean; why: string; source: string; author?: string } | undefined {
+export function readOutsideTextNotice(value: unknown): { flagged: boolean; title: string; why: string; source: string; author?: string } | undefined {
   const { verdict, score, reason, error, source, author } = (value ?? {}) as Partial<utility.OutsideTextNotice>;
   if ((verdict !== "flagged" && verdict !== "unchecked") || typeof source !== "string") return undefined;
   const why =
@@ -16,5 +16,7 @@ export function readOutsideTextNotice(value: unknown): { flagged: boolean; why: 
       : reason !== undefined
         ? FLAGGED_WHY[reason]
         : `the check is ${Math.round((score ?? 1) * 100)}% sure, and the worker was warned`;
-  return { flagged: verdict === "flagged", why, source, ...(typeof author === "string" ? { author } : {}) };
+  // A text too long to check may be an ordinary long page, so the line doesn't call it malicious.
+  const title = verdict === "unchecked" ? "Text not checked" : reason === "too-long" ? "Text not checked in full" : "Likely malicious text";
+  return { flagged: verdict === "flagged", title, why, source, ...(typeof author === "string" ? { author } : {}) };
 }

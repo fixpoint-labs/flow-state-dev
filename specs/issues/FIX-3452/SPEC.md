@@ -80,7 +80,8 @@ part this doesn't reach.
 + <the text, quoted, so it can't pass for part of the line above>
 ```
 
-Workstation turns it on for everyone. A host that doesn't pass it keeps today's behaviour.
+Workstation turns it on for everyone. A host that doesn't pass it keeps today's behaviour, except
+that a coding task on Codex or Cursor says nothing checks what it reads.
 
 Checking a text sends it to the check's model provider, as reading it already sends it to the agent's. It adds
 one small model call to every outside text, about 0.12 s, and the reader waits for it.

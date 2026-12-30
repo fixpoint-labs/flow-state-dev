@@ -31,7 +31,10 @@ describe("a text from outside that was flagged", () => {
   });
 
   it("says why when no score flagged it", () => {
-    expect(draw({ verdict: "flagged", reason: "too-long", source: SOURCE })).toContain("too long to check in full");
+    const long = draw({ verdict: "flagged", reason: "too-long", source: SOURCE });
+    expect(long).toContain("too long to check in full");
+    // Nothing found it malicious: it may be an ordinary long page.
+    expect(long).not.toContain("malicious");
     cleanup();
     expect(draw({ verdict: "flagged", reason: "refused", source: SOURCE })).toContain("refused to read it");
   });

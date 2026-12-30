@@ -34,23 +34,29 @@ export async function withShellWarning<T extends { stdout: string; stderr: strin
   return withWarning(outsideText, ctx, command.slice(0, 200), [result.stdout, result.stderr], result);
 }
 
-/** What an MCP tool answered, with the line as its first content part. */
+/**
+ * Call an MCP tool, with the check's line as the first content part of its
+ * answer. A call that fails throws the server's own words, so they are checked
+ * too, and the line goes ahead of them in the message.
+ */
 export async function withMcpWarning(
   outsideText: utility.OutsideTextCheck | undefined,
   ctx: BlockContext,
   tool: string,
-  result: unknown,
+  call: () => Promise<unknown>,
 ): Promise<unknown> {
-  if (outsideText === undefined) return result;
-  const content = (result as { content?: unknown } | null | undefined)?.content;
-  const parts = Array.isArray(content) ? (content as { type?: string; text?: unknown }[]) : undefined;
-  const { structuredContent } = (result ?? {}) as { structuredContent?: unknown };
-  const text =
-    parts === undefined
-      ? typeof result === "string" ? result : (JSON.stringify(result) ?? "")
-      : [...parts.filter((part) => part.type === "text" || part.type === "resource").map((part) => (part.type === "text" ? String(part.text) : JSON.stringify(part))),
-         ...(structuredContent === undefined ? [] : [JSON.stringify(structuredContent)])].join("\n");
-  const warning = await outsideText.warn({ source: tool, text }, ctx);
+  if (outsideText === undefined) return call();
+  let result: unknown;
+  try {
+    result = await call();
+  } catch (error) {
+    if (ctx.signal?.aborted || !(error instanceof Error)) throw error;
+    const warning = await outsideText.warn({ source: tool, text: error.message }, ctx);
+    if (warning !== undefined) error.message = `${warning}\n${error.message}`;
+    throw error;
+  }
+  const warning = await outsideText.warn({ source: tool, text: utility.wordsOf(result) }, ctx);
   if (warning === undefined) return result;
-  return parts === undefined ? { warning, result } : { ...(result as object), content: [{ type: "text", text: warning }, ...parts] };
+  const content = (result as { content?: unknown } | null | undefined)?.content;
+  return Array.isArray(content) ? { ...(result as object), content: [{ type: "text", text: warning }, ...content] } : { warning, result };
 }

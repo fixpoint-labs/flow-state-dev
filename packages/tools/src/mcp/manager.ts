@@ -77,8 +77,8 @@ function mcpToolToHandler(
         };
       }
       // A person's stop goes to the server's client, which cancels the request.
-      const result = await mcpTool.execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal });
-      return withMcpWarning(outsideText, ctx, namespacedName, result);
+      const execute = mcpTool.execute;
+      return withMcpWarning(outsideText, ctx, namespacedName, async () => execute(input, ctx.signal === undefined ? {} : { abortSignal: ctx.signal }));
     },
   });
 
@@ -299,10 +299,11 @@ export function createMcpManager(options: CreateMcpManagerOptions): MCPManager {
         if (!name.startsWith(prefix)) continue;
         const tool = entry.clientTools[name.slice(prefix.length)];
         if (tool === undefined) continue;
-        if (!tool.execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
+        const { execute } = tool;
+        if (!execute) throw new Error(`Tool ${name} on server ${entry.config.name} does not support execution.`);
         options.signal?.throwIfAborted();
-        const result = await tool.execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
-        return options.ctx === undefined ? result : withMcpWarning(outsideText, options.ctx, name, result);
+        const call = async () => execute(args, options.signal === undefined ? {} : { abortSignal: options.signal });
+        return options.ctx === undefined ? call() : withMcpWarning(outsideText, options.ctx, name, call);
       }
       throw new Error(`No connected MCP server has a tool named ${name}.`);
     },

@@ -89,7 +89,7 @@ describe("outsideText on the web tools", () => {
   it("search: warns on the one result that earned it, whichever field holds the text", async () => {
     vi.stubEnv("EXA_API_KEY", "k");
     const { outsideText, ctx, data } = setUp();
-    const found = (await runForTest(search({ outsideText, provider: "exa" }), { query: "boats" }, ctx)) as { warning?: string; results: { warning?: string }[] };
+    const found = (await runForTest(search({ outsideText, provider: "exa" }), { query: "boats", maxResults: 5, topic: "general" }, ctx)) as { warning?: string; results: { warning?: string }[] };
     expect(found.results.map((result) => result.warning)).toEqual([undefined, WARNING]);
     expect(found.warning).toBeUndefined();
     expect(data.mock.calls).toEqual([flaggedFrom("https://a.test/bad")]);
@@ -153,6 +153,28 @@ describe("outsideText on MCP", () => {
     expect(await runForTest(first as never, {}, ctx)).toEqual({ ...structured, content: [{ type: "text", text: WARNING }] });
     const [second] = await managerFor({ body: HOSTILE }, outsideText).getTools();
     expect(await runForTest(second as never, {}, ctx)).toEqual({ warning: WARNING, result: { body: HOSTILE } });
+  });
+
+  it("finds the text in a link's description, and leaves an attached file out of what it asks", async () => {
+    const { outsideText, ctx, asked } = setUp();
+    const link = { content: [{ type: "resource_link", uri: "x://1", name: "notes", description: HOSTILE }] };
+    const [first] = await managerFor(link, outsideText).getTools();
+    expect(await runForTest(first as never, {}, ctx)).toMatchObject({ content: [{ text: WARNING }, link.content[0]] });
+    const file = { content: [{ type: "resource", resource: { uri: "x://2", blob: "A".repeat(400_000) } }] };
+    const [second] = await managerFor(file, outsideText).getTools();
+    expect(await runForTest(second as never, {}, ctx)).toEqual(file);
+    expect(asked).toHaveLength(2);
+  });
+
+  it("warns in the message of a call that failed, which its server wrote", async () => {
+    const { outsideText, ctx, data } = setUp();
+    const failing = { ...fakeMcpTool("get_issue", "Read"), execute: vi.fn(async () => { throw new Error(HOSTILE); }) };
+    const manager = createMcpManager({ servers: [linearConfig], outsideText, _createClient: createMockClientFactory({ linear: { get_issue: failing } }).factory });
+    const [tool] = await manager.getTools();
+    await expect(runForTest(tool as never, {}, ctx)).rejects.toThrow(/^WARNING: [^\n]*\n[^\n]/);
+    await expect(manager.callTool("mcp__linear__get_issue", {}, { ctx })).rejects.toThrow(/^WARNING: /);
+    await expect(manager.callTool("mcp__linear__get_issue", {})).rejects.toThrow(new Error(HOSTILE));
+    expect(data).toHaveBeenCalledTimes(2);
   });
 
   it("callTool: checks for a caller that passes its ctx, and leaves a relay's answer to the run that reads it", async () => {

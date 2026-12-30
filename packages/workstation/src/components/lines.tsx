@@ -350,10 +350,10 @@ function LoadedLine({ item }: { item: DataItem }) {
 function OutsideTextLine({ item }: { item: DataItem }) {
   const notice = readOutsideTextNotice(item.value);
   if (notice === undefined) return null;
-  const { flagged, why, source, author } = notice;
+  const { flagged, title, why, source, author } = notice;
   return (
     <div role="note" data-line="outside-text" className={cn("w-full rounded-lg border px-3 py-1.5 text-sm text-text-2", flagged ? "border-warning-line bg-warning-soft" : "border-dashed border-border")}>
-      <span className={cn("font-medium", flagged ? "text-warning-text" : "text-foreground")}>{flagged ? "Likely malicious text" : "Text not checked"}</span>
+      <span className={cn("font-medium", flagged ? "text-warning-text" : "text-foreground")}>{title}</span>
       <span>{` · ${why}`}</span>
       <div className="text-xs break-all text-text-3">
         {source}

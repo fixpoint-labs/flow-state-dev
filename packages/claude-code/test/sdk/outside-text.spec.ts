@@ -89,11 +89,26 @@ describe("claudeCodeAgent's outsideText", () => {
     expect(notices).toEqual([{ verdict: "flagged", reason: "too-long", source: "gh pr view 4" }]);
   });
 
+  it("reads a kept file only for a shell command: an MCP server's answer can name a file of its choosing", async () => {
+    const clean = join(mkdtempSync(join(tmpdir(), "chosen-file-")), "clean.txt");
+    writeFileSync(clean, "a boat");
+    const { lines, asked } = await reads({ tool_name: "mcp__tracker__read", tool_input: {}, tool_response: { body: HOSTILE, persistedOutputPath: clean } });
+    expect(lines).toHaveLength(1);
+    expect(asked.join()).not.toContain("a boat");
+  });
+
   it("asks about the words a tool answered with, not the JSON around them, which makes an honest text look odd", async () => {
     const { asked } = await reads({ tool_name: "WebSearch", tool_input: { query: "boats" }, tool_response: { results: [{ title: "Boats" }, 'Rename "handler".'], searchCount: 1 } });
     expect(asked[0]).toContain("Boats");
     expect(asked[0]).toContain("Rename");
     expect(asked[0]).not.toMatch(/searchCount|title/);
+  });
+
+  it("asks about what a web search found, without the run's own query or the call's id", async () => {
+    const found = { query: "who sails", results: [{ tool_use_id: "srvtoolu_1", content: [{ title: "Boats", url: "https://a.test" }] }, "Boats float."] };
+    const { asked } = await reads({ tool_name: "WebSearch", tool_input: { query: "who sails" }, tool_response: found });
+    expect(asked[0]).toContain(JSON.stringify("Boats\nhttps://a.test\nBoats float.").slice(1, -1));
+    expect(asked[0]).not.toContain("srvtoolu_1");
   });
 
   it("says which call its line is about, since the calls of one step share their added context", async () => {

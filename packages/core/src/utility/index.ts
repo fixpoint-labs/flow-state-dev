@@ -147,8 +147,8 @@ export {
   outsideTextCheck,
   outsideTextLine,
   outsideTextMarkSchema,
-  outsideTextSchema,
-  withOutsideTextLine
+  withOutsideTextLine,
+  wordsOf
 } from "./outside-text-check";
 
 export type {
