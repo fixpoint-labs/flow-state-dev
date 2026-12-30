@@ -1,8 +1,8 @@
 /** The pages being checked and what they say now, the form that adds one, and the two settings. */
 import { type FormEvent, useId, useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { HOUR, LONGEST, MOST, type Page, sameRival, type Watch } from "./rules";
 import { focusOn, type Held, useKept } from "./api";
-import { Button } from "./shared/parts";
 import { inLine, stampOf } from "./times";
 
 /** What is typed in the form, kept above it: the first page moves the form elsewhere on the screen. */
@@ -30,11 +30,11 @@ export function AddPage({ held, typed, first }: { held: Held; typed: Typed; firs
     <form className="rw-add" data-first={first} noValidate onSubmit={(event) => void submit(event)}>
       <span>
         <label htmlFor={address}>Competitor's page</label>
-        <input id={address} className="rw-field" readOnly={busy} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https:// address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
+        <input id={address} className="wsp-field" readOnly={busy} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https:// address of their pricing page" value={url} onChange={(event) => setUrl(event.target.value)} />
       </span>
       <span>
         <label htmlFor={name}>Name</label>
-        <input id={name} className="rw-field" readOnly={busy} autoComplete="off" maxLength={LONGEST.rival} placeholder="Optional" value={rival} onChange={(event) => setRival(event.target.value)} />
+        <input id={name} className="wsp-field" readOnly={busy} autoComplete="off" maxLength={LONGEST.rival} placeholder="Optional" value={rival} onChange={(event) => setRival(event.target.value)} />
       </span>
       <Button type="submit" look={first ? "primary" : undefined} aria-disabled={busy}>
         {busy ? "Reading the page…" : "Add page"}
@@ -157,7 +157,7 @@ export function Pages({ held, typed }: { held: Held; typed: Typed }) {
           </label>
           <input
             id={about}
-            className="rw-field"
+            className="wsp-field"
             maxLength={LONGEST.about}
             placeholder="Bookkeeping for small shops"
             value={draft ?? watch.about}

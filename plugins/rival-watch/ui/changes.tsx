@@ -1,12 +1,11 @@
 /** The log of changes, newest first: filter it, open one for its details, and take it with you. */
 import { useEffect, useRef, useState } from "react";
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Change, headlineOf, isNews, sameRival, type Watch } from "./rules";
 import { focusOn, type Held, type Teammate, useCopy } from "./api";
 import { KIND_NAMES, kindOf, toCsv, toMarkdown } from "./export";
 import { Details } from "./details";
 import type { MainPage } from "./screen";
-import { Button } from "./shared/parts";
-import type { Links } from "./shared/page";
 import { dateOf, inLine, stampOf } from "./times";
 
 const DAY = 86_400_000;
@@ -40,7 +39,7 @@ function save(name: string, text: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export function Changes({ held, writer, sample, openTeammate, page }: { held: Held; writer: Teammate | undefined; sample: boolean; page: MainPage } & Pick<Links, "openTeammate">) {
+export function Changes({ held, writer, sample, openTeammate, page }: { held: Held; writer: Teammate | undefined; sample: boolean; page: MainPage } & Pick<WorkstationLinks, "openTeammate">) {
   const { watch, act } = held;
   const news = watch.changes.filter(isNews);
   const newest = news.find((one) => !one.seen) ?? news[0];
@@ -91,13 +90,13 @@ export function Changes({ held, writer, sample, openTeammate, page }: { held: He
       </header>
       {news.length < 2 ? null : (
         <div className="rw-filters">
-          <select className="rw-field" aria-label="Competitor" value={rival} onChange={(event) => setRival(event.target.value)}>
+          <select className="wsp-field" aria-label="Competitor" value={rival} onChange={(event) => setRival(event.target.value)}>
             <option value="">All competitors</option>
             {rivals.map((one) => (
               <option key={one}>{one}</option>
             ))}
           </select>
-          <select className="rw-field" aria-label="Type" value={kind} onChange={(event) => setKind(event.target.value)}>
+          <select className="wsp-field" aria-label="Type" value={kind} onChange={(event) => setKind(event.target.value)}>
             <option value="">All types</option>
             {Object.entries(KIND_NAMES).map(([value, name]) => (
               <option key={value} value={value}>
@@ -105,7 +104,7 @@ export function Changes({ held, writer, sample, openTeammate, page }: { held: He
               </option>
             ))}
           </select>
-          <select className="rw-field" aria-label="Found" value={period} onChange={(event) => setPeriod(event.target.value as keyof typeof PERIODS)}>
+          <select className="wsp-field" aria-label="Found" value={period} onChange={(event) => setPeriod(event.target.value as keyof typeof PERIODS)}>
             {Object.entries(PERIODS).map(([value, name]) => (
               <option key={value} value={value}>
                 {name}

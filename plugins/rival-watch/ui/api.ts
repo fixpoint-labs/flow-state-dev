@@ -1,7 +1,8 @@
 /** The watch as the screens hold it: the stored one, or the sample, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
-import { errorText, messageTeammate, useLive, usePageClient, useRun, useTeam } from "./shared/page";
+import { errorText, messageTeammate, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { type Act, apply, type Change, isNews, LONGEST, messageFor, Refused, type Watch } from "./rules";
 
 const FLOW = "rival-watch";
@@ -51,7 +52,7 @@ function outcome(before: Watch, after: Watch): string {
 /** The user's stored watch. */
 export function useStoredWatch(): Omit<Held, "watch"> & { readonly watch: Watch | undefined; readonly failed: string | undefined; readonly refresh: () => void } {
   const { value, failed, refresh } = useLive<Watch>(FLOW, "show");
-  const client = usePageClient();
+  const client = useClient();
   const run = useRun(FLOW);
   const [answered, setAnswered] = useState<Watch>();
   const [problem, setProblem] = useState<string>();

@@ -1,8 +1,8 @@
 /** The page before and now, side by side: what went is struck out, what came is marked. */
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { type Change, type Edit, likeness, marks } from "./rules";
 import { stampOf } from "./times";
-import { Button } from "./shared/parts";
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host.replace(/^www\./, "") + new URL(url).pathname.replace(/\/$/, "") : url);
 /** The line of the other side `line` most likely was or became. */

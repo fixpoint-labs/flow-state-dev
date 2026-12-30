@@ -1,15 +1,15 @@
 /** The plugin's screen: the log of changes, and the pages being checked. */
+import { Button, Loading, Problem, SampleNote, Screen as PluginScreen, Welcome, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { PluginIcon } from "./icon";
 import { isChecking, type Watch } from "./rules";
 import { focusOn, type Held, useKept, useSampleWatch, useStoredWatch, useWriter } from "./api";
 import { Changes } from "./changes";
 import { AddPage, Pages, useTyped } from "./pages";
 import { SAMPLE_DRAFT, sampleWatch } from "./sample";
-import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
-import type { Links } from "./shared/page";
 import { inLine, stampOf } from "./times";
 import "./rival-watch.css";
 
-function Sample({ onRemove, page, openTeammate }: { onRemove: () => void; page: MainPage } & Pick<Links, "openTeammate">) {
+function Sample({ onRemove, page, openTeammate }: { onRemove: () => void; page: MainPage } & Pick<WorkstationLinks, "openTeammate">) {
   const held = useSampleWatch(sampleWatch, SAMPLE_DRAFT);
   const writer = useWriter() ?? { id: "sample", name: "Writer" };
   return (
@@ -63,7 +63,7 @@ function Status({ held, page, tab }: { held: Held; page: MainPage; tab: "changes
   );
 }
 
-export function Screen({ openTeammate, page }: Pick<Links, "openTeammate"> & { page: MainPage }) {
+export function Screen({ openTeammate, page }: Pick<WorkstationLinks, "openTeammate"> & { page: MainPage }) {
   const { watch, failed, refresh, ...rest } = useStoredWatch();
   const [sampleGone, setSampleGone] = useKept("rival-watch.sample-removed");
   const typed = useTyped();
@@ -76,15 +76,15 @@ export function Screen({ openTeammate, page }: Pick<Links, "openTeammate"> & { p
   );
   if (watch === undefined)
     return (
-      <div className="rw-root">
+      <PluginScreen accent="slate" className="rw-root">
         {trouble}
         {failed === undefined ? <Loading /> : null}
-      </div>
+      </PluginScreen>
     );
   const held: Held = { ...rest, watch };
   if (watch.pages.length === 0 && watch.changes.length === 0)
     return (
-      <div className="rw-root">
+      <PluginScreen accent="slate" className="rw-root">
         {sampleGone === undefined ? (
           <>
             <header className="rw-hello">
@@ -99,6 +99,7 @@ export function Screen({ openTeammate, page }: Pick<Links, "openTeammate"> & { p
           <>
             {trouble}
             <Welcome
+              icon={<PluginIcon size={64} />}
               title="Track changes on competitors' pages"
               body={<AddPage held={held} typed={typed} first />}
               actions={
@@ -111,15 +112,15 @@ export function Screen({ openTeammate, page }: Pick<Links, "openTeammate"> & { p
             </Welcome>
           </>
         )}
-      </div>
+      </PluginScreen>
     );
   // Until something changed, what the pages say now is all there is to see.
   const tab = page.item === PAGES || !hasLog(watch) ? "pages" : "changes";
   return (
-    <div className="rw-root">
+    <PluginScreen accent="slate" className="rw-root">
       <Status held={held} page={page} tab={tab} />
       {trouble}
       {tab === "changes" ? <Changes held={held} writer={writer} sample={false} openTeammate={openTeammate} page={page} /> : <Pages held={held} typed={typed} />}
-    </div>
+    </PluginScreen>
   );
 }

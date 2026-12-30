@@ -1,14 +1,13 @@
 /** One change in full: why it matters, the page before and now, and a request for a draft. */
 import { useEffect, useId, useRef, useState } from "react";
+import { Button, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { canHandOver, type Change, isNews, LONGEST, messageFor, pattern } from "./rules";
 import { focusOn, type Held, type Teammate, useCopy, useKept } from "./api";
 import { Compare } from "./compare";
-import { Button } from "./shared/parts";
-import type { Links } from "./shared/page";
 
 const BUSY_FOR = 60_000;
 
-export function Details({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
+export function Details({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: WorkstationLinks["openTeammate"] }) {
   const adds = pattern(held.watch.changes, change);
   return (
     <div className="rw-details">
@@ -37,7 +36,7 @@ function NotRead({ change, held }: { change: Change; held: Held }) {
   );
 }
 
-function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: Links["openTeammate"] }) {
+function Answer({ change, held, writer, sample, openTeammate }: { change: Change; held: Held; writer: Teammate | undefined; sample: boolean; openTeammate: WorkstationLinks["openTeammate"] }) {
   const { handover } = change;
   const field = useId();
   const suggested = change.reading?.response ?? "";
@@ -90,7 +89,7 @@ function Answer({ change, held, writer, sample, openTeammate }: { change: Change
       <textarea
         id={field}
         aria-describedby={`${field}-from`}
-        className="rw-field"
+        className="wsp-field"
         rows={3}
         maxLength={LONGEST.request}
         placeholder={`Say what to write, and what ${change.rival} changed.`}

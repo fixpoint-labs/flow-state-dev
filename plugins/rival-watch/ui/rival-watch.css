@@ -15,11 +15,11 @@
 .rw-root [hidden] {
   display: none;
 }
-.rw-root .rw-btn[aria-disabled="true"] {
+.rw-root .wsp-btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }
-.rw-root .rw-welcome-body {
+.rw-root .wsp-welcome-body {
   width: min(100%, 580px);
 }
 .rw-root h2 {
@@ -75,8 +75,8 @@
   font-size: 13px;
   font-weight: 600;
 }
-.rw-add .rw-field,
-.rw-add .rw-btn {
+.rw-add .wsp-field,
+.rw-add .wsp-btn {
   min-height: 40px;
 }
 .rw-sample {
@@ -205,7 +205,7 @@
   justify-content: flex-end;
   gap: var(--s2);
 }
-.rw-hand .rw-btn {
+.rw-hand .wsp-btn {
   min-height: 36px;
 }
 .rw-whole {
@@ -273,7 +273,7 @@
   gap: var(--s3);
   scroll-margin-top: var(--s4);
 }
-.rw-section > .rw-btn {
+.rw-section > .wsp-btn {
   align-self: flex-start;
 }
 .rw-section-head {
@@ -461,7 +461,7 @@
   .rw-filters select {
     flex: 1 1 130px;
   }
-  .rw-trouble .rw-btn {
+  .rw-trouble .wsp-btn {
     height: auto;
     white-space: normal;
   }
@@ -475,7 +475,7 @@
   .rw-add[data-first] > span + span {
     display: none;
   }
-  .rw-hand .rw-btn {
+  .rw-hand .wsp-btn {
     flex: 1;
   }
 }
