@@ -405,7 +405,7 @@ describe("a followed pull request whose task failed", () => {
   });
 
   it("still runs a turn for the close when its task completed: only a failed or cancelled task's follow is narrowed", async () => {
-    const host = bootSubscriptionsHost({ keepsCloses: true });
+    const host = bootSubscriptionsHost({ keepsCloses: true, trusts: () => true });
     try {
       const conv = await host.conversation("alice", "lead");
       const filed = await host.act("alice", conv, "createTask_tasks", { goal: "open the PR [follow-pr:412]", assignee: "eng.follower" });
@@ -423,7 +423,7 @@ describe("a followed pull request whose task failed", () => {
   });
 
   it("still runs a turn for the close of a session's pull request when no task of it has ended, and keeps it first", async () => {
-    const host = bootSubscriptionsHost({ keepsCloses: true });
+    const host = bootSubscriptionsHost({ keepsCloses: true, trusts: () => true });
     try {
       const session = await following(host);
       await host.route(merged());

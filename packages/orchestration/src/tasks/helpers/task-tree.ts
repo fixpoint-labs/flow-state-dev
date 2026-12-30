@@ -3,7 +3,8 @@
  * the ledger's `parent` index across the owner's sessions (`ctx.resources.acrossSessions()`), one
  * level at a time, so a tree a task's session split onto its own board reads whole.
  */
-import type { AcrossSessionsCollection, BlockContext } from "@flow-state-dev/core/types";
+import { heldSessionReach } from "@flow-state-dev/core/internal";
+import type { BlockContext } from "@flow-state-dev/core/types";
 import { TASK_PARENT_INDEX } from "../collection/define-task-collection";
 import type { Task } from "../schema/task";
 
@@ -12,7 +13,7 @@ import type { Task } from "../schema/task";
  * `undefined` where the running context reads no ledger across sessions.
  */
 export async function tasksUnderAcrossSessions(ctx: BlockContext, collectionId: string, id: string): Promise<Task[] | undefined> {
-  const across = (ctx.resources.acrossSessions?.() as Record<string, AcrossSessionsCollection | undefined> | undefined)?.[collectionId];
+  const across = heldSessionReach(ctx).acrossSessions?.()?.[collectionId];
   if (across === undefined) return undefined;
   const found: Task[] = [];
   // A parent is fixed at filing and names a task already filed, so no cycle is written; the seen set guards the read.

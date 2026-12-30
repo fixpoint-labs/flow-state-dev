@@ -334,7 +334,7 @@ export function workstreamMessages(installation: WorkerInstallation) {
       eventTurn
     );
     // Its words land nowhere: the follow hears any sender, and an act reading the session's history must not read them as the user's.
-    return { ...messageReceivedEntry({ installation, flowKind: WORKSTREAM_FLOW, turn, landsWords: false }), concurrency: "queue" as const };
+    return { ...messageReceivedEntry({ installation, flowKind: WORKSTREAM_FLOW, turn, landsWords: false, hearsOutside: true }), concurrency: "queue" as const };
   };
 }
 
