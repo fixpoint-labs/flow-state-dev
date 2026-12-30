@@ -376,7 +376,7 @@ export interface KitDefinition<
    * holds this kit's own slots fully filled, the app's `fill` included.
    *
    * Filling a slot nothing declares is refused. `hasSlot` says whether an
-   * installed kit declares one, by its key (`"teammates.pages"`), for a kit
+   * installed kit declares one, by its key (`"workstation.pages"`), for a kit
    * that also runs beside a version of the other kit without it.
    */
   readonly contributes?: (input: {

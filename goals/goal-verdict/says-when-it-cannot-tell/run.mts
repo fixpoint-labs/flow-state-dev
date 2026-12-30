@@ -14,7 +14,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CANT_TELL_EXIT, KITCHEN_SINK, loadFixture, runHarness } from "../../lib/index.mts";
+import { CANT_TELL_EXIT, TESTBED, loadFixture, runHarness } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
 const GOALS = fileURLToPath(new URL("../..", import.meta.url));
@@ -59,7 +59,7 @@ await goal("goal-verdict › it says when it cannot tell", { model: "n/a", issue
   .setup(({ scratch, control, over, check }) => {
     // 1. The real run's persisted items.
     const observed = runHarness<{ ok: boolean; reason?: string; status?: string; items?: unknown[] }>({
-      app: KITCHEN_SINK,
+      app: TESTBED,
       harness: new URL("./harness.mts", import.meta.url),
       env: { FSD_ENV: "dev", KS_GOAL_REQUEST: fixture.request },
     });

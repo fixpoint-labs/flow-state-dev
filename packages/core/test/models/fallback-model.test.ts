@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, GeneratorModelResult } from "@flow-state-dev/core/types";
-import { createFallbackModel, isRetryableError } from "../../src/models/fallbackModel";
+import { createFallbackModel } from "../../src/models/fallbackModel";
+import { isRetryableError } from "../../src/models/retry-rules";
 import type { FallbackModelEntry } from "../../src/models/fallbackModel";
 import { attemptUsageOf, markNoRestart, setAttemptUsage } from "../../src/models/step-attempt";
 import { attemptAccountOf, setAttemptAccount } from "../../src/models/model-account";
@@ -469,7 +470,9 @@ describe("createFallbackModel", () => {
   // FIX-3375 D3: a model that fails after it started its answer. On the step
   // path the list clears the half answer (step_reset) and moves on; on the
   // multi-step stream path a restart could run a tool twice, so it fails.
+  // One attempt per model here: asking the same model again is list-retries.test.ts's.
   describe("a model that fails mid-answer", () => {
+    const ONE_TRY = { ...FAST_RETRY, maxAttemptsPerModel: 1 };
     function midAnswerFailure(error: Error) {
       return async function* (): AsyncGenerator<any> {
         yield { type: "text_delta" as const, textDelta: "half" };
@@ -500,7 +503,7 @@ describe("createFallbackModel", () => {
           mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) }),
           mockEntry("openai/gpt-6-luna", { streamStep: answering }),
         ],
-        retryPolicy: FAST_RETRY,
+        retryPolicy: ONE_TRY,
       });
       const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
       expect(error).toBeUndefined();
@@ -528,7 +531,7 @@ describe("createFallbackModel", () => {
         createFallbackModel({
           groupName: "fast",
           models: streams.map((streamStep, i) => mockEntry(`openai/m${i}`, { streamStep })),
-          retryPolicy: FAST_RETRY,
+          retryPolicy: ONE_TRY,
         });
 
       const moved = await drain(list(failing(failure()), answering).streamStep!({ messages: [] }));
@@ -552,7 +555,7 @@ describe("createFallbackModel", () => {
           mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) }),
           mockEntry("openai/gpt-6-luna", { streamStep: next }),
         ],
-        retryPolicy: FAST_RETRY,
+        retryPolicy: ONE_TRY,
       });
       const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
       expect(error).toBe(failed);
@@ -565,7 +568,7 @@ describe("createFallbackModel", () => {
       const model = createFallbackModel({
         groupName: "fast",
         models: [mockEntry("anthropic/claude-haiku", { streamStep: midAnswerFailure(failed) })],
-        retryPolicy: FAST_RETRY,
+        retryPolicy: ONE_TRY,
       });
       const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
       expect(error).toBe(failed);
@@ -586,7 +589,7 @@ describe("createFallbackModel", () => {
           mockEntry("anthropic/claude-haiku", { streamStep: toolThenFail }),
           mockEntry("openai/gpt-6-luna", { streamStep: next }),
         ],
-        retryPolicy: FAST_RETRY,
+        retryPolicy: ONE_TRY,
       });
       const { chunks, error } = await drain(model.streamStep!({ messages: [] }));
       expect(error).toBe(failed);
@@ -603,7 +606,7 @@ describe("createFallbackModel", () => {
           mockEntry("anthropic/claude-haiku", { stream: midAnswerFailure(failed) }),
           mockEntry("openai/gpt-6-luna", { stream: next }),
         ],
-        retryPolicy: FAST_RETRY,
+        retryPolicy: ONE_TRY,
       });
       const { chunks, error } = await drain(model.stream!({ messages: [] }));
       expect(error).toBe(failed);

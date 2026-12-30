@@ -4,7 +4,7 @@
  *
  * Asserted off the system message the model was actually handed, through the
  * real flow on an installation. Without the layer a worker has no name of its
- * own to give (every Teammates lab worker answered "ChatGPT"), so the specs
+ * own to give (every Workstation lab worker answered "ChatGPT"), so the specs
  * pin what the model reads: its name and team at the very front, the workers a
  * message reaches, and a task-only worker listed as one to file a task with.
  */

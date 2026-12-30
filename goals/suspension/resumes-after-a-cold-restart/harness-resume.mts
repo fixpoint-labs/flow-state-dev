@@ -4,12 +4,12 @@
  * suspension (asserting it survived as `pending`), approves it, and resumes the
  * same request to completion.
  *
- * Copied into `apps/kitchen-sink` and run there as a real ESM file by run.mts
+ * Copied into `apps/testbed` and run there as a real ESM file by run.mts
  * (via `runHarness`) so the app's `@/*`
  * aliases and `@flow-state-dev/*` both resolve. Reports observations on a
  * single `__GOAL__<json>` line; run.mts owns the grading.
  *
- * Excluded from `goals/tsconfig.json`: copied into kitchen-sink, so
+ * Excluded from `goals/tsconfig.json`: copied into testbed, so
  * `./flows/chat-agent/flow` resolves there and not in goals/.
  */
 import {

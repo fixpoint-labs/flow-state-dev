@@ -184,6 +184,9 @@ export function refusalReason(outcome: FlushOutcome | undefined): string | null 
     return `"${outcome.path}" is not under any mounted collection or ./${TMP_DIR}/, so it was not saved.`;
   }
   if (outcome.kind === "conflict") {
+    if (outcome.theirs?.startsWith("file:")) {
+      return `"${outcome.path}" is a file (${outcome.theirs.slice("file:".length)}), which text can't replace — the write was NOT saved, and retrying will not save it.`;
+    }
     return `"${outcome.path}" changed in its collection while this run held it — the write was NOT applied.`;
   }
   if (outcome.kind === "contested") {

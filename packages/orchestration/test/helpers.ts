@@ -145,8 +145,8 @@ export function createFakeResourceCollection<TState extends JsonObject>(
   const inFlight = new Map<string, Promise<void>>();
 
   function instanceRef(key: string): ResourceRef<TState> {
-    // Deliberately partial: the substrate never reaches these three.
-    const instance: Omit<ResourceRef<TState>, "incState" | "pushState" | "getOrPatchState"> = {
+    // Deliberately partial: the substrate never reaches these five.
+    const instance: Omit<ResourceRef<TState>, "incState" | "pushState" | "getOrPatchState" | "writeFile" | "readFile"> = {
       path: key,
       scope: "session",
       uri: `session/${key}`,

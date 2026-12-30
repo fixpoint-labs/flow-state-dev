@@ -1254,7 +1254,7 @@ const DEFAULT_EXEC_TIMEOUT_MS = 60_000;
 // First-run image builds on the apple runtime do apt-get installs and can
 // take 30–60+ seconds; subsequent runs come up in seconds against the cached
 // image. The default has to cover the cold path or every user's first
-// kitchen-sink turn fails with `MoatRunTimeoutError`. Callers can override
+// testbed turn fails with `MoatRunTimeoutError`. Callers can override
 // via `readiness.timeoutMs` once the image is warm.
 const DEFAULT_READY_TIMEOUT_MS = 60_000;
 const DEFAULT_READY_INTERVAL_MS = 500;

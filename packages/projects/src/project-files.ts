@@ -13,6 +13,7 @@
  */
 
 import { handler } from "@flow-state-dev/core";
+import { resourceFileInfo } from "@flow-state-dev/core/internal";
 import { z } from "zod";
 import { projectAddressSchema, projectFilesPrefix } from "./collections";
 import { isMember } from "./membership-gate";
@@ -25,7 +26,7 @@ export const readProjectFilesInputSchema = z.object({ project: projectAddressSch
 /** @see readProjectFilesInputSchema */
 export type ReadProjectFilesInput = z.infer<typeof readProjectFilesInputSchema>;
 
-/** What reading a project's files returns: each file's path under the project, and its size in UTF-8 bytes. */
+/** What reading a project's files returns: each file's path under the project, and its size in bytes, text as UTF-8. */
 export const readProjectFilesOutputSchema = z.object({
   files: z.array(z.object({ path: z.string(), size: z.number().int().nonnegative() }))
 });
@@ -54,8 +55,9 @@ export const readProjectFiles = handler({
     const out: ReadProjectFilesOutput["files"] = [];
     for (const ref of await projectFilesAt(ctx, visibility).list(prefix)) {
       const content = await ref.readContent();
-      if (content === null) continue;
-      out.push({ path: ref.path.slice(COLLECTION_PREFIX.length + prefix.length), size: utf8.encode(content).length });
+      const size = content === null ? resourceFileInfo(ref)?.size : utf8.encode(content).length;
+      if (size === undefined) continue;
+      out.push({ path: ref.path.slice(COLLECTION_PREFIX.length + prefix.length), size });
     }
     return { files: out };
   }

@@ -279,6 +279,22 @@ const ROUTES_BY_KIND: { [K in CoveredKind]: RouteEntry<K>[] } = {
       })
     )
   ],
+  get_resource_file: [
+    entry("GET", "/sessions/:sessionId/resources/:ref/file", (p) => ({
+      kind: "get_resource_file",
+      sessionId: p.sessionId,
+      ref: p.ref
+    }))
+  ],
+  get_collection_item_file: [
+    // `*topic`: as the item content route above.
+    entry("GET", "/sessions/:sessionId/resources/:ref/*topic/file", (p) => ({
+      kind: "get_collection_item_file",
+      sessionId: p.sessionId,
+      ref: p.ref,
+      topic: p.topic
+    }))
+  ],
   create_collection_item: [
     entry("POST", "/sessions/:sessionId/resources/:ref", (p) => ({
       kind: "create_collection_item",

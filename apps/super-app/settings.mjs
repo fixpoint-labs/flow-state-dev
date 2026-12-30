@@ -56,9 +56,9 @@ export function resolveSettings(mode, env) {
     host,
     apps,
     ...(username === undefined ? {} : { credentials: { username, password } }),
-    // Teammates opens its DevTool's debug reads where only this machine reaches it. Behind the sign-in others do, on a
+    // Workstation opens its DevTool's debug reads where only this machine reaches it. Behind the sign-in others do, on a
     // loopback address it can't tell from its own, so it is told; the super app's DevTool page is there for everyone.
-    appEnv: username === undefined ? {} : { TEAMMATES_DEVTOOL: "false" },
+    appEnv: username === undefined ? {} : { WORKSTATION_DEVTOOL: "false" },
     ...(env.SUPER_APP_SECRET ? { secret: env.SUPER_APP_SECRET } : {}),
   };
 }
