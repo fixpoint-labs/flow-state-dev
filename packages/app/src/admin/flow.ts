@@ -104,6 +104,8 @@ export interface AppAdminOptions {
   readonly dotenv?: readonly string[];
   /** Ask the restart parent for a new server; absent when nothing would start one. */
   readonly restart?: () => void;
+  /** Told each time `live` settings applied and nothing else in that settings file waits for a restart: the scope's folder and the file's text, which the server now runs on. A host with `live` and `restart` passes `reportSettingsApplied` here, or a restart that fails can take those settings back. */
+  readonly onApplied?: (folder: string, text: string) => void;
   /**
    * The secret the restart parent made at this start (`start-secret.ts`): every guarded action and
    * route needs it, and so does a settings save and a key write unless {@link AppAdminOptions.signsIn}
@@ -580,12 +582,16 @@ export function appAdmin(options: AppAdminOptions): AppAdmin {
       return writes.runExclusive(folder, write);
     },
     writeApplied: async (from, scope, key, write) => {
-      const file = join(scopeFolderOf(from, scope)!, SETTINGS_FILE); // `inTurn` refused a scope this read lacks.
+      const folder = scopeFolderOf(from, scope)!; // `inTurn` refused a scope this read lacks.
+      const file = join(folder, SETTINGS_FILE);
       const others = otherSettings(file, key); // Read before the fingerprint, so a change between the two counts as waiting.
       const waited = startedFrom.get(file) !== fingerprint(file);
       await write();
       const written = fingerprint(file);
-      if (!waited && isDeepStrictEqual(otherSettings(file, key), others)) startedFrom.set(file, written);
+      const text = readFileSync(file, "utf8");
+      if (waited || !isDeepStrictEqual(otherSettings(file, key), others)) return;
+      startedFrom.set(file, written);
+      options.onApplied?.(folder, text);
     },
     pluginTurn: (change) => writes.runExclusive(stageSlot(options.workingRoot), change),
   };

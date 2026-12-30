@@ -54,9 +54,9 @@ import { GIT_TIMEOUT_MS } from "@flow-state-dev/workspace";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import { silentLogger, stripIntentOverrides } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
-import { CODER_BRANCH_PREFIX, LAB_TREE, openLab } from "../../../packages/shift-manager/teams/devteam/host.mts";
-import { BASE_REF, createScratchRepo } from "../../../packages/shift-manager/teams/devteam/scratch-repo.mts";
-import { claudeCodeHarness, readyHarness } from "../../../packages/shift-manager/teams/devteam/harness.mts";
+import { CODER_BRANCH_PREFIX, LAB_TREE, openLab } from "../../lib/devteam/host.mts";
+import { BASE_REF, createScratchRepo } from "../../lib/devteam/scratch-repo.mts";
+import { claudeCodeHarness, readyHarness } from "../../lib/devteam/harness.mts";
 import { sleep } from "../../lib/time.mts";
 
 stripIntentOverrides();
@@ -80,7 +80,7 @@ const PROMPT_TOKEN_HOMES = {
   "BRANCH-NAMING-1B9E7": "teams/eng/workers/coder/skills/branch-naming/SKILL.md",
 } as const;
 
-const LAB_ROOT = fileURLToPath(new URL("../../../packages/shift-manager/teams/devteam", import.meta.url));
+const LAB_ROOT = fileURLToPath(new URL("../../../goals/lib/devteam", import.meta.url));
 
 const RUN_TIMEOUT_MS = 10 * 60_000;
 const SETTLE_TIMEOUT_MS = 12 * 60_000;

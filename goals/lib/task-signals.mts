@@ -1,5 +1,5 @@
 /**
- * The goal check both labs run for a task's time and stall signal (the
+ * The goal check the Workstation runs for a task's time and stall signal (the
  * registry's `task-signals`): a person tells a task that is working from one
  * whose run has stopped, and sees how long each running task has worked on
  * this attempt, from the page alone. Each lab's `run.mts` hands this module

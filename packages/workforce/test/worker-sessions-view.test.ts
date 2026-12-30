@@ -187,43 +187,78 @@ describe("a user's conversations with one worker", () => {
     }
   });
 
-  it("waiting · names each failed task of a session's board by id and attempt, and none of a running one", async () => {
+  it("closed · a session the user closed stays listed, marked closed, after its words and until they write in it again", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
     try {
-      // A coordinator conversation: its board files to its delegate.
-      const lead = await h.conversation("alice", "lead");
-      // A held task waits on nothing of the user's; a failed one does.
-      const held = await h.act("alice", lead, "createTask_tasks", { goal: "Later", assignee: "eng.tasker", held: true });
-      expect(held.error, messageOf(held.error)).toBeUndefined();
-      expect((await h.workerSessions("alice", "lead")).map((entry) => [entry.id, entry.waiting])).toEqual([[lead, []]]);
-      const heldId = (held.output as { taskId: string }).taskId;
-      const [stored] = (await h.rows("alice")).filter((task) => task.id === heldId);
-      expect(stored, "the task is on the session's board").toBeDefined();
-      const { partition: _partition, ...task } = stored!;
-      await h.writeRow("alice", decodeURIComponent(stored!.partition), { ...task, status: "failed", attempts: 2 } as never);
-      const [listed] = await h.workerSessions("alice", "lead");
-      expect(listed?.waiting).toEqual([{ taskId: heldId, attempt: 2 }]);
+      const alice = h.client("alice");
+      const main = await alice.ensureWorkerSession({ worker: "otto" });
+      const { id } = await alice.startSession("otto");
+      await alice.send(id, "Hi.");
+      await h.settled();
+      const marks = async () => Object.fromEntries((await h.workerSessions("alice", "otto")).map((entry) => [entry.id, entry.closed]));
+      expect(await marks()).toEqual({ [main.id]: false, [id]: false });
+      await alice.closeSession(id);
+      expect(await marks()).toEqual({ [main.id]: false, [id]: true });
+      expect(await h.messages(id), "its words are still there").not.toHaveLength(0);
+      await alice.send(id, "One more thing.");
+      await h.settled();
+      expect(await marks()).toEqual({ [main.id]: false, [id]: false });
     } finally {
       await h.dispose();
     }
   });
-});
 
-describe("an empty board read for a named conversation", () => {
-  it("empty-board · is heard on the owner's change topic for the boards, so a first task filed reaches the list", async () => {
+  it("closed-title · closing and opening a session again leaves its title and an app's own metadata", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const alice = h.client("alice");
+      const { id } = await alice.startSession("otto");
+      await h.fsd("alice").sessions.updateMetadata(id, { title: "Pricing page", metadata: { colour: "blue" } });
+      await alice.closeSession(id);
+      await alice.send(id, "Hi.");
+      await h.settled();
+      expect((await h.workerSessions("alice", "otto")).map((entry) => entry.title)).toEqual(["Pricing page"]);
+      expect((await h.fsd("alice").sessions.get(id)).metadata).toMatchObject({ colour: "blue" });
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("main-never-closed · the default conversation is listed open whatever its metadata says, so messages sent to it have somewhere to show", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const alice = h.client("alice");
+      const main = await alice.ensureWorkerSession({ worker: "otto" });
+      await alice.closeSession(main.id);
+      expect((await h.workerSessions("alice", "otto")).map((entry) => [entry.id, entry.closed])).toEqual([[main.id, false]]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("close-own-only · another user can't close the session", async () => {
+    const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
+    try {
+      const { id } = await h.client("alice").startSession("otto");
+      await expect(h.client("bob").closeSession(id)).rejects.toThrow();
+      expect((await h.workerSessions("alice", "otto")).map((entry) => entry.closed)).toEqual([false]);
+    } finally {
+      await h.dispose();
+    }
+  });
+
+  it("hears · the list hears the user's sessions and each one's turns, and no board or streamed item", async () => {
     const h = bootBoardHost({ standard: workers(), agentAnswer: mockGenerator({ script: [fallback] }) });
     try {
       const lead = await h.conversation("alice", "lead");
-      // A user view runs in no session: it reads the conversation's board across the user's sessions,
-      // heard on the owner's change topic for the board's collection, so a row filed in any session is heard.
       const answer = await h.fsd("alice").view(workerSessionsViewRef(), { worker: "lead" });
-      expect(answer.value.map((entry) => [entry.id, entry.waiting])).toEqual([[lead, []]]);
-      expect(answer.hears.some((hearing) => hearing.topic.resource?.startsWith("/sessions/") === true && hearing.topic.resource.endsWith("/tasks/**"))).toBe(true);
-      // The list, on the user topic's `run` (beside the roster's own resource reads).
+      expect(answer.value.map((entry) => entry.id)).toEqual([lead]);
+      // A close, a title and a new session are written whole, which the user topic's `run` tells.
       expect(answer.hears.find((hearing) => hearing.topic.scope === "user" && hearing.topic.resource === undefined)?.kinds).toContain("run");
-      // Its turns are heard on its request notices; nothing hears its streamed items.
       expect(answer.hears).toContainEqual({ topic: { scope: "session", id: lead }, kinds: ["request", "state"] });
       expect(answer.hears.flatMap((hearing) => hearing.kinds)).not.toContain("items");
+      // Boards are the inbox view's: one read per listed session would cost a hundred.
+      expect(answer.hears.some((hearing) => hearing.topic.resource?.includes("/tasks/") === true)).toBe(false);
     } finally {
       await h.dispose();
     }

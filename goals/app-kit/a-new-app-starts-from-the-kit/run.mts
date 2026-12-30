@@ -1,7 +1,7 @@
 /**
  * Goal check: a new app gets `init`, `start` and `doctor` from the app kit
- * alone, served by the one host under the one restart parent, and fsdev and
- * Shift Manager serve through that same host (FIX-3181). The app's start hook
+ * alone, served by the one host under the one restart parent, and fsdev
+ * serves through that same host (FIX-3181). The app's start hook
  * builds its kits' UI fills from the folder it opened, and its page draws a
  * plugin's fill in a real browser (FIX-3189).
  *
@@ -165,7 +165,7 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
     check("trust", /Trust\s+trusted/.test(d.out), `doctor doesn't report the folder's trust: ${d.out}`);
     check("exit", d.status === 0, `doctor exited ${d.status} on a healthy folder: ${d.out}`);
   })
-  .leg("e", "fsdev dev --app serves the same app through the same host, and so does Shift Manager", async ({ host, env, scratch, check, evidence }) => {
+  .leg("e", "fsdev dev --app serves the same app through the same host", async ({ host, env, scratch, check, evidence }) => {
     const port = await freePort();
     const dev = await host({
       name: "e: fsdev dev --app",
@@ -181,11 +181,9 @@ await goal("app-kit › it starts a new app from the kit", { model: "n/a", issue
     check("fsdev-api", answer.title === "from fsdev", JSON.stringify(answer));
     evidence(`fsdev dev --app answered ${JSON.stringify(answer)}`);
 
-    for (const file of ["packages/fsdev/src/commands/dev.ts", "packages/shift-manager/cli/bin.ts"]) {
-      const source = readFileSync(join(REPO_ROOT, file), "utf8");
-      check("one-host", /\brunAppHost\(/.test(source), `${file} doesn't serve through the app kit's runAppHost`);
-      check("one-host", !/import\s*\{[^}]*\bserve\b[^}]*\}\s*from\s*["']@flow-state-dev\/node["']/.test(source), `${file} still serves on its own: it imports serve()`);
-      if (file.startsWith("packages/shift-manager")) check("one-host", !/executeDevCommand/.test(source), `${file} still calls fsdev's executeDevCommand`);
-    }
+    const file = "packages/fsdev/src/commands/dev.ts";
+    const source = readFileSync(join(REPO_ROOT, file), "utf8");
+    check("one-host", /\brunAppHost\(/.test(source), `${file} doesn't serve through the app kit's runAppHost`);
+    check("one-host", !/import\s*\{[^}]*\bserve\b[^}]*\}\s*from\s*["']@flow-state-dev\/node["']/.test(source), `${file} still serves on its own: it imports serve()`);
   })
   .run();

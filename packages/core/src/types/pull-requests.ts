@@ -247,7 +247,7 @@ const GH_CREATE_TEXT = /(?:^|\s)(?:--title|-t|--body|-b)(?:\s+|=)(?:'[^']*'|"(?:
  * A pull request's web link. `/pull/new/<branch>` (the link `git push`
  * prints) is not a pull request, and its next segment is not a number.
  */
-const PULL_LINK = /https?:\/\/([A-Za-z0-9.-]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?![\d])/g;
+const PULL_LINK = /https?:\/\/([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?![\d])/g;
 
 /** A flag's value in a command line: `--title 'x'`, `--title="x"`, `-t x`. */
 function flagValue(command: string, flags: readonly string[]): string | null {

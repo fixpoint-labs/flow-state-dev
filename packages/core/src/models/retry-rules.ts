@@ -61,8 +61,8 @@ export function isRetryableError(error: unknown): boolean {
 
 /**
  * The wait the provider named for its failed call, in ms (`retry-after-ms`,
- * or `retry-after` in seconds), read off the error or what it wraps. Not
- * capped. `undefined` when no wait is named.
+ * or `retry-after` in seconds or as an HTTP date), read off the error or what
+ * it wraps. Not capped. `undefined` when no wait is named.
  */
 export function namedRetryWaitMs(error: unknown): number | undefined {
   for (const link of chainOf(error)) {
@@ -70,8 +70,12 @@ export function namedRetryWaitMs(error: unknown): number | undefined {
     if (headers === undefined) continue;
     const ms = Number(headers["retry-after-ms"] ?? Number.NaN);
     if (Number.isFinite(ms) && ms >= 0) return ms;
-    const seconds = Number(headers["retry-after"] ?? Number.NaN);
+    const retryAfter = headers["retry-after"];
+    if (retryAfter === undefined) continue;
+    const seconds = Number(retryAfter);
     if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+    const until = Date.parse(retryAfter);
+    if (Number.isFinite(until)) return Math.max(0, until - Date.now());
   }
   return undefined;
 }
