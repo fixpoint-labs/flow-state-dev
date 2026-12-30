@@ -139,6 +139,12 @@ describe("cursorAgent's outsideText", () => {
     expect(readFileSync(file, "utf8")).toBe(ours);
   });
 
+  // Tasks start together. The first ones make the private home at the same moment.
+  it("checks every one of the runs that start together, on a machine with no private home yet", async () => {
+    const runs = await Promise.all(Array.from({ length: 12 }, () => reads(SHELL)));
+    expect(runs.map((run) => run.report.added.length)).toEqual(runs.map(() => 1));
+  });
+
   it("finds the user's Cursor agents and stored login where they are", async () => {
     mkdirSync(join(home, ".cursor", "sdk"));
     writeFileSync(join(home, ".cursor", "sdk", "auth.json"), "a login");
@@ -160,6 +166,9 @@ describe("cursorAgent's outsideText", () => {
     writeFileSync(join(home, ".flow-state"), "a file in the way");
     const { report, notices } = await reads(SHELL);
     expect(report.sdkHome).toBe(home);
+    // In the user's own home, their settings would start their hooks.
+    expect(report.sources).toEqual([]);
+    expect(existsSync(join(home, "ITS_HOOK_RAN"))).toBe(false);
     expect(report.prompt).toMatch(/^go\n\nNothing checks what these bring you from outside .*: the web, MCP tools, `gh`\./);
     expect(notices).toEqual([expect.objectContaining({ verdict: "unchecked", source: "Cursor's commands and MCP tools" })]);
   });

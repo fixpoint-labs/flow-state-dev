@@ -144,13 +144,20 @@ async function privateHome(env: Record<string, string>): Promise<string> {
   return home;
 }
 
-/** Make `path` lead to `target`, whatever is there now. */
+/** Make `path` lead to `target`, whatever is there now. Made beside it and moved over, so runs that start together never find it gone. */
 async function linkTo(target: string, path: string): Promise<void> {
   const leads = () => readlink(path).then((to) => to === target, () => false);
   if (await leads()) return;
-  await rm(path, { recursive: true, force: true });
-  await symlink(target, path, "junction").catch(async (error) => {
-    // Another run of ours made it first.
-    if (!(await leads())) throw error;
-  });
+  const next = `${path}.${randomUUID()}`;
+  await symlink(target, next, "junction");
+  try {
+    await rename(next, path).catch(async () => {
+      // A real folder is in the way, or Windows won't move over a link; another run may have put that right by now.
+      if (await leads()) return;
+      await rm(path, { recursive: true, force: true });
+      await rename(next, path);
+    });
+  } finally {
+    await rm(next, { force: true });
+  }
 }
