@@ -114,6 +114,12 @@ warning still comes with them, and the dangerous tools still need you.
   arrives, with the check the coding tasks' screen already makes (`githubTrustedReviewersScreen`). If GitHub can't be
   asked, or the service has no such list, it is marked. So is a failed check: its name can be a stranger's, and nobody on
   your list wrote it. Being a member of the project isn't enough: the list is the one place you say who you trust.
+- **Trust is about who wrote the words, not who sent the event.** The author and the last editor of the text must both be
+  trusted. The poll names only a comment's author today, so for an edited one it must ask GitHub who edited it, and a
+  delivery is marked when that can't be known. When a trusted reviewer acts on something a stranger wrote, such as
+  labelling their issue, the words are the stranger's, so it is marked.
+- **A trusted delivery leaves out the pull request's title,** which a stranger may have written, and names its number. So
+  a trusted review on a stranger's pull request is still not limited.
 - **Your own GitHub account isn't trusted by itself,** because your workers can post with it. Add it to the list if you want it.
 - **Events your own team publishes aren't outside text,** and a marked turn can't publish one.
 - **A marked turn reaches no other conversation,** from a poll as from a webhook. The engine's fence (`fenceNamedReach`)
@@ -181,5 +187,6 @@ A second reader saw only the goal. It added the second host, every route out, an
 
 - **The owner's comment** — a trusted reviewer's turn isn't limited. D4 became that rule, for every such turn and not only a
   reviewed coding task. The first draft limited every delivery.
+- **Review, round 2** — trust now follows who wrote and last edited the words, and a stranger's title is left out.
 
 **Open: none.**
