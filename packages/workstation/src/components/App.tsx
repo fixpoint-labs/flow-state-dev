@@ -29,6 +29,7 @@ import { displayName, isTeammate, LEAD_WORKER, leadFirst, listOf, settingOf, tak
 import { sessionName, useSessionCalls, WorkerSessionsFollower } from "../lib/sessions";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { SettingsScreen } from "./SettingsScreen";
+import { PluginsScreen } from "./PluginsScreen";
 import { UiFillArea } from "@flow-state-dev/app/react";
 import { useLineRenderers } from "./lines";
 
@@ -64,7 +65,7 @@ import { useLineRenderers } from "./lines";
  * The left side is a list panel (`WorkersList`) showing one sidebar: *Direct
  * Reports*, *Sessions*, or one a plugin adds. A rail beside it holds the lead and the
  * teammates you pinned from a conversation's header, and the tabs (a sidebar, or a page a
- * plugin adds), each in the order you put them in. Settings (the address's `screen`) and a
+ * plugin adds), each in the order you put them in. Settings and Plugins (the address's `screen`) and a
  * plugin's page (`page` and `item`) open in the conversation's place. The right panel has its own rail of tabs; clicking the
  * open one folds the panel. Pins, the rail's order, the open sidebar and both folds are kept in
  * this browser (`lib/rail`).
@@ -377,7 +378,7 @@ export function App() {
       if (task === undefined && screen === undefined) how.current = "replace";
       return;
     }
-    writeAddress({ worker: selected, session: task?.sessionId ?? beside, task: task?.taskId, ...(screen === "settings" ? { screen } : screen !== undefined ? { page: screen.key, item: screen.item } : { tab: namedTab, item: contentItem }) }, how.current);
+    writeAddress({ worker: selected, session: task?.sessionId ?? beside, task: task?.taskId, ...(typeof screen === "string" ? { screen } : screen !== undefined ? { page: screen.key, item: screen.item } : { tab: namedTab, item: contentItem }) }, how.current);
     how.current = "replace";
   }, [ready, selected, beside, popup, screen, namedTab, contentItem]);
   // Back and Forward: draw what the address names now.
@@ -570,6 +571,7 @@ export function App() {
             onToggle={sidebar.toggle}
             onClose={sidebar.collapse}
             settings={{ open: screen === "settings", onOpen: () => openScreen("settings") }}
+            plugins={{ open: screen === "plugins", onOpen: () => openScreen("plugins") }}
             onOpenSheet={(sheet) => openPopup({ kind: "sheet", sheet })}
             pins={rail.pins}
             onMovePin={rail.move}
@@ -578,7 +580,9 @@ export function App() {
           />
           <MainArea>
             {screen === "settings" ? (
-              <SettingsScreen />
+              <SettingsScreen onOpenPlugins={() => openScreen("plugins")} />
+            ) : screen === "plugins" ? (
+              <PluginsScreen nameOf={nameOf} lookOf={lookOf} />
             ) : page !== undefined ? (
               <PageScreen page={page} />
             ) : worker && sessionId ? (
@@ -763,12 +767,12 @@ function MainArea({ children }: { children: ReactNode }) {
 /** The right side's widths: its rail alone, and the panel with its rail beside it. */
 const PANEL_WIDTH = { rail: "3rem", open: "25rem" } as const;
 
-/** What is open in the conversation's place: Settings, or a plugin's page. */
-type Screen = "settings" | OpenPage;
+/** What is open in the conversation's place: Settings, Plugins, or a plugin's page. */
+type Screen = "settings" | "plugins" | OpenPage;
 
 /** The screen an address names, when it is one the page has; a plugin's page is looked for when it is drawn. */
 const screenOf = (address: Address): Screen | undefined => {
-  if (address.screen === "settings") return address.screen;
+  if (address.screen === "settings" || address.screen === "plugins") return address.screen;
   return address.page === undefined ? undefined : { key: address.page, ...(address.item === undefined ? {} : { item: address.item }) };
 };
 
