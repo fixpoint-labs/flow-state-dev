@@ -153,6 +153,31 @@ describe("FullWindow", () => {
     expect(beneath).not.toHaveBeenCalled();
   });
 
+  it("keeps its keys from the panel that drew it", () => {
+    // What Workstation's panel does on a narrow screen: it hears keys through React, and folds on Escape.
+    const panel = vi.fn();
+    render(<div onKeyDown={panel}><Host /></div>);
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "Tab" });
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(panel).not.toHaveBeenCalled();
+  });
+
+  it.each(["in the window on top", "nowhere"])("closes only the window on top when the keyboard is %s", (where) => {
+    const lower = vi.fn();
+    const upper = vi.fn();
+    const windows = (both: boolean) => <FullWindow title="Lower" onClose={lower}>{both && <FullWindow title="Upper" onClose={upper}>Text</FullWindow>}</FullWindow>;
+    const { rerender } = render(windows(false));
+    rerender(windows(true));
+    const top = screen.getByRole("dialog", { name: "Upper" });
+    if (where === "nowhere") (document.activeElement as HTMLElement).blur();
+    else top.focus();
+    fireEvent.keyDown(where === "nowhere" ? document.body : top, { key: "Escape" });
+    expect(upper).toHaveBeenCalledTimes(1);
+    expect(lower).not.toHaveBeenCalled();
+  });
+
   it("keeps Tab inside, past a last control that is switched off", () => {
     open();
     const close = screen.getByRole("button", { name: "Close" });
