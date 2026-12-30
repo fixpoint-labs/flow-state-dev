@@ -1,8 +1,8 @@
 /** The forms a plan is written in: the first one, another plan over it, and one that couldn't be read. */
 import { type FormEvent, type ReactNode, useState } from "react";
+import { Button, Problem } from "@flow-state-dev/workstation/plugin-ui";
 import { DRAFT, useKept, type useStoredPlan } from "./api";
 import { LONGEST, MOST } from "./rules";
-import { Button, Problem } from "./shared/parts";
 
 export type Stored = ReturnType<typeof useStoredPlan>;
 interface Taking {
@@ -31,7 +31,7 @@ export function Form({ held, keep, first = "", focus = false, onStarted, onRefus
   return (
     <form className="dr-form" onSubmit={(event) => void submit(event)}>
       <label htmlFor="dr-plan">Your plan</label>
-      <textarea id="dr-plan" autoFocus={focus} className="dr-field" rows={11} value={text} aria-describedby="dr-plan-hint" placeholder={"1. Nora picks the date\n2. Piet books the hall\n3. Nora sends the invitations"} onChange={(event) => setText(event.target.value)} />
+      <textarea id="dr-plan" autoFocus={focus} className="wsp-field" rows={11} value={text} aria-describedby="dr-plan-hint" placeholder={"1. Nora picks the date\n2. Piet books the hall\n3. Nora sends the invitations"} onChange={(event) => setText(event.target.value)} />
       <p id="dr-plan-hint" className="dr-hint" data-over={extra > 0 || undefined}>
         {extra > 0 ? `${extra} characters too long. Try one part of it.` : `One step a line, with who does it. Add the deadline and what's already agreed, too. Up to ${MOST.steps} steps.`}
       </p>

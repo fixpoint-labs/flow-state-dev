@@ -1,7 +1,6 @@
 /** What the page draws: a place for a plan and an example, then the user's own plan with what it still lacks. */
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import type { Links } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem, Screen, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { DRAFT, type Held, useExample, useKept, useStoredPlan, WRITING } from "./api";
 import { Copy } from "./copy";
 import { Form, type Stored, Unread, Write } from "./form";
@@ -11,7 +10,7 @@ import { asDraft, asText, dealtWith, openGaps, people, type Plan, running, unown
 import { Steps } from "./steps";
 import "./dry-run.css";
 
-export function Planner({ openTeammate }: Links) {
+export function Planner({ openTeammate }: WorkstationLinks) {
   const held = useStoredPlan();
   const [writing, setWriting] = useKept(WRITING, "no");
   const { plan } = held;
@@ -23,7 +22,7 @@ export function Planner({ openTeammate }: Links) {
   const taking = { held, onStarted: () => setWriting("no") };
   const back = () => setWriting(writing);
   return (
-    <div className="dr-root">
+    <Screen accent="iris" className="dr-root">
       {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn't answering." : "Your plan didn't load."}</Problem>}
       {!held.loaded ? (
         held.failed === undefined ? (
@@ -38,7 +37,7 @@ export function Planner({ openTeammate }: Links) {
       ) : (
         <Own held={held} busy={busy} onWrite={write} openTeammate={openTeammate} />
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -82,7 +81,7 @@ function Example({ onHide }: { onHide: () => void }) {
 }
 
 /** The user's plan, from the moment it is being read. */
-function Own({ held, busy, onWrite, openTeammate }: { held: Stored; busy: boolean; onWrite: (what: "new" | "edit") => void } & Pick<Links, "openTeammate">) {
+function Own({ held, busy, onWrite, openTeammate }: { held: Stored; busy: boolean; onWrite: (what: "new" | "edit") => void } & Pick<WorkstationLinks, "openTeammate">) {
   const { plan } = held;
   const handed = useHandedOver(plan);
   const [handing, setHanding] = useState(false);

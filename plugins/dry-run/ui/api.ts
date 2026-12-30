@@ -1,6 +1,6 @@
 /** The plan as the screens hold it: the stored one with changes not yet answered on top, or the example, which only the page has. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { errorText, newId, useLive, useRun } from "./shared/page";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { apply, type Edit, NO_PLAN, type Plan, Refused, running, type State, TOO_LONG } from "./rules";
 import { EXAMPLE } from "./example";
 

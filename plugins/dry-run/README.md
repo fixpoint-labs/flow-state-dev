@@ -8,7 +8,7 @@ says which step each one would stop, and puts it where it belongs with one press
 ## Try it in two minutes
 
 1. Pack it: `pnpm --filter @flow-state-dev/workstation exec tsx cli/bin.ts pack ../../plugins/dry-run --out /tmp`
-2. In Workstation, open **Settings → Plugins**, add `/tmp/dry-run-1.2.0.fsd-plugin`, approve it and restart.
+2. In Workstation, open **Settings → Plugins**, add `/tmp/dry-run-1.3.0.fsd-plugin`, approve it and restart.
 3. Press **Dry Run** on the left. An example is there to try the buttons on.
 4. Paste your own plan, one step a line with who does it, and press **Check the plan**. For example:
 

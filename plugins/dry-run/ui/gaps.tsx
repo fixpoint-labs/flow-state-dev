@@ -1,6 +1,6 @@
 /** What the plan lacks, one entry each, and what was done about the rest. */
 import { useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import type { Held } from "./api";
 import { Copy } from "./copy";
 import { dealtWith, type Gap, headline, isUser, openGaps, placeOf, type Plan, request } from "./rules";
@@ -56,7 +56,7 @@ function Request({ plan, gap }: { plan: Plan; gap: Gap }) {
   const [text, setText] = useState(() => request(plan, gap));
   return (
     <div className="dr-request">
-      <textarea autoFocus className="dr-field" rows={9} value={text} aria-label={`Request to ${gap.who}`} onChange={(event) => setText(event.target.value)} />
+      <textarea autoFocus className="wsp-field" rows={9} value={text} aria-label={`Request to ${gap.who}`} onChange={(event) => setText(event.target.value)} />
       <Copy text={text} label="Copy the request" />
     </div>
   );

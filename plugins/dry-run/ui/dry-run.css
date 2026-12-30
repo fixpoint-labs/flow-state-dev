@@ -213,7 +213,7 @@
   margin-block: -4px -6px;
   margin-left: -4px;
 }
-.dr-open .dr-acts > span .dr-btn {
+.dr-open .dr-acts > span .wsp-btn {
   padding: 0 var(--s2);
 }
 .dr-request {
@@ -320,7 +320,7 @@
 .dr-owner:disabled {
   cursor: default;
 }
-.dr-steps .dr-field {
+.dr-steps .wsp-field {
   margin: -6px -11px;
   width: calc(100% + 22px);
   padding: 5px 10px;
@@ -392,7 +392,7 @@
   .dr-owner {
     color: var(--ink3);
   }
-  .dr-steps .dr-field {
+  .dr-steps .wsp-field {
     margin: 4px 0;
     width: 100%;
   }

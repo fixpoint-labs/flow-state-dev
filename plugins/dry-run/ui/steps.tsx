@@ -11,7 +11,7 @@ export function Steps({ held, busy }: { held: Held; busy: boolean }) {
       <thead>
         <tr>
           <th scope="col">
-            <span className="dr-hidden">Number</span>
+            <span className="wsp-hidden">Number</span>
           </th>
           <th scope="col">Step</th>
           <th scope="col">Owner</th>
@@ -90,7 +90,7 @@ function Naming({ step, onDone }: { step: Step; onDone: (name: string | undefine
   };
   return (
     <form onSubmit={keep}>
-      <input autoFocus className="dr-field" value={name} maxLength={LONGEST.name} aria-label={`Who does “${step.text}”?`} onChange={(event) => setName(event.target.value)} onBlur={() => onDone(name, false)} />
+      <input autoFocus className="wsp-field" value={name} maxLength={LONGEST.name} aria-label={`Who does “${step.text}”?`} onChange={(event) => setName(event.target.value)} onBlur={() => onDone(name, false)} />
     </form>
   );
 }
