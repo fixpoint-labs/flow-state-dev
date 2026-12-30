@@ -5,6 +5,7 @@ import { type ComponentType, useState } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { provideHostLibraries } from "@flow-state-dev/app/react";
 import { viewRef } from "@flow-state-dev/client";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { GeneratorModel, GeneratorModelResult } from "@flow-state-dev/core/types";
 import { FlowProvider } from "@flow-state-dev/react";
 import type { Rooms } from "../../../plugins/war-room/ui/rules";
@@ -20,7 +21,7 @@ afterEach(async () => {
   await closePlugins();
 });
 
-type Links = { openTask?: (task: { sessionId: string; taskId: string }) => void };
+type Links = { openTask: (task: { sessionId: string; taskId: string }) => void };
 /** What Workstation hands the page: the room in its address, and the way to change it. */
 type Page = Links & { item?: string; openPage: (key: string, item?: string) => void };
 const screen = () => loadScreen<Page>(SLUG, "main-page.tsx");
@@ -30,7 +31,7 @@ const pageOf = (app: OpenedPlugin, Main: ComponentType<Page>, { start, links, fe
   function Address() {
     const [item, setItem] = useState(start);
     address.now = item;
-    return <Main {...links} item={item} openPage={(_key, next) => setItem(next)} />;
+    return <Main openTask={() => {}} {...links} item={item} openPage={(_key, next) => setItem(next)} />;
   }
   const { container } = render(
     <FlowProvider userId="alice" baseUrl="" fetcher={fetcher}>
@@ -106,8 +107,6 @@ describe("war-room screens", () => {
     expect(await card(at, "The release broke coupons").findByText("Only coupon orders fail.", {}, SOON)).toBeTruthy();
     fireEvent.click(card(at, "The release broke coupons").getByRole("button", { name: "Open task" }));
     expect(opened).toHaveBeenCalledWith({ sessionId: (await rooms(app)).rooms[0]!.desk, taskId: expect.stringMatching(/^task_/) });
-    // Without the link there is no dead button.
-    expect(second.queryByRole("button", { name: "Open task" })).toBeNull();
 
     // How it breaks is on the card, and in the postmortem after it.
     expect(card(at, "The release broke coupons").getByText("total() reads the old name at total.js:9.")).toBeTruthy();
@@ -316,8 +315,14 @@ describe("war-room screens", () => {
     expect(at.queryByText(/They are on it/)).toBeNull();
     // It waits while Incident Lead reads that a task ended.
     await waitFor(() => expect((more as HTMLButtonElement).disabled).toBe(false), SOON);
+    // The user put Incident Lead's conversation away in Sessions: asking there again brings it back.
+    const { desk } = (await rooms(app)).rooms[0]!;
+    const isClosed = async () => ((await app.client().view(viewRef("workforce-roster", "workerSessions"), { worker: "war-room.lead" } as never)).value as { id: string; closed: boolean }[]).find((one) => one.id === desk)!.closed;
+    await createWorkforceClient(app.client()).closeSession(desk);
+    expect(await isClosed()).toBe(true);
     fireEvent.click(more);
     await waitFor(() => expect(told).toHaveLength(2), SOON);
+    expect(await isClosed()).toBe(false);
     expect(told[1]).toContain("None of the theories so far was it");
     // This is the user speaking. What a teammate found in a file or on a page would pass for the user's own words.
     for (const found of ["The disk got slow", "The disk is half empty", "app.log", "There is plenty of space"]) expect(told[1]).not.toContain(found);

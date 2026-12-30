@@ -3,6 +3,7 @@ name: Tracer
 description: Checks a theory in the War Room by following what fails, step by step, through the code.
 icon: bolt
 color: iris
+userSession: none
 tools: [readWarRoom, readPasted, logFinding, settleTheory, globProjectSource, readProjectSource, grepProjectSource]
 ---
 

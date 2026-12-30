@@ -44,7 +44,7 @@
   flex-wrap: wrap;
   gap: var(--s2);
 }
-.wr-inline .wr-field {
+.wr-inline .wsp-field {
   flex: 1 1 200px;
   width: auto;
   min-width: 0;
@@ -63,11 +63,11 @@
 .wr-start .wr-inline {
   margin-top: var(--s2);
 }
-.wr-start .wr-field {
+.wr-start .wsp-field {
   min-height: 40px;
   font-size: 16px;
 }
-.wr-start .wr-btn {
+.wr-start .wsp-btn {
   min-height: 40px;
 }
 .wr-sample {
@@ -561,7 +561,7 @@ a.wr-source {
     gap: var(--s5) var(--s6);
     max-width: 1320px;
   }
-  .wr-page .wr-home > :is(.wr-sample, .wr-note) {
+  .wr-page .wr-home > :is(.wr-sample, .wsp-note) {
     grid-column: 1 / -1;
   }
   /* No rooms to list yet: the whole width is for what's broken. */

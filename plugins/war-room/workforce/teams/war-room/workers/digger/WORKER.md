@@ -3,6 +3,7 @@ name: Digger
 description: Checks a theory in the War Room against the settings, data and records in the project.
 icon: dome
 color: iris
+userSession: none
 tools: [readWarRoom, readPasted, logFinding, settleTheory, globProjectSource, readProjectSource, grepProjectSource]
 ---
 

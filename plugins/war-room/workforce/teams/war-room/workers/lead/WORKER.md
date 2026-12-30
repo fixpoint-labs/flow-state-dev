@@ -3,6 +3,7 @@ name: Incident Lead
 description: Finds the likely cause of an incident in the War Room and has Tracer, Digger and Lookout check it and its rivals. Give it what is broken, in the user's words.
 icon: hex
 color: iris
+userSession: as-needed
 tools: [readWarRoom, readPasted, globProjectSource, readProjectSource, grepProjectSource]
 delegates: [war-room.tracer, war-room.digger, war-room.lookout]
 ---

@@ -1,6 +1,6 @@
 /** One room on screen: the wall of theories, the timeline and the postmortem. The sample draws the same parts with nothing to press. */
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { Button } from "./shared/parts";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { useKept } from "./api";
 import { type Card, type State, TEAM } from "./cards";
 import { asText, type Entry, lasted, LONGEST, MOST, openFor, postmortem, type Room, said, stale } from "./rules";
@@ -16,7 +16,7 @@ export interface Hands {
   /** Put the teammate that doubts this theory on the cause it found instead. */
   readonly follow: (card: Card) => Promise<boolean>;
   readonly reply: (card: Card, words: string) => Promise<boolean>;
-  readonly openTask?: (card: Card) => void;
+  readonly openTask: (card: Card) => void;
 }
 
 /** The theories side by side, each with its teammate. `waiting`: teammates without one are about to get one. */
@@ -67,7 +67,7 @@ function One({ room, card: given, only, free, hands }: { room: Room; card: Card;
       </p>
       <h3>
         <span className="wr-words">{card.text}</span>
-        {card.state === "out" ? <span className="wr-hidden"> (ruled out)</span> : null}
+        {card.state === "out" ? <span className="wsp-hidden"> (ruled out)</span> : null}
       </h3>
       {card.why !== "" ? <p className="wr-why">{card.why}</p> : newest !== undefined ? <p className="wr-why" key={newest.id}>{newest.text}</p> : null}
       {card.how === undefined ? null : (
@@ -134,13 +134,13 @@ function One({ room, card: given, only, free, hands }: { room: Room; card: Card;
                   Call it the cause
                 </Button>
               ) : null}
-              <button ref={act} type="button" className="wr-btn" data-look="quiet" aria-label={`Rule out “${card.text}”`} disabled={!room.theories.some((one) => one.id === card.id)} onClick={() => setRuling(true)}>
+              <button ref={act} type="button" className="wsp-btn" data-look="quiet" aria-label={`Rule out “${card.text}”`} disabled={!room.theories.some((one) => one.id === card.id)} onClick={() => setRuling(true)}>
                 Rule out
               </button>
             </>
           )}
-          {hands.openTask === undefined || card.task === undefined ? null : (
-            <Button look="quiet" onClick={() => hands.openTask!(card)}>
+          {card.task === undefined ? null : (
+            <Button look="quiet" onClick={() => hands.openTask(card)}>
               Open task
             </Button>
           )}
@@ -176,7 +176,7 @@ function Reason({ onDone, back }: { onDone: (why: string | undefined) => void; b
         if (why.trim() !== "") onDone(why);
       }}
     >
-      <input className="wr-field" autoFocus aria-label="Why can’t this be the cause?" placeholder="Why can’t it be this?" maxLength={LONGEST.why} value={why} onChange={(event) => setWhy(event.target.value)} />
+      <input className="wsp-field" autoFocus aria-label="Why can’t this be the cause?" placeholder="Why can’t it be this?" maxLength={LONGEST.why} value={why} onChange={(event) => setWhy(event.target.value)} />
       <Button type="submit" disabled={why.trim() === ""}>
         Rule it out
       </Button>
@@ -204,7 +204,7 @@ function Asked({ card, reply, onAnswered }: { card: Card; reply: Hands["reply"];
       <p>{prompt}</p>
       {here ? (
         <>
-          <input className="wr-field" aria-label={`Your answer to ${card.by}`} placeholder="Your answer" maxLength={LONGEST.note - 20} value={words} onChange={(event) => setWords(event.target.value)} />
+          <input className="wsp-field" aria-label={`Your answer to ${card.by}`} placeholder="Your answer" maxLength={LONGEST.note - 20} value={words} onChange={(event) => setWords(event.target.value)} />
           <Button type="submit" disabled={words.trim() === ""}>
             Answer
           </Button>
@@ -328,7 +328,7 @@ export function CopyText({ label, text }: { label: string; text: () => string })
       {typeof state === "object" ? (
         <label className="wr-part wr-refused">
           Your browser didn’t allow copying. Select the text here:
-          <textarea className="wr-field" readOnly rows={8} value={state.refused} onFocus={(event) => event.target.select()} />
+          <textarea className="wsp-field" readOnly rows={8} value={state.refused} onFocus={(event) => event.target.select()} />
         </label>
       ) : null}
     </>
@@ -401,7 +401,7 @@ function Part({ label, draft, value, onSave }: { label: string; draft: string; v
       <label htmlFor={id}>{label}</label>
       <textarea
         id={id}
-        className="wr-field"
+        className="wsp-field"
         rows={2}
         maxLength={LONGEST.part}
         placeholder="Only you know this part"

@@ -3,6 +3,7 @@ name: Lookout
 description: Checks a theory in the War Room against the services and packages the project depends on.
 icon: telly
 color: iris
+userSession: none
 tools: [readWarRoom, logFinding, settleTheory, search, fetch]
 ---
 

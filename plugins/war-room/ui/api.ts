@@ -1,7 +1,9 @@
 /** The rooms as the screens hold them: the stored ones, with acts not yet answered on top, and the tasks behind the theories. */
 import { useCallback, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
-import { errorText, newId, useLive, usePageClient, useRun } from "./shared/page";
+import { useClient } from "@flow-state-dev/react";
+import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
+import { errorText, newId, useLive, useRun } from "@flow-state-dev/workstation/plugin-ui";
 import { type Act, apply, freshId, MOST, NO_ROOMS, Refused, type Room, type Rooms } from "./rules";
 import { type Card, LEAD, type Task, TEAM } from "./cards";
 
@@ -122,7 +124,7 @@ export interface Desk {
 
 /** The conversation behind a room: theories are handed out there, and its tasks are worked from there. */
 export function useDesk(room: Room | undefined): Desk {
-  const client = usePageClient();
+  const client = useClient();
   const { value: conversations } = useLive<{ id: string; running?: boolean }[]>("workforce-roster", "workerSessions", { worker: LEAD });
   const [sending, setSending] = useState(false);
   const [answered, setAnswer] = useState<{ desk: string; had: number; said: string }>();
@@ -162,8 +164,8 @@ export function useDesk(room: Room | undefined): Desk {
       setSending(true);
       setAnswer(undefined);
       void attempt("Incident Lead couldn't hand out theories.", async () => {
-        const roster = (await client.view(viewRef("workforce-roster", "roster"))).value as { id: string; flow: string }[];
-        const flow = roster.find((one) => one.id === LEAD)?.flow;
+        const workforce = createWorkforceClient(client);
+        const flow = (await workforce.roster()).find((one) => one.id === LEAD)?.flow;
         if (flow === undefined) throw new Error("It isn't on your team any more.");
         // Later rounds are asked for in the same conversation.
         if ((room.theories ?? []).length === 0) {
@@ -174,8 +176,8 @@ export function useDesk(room: Room | undefined): Desk {
               if (error.status !== 409) throw error; // 409: the conversation is already there.
             });
         }
-        const sent = await client.flow(flow).send("respond", { message: askFor(room) }, { sessionId: desk });
-        const done = await sent.result({ pollMs: 500 });
+        const { requestId } = await workforce.send(desk, askFor(room));
+        const done = await client.flow(flow).request(requestId).result({ pollMs: 500 });
         if (done.status !== "completed") throw new Error(done.error?.message ?? "");
         if (typeof done.output === "string") setAnswer({ desk, had: (room.theories ?? []).length, said: done.output.trim().replaceAll("**", "") });
       }).then(() => setSending(false));
@@ -213,7 +215,7 @@ export function useDesk(room: Room | undefined): Desk {
 
 /** One text the user pasted, by its timeline entry. */
 export const usePasted = () => {
-  const client = usePageClient();
+  const client = useClient();
   return useCallback(async (entry: string) => ((await client.view(viewRef("war-room", "pasted"), { entry } as never)).value as { text: string | null }).text, [client]);
 };
 

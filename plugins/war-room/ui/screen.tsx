@@ -1,7 +1,6 @@
 /** The War Room: what's broken, then the room, then the rooms that were. */
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { type Links, useReducedMotion } from "./shared/page";
-import { Announce, Button, Loading, Problem } from "./shared/parts";
+import { Announce, Button, Loading, Problem, Screen, useReducedMotion, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { type Held, opening, useDesk, type Desk, useKept, usePasted, useRooms, useTasks } from "./api";
 import { type Card, cardsOf, TEAM, type Task } from "./cards";
 import { Clock, CopyText, type Hands, Postmortem, Timeline, Wall } from "./room";
@@ -15,7 +14,7 @@ interface Place {
   readonly go: (room?: string) => void;
 }
 
-export function WarRoom({ place, openTask }: Links & { place: Place }) {
+export function WarRoom({ place, openTask }: Pick<WorkstationLinks, "openTask"> & { place: Place }) {
   const held = useRooms();
   const tasks = useTasks(true);
   const seen = held.rooms.find((room) => room.id === place.room);
@@ -40,7 +39,7 @@ export function WarRoom({ place, openTask }: Links & { place: Place }) {
     return kept;
   };
   return (
-    <div className="wr-root">
+    <Screen accent="iris" className="wr-root">
       {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn’t answering." : "The room didn’t load."}</Problem>}
       {!held.loaded ? (
         held.failed === undefined ? <Loading label="Loading the room" /> : null
@@ -49,7 +48,7 @@ export function WarRoom({ place, openTask }: Links & { place: Place }) {
       ) : (
         <Inside key={seen.id} held={held} room={seen} tasks={tasks} desk={saving ? { ...desk, busy: true } : desk} onLeave={() => place.go()} openTask={openTask} />
       )}
-    </div>
+    </Screen>
   );
 }
 
@@ -90,7 +89,7 @@ function Start({ held, pasted, onPaste, onOpen, onSee, gone }: StartProps) {
           </h2>
           <p>Incident Lead traces how it breaks through your code, and three teammates check that answer and its rivals. You see what they found and where, you call the cause, and the postmortem is written from the record.</p>
           <div className="wr-inline">
-            <input ref={field} data-land id="wr-broken" className="wr-field" placeholder="Say what you see, as you would to a colleague" aria-invalid={long || undefined} aria-describedby={long ? "wr-long" : undefined} value={broken} onChange={(event) => setBroken(event.target.value)} />
+            <input ref={field} data-land id="wr-broken" className="wsp-field" placeholder="Say what you see, as you would to a colleague" aria-invalid={long || undefined} aria-describedby={long ? "wr-long" : undefined} value={broken} onChange={(event) => setBroken(event.target.value)} />
             <Button type="submit" look="primary">
               Open the room
             </Button>
@@ -194,7 +193,7 @@ function Top({ room, cards, clock, children }: { room: Room; cards: readonly Car
   );
 }
 
-function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; room: Room; tasks: readonly Task[] | undefined; desk: Desk; onLeave: () => void } & Links) {
+function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; room: Room; tasks: readonly Task[] | undefined; desk: Desk; onLeave: () => void } & Pick<WorkstationLinks, "openTask">) {
   const [peek, setPeek] = useState(false);
   const cards = cardsOf(room, tasks);
   const pasted = usePasted();
@@ -240,7 +239,7 @@ function Inside({ held, room, tasks, desk, onLeave, openTask }: { held: Held; ro
       await held.stored();
       return desk.reply(room, card, card.ask!.hold, words);
     },
-    ...(openTask === undefined ? {} : { openTask: (card: Card) => openTask({ sessionId: room.desk, taskId: card.task!.id }) }),
+    openTask: (card) => openTask({ sessionId: room.desk, taskId: card.task!.id }),
   };
   const latest = room.log.at(-1)!;
   const asking = closed ? undefined : cards.find((card) => card.state === "asks");
@@ -403,7 +402,7 @@ function AddTheory({ room, cards, desk }: { room: Room; cards: readonly Card[]; 
     );
   return (
     <form className="wr-inline" onSubmit={(event) => void submit(event)}>
-      <input className="wr-field" autoFocus aria-label="Your theory" placeholder="What else could it be?" maxLength={90} value={text} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" autoFocus aria-label="Your theory" placeholder="What else could it be?" maxLength={90} value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" disabled={busy || text.trim() === ""}>
         {busy ? `Asking ${free.name}` : `Put ${free.name} on it`}
       </Button>
@@ -421,7 +420,7 @@ function Paste({ value, onChange, label, autoFocus }: { value: string; onChange:
   return (
     <div className="wr-part">
       <label htmlFor={id}>{label}</label>
-      <textarea id={id} className="wr-field wr-paste" rows={4} spellCheck={false} autoFocus={autoFocus} aria-describedby={`${id}-hint`} aria-invalid={over || undefined} value={value} onChange={(event) => onChange(event.target.value)} />
+      <textarea id={id} className="wsp-field wr-paste" rows={4} spellCheck={false} autoFocus={autoFocus} aria-describedby={`${id}-hint`} aria-invalid={over || undefined} value={value} onChange={(event) => onChange(event.target.value)} />
       <p id={`${id}-hint`} className="wr-quiet" role={over ? "alert" : undefined}>
         {over ? `Too long to read. Keep the ${LONGEST.pasted.toLocaleString()} characters around the problem.` : "Your teammates see your project as of its last commit, so paste logs and changes you haven’t committed. The AI model reads it too: take passwords and keys out first."}
       </p>
@@ -466,7 +465,7 @@ function Note({ full, onSay, onPaste }: { full: boolean; onSay: (text: string) =
         void onSay(text).then((kept) => kept || setText((now) => (now === "" ? text : now)));
       }}
     >
-      <input className="wr-field" aria-label="What do you know?" placeholder="Add what you know" maxLength={LONGEST.note} value={text} onChange={(event) => setText(event.target.value)} />
+      <input className="wsp-field" aria-label="What do you know?" placeholder="Add what you know" maxLength={LONGEST.note} value={text} onChange={(event) => setText(event.target.value)} />
       <Button type="submit" disabled={text.trim() === ""}>
         Add
       </Button>
