@@ -31,7 +31,7 @@ function talk() {
     end: (at: number, id: string, status = "done", error?: string) => (change(at, "board", id, { ...made[id], status, completedAt: T0 + at, ...(error ? { error } : {}) }), self),
     heard: (at: number, turn: string, id: string) => (put(at, turn, { type: "data", dataType: "workforce:result", value: { taskId: id, text: "Result", ending: "completed" } }), self),
     question: (at: number, turn: string, id: string, message: string) => (put(at, turn, { type: "suspension", suspensionId: id, message }), self),
-    answer: (at: number, turn: string, id: string) => (put(at, turn, { type: "suspension_resume", suspensionId: id }), self),
+    answer: (at: number, turn: string, id: string, resolution = "submitted") => (put(at, turn, { type: "suspension_resume", suspensionId: id, resolution }), self),
     tool: (at: number, turn: string, name: string, input: unknown, output: unknown) => (put(at, turn, { type: "tool_output", toolCall: { name, arguments: JSON.stringify(input) }, output }), self),
     seen: (at: number) => observe(timelineOf(items), { sessionId: "s", worker: CHIEF }, T0 + at),
     rules: (at: number) => self.seen(at).signals.map((signal) => signal.rule).sort(),
@@ -74,6 +74,17 @@ describe("what counts as a problem", () => {
     expect(left.rules(MINUTE)).toEqual(["pushback", "question"]);
     left.answer(30_000, "a", "q");
     expect(left.rules(MINUTE)).not.toContain("question");
+  });
+
+  it.each([["submitted", "You answered."], ["skipped", "You skipped it."], ["cancelled", "It was cancelled, with no answer."]])("takes a question off the list once it is %s, and says so in the evidence", (resolution, says) => {
+    const over = talk().user(0, "a", "Change the README").question(1_000, "a", "q", "Which coding agent?").user(20_000, "b", "Never mind, close that.").answer(21_000, "a", "q", resolution).reply(22_000, "b", "Closed.");
+    expect(over.rules(MINUTE)).toEqual([]);
+    expect(evidenceOf(timelineOf(over.items), { turn: "a" }).find((one) => one.who === "Question over")?.text).toBe(says);
+  });
+
+  it("notes a question that couldn't be cancelled as something left open", () => {
+    const refused = talk().user(0, "a", "Change the README").question(1_000, "a", "q", "Which coding agent?").user(20_000, "b", "Thanks.").tool(21_000, "b", "cancelQuestion", { id: "x" }, { ok: false, error: "no_such_question" });
+    expect(refused.rules(MINUTE)).toContain("noclose");
   });
 
   it("takes 'close that' as a plain request when the task was closed", () => {

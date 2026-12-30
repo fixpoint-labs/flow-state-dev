@@ -1,11 +1,12 @@
 /** Task Monitor's page (`workstation.pages`): where task handling goes wrong, what was found out, and whether the fixes hold. */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Announce, Button, Loading, Problem, SampleNote, Screen, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
+import { PluginIcon } from "./icon";
 import { type Area, AREA_KEYS, AREAS, type Case, effect, type Fix, live, RULES, type Signal, started, type State, tally } from "./rules";
 import { type About, type Conversation, conversationsSince, PAST_DAYS, useActions, useInvestigate, useLook, useNames, useRule, useShown } from "./api";
 import { clock, FindingView } from "./finding";
 import { ReportForm } from "./report-form";
-import { errorText, type Links, usePageClient } from "./shared/page";
-import { Announce, Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
 import "./task-monitor.css";
 
 const count = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
@@ -21,7 +22,7 @@ function Bars({ days, label }: { days: readonly number[]; label: string }) {
   );
 }
 
-type Shared = { state: State; names: (id: string) => string; refresh: () => void; look: (about: About) => void; busy: boolean } & Links;
+type Shared = { state: State; names: (id: string) => string; refresh: () => void; look: (about: About) => void; busy: boolean } & WorkstationLinks;
 
 function Spotted({ signal, shared, onDismiss }: { signal: Signal; shared: Shared; onDismiss: (key: string) => void }) {
   const { state, names, look, busy, openTask, openTeammate } = shared;
@@ -222,7 +223,7 @@ function Tasks({ shared }: { shared: Shared }) {
 
 /** Report something from the page: which conversation, then what wasn't right. */
 function Report({ shared, onDone }: { shared: Shared; onDone: () => void }) {
-  const client = usePageClient();
+  const client = useClient();
   const { names, look, busy } = shared;
   const field = useId();
   const filed = useRef(new Set(shared.state.filed.map((one) => one.sessionId)));
@@ -253,11 +254,12 @@ function Report({ shared, onDone }: { shared: Shared; onDone: () => void }) {
       ) : (
         <>
           <label htmlFor={field}>In which conversation?</label>
-          <select id={field} className="tkm-field" value={chosen} onChange={(event) => setChosen(event.target.value)}>
+          <select id={field} className="wsp-field" value={chosen} onChange={(event) => setChosen(event.target.value)}>
             {listed.map((conversation) => (
               <option key={conversation.id} value={conversation.id}>
                 {names(conversation.worker)}
                 {conversation.title === "" ? "" : `: ${conversation.title}`}, {clock(conversation.at)}
+                {conversation.closed ? " (closed)" : ""}
               </option>
             ))}
           </select>
@@ -276,7 +278,7 @@ function Report({ shared, onDone }: { shared: Shared; onDone: () => void }) {
   );
 }
 
-export default function MainPage({ item, ...links }: Links & { item?: string }) {
+export default function MainPage({ item, ...links }: WorkstationLinks & { item?: string }) {
   const { value: state, failed, refresh } = useShown();
   const run = useActions();
   const names = useNames();
@@ -321,7 +323,7 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
   }, [there, open]);
 
   if (state === undefined)
-    return <div className="tkm-root tkm-page">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</div>;
+    return <Screen accent="coral" className="tkm-root tkm-page">{failed === undefined ? <Loading /> : <Problem onRetry={refresh}>This didn’t load.</Problem>}</Screen>;
 
   const now = Date.now();
   const look = (about: About) => void act(() => investigate(about, (id) => {
@@ -345,9 +347,9 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
 
   if (!state.sample && state.lookedAt === 0 && state.cases.length === 0 && state.signals.length === 0)
     return (
-      <div className="tkm-root tkm-page">
+      <Screen accent="coral" className="tkm-root tkm-page">
         {troubles}
-        <Welcome
+        <Welcome icon={<PluginIcon size={64} />}
           title="Find out where task handling goes wrong"
           actions={
             reading === undefined ? (
@@ -368,7 +370,7 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
         >
           It watches every task your teammates file, close and bring up. When something isn’t right, it traces what happened to the step where it went wrong.
         </Welcome>
-      </div>
+      </Screen>
     );
 
   const week = tally(live(state), now);
@@ -379,7 +381,7 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
     return of(b).week - of(a).week || of(b).before - of(a).before;
   });
   return (
-    <div className="tkm-root tkm-page">
+    <Screen accent="coral" className="tkm-root tkm-page">
       {troubles}
       {state.sample ? (
         <SampleNote busy={busy} onRemove={() => void act(() => run("clearSample"))}>
@@ -387,7 +389,7 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
         </SampleNote>
       ) : null}
       {!state.sample && state.lookedAt === 0 && reading === undefined ? (
-        <div className="tkm-note">
+        <div className="wsp-note">
           <span>This is only what happened since the plugin was added.</span>
           <Button onClick={past.start}>Check the last {PAST_DAYS} days</Button>
         </div>
@@ -405,7 +407,7 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
       </header>
       {report ? <Report shared={shared} onDone={() => setReport(false)} /> : null}
       {gone === undefined ? null : (
-        <div className="tkm-note">
+        <div className="wsp-note">
           <span role="status">Taken off the list.</span>
           <Button onClick={() => dismiss(gone, true)}>Undo</Button>
         </div>
@@ -435,6 +437,6 @@ export default function MainPage({ item, ...links }: Links & { item?: string }) 
         </section>
       )}
       <Tasks shared={shared} />
-    </div>
+    </Screen>
   );
 }

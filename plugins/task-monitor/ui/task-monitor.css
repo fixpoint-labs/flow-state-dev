@@ -312,7 +312,7 @@
   font-weight: 400;
   color: var(--ink3);
 }
-.tkm-field {
+.tkm-root .wsp-field {
   resize: vertical;
 }
 

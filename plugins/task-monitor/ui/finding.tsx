@@ -1,9 +1,8 @@
 /** One look into a problem: what happened, where it went wrong, why, and what to do about it. */
 import { useEffect, useState } from "react";
+import { Announce, Button, Problem, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { AREAS, briefOf, type Case, CAUSES, CUT_OFF, type Fix } from "./rules";
 import { type About, useActions, useInvestigate, useRule } from "./api";
-import { errorText, type Links } from "./shared/page";
-import { Announce, Button, Problem } from "./shared/parts";
 
 export const clock = (at: number) => new Date(at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const second = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -11,7 +10,7 @@ const SURE = { high: "Clear from the record", medium: "Likely", low: "A guess" }
 
 export const aboutOf = (one: Case): About => ({ id: one.id, area: one.area, note: one.note, sessionId: one.sessionId, worker: one.worker, turn: one.turn, taskId: one.taskId, title: one.title });
 
-export function FindingView({ one, fix, name, sample, refresh, openTask, openTeammate }: { one: Case; fix: Fix | undefined; name: string; sample: boolean; refresh: () => void } & Pick<Links, "openTask" | "openTeammate">) {
+export function FindingView({ one, fix, name, sample, refresh, openTask, openTeammate }: { one: Case; fix: Fix | undefined; name: string; sample: boolean; refresh: () => void } & Pick<WorkstationLinks, "openTask" | "openTeammate">) {
   const run = useActions();
   const investigate = useInvestigate();
   const rules = useRule();
@@ -79,7 +78,7 @@ export function FindingView({ one, fix, name, sample, refresh, openTask, openTea
           <h4>{fix === undefined ? `A rule for ${name}` : `${name} follows this rule`}</h4>
           {fix === undefined ? (
             <>
-              <textarea className="tkm-field" aria-label={`Rule for ${name}`} rows={3} maxLength={300} value={rule} disabled={busy || sample} onChange={(event) => setRule(event.target.value.replace(/[\r\n]+/g, " "))} />
+              <textarea className="wsp-field" aria-label={`Rule for ${name}`} rows={3} maxLength={300} value={rule} disabled={busy || sample} onChange={(event) => setRule(event.target.value.replace(/[\r\n]+/g, " "))} />
               <div className="tkm-actions">
                 <Button look="primary" disabled={busy || sample || rule.trim() === ""} onClick={() => void act(() => rules.save(one, rule.trim()), "Rule added.")}>
                   Add rule

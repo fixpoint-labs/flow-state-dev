@@ -1,11 +1,11 @@
 /** Over a conversation (`workstation.sheets`): look into one reply without leaving it. */
 import { useEffect, useMemo, useState } from "react";
+import { Button, Loading, Problem, Screen, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { type Event, line, type Timeline } from "./rules";
 import { readTimeline, useInvestigate, useNames, useShown } from "./api";
 import { FindingView } from "./finding";
 import { ReportForm } from "./report-form";
-import { errorText, type Links, usePageClient } from "./shared/page";
-import { Button, Loading, Problem } from "./shared/parts";
 import "./task-monitor.css";
 
 function parsed(item: string | undefined): [string, string, string] | undefined {
@@ -17,9 +17,9 @@ function parsed(item: string | undefined): [string, string, string] | undefined 
   }
 }
 
-export default function ReportSheet({ item, openPage, openTask, openTeammate }: Links & { item?: string }) {
+export default function ReportSheet({ item, openPage, openTask, openTeammate }: WorkstationLinks & { item?: string }) {
   const about = useMemo(() => parsed(item), [item]);
-  const client = usePageClient();
+  const client = useClient();
   const names = useNames();
   const { value, refresh } = useShown();
   const investigate = useInvestigate();
@@ -38,7 +38,7 @@ export default function ReportSheet({ item, openPage, openTask, openTeammate }: 
     return () => void (live = false);
   }, [client, sessionId]);
 
-  if (about === undefined) return <div className="tkm-root">{<Problem>That reply can’t be found.</Problem>}</div>;
+  if (about === undefined) return <Screen accent="coral" className="tkm-root">{<Problem>That reply can’t be found.</Problem>}</Screen>;
   const [worker, session, replyId] = about;
   const reply: Event | undefined = timeline?.events.find((event) => event.id === replyId) ?? timeline?.events.filter((event) => event.kind === "reply").at(-1);
   const task = timeline?.events.find((event) => event.turn === reply?.turn && event.turn !== "" && event.taskId !== undefined)?.taskId ?? "";
@@ -56,7 +56,7 @@ export default function ReportSheet({ item, openPage, openTask, openTeammate }: 
     }
   };
   return (
-    <div className="tkm-root">
+    <Screen accent="coral" className="tkm-root">
       {problem === undefined ? null : <Problem>{problem}</Problem>}
       {timeline === undefined ? (
         problem === undefined ? <Loading /> : null
@@ -79,6 +79,6 @@ export default function ReportSheet({ item, openPage, openTask, openTeammate }: 
           )}
         </>
       )}
-    </div>
+    </Screen>
   );
 }

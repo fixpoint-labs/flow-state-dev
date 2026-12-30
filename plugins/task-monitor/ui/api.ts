@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Client } from "@flow-state-dev/client";
 import { createWorkforceClient, rosterView, workerSessionsViewRef } from "@flow-state-dev/workforce/browser";
+import { errorText, newId, useLive, useRun, useTeam } from "@flow-state-dev/workstation/plugin-ui";
+import { useClient } from "@flow-state-dev/react";
 import { type Area, type Case, DAY, evidenceOf, ITEM_TYPES, line, observe, type State, type Timeline, timelineOf } from "./rules";
-import { errorText, newId, useLive, usePageClient, useRun, useTeam } from "./shared/page";
 
 const SLUG = "task-monitor";
 export const useShown = () => useLive<State>(SLUG, "show");
@@ -31,12 +32,14 @@ export interface Conversation {
   readonly worker: string;
   readonly title: string;
   readonly at: number;
+  /** The user closed it. Its problems still count, and it can still be reported on. */
+  readonly closed: boolean;
 }
 /** The user's own conversations with the teammates that changed since `since`, newest first. The runs of their tasks aren't conversations. */
 export async function conversationsSince(client: Client, since: number): Promise<Conversation[]> {
   const team = (await client.view(rosterView)).value as { id: string }[];
   const listed = await Promise.all(
-    team.map(async ({ id }) => ((await client.view(workerSessionsViewRef(), { worker: id })).value as { id: string; title: string; updatedAt: number }[]).map((one) => ({ id: one.id, worker: id, title: one.title === "Untitled" ? "" : one.title, at: one.updatedAt }))),
+    team.map(async ({ id }) => ((await client.view(workerSessionsViewRef(), { worker: id })).value as { id: string; title: string; updatedAt: number; closed: boolean }[]).map((one) => ({ id: one.id, worker: id, title: one.title === "Untitled" ? "" : one.title, at: one.updatedAt, closed: one.closed }))),
   );
   return listed.flat().filter((one) => one.at >= since).sort((a, b) => b.at - a.at);
 }
@@ -55,7 +58,7 @@ export interface Look {
 }
 /** Read past conversations into the record: all of the last month the first time, and what changed whenever the page opens after that. */
 export function useLook(state: State | undefined, refresh: () => void): Look {
-  const client = usePageClient();
+  const client = useClient();
   const run = useActions();
   const [progress, setProgress] = useState<Look["progress"]>();
   const [failed, setFailed] = useState<string>();
@@ -126,7 +129,7 @@ export interface About {
 }
 /** Look into one thing that went wrong. Resolves with the case's id once the investigator answered. */
 export function useInvestigate() {
-  const client = usePageClient();
+  const client = useClient();
   const run = useActions();
   return useCallback(
     async (about: About, started?: (id: string) => void): Promise<string> => {
@@ -149,7 +152,7 @@ export function useInvestigate() {
 const ruleId = (one: Case) => `rule-${one.id}`;
 /** Save a finding's rule for its teammate, through Workstation's own standing rules, or take it out again. */
 export function useRule() {
-  const client = usePageClient();
+  const client = useClient();
   const run = useActions();
   return useMemo(() => {
     const team = createWorkforceClient(client);

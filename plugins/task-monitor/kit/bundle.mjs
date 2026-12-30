@@ -56,7 +56,8 @@ var line = (text, most) => {
 };
 var shown = (text) => text.replace(/\*\*|`/g, "").replace(/ ?\(task_\w+\)/g, "");
 var ENDED = /* @__PURE__ */ new Set(["done", "failed", "cancelled"]);
-var TASK_TOOLS = /* @__PURE__ */ new Set(["createTask", "updateTask", "getTask", "listTasks", "messageTask", "askUser"]);
+var TASK_TOOLS = /* @__PURE__ */ new Set(["createTask", "updateTask", "getTask", "listTasks", "messageTask", "askUser", "cancelQuestion"]);
+var UNANSWERED = { skipped: "You skipped it.", cancelled: "It was cancelled, with no answer.", expired: "It ran out, with no answer.", stopped: "It was stopped, with no answer." };
 var wordsOf = (content) => Array.isArray(content) ? content.map((part) => str(raw(part).text)).join("") : str(content);
 function unwrapped(item) {
   if (!Object.hasOwn(item, "payload")) return item;
@@ -85,7 +86,7 @@ function timelineOf(items) {
     } else if (item.type === "suspension") {
       add2({ kind: "question", text: str(item.message) || str(item.title), what: str(item.suspensionId) });
     } else if (item.type === "suspension_resume") {
-      add2({ kind: "answer", text: "Answered.", what: str(item.suspensionId) });
+      add2({ kind: "answer", text: UNANSWERED[str(item.resolution)] ?? "You answered.", what: str(item.suspensionId) });
     } else if (item.type === "tool_output") {
       const call = raw(item.toolCall);
       const name = str(call.name) || str(item.blockName) || str(raw(item.provenance).blockName);
@@ -214,7 +215,7 @@ function observe(timeline, meta, now) {
     if (before !== void 0) say("repeat", "repeats", reply.id, reply.at, { turn: reply.turn, taskId: about[0]?.taskId, title: before.text, detail: "A task ended, and it repeated the answer to your earlier message." });
   }
   for (const tool of events.filter((event) => event.kind === "tool" && event.bad && TASK_TOOLS.has(event.what ?? ""))) {
-    const closing = tool.what === "updateTask";
+    const closing = tool.what === "updateTask" || tool.what === "cancelQuestion";
     say(closing ? "noclose" : "refusal", closing ? "closing" : "refused", tool.id, tool.at, { turn: tool.turn, taskId: tool.taskId, title: tasks.find((task) => task.id === tool.taskId)?.title ?? `${tool.what ?? "A tool"} refused`, detail: tool.text });
   }
   for (const user of users) {
@@ -386,8 +387,8 @@ async function change(ctx, next) {
 var HOW = `How tasks work in Workstation:
 - A teammate files a task with createTask. Another teammate does it in the background. A task ends only when its worker returns ("done"), fails for good ("failed"), or is cancelled.
 - The teammate that filed a task can cancel it while it is open. It has no way to mark a task done, and it can't change, cancel or close one that already ended, a failed one included. A failed task is only ever followed by a new one (followUpOf).
-- A question to the user (askUser) is not a task. It waits in the user's Inbox until it is answered. listTasks doesn't show it, and the teammate has no tool that withdraws it.
-- When a task ends, the teammate that filed it is woken for a turn of its own. In that turn it reads the result as a tool's answer, with no message from the user and nothing that says the user's last message was already answered. So it often answers that old message again. That is how Workstation starts the turn, not the teammate's instructions: call it "timing" and say so in change. A rule to report only the result helps too.
+- A question to the user (askUser) is not a task. It waits in the user's Inbox until the user answers or skips it, or the teammate cancels it. listTasks doesn't show it. When the user writes while one waits in that conversation, the teammate is told which questions wait and can cancel one with cancelQuestion. In a turn a task's ending started, it can't.
+- When a task ends, the teammate that filed it is woken for a turn of its own. In that turn it reads the result as a tool's answer, with no message from the user, and a note that the user has sent nothing new. It can still answer the user's last message again: that comes from how the turn starts, not from the teammate's instructions, so call it "timing". A rule to report only the result helps.
 - A result that ends while the teammate is replying waits until that reply is over. Several results at once are handled one after another, each in its own turn.
 - After Workstation is closed or restarted, work that was running is picked up again only after a couple of minutes, and its result comes after that.
 - The user can add standing rules for a teammate: up to 20, each one line of at most 300 characters. The teammate reads them on every turn. They change what it decides to do, not what its tools can do or when it is woken.`;

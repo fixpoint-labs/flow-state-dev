@@ -1,7 +1,7 @@
 /** Say what wasn't right: a kind, a few words, and the look starts. */
 import { useState } from "react";
+import { Button } from "@flow-state-dev/workstation/plugin-ui";
 import { AREA_KEYS, type Area } from "./rules";
-import { Button } from "./shared/parts";
 
 const SAYS: Record<Area | "other", string> = {
   unneeded: "It wasn’t needed",
@@ -31,7 +31,7 @@ export function ReportForm({ busy, area: from = "other", onSend, onCancel }: { b
           </label>
         ))}
       </fieldset>
-      <textarea className="tkm-field" aria-label="In your words" placeholder={area === "other" ? "In your words" : "In your words (optional)"} rows={3} maxLength={1_000} value={note} onChange={(event) => setNote(event.target.value)} />
+      <textarea className="wsp-field" aria-label="In your words" placeholder={area === "other" ? "In your words" : "In your words (optional)"} rows={3} maxLength={1_000} value={note} onChange={(event) => setNote(event.target.value)} />
       <div className="tkm-actions">
         <Button type="submit" look="primary" disabled={busy || (area === "other" && note.trim() === "")}>
           Find out what went wrong

@@ -104,7 +104,9 @@ export const line = (text: string, most: number): string => {
 /** Words as a screen shows them in one line: no markup, no task ids. */
 const shown = (text: string) => text.replace(/\*\*|`/g, "").replace(/ ?\(task_\w+\)/g, "");
 const ENDED = new Set(["done", "failed", "cancelled"]);
-const TASK_TOOLS = new Set(["createTask", "updateTask", "getTask", "listTasks", "messageTask", "askUser"]);
+const TASK_TOOLS = new Set(["createTask", "updateTask", "getTask", "listTasks", "messageTask", "askUser", "cancelQuestion"]);
+/** How a question ended, when it wasn't with an answer. */
+const UNANSWERED: Readonly<Record<string, string>> = { skipped: "You skipped it.", cancelled: "It was cancelled, with no answer.", expired: "It ran out, with no answer.", stopped: "It was stopped, with no answer." };
 const wordsOf = (content: unknown) => (Array.isArray(content) ? content.map((part) => str(raw(part).text)).join("") : str(content));
 
 /** One item in the shape a page reads it. On the server it comes wrapped: the item, a message's words or a tool's answer is in `payload`, and a tool's name and refusal are gone. */
@@ -138,7 +140,7 @@ export function timelineOf(items: readonly unknown[]): Timeline {
     } else if (item.type === "suspension") {
       add({ kind: "question", text: str(item.message) || str(item.title), what: str(item.suspensionId) });
     } else if (item.type === "suspension_resume") {
-      add({ kind: "answer", text: "Answered.", what: str(item.suspensionId) });
+      add({ kind: "answer", text: UNANSWERED[str(item.resolution)] ?? "You answered.", what: str(item.suspensionId) });
     } else if (item.type === "tool_output") {
       const call = raw(item.toolCall);
       const name = str(call.name) || str(item.blockName) || str(raw(item.provenance).blockName);
@@ -329,7 +331,7 @@ export function observe(timeline: Timeline, meta: { readonly sessionId: string; 
   }
 
   for (const tool of events.filter((event) => event.kind === "tool" && event.bad && TASK_TOOLS.has(event.what ?? ""))) {
-    const closing = tool.what === "updateTask";
+    const closing = tool.what === "updateTask" || tool.what === "cancelQuestion";
     say(closing ? "noclose" : "refusal", closing ? "closing" : "refused", tool.id, tool.at, { turn: tool.turn, taskId: tool.taskId, title: tasks.find((task) => task.id === tool.taskId)?.title ?? `${tool.what ?? "A tool"} refused`, detail: tool.text });
   }
 
@@ -364,7 +366,7 @@ export interface Evidence {
   readonly who: string;
   readonly text: string;
 }
-const WHO: Record<Event["kind"], string> = { user: "You", reply: "Teammate", tool: "Tool", filed: "Task filed", ended: "Task ended", heard: "Result arrived", question: "Asked you", answer: "You answered" };
+const WHO: Record<Event["kind"], string> = { user: "You", reply: "Teammate", tool: "Tool", filed: "Task filed", ended: "Task ended", heard: "Result arrived", question: "Asked you", answer: "Question over" };
 /** The most evidence one investigation reads. */
 export const MOST = { events: 90, chars: 700 } as const;
 
