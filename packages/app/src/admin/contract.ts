@@ -8,7 +8,11 @@
  */
 import { z } from "zod";
 
-/** The app kit's admin flow: an app's settings and keys, read and changed by its operator only. */
+/**
+ * The app kit's admin flow: an app's settings and keys, read and changed by its operator only.
+ * Where the host signs nobody in (loopback, no password), each write also needs the secret made at
+ * this start, sent as {@link APP_START_SECRET_HEADER}.
+ */
 export const APP_ADMIN_FLOW = "app-admin";
 /**
  * The view a Settings screen reads: the app's own settings by scope, each
@@ -20,13 +24,14 @@ export const APP_ADMIN_SETTINGS_VIEW = "settings";
 export const APP_ADMIN_KEYS_VIEW = "keys";
 /**
  * The action that saves one settings key in one scope: input `{ plugin?, scope, value }`, a
- * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key.
+ * plugin's `plugins.<name>`, or with no `plugin` the app's own kit's key. Both admin flows have it:
+ * saved through the guarded one, a change to only the app's live settings applies with no restart.
  */
 export const APP_ADMIN_SAVE = "saveSettings";
 /** The action that forgets the last failed start once it has been read. */
 export const APP_ADMIN_CLEAR_FAILURE = "clearFailure";
 /**
- * The app kit's guarded admin flow: restart and every plugin change. Each of its actions, and
+ * The app kit's guarded admin flow: restart, a save that applies at once, and every plugin change. Each of its actions, and
  * the upload and export routes, needs the operator *and* the secret made at this start, sent as
  * {@link APP_START_SECRET_HEADER}; a host on the development-default resolver, which trusts the
  * body's `userId`, refuses them all.
@@ -84,7 +89,7 @@ export const APP_PLUGIN_UPLOAD_PATH = "/api/flows/app-admin-plugin-upload";
 export const APP_PLUGIN_EXPORT_PATH = "/api/flows/app-admin-plugin-export";
 /** A plugin pack's file extension: `<name>-<version>.fsd-plugin`, one part, so an OS can open it with the app. */
 export const PLUGIN_PACK_EXTENSION = ".fsd-plugin";
-/** The request header that carries the start secret on every guarded action and route. */
+/** The request header that carries the start secret on every guarded action and route, and on a settings or key write where the host signs nobody in. */
 export const APP_START_SECRET_HEADER = "x-fsd-start-secret";
 /**
  * The address parameter `start` opens the page with: the page keeps its value for the session,
@@ -154,7 +159,10 @@ const rolledBackFile = z.object({
   scope: z.enum(["user", "folder"]),
   file: z.string(),
   settings: z.array(z.string()).nullable(),
-  /** When the file was copied, after the old child exited and before the new one existed: the text put back is the file as it was then. */
+  /**
+   * When the text put back was copied: as the failed restart began, or, when settings were all
+   * that had changed, at the last start that worked.
+   */
   savedAt: z.string(),
   /** Where the text that failed is kept; `null` when the file had become a link, whose target isn't copied. */
   failedCopy: z.string().nullable(),
@@ -211,10 +219,12 @@ export const settingsAnswer = z.object({
 /** What a save answers: `needsInit` when it set a field that runs on this machine in the folder, which applies only once `init` confirms it there. */
 export const saveAnswer = z.object({ ok: z.literal(true), needsInit: z.boolean() });
 
-/** One key as the keys view lists it: set or not, and where from. Never its value. */
+/** One key as the keys view lists it: set or not, where from, and its last four characters. Never the rest of its value. */
 export const listedKey = z.object({
   name: z.string(),
   from: z.enum(["environment", "dotenv", "folder"]).nullable(),
+  /** The key's last four characters, as a usage record names it; `null` when it isn't set, or is too short to quote. */
+  ending: z.string().nullable(),
 });
 
 /** The keys view's answer. */

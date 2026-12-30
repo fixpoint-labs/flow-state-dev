@@ -39,7 +39,7 @@ line typed in the browser.
 all in session mode. Never under a control, and never after a signal failed.
 
 **Model:** real — `openai/gpt-5.4` (the lab's default), through the AI Gateway. *Plan first*
-needs `ANTHROPIC_API_KEY`.
+needs `CLAUDE_CODE_API_KEY`.
 
 **Run:** `pnpm tsx goals/claude-code-style-lab/picks-the-coder/run.mts`
 

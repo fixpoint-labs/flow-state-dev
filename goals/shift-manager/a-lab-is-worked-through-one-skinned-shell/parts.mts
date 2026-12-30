@@ -101,7 +101,7 @@ createRoot(document.getElementById("root")!).render(
 `;
 
 /**
- * J3. A fresh app outside Shift Manager and kitchen-sink installs two
+ * J3. A fresh app outside Shift Manager and testbed installs two
  * status-bearing components from this commit's registry with `fsdev ui add`,
  * follows the token section of `apps/docs/docs/workforce/ui.md` as written,
  * then changes one status token (`--destructive`, the one a failed tool line

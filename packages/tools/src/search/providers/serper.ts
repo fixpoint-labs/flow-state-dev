@@ -26,6 +26,7 @@ export const serperAdapter: SearchProviderAdapter = {
 
     const response = await globalThis.fetch(endpoint, {
       method: "POST",
+      signal: options.signal,
       headers: {
         "X-API-KEY": options.apiKey,
         "Content-Type": "application/json",

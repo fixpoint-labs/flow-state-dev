@@ -76,9 +76,9 @@ export function seams(base: string): SeamRow[] {
   // place a row is deleted is Workforce's fire block, which both the roster
   // flow's `fire` and the Shift Coordinator's `fire` tool run.
   row("One remove path (ER-19)", (out) => {
-    const files = sources(["packages", "apps/kitchen-sink"]).filter((f) => /WORKERS_RESOURCE|WORKERS_PATTERN|workforceWorkers|workforce\/workers\//.test(readFileSync(join(REPO_ROOT, f), "utf8")));
+    const files = sources(["packages", "apps/testbed"]).filter((f) => /WORKERS_RESOURCE|WORKERS_PATTERN|workforceWorkers|workforce\/workers\//.test(readFileSync(join(REPO_ROOT, f), "utf8")));
     const deletes = grep(files, /\.delete\(/);
-    out.push(`$ files that reach a person's worker rows (packages/, apps/kitchen-sink, non-test): ${files.join(", ")}`);
+    out.push(`$ files that reach a person's worker rows (packages/, apps/testbed, non-test): ${files.join(", ")}`);
     out.push(`$ grep .delete( in them: ${deletes.length}`);
     for (const h of deletes) out.push(`  ${h.file}:${h.line}: ${h.text}`);
     const blocks = "packages/workforce/src/workers/hire-blocks.ts";
@@ -96,14 +96,14 @@ export function seams(base: string): SeamRow[] {
   // check and a turn refuse the same things: every refusal is thrown by
   // `resolveWorker`, and the hire's check and the turn both go through `mint`.
   row("One load path (ER-5)", (out) => {
-    const refusals = grep(sources(["packages", "apps/kitchen-sink"]), /new WorkerTurnRefusedError\(/);
+    const refusals = grep(sources(["packages", "apps/testbed"]), /new WorkerTurnRefusedError\(/);
     const model = "packages/workforce/src/workers/installation.ts";
     const [turnFrom, turnTo] = rangeOf(model, /const resolveWorker = async/, /^  const \w+ = /);
     const [checkFrom, checkTo] = rangeOf(model, /const configurationProblems = /, /^  const \w+ = /);
     const mints = grep([model], /\bmint\(/);
     const inTurn = mints.filter((h) => h.line >= turnFrom && h.line <= turnTo);
     const inCheck = mints.filter((h) => h.line >= checkFrom && h.line <= checkTo);
-    out.push(`$ grep 'new WorkerTurnRefusedError(' (packages/, apps/kitchen-sink, non-test): ${refusals.map((h) => `${h.file}:${h.line}`).join(", ")}`);
+    out.push(`$ grep 'new WorkerTurnRefusedError(' (packages/, apps/testbed, non-test): ${refusals.map((h) => `${h.file}:${h.line}`).join(", ")}`);
     out.push(`resolveWorker (${model}:${turnFrom}-${turnTo}) calls mint ${inTurn.length} time(s); configurationProblems (${checkFrom}-${checkTo}) ${inCheck.length}`);
     const stray = refusals.filter((h) => h.file !== model || h.line < turnFrom || h.line > turnTo);
     if (refusals.length === 0 || stray.length > 0) out.push("FAIL: a turn's worker is refused somewhere other than resolveWorker");

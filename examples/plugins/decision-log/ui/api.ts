@@ -1,6 +1,6 @@
 /**
  * Browser-side data hooks for the Decision Log UI fills.
- * Imports only host libraries guaranteed on Teammates' page (`react`,
+ * Imports only host libraries guaranteed on Workstation's page (`react`,
  * `@flow-state-dev/client`, `@flow-state-dev/react`).
  */
 import { useCallback } from "react";

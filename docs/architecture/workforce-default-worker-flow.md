@@ -30,7 +30,7 @@ sends `userId`; the worker's skills resolve for that user. Two people never shar
 
 Related, and deliberately not restated here:
 
-- [`docs/internal/design/kitchen-sink-agent-drift.md`](../internal/design/kitchen-sink-agent-drift.md)
+- [`docs/internal/design/testbed-agent-drift.md`](../internal/design/testbed-agent-drift.md)
   — the drift audit this contract cites for evidence. A dated characterization, explicitly
   not maintained. **Where it disagrees with C3 below, this document wins** (see C3).
 - [`packages/workforce/README.md`](../../packages/workforce/README.md) — the hire surface as
@@ -240,7 +240,7 @@ writing under the `date` context key from a mixin it composes — the one place 
 the layer, and it is free text nothing checks.
 
 **The history summary is the layer's third section (FIX-2500), in the context half.** Core's
-`historySummary` with the summarizer the Teammates lab proved, on the worker's own model, and
+`historySummary` with the summarizer the Workstation lab proved, on the worker's own model, and
 `foldAt: { tokens: 100_000 }` (FIX-2174 D1), so big turns fold by size as well as by turn count. Each
 arm of the answer `branch` (plain, with the activate tool) has a twin wrapped in the summary's
 `answering`, picked when the summary is on: the fold runs beside the answer, not before it (FIX-2174
@@ -406,7 +406,7 @@ had is the worker's own edit.
 ### This clause supersedes drift note §3a
 
 Drift §3a says *"Real per-worker isolation needs a real resource identity — a distinct collection
-key, prefix, or scope"* (`docs/internal/design/kitchen-sink-agent-drift.md:161`). **It does
+key, prefix, or scope"* (`docs/internal/design/testbed-agent-drift.md:161`). **It does
 not.** The identity already exists as `flowIsolation`, keyed on the id of the worker's flow copy.
 
 Stated against the note by name because epic theme 8 sends every later issue to the note
@@ -521,7 +521,7 @@ check goes stale the moment the behaviour changes and belongs with the change th
 not with a later teaching pass.
 
 Each owner derives its own list with `grep -rn "worker-agent\|workerAgentFlow"`, excluding
-`node_modules`, `spec/`, and `docs/internal/design/kitchen-sink-agent-drift.md` — a dated record,
+`node_modules`, `spec/`, and `docs/internal/design/testbed-agent-drift.md` — a dated record,
 not teach surface. No list is enumerated here on purpose: the grep is the source of truth, and a
 snapshot would go stale before either issue lands. Note what a markdown-only grep misses:
 `docs/atlas/workforce.html` is a rendered page (drift note §2f).

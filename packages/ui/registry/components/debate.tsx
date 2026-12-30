@@ -138,7 +138,7 @@ export function Debate({ item }: { item: ContainerItem }) {
     // researching..." row.
     //
     // Critically, debaters / judge / synthesizer in the same pattern
-    // can also have tools (kitchen-sink wires `uses` on every default
+    // can also have tools (testbed wires `uses` on every default
     // sub-block). Filtering by `agentName` keeps the research panel
     // tied to the moderator instead of attributing every nearby tool
     // call to it.

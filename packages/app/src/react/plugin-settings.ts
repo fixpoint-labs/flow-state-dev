@@ -131,7 +131,7 @@ export function SettingsStatus({ changed, lastFailure, onCleared, onRestart }: S
             createElement(
               "p",
               { key: file.file, "data-rolled-back": file.scope },
-              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} to the settings as they were when the restart began, at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
+              `Put back ${file.settings === null ? "the whole file" : file.settings.join(", ")} in ${file.file} as it was at ${file.savedAt}.${file.failedCopy === null ? "" : ` The version that failed is kept in ${file.failedCopy}.`}`,
             ),
           ),
           ...(lastFailure.plugins ?? []).map((plugin) =>
