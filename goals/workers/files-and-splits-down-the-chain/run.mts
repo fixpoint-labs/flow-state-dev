@@ -7,7 +7,7 @@
  * (FIX-1802). See goal.md.
  *
  * Every leg runs on a goal-local Lab (`lab/`) on the real engine and a SQLite
- * store, served by Shift Manager's own command, two people signed in over
+ * store, served by `fsdev dev`, two people signed in over
  * HTTP with their own verified bearers:
  *
  * - legs a to d (`scripted.mts`): scripted models, one Lab; leg d's app cap
@@ -33,7 +33,7 @@ import { REPO_ROOT, RUN_STAMP, goalTmpDir, keysServing } from "../../lib/index.m
 import { checkoutFor } from "../../lib/checkout.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { buildShiftManagerPages, devteamShiftCoordinatorModel, startShiftManager } from "../../lib/shift-manager.mts";
+import { devteamShiftCoordinatorModel, serveLab } from "../../lib/lab-server.mts";
 import { ORG, PEOPLE } from "./lab/people.mts";
 import { legE, type LegE } from "./real.mts";
 import { capLeg, loadShipped, scriptedLegs } from "./scripted.mts";
@@ -407,19 +407,15 @@ await goal("workers › files and splits down the chain", { model: "n/a", issue:
     say(`serving ${checkout.describe}; legs ${[...legs].join(", ")}${control === undefined ? "" : `; control ${control.name}`}`);
     if (control !== undefined) say(`control ${control.name}: ${control.does}`);
     evidence(`on ${checkout.describe}`);
-
-    say(`building Shift Manager's pages`);
-    const pages = await buildShiftManagerPages(join(SCRATCH, `pages-${checkout.commit.slice(0, 9)}`), join(checkout.root, "packages", "shift-manager"));
     const config = labConfigIn(checkout.root);
     const shipped = await loadShipped(checkout.root);
     const serve = (label: string, labEnv: Record<string, string>) =>
-      startShiftManager({
+      serveLab({
         scratch: SCRATCH,
         label,
         config,
-        pages,
         env: labEnv,
-        root: join(checkout.root, "packages", "shift-manager"),
+        root: checkout.root,
         tsx: join(checkout.root, "node_modules", ".bin", "tsx"),
         timeoutMs: 180_000,
       });
@@ -466,7 +462,7 @@ await goal("workers › files and splits down the chain", { model: "n/a", issue:
             scripted[l] = { failures: [`${l}:grade — grading threw: ${errorText(error)}`], notes: [] };
           }
         }
-        evidence(`the goal-local Lab on Shift Manager as ${o.people.alice.userId} and ${o.people.bob.userId}`);
+        evidence(`the goal-local Lab as ${o.people.alice.userId} and ${o.people.bob.userId}`);
       }
     }
     return { checkout, control, onLab, shipped, scripted };

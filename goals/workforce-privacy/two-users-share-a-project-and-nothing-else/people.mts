@@ -9,12 +9,12 @@
  * commit's clients, not this branch's.
  *
  * What a step grades is read separately, through the install's routes as the
- * same user (`labRoutes`, the oracle): never from Shift Manager's own state.
+ * same user (`labRoutes`, the oracle).
  */
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Client, FlowHandle, SessionSummary } from "@flow-state-dev/client";
-import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/shift-manager.mts";
+import { labRoutes, type LabRoutes, type StoredItem } from "../../lib/lab-server.mts";
 import { messageOf, type RunRecord, type Turn } from "./record.mts";
 import { sleep } from "../../lib/time.mts";
 
@@ -47,22 +47,13 @@ export interface Shipped {
 /**
  * Load the shipped clients from the checkout at `root`.
  *
- * @param options.tolerateMissing For the pre-epic baseline: a missing workforce
- *   client export becomes one whose every call throws, naming it.
- * @throws Naming the export the commit doesn't have, unless tolerated.
+ * @throws Naming the export the commit doesn't have.
  */
-export async function loadShipped(root: string, options: { tolerateMissing?: boolean } = {}): Promise<Shipped> {
+export async function loadShipped(root: string): Promise<Shipped> {
   const client = (await import(pathToFileURL(join(root, "packages", "client", "src", "index.ts")).href)) as Shipped["client"];
-  // A copy: a module namespace can't take the stand-ins the baseline needs.
-  const workforce = { ...(await import(pathToFileURL(join(root, "packages", "workforce", "src", "browser.ts")).href)) } as Shipped["workforce"];
+  const workforce = (await import(pathToFileURL(join(root, "packages", "workforce", "src", "browser.ts")).href)) as Shipped["workforce"];
   for (const name of ["createWorkforceClient", "deriveWorkerSessionId"] as const) {
-    if (workforce[name] !== undefined) continue;
-    if (!options.tolerateMissing) throw new Error(`the commit's @flow-state-dev/workforce/browser exports no ${name}`);
-    // The pre-epic baseline predates the client: every call through it is refused, naming what's missing.
-    const missing = () => {
-      throw new Error(`the commit's @flow-state-dev/workforce/browser exports no ${name}`);
-    };
-    (workforce as Record<string, unknown>)[name] = name === "createWorkforceClient" ? () => ({ roster: missing, ensureWorkerSession: missing }) : missing;
+    if (workforce[name] === undefined) throw new Error(`the commit's @flow-state-dev/workforce/browser exports no ${name}`);
   }
   return { client, workforce };
 }

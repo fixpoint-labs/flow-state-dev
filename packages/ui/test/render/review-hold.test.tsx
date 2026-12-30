@@ -264,6 +264,25 @@ describe("a review whose host can land the work offers two labelled accepts", ()
     expect(screen.getByText(/Next: push main when you're ready\./)).toBeTruthy();
   });
 
+  // The address comes from a task's output, which an agent can write.
+  it("links only to a pull request's own address, and names the host of one that isn't on github.com", () => {
+    const pr = { kind: "pull-request", number: 7, branch: "b", base: "main" } as const;
+    render(<LandedOutcome landed={{ ...pr, url: "https://evil.example/login" }} />);
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByText(/pull request #7/)).toBeTruthy();
+    cleanup();
+    render(<LandedOutcome landed={{ ...pr, url: "https://git.acme.example/acme/relay/pull/7" }} />);
+    expect(screen.getByRole("link", { name: "pull request #7 on git.acme.example" })).toBeTruthy();
+    cleanup();
+    const pullRequests = [
+      { number: 7, url: "https://evil.example/login" },
+      { number: 8, url: "https://github.com/acme/relay/pull/8" },
+    ];
+    render(<ReviewHold review={{ ...DATA, pullRequests }} answer={vi.fn(async () => {})} />);
+    expect(screen.getByText("Pull request #7")).toBeTruthy();
+    expect(screen.getAllByRole("link").map((link) => link.textContent)).toEqual(["Pull request #8"]);
+  });
+
   // FIX-3022: work that reached the base while its review waited.
   it("work found already on its base says it landed there, and asks for nothing next", () => {
     render(<LandedOutcome landed={{ kind: "in-base", base: "main", commit: "c15d6f098abc0123" }} />);

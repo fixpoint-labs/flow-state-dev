@@ -7,8 +7,7 @@
  * scripted and every coding run on harness-manager's scripted coder). Both
  * columns go through the same hooks and share every assertion, so a package
  * change that alters what the hooks hand the screen fails here, and a scripted
- * server that serves what the real host can't fails too. The Claude Code-style
- * lab runs the same scenarios on its own hooks.
+ * server that serves what the real host can't fails too.
  *
  * A stop is a task's Cancel, or Stop on the worker's turn. Its main worker
  * takes a task's result as a turn of its own, after the one that filed it.

@@ -166,8 +166,8 @@ const OLD_ADDRESSES = {
   "/docs/server/setup": "/docs/concepts/serving-flows",
   "/docs/server/webhooks": "/docs/reference/webhooks",
 
-  // shift-manager/ (from-a-checkout moved to contributor docs)
-  "/docs/shift-manager/from-a-checkout": "https://github.com/fixpoint-labs/flow-state-dev/blob/main/docs/contributing/shift-manager-from-a-checkout.md",
+  // shift-manager/
+  "/docs/shift-manager/from-a-checkout": "/docs/catalog/starters/shift-manager",
   "/docs/shift-manager/overview": "/docs/catalog/starters/shift-manager",
   "/docs/shift-manager/settings": "/docs/catalog/starters/shift-manager",
 

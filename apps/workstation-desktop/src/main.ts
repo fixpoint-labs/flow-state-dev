@@ -15,7 +15,7 @@
  */
 // Spec: specs/issues/FIX-3156/ (slice 1: the window, first run and the stop).
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
-import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync, type WriteStream } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, statSync, type WriteStream } from "node:fs";
 import { PLUGIN_MAX_BYTES } from "@flow-state-dev/core/flow-state-dir";
 import { errorText } from "@flow-state-dev/core/helpers";
 import { homedir } from "node:os";
@@ -30,7 +30,7 @@ import { platformDecisions } from "./platform.ts";
 import { pluginsAddress, restartRequest } from "./menu.ts";
 import { nodeFirstOnPath, serverCommand } from "./server-command.ts";
 import { initFolder, launchEnv, startServer, type RunningServer, type ServerState } from "./server.ts";
-import { folderIn } from "./memory.ts";
+import { memoryIn, rememberFolder, rememberPort } from "./memory.ts";
 import { PAGE_PACK, SHELL, type FirstRunStep } from "./shell.ts";
 import { withStartSecretHeader, type GrantedSecret } from "./start-secret.ts";
 import { pageOnOpen } from "./window-page.ts";
@@ -55,12 +55,7 @@ const formerMemoryFile = () => join(app.getPath("appData"), "Teammates", "deskto
 
 /** The folder this app opened last, or `undefined` before the first run finished. */
 function rememberedFolder(): string | undefined {
-  return folderIn(memoryFile()) ?? folderIn(formerMemoryFile());
-}
-
-function rememberFolder(folder: string): void {
-  mkdirSync(dirname(memoryFile()), { recursive: true });
-  writeFileSync(memoryFile(), `${JSON.stringify({ folder })}\n`);
+  return memoryIn(memoryFile()).folder ?? memoryIn(formerMemoryFile()).folder;
 }
 
 /** `~` and `~/…` as the home folder. */
@@ -202,6 +197,7 @@ function onServer(state: ServerState, startSecret?: string): void {
   granted = state.status === "ready" && startSecret !== undefined ? { origin: state.origin, secret: startSecret } : undefined;
   if (state.status === "ready") {
     pageOrigin = state.origin;
+    keepAddress(state.origin);
     if (window !== undefined && new URL(window.webContents.getURL() || "about:blank").origin !== state.origin) void window.loadURL(state.url);
   } else {
     // The server can stop answering: leave its page, so nothing it sends reaches whoever takes the port.
@@ -211,13 +207,23 @@ function onServer(state: ServerState, startSecret?: string): void {
   sendShell();
 }
 
+/** Keep the page's port for the next launch, so what the page remembers is still there. */
+function keepAddress(origin: string): void {
+  if (folder === undefined) return;
+  try {
+    rememberPort(memoryFile(), folder, Number(new URL(origin).port));
+  } catch (error) {
+    log(`[desktop] ${new Date().toISOString()} the page's address wasn't kept: ${errorText(error)}\n`);
+  }
+}
+
 async function runServer(): Promise<void> {
   if (folder === undefined) return;
   await server?.stop();
   serverState = { status: "starting" };
   showPage("status.html");
   try {
-    server = await startServer({ ...serverRun(), folder, env: env(), onOutput: log, onChange: onServer });
+    server = await startServer({ ...serverRun(), folder, ports: memoryIn(memoryFile()).ports, env: env(), onOutput: log, onChange: onServer });
   } catch (error) {
     onServer({ status: "stopped", code: null, log: String(error) });
   }
@@ -289,7 +295,7 @@ async function firstRun(chosen: string): Promise<void> {
     return sendShell();
   }
   folder = chosen;
-  rememberFolder(chosen);
+  rememberFolder(memoryFile(), chosen);
   await runServer();
 }
 

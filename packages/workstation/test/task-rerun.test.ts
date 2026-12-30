@@ -82,6 +82,18 @@ describe("a task's buttons act on the board of the conversation that filed it", 
     expect(context.slice(failedRow.context.length)).toMatch(/"Fix the typo", which failed on Cursor/);
   });
 
+  // Left out, work asked for on an open pull request would open a second one, or leave the branch it was told to stay on.
+  it("re-run goes where the task it re-runs was to go", async () => {
+    const goes = async (destination: Record<string, unknown>) => {
+      const { client, sent } = boardClient({ ok: true, taskId: "task_2" }, failedRow);
+      await actionsOn(client).rerun(listed({ destination }), "teammates.codex");
+      return sent.at(-1)!.input.input;
+    };
+    expect(await goes({ workIn: "worktree", landOn: "pull-request", pullRequest: 12 })).toEqual({ pullRequest: 12 });
+    expect(await goes({ workIn: "current-branch", landOn: null, pullRequest: null })).toEqual({ workIn: "current-branch" });
+    expect(await goes({ workIn: "worktree", landOn: "local-branch", pullRequest: null })).toEqual({ workIn: "worktree", landOn: "local-branch" });
+  });
+
   it("re-run of a task filed with no brief carries just the line naming it", async () => {
     const { context: _, ...bare } = failedRow;
     const { client, sent } = boardClient({ ok: true, taskId: "task_2" }, { ...bare, status: "cancelled" });

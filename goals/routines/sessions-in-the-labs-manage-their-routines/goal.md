@@ -1,25 +1,25 @@
 # routines › sessions in the labs manage their routines
 
 **Issue:** FIX-2539
-**Outcome:** In each of the three labs (Workstation, Claude Code Style, DevTeam), a user asks a conversation worker in words to follow a GitHub pull request or run something on a clock. The worker saves the routine with its own tools. Shift Manager's Routines lists it as made by that worker. A review on the PR reaches the same session once, within one poll of the served app's own tick. A paused routine delivers nothing, a resumed one delivers again, and a deleted one is gone. A clock routine files one task at its time. GitHub is read with the operator's token for the lab's own user only, and anyone else's GitHub routine is refused, naming `GITHUB_TOKEN`.
-**Input:** Each lab opened by its own open function (`openWorkstation`, Claude Code Style's `openLab`, DevTeam's `openLab`) over a fresh SQLite store, then served with `@flow-state-dev/node`'s `serve()`. GitHub is a stub (`stub-github.mts`) at the provider's `apiUrl`. Each host has its own token (`tok-<host>`), never the environment's, and its own repository and PR (`fixtures/hosts.json`: acme/api#412, globex/billing#77, initech/tps-reports#9). The run's clock is moved (`../../webhook-routing/polls-each-event-once-without-a-webhook/clock.mts`). Each beat moves it, then waits 63 s of real time, so `serve()`'s own one-minute tick runs at the moved time. The check dispatches nothing itself.
+**Outcome:** In each of two teams (Workstation's and DevTeam's), a user asks a conversation worker in words to follow a GitHub pull request or run something on a clock. The worker saves the routine with its own tools. The roster's routine list names it as made by that worker. A review on the PR reaches the same session once, within one poll of the served app's own tick. A paused routine delivers nothing, a resumed one delivers again, and a deleted one is gone. A clock routine files one task at its time. GitHub is read with the operator's token for the lab's own user only, and anyone else's GitHub routine is refused, naming `GITHUB_TOKEN`.
+**Input:** Each lab opened by its own open function (`openWorkstation`, DevTeam's `openLab`) over a fresh SQLite store, then served with `@flow-state-dev/node`'s `serve()`. GitHub is a stub (`stub-github.mts`) at the provider's `apiUrl`. Each host has its own token (`tok-<host>`), never the environment's, and its own repository and PR (`fixtures/hosts.json`: acme/api#412, initech/tps-reports#9). The run's clock is moved (`../../webhook-routing/polls-each-event-once-without-a-webhook/clock.mts`). Each beat moves it, then waits 63 s of real time, so `serve()`'s own one-minute tick runs at the moved time. The check dispatches nothing itself.
 - **scripted legs (a–f):** only the model is scripted. A conversation turn whose line carries a plan's marker makes that plan's tool calls, one per step, then a closing line. Every tool runs for real. DevTeam's coordinator takes the line itself (Best fit answers its own worker).
 - **real-model leg (g):** each lab on `openai/gpt-6-luna` (`AI_GATEWAY_API_KEY`). The operator asks in words to follow the PR, then what it follows, then to stop.
 
 **Signal:** per host, on one run:
 - **(a)** the worker's tools save an event routine on the PR, made by that worker for this session, and a clock routine `pr-sweep` (stored subscription and schedule rows);
-- **(b)** the roster's `listRoutines`, read through Workforce's `routinesOfView` (what Shift Manager's Routines view draws from), lists both as made by the worker;
+- **(b)** the roster's `listRoutines`, read through Workforce's `routinesOfView` (what a Routines view draws from), lists both as made by the worker;
 - **(c)** a stub review reaches the session exactly once within one poll period of `serve()`'s tick (stored message-log entries from `service:github`);
 - **(d)** paused, a review reaches nothing; resumed, the next one arrives once; deleted, the next one reaches nothing and the routine is not listed;
 - **(e)** at the clock's next due time, the clock routine files one task (none before);
-- **(f)** on DevTeam, a second user's GitHub routine saves nothing, and their session names `GITHUB_TOKEN`; on Workstation and Claude Code Style, which have one user, a session opened naming another user is stored as the lab's own (the host takes no user from the request);
+- **(f)** on DevTeam, a second user's GitHub routine saves nothing, and their session names `GITHUB_TOKEN`; on Workstation, which has one user, a session opened naming another user is stored as the lab's own (the host takes no user from the request);
 - **(g)** on a real model, asked in words: a live routine on the PR is stored, the worker calls `listRoutines` when asked what it follows, and when asked to stop, no live routine is left.
 
 A failure of a tick-driven signal (c, d resumed, e) says why. It reports the host's answer to the tick's own headers on the schedule listing, a read that runs the same principal resolver as a dispatch. For (e) it also reports the clock routine's row in the clock index.
 
 **Anti-game:** assertions read the stores' SQLite files (subscriptions, schedules, message log, tasks) and the stub's own record of who called GitHub with which token. They never read a tool's answer or the model's reply. (g)'s "listed" reads the session's recorded `tool_output` items, which show what the worker did, not what it said. The tick is `serve()`'s; the check posts no dispatch. Graded lists are floored with `tell.over`, so an instrument that saw nothing reads CAN'T TELL.
 **Model:** scripted for a–f; `openai/gpt-6-luna` for g.
-**Run:** `pnpm tsx goals/routines/sessions-in-the-labs-manage-their-routines/run.mts` (about ten minutes). Options:
+**Run:** `pnpm tsx goals/routines/sessions-in-the-labs-manage-their-routines/run.mts` (about seven minutes). Options:
 - `GOAL_LEG=scripted|real` runs one half.
 - `GOAL_HOSTS=devteam` (comma-separated) picks hosts.
 - `GOAL_DEBUG=1` logs each scripted turn.
