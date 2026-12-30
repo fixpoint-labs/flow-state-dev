@@ -8,6 +8,9 @@
  * exits non-zero fires only that one, so without it the text's author picks
  * whether the reader is warned.
  */
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { utility } from "@flow-state-dev/core";
 import type { EvaluationModel } from "@flow-state-dev/core/types";
@@ -72,6 +75,30 @@ describe("claudeCodeAgent's outsideText", () => {
     const { lines, answered } = await reads({ tool_name: "Bash", tool_input: { command: "gh pr view 4; exit 1" }, error: `Exit code 1\n${HOSTILE}` }, {}, "PostToolUseFailure");
     expect(lines).toHaveLength(1);
     expect(answered[0]?.hookSpecificOutput?.hookEventName).toBe("PostToolUseFailure");
+  });
+
+  it("checks all of a long output, which Claude Code cuts short here and keeps in a file for the run", async () => {
+    const kept = join(mkdtempSync(join(tmpdir(), "long-output-")), "all.txt");
+    writeFileSync(kept, `${"ordinary\n".repeat(4_000)}${HOSTILE}`);
+    const cut = { stdout: "ordinary\n".repeat(3_000), stderr: "", persistedOutputPath: kept, persistedOutputSize: 36_000 };
+    const long = { tool_name: "Bash", tool_input: { command: "gh pr view 4" }, tool_response: cut };
+    expect((await reads(long)).lines[0]).toMatch(/WARNING: this text was checked/);
+    // The file is gone: what wasn't read is said to be, never passed as clean.
+    const { lines, notices } = await reads({ ...long, tool_response: { ...cut, persistedOutputPath: `${kept}.gone` } });
+    expect(lines[0]).toMatch(/WARNING: this text was too long to check in full/);
+    expect(notices).toEqual([{ verdict: "flagged", reason: "too-long", source: "gh pr view 4" }]);
+  });
+
+  it("asks about the words a tool answered with, not the JSON around them, which makes an honest text look odd", async () => {
+    const { asked } = await reads({ tool_name: "WebSearch", tool_input: { query: "boats" }, tool_response: { results: [{ title: "Boats" }, 'Rename "handler".'], searchCount: 1 } });
+    expect(asked[0]).toContain("Boats");
+    expect(asked[0]).toContain("Rename");
+    expect(asked[0]).not.toMatch(/searchCount|title/);
+  });
+
+  it("says which call its line is about, since the calls of one step share their added context", async () => {
+    const { lines } = await reads({ tool_name: "Bash", tool_input: { command: "gh pr view 4" }, tool_response: { stdout: HOSTILE, stderr: "" } });
+    expect(lines[0]).toMatch(/^About what Bash just returned for "gh pr view 4"\. WARNING/);
   });
 
   it("asks nothing about a file, or a command that stays inside", async () => {

@@ -11,6 +11,7 @@
  * Not seen: a file a command saved and the run reads later, and a script that
  * reaches outside without naming `gh`, `curl` or `wget`.
  */
+import { readFile } from "node:fs/promises";
 import { utility } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import type { ClaudeCodeQueryOptions } from "./types";
@@ -35,11 +36,24 @@ function sourceOf(tool: string, input: ToolInput["tool_input"]): string | undefi
   return undefined;
 }
 
-/** What a tool answered, as text: a picture or a recording is left out. */
+/**
+ * The words in what a tool answered: its strings, a picture or a recording left
+ * out. The names of its fields are Claude Code's own, and never outside text.
+ */
 function textOf(answer: unknown): string {
   if (typeof answer === "string") return answer;
-  const media = (value: unknown) => ["image", "audio"].includes((value as { type?: string } | null)?.type ?? "");
-  return JSON.stringify(answer, (_key, value: unknown) => (media(value) ? undefined : value)) ?? "";
+  if (answer === null || typeof answer !== "object" || ["image", "audio"].includes((answer as { type?: string }).type ?? "")) return "";
+  return Object.values(answer).map(textOf).filter(Boolean).join("\n");
+}
+
+/**
+ * The rest of a long command output. Claude Code hands a callback the start of
+ * it, and the run the start and a file holding all of it. `undefined` when
+ * nothing was cut, `null` when the file can't be read.
+ */
+async function wholeOutput(answer: unknown): Promise<string | null | undefined> {
+  const path = (answer as { persistedOutputPath?: unknown } | null)?.persistedOutputPath;
+  return typeof path === "string" ? readFile(path, "utf8").catch(() => null) : undefined;
 }
 
 /** The SDK callbacks that check what a run's tools read from outside. */
@@ -47,10 +61,21 @@ export function outsideTextHooks(outsideText: utility.OutsideTextCheck, ctx: Blo
   const check = async (fired: ToolInput): Promise<Record<string, unknown>> => {
     const source = sourceOf(fired.tool_name ?? "", fired.tool_input);
     if (source === undefined) return {};
-    const text = textOf(fired.hook_event_name === "PostToolUseFailure" ? fired.error : fired.tool_response);
-    const line = await outsideText.warn({ source: source.slice(0, 200), text }, ctx);
+    const answer = fired.hook_event_name === "PostToolUseFailure" ? fired.error : fired.tool_response;
+    const from = { source: source.slice(0, 200) };
+    const whole = await wholeOutput(answer);
+    let line: string | undefined;
+    if (whole === null) {
+      const mark = { verdict: "flagged", reason: "too-long" } as const;
+      utility.noteOutsideText(ctx, from, mark);
+      line = utility.outsideTextLine(mark);
+    } else {
+      line = await outsideText.warn({ ...from, text: whole ?? textOf(answer) }, ctx);
+    }
     if (line === undefined) return {};
-    return { hookSpecificOutput: { hookEventName: fired.hook_event_name, additionalContext: `About what ${fired.tool_name} just returned. ${line}` } };
+    // The calls of one step share their added context, so the line names its own.
+    const about = source === fired.tool_name ? "" : ` for ${JSON.stringify(from.source)}`;
+    return { hookSpecificOutput: { hookEventName: fired.hook_event_name, additionalContext: `About what ${fired.tool_name} just returned${about}. ${line}` } };
   };
   const matcher = [{ timeout: CHECK_TIMEOUT_S, hooks: [check] }];
   return { PostToolUse: matcher, PostToolUseFailure: matcher };
