@@ -756,10 +756,26 @@ function ownQuestionsOf(questions: UserQuestions, deadline: number | undefined):
   });
 }
 
+/**
+ * An ask that ended with no answer: its question was withdrawn, or its task cancelled. It says the
+ * turn is over, since the model reads here only what this turn was asked, never what the user said
+ * meanwhile, and would put the same question again as its reply.
+ */
+const ASK_CANCELLED = {
+  ok: true as const,
+  cancelled: true as const,
+  note: "This was called off while you waited: the user doesn't need it any more and has been told. Do nothing more for it, don't ask again, and end your turn without writing a reply.",
+};
+
+/** Beside a question the user skipped: without it the model puts the same question again as its reply. */
+const ASK_SKIPPED_NOTE =
+  "The user skipped a question: they chose not to answer it. Don't ask it again, here or in your reply. Go on without the answer if you can; if you can't, say in one line what you left undone.";
+
 /** The answer to one question asked by a stop. */
 const stopAnswerSchema = z.union([
   z.object({ prompt: z.string(), answered: z.literal(true), answer: z.unknown() }),
   z.object({ prompt: z.string(), answered: z.literal(false), deadline: z.literal(true) }),
+  z.object({ prompt: z.string(), answered: z.literal(false), skipped: z.literal(true) }),
 ]);
 
 /**
@@ -773,7 +789,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   const words = (q: { prompt: string; title?: string }) => ({ prompt: q.prompt, ...(q.title !== undefined ? { title: q.title } : {}), ...wait });
   if (first.kind === "approval") {
     const answer = await ctx.suspendForUser({ kind: "approval", ...words(first) });
-    if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+    if (answer.cancelled) return ASK_CANCELLED;
     const said = {
       ok: true as const,
       kind: "approval" as const,
@@ -790,7 +806,7 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   if (first.kind === "review") {
     try {
       const answer = await ctx.suspendForUser({ kind: "review", ...words(first), data: first.data });
-      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      if (answer.cancelled) return ASK_CANCELLED;
       return { ok: true as const, kind: "review" as const, answered: true as const, answer: answer.answer };
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
@@ -801,15 +817,20 @@ async function stopForUser(ctx: BlockContext, held: HeldTask | undefined, questi
   const answers: z.infer<typeof stopAnswerSchema>[] = [];
   for (const ask of questions) {
     try {
-      const answer = await ctx.suspendForUser({ kind: "input", ...words(ask) });
-      if (answer.cancelled) return { ok: true as const, cancelled: true as const };
+      const answer = await ctx.suspendForUser({ kind: "input", optional: true, ...words(ask) });
+      if (answer.cancelled) return ASK_CANCELLED;
+      if ("skipped" in answer) {
+        answers.push({ prompt: ask.prompt, answered: false as const, skipped: true as const });
+        continue;
+      }
       answers.push({ prompt: ask.prompt, answered: true as const, answer: answer.answer });
     } catch (error) {
       if (!(error instanceof SuspensionTimeoutError)) throw error;
       answers.push({ prompt: ask.prompt, answered: false as const, deadline: true as const });
     }
   }
-  return { ok: true as const, kind: "question" as const, answers };
+  const skipped = answers.some((one) => "skipped" in one);
+  return { ok: true as const, kind: "question" as const, answers, ...(skipped ? { note: ASK_SKIPPED_NOTE } : {}) };
 }
 
 /**
@@ -867,8 +888,8 @@ export function createUserQuestionTool(options: TaskTurnToolOptions) {
       z.object({ ok: z.literal(true), kind: z.literal("approval"), approved: z.boolean(), deadline: z.literal(true).optional(), answer: z.unknown().optional(), taskCancelled: z.literal(true).optional() }),
       z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(true), answer: z.unknown() }),
       z.object({ ok: z.literal(true), kind: z.literal("review"), answered: z.literal(false), deadline: z.literal(true) }),
-      z.object({ ok: z.literal(true), kind: z.literal("question"), answers: z.array(stopAnswerSchema) }),
-      z.object({ ok: z.literal(true), cancelled: z.literal(true) }),
+      z.object({ ok: z.literal(true), kind: z.literal("question"), answers: z.array(stopAnswerSchema), note: z.string().optional() }),
+      z.object({ ok: z.literal(true), cancelled: z.literal(true), note: z.string() }),
       z.object({ ok: z.literal(false), error: z.string() }),
     ]),
     execute: async (input, ctx) => {
