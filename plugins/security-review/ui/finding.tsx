@@ -445,7 +445,7 @@ function Fix({ held, finding, links, main }: { held: Held; finding: Finding; lin
       </p>
       {task === undefined ? null : (
         <p className="sr-task">
-          {busy ? (task.asks.length > 0 ? "The coder is waiting for you. " : "A coder has this. ") : task.status === "done" ? "The coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "The coder’s task ended without finishing. "}
+          {busy ? (task.waits ? "The coder is waiting for you. " : "A coder has this. ") : task.status === "done" ? "The coder finished. Bring the change into your folder, restart your app, then come back and test it. " : "The coder’s task ended without finishing. "}
           <button type="button" className="sr-link" onClick={() => links.openTask({ sessionId: task.ownerSessionId, taskId: task.id })}>
             Open the task
           </button>
