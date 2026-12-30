@@ -168,11 +168,12 @@ const QUIET = `new Promise((done) => {
 
 /** Whether the browser must run without its own sandbox: Chrome doesn't start as root with it. */
 const asRoot = (): boolean => process.getuid?.() === 0;
+const HERE_ONLY = "Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.";
 const NOTHING: Copied = { html: "", css: "", assets: [] };
 
 /**
  * Photograph the app running at `url`. A page on this computer is copied too, so it can be redrawn. One from the
- * web isn't: a coding agent reads the copy, and a stranger's page could tell it what to do.
+ * web isn't, also when an app here sends the browser there: a coding agent reads the copy, and a stranger's page could tell it what to do.
  * With `localOnly` the page may not send the browser off this computer either.
  */
 export async function photographApp(url: string, size: Size, localOnly: boolean): Promise<Picture & { copy: Copied; title: string }> {
@@ -182,7 +183,7 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
     const where = await way.where(hostname);
     if (where === "nowhere") throw new Refused(`Nothing answers at ${url}. Start the app, then try again.`);
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
-    if (where === "web" && asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
+    if (where === "web" && asRoot()) throw new Refused(HERE_ONLY);
     way.local = where === "here";
     return await withTab(way.flags, 60_000, async (tab) => {
       await sized(tab, size);
@@ -195,8 +196,12 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
         const answer = async () => {
           const to = new URL(request.url);
           const there = frameId === frameTree.frame.id ? await way.where(to.hostname) : undefined;
-          if (there === undefined || there === "nowhere" || (localOnly ? there === "here" : way.allows(there))) return tab.send("Fetch.continueRequest", { requestId });
-          stopped = `${host} sends the browser on to ${to.host}, and UX Studio doesn't follow it there. ${localOnly ? "The user can type that address in UX Studio, or give it an image." : "Give it an image instead."}`;
+          const shut = there === "web" && !localOnly && asRoot();
+          if (there === undefined || there === "nowhere" || (!shut && (localOnly ? there === "here" : way.allows(there)))) {
+            if (there === "web") way.leave();
+            return tab.send("Fetch.continueRequest", { requestId });
+          }
+          stopped = shut ? `${host} sends the browser on to ${to.host}. ${HERE_ONLY}` : `${host} sends the browser on to ${to.host}, and UX Studio doesn't follow it there. ${localOnly ? "The user can type that address in UX Studio, or give it an image." : "Give it an image instead."}`;
           return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
         };
         answer().catch(() => undefined);
@@ -216,8 +221,8 @@ export async function photographApp(url: string, size: Size, localOnly: boolean)
         awaitPromise: true,
         returnByValue: true,
       });
-      // The picture is what matters: a page that can't be copied is redrawn from it.
-      return { ...picture, copy: exceptionDetails === undefined && result.value !== undefined ? result.value : NOTHING, title };
+      // The picture is what matters: a page that can't be copied, or that has left for the web by now, is redrawn from it.
+      return { ...picture, copy: way.local && exceptionDetails === undefined && result.value !== undefined ? result.value : NOTHING, title };
     });
   } finally {
     way.close();

@@ -46,6 +46,8 @@ export interface Way {
   /** Whether the page that was asked for is on this computer: only then may it reach others here. */
   local: boolean;
   allows(where: Where): boolean;
+  /** The browser goes on to the web: from here on it reaches nothing on this computer, over an open connection either. */
+  leave(): void;
   close(): void;
 }
 
@@ -60,6 +62,7 @@ export async function openWay(): Promise<Way> {
     return there;
   };
   const open = new Set<Socket>();
+  const toHere = new Set<Socket>();
   const hold = (socket: Socket) => {
     open.add(socket);
     socket.on("close", () => open.delete(socket)).on("error", () => socket.destroy());
@@ -99,6 +102,7 @@ export async function openWay(): Promise<Way> {
     const checked: LookupFunction = (_host, _options, done) => done(null, addresses as { address: string; family: number }[]);
     // Any name will do: the addresses are the ones that were checked.
     const to = hold(connect({ host: "checked.invalid", port, lookup: checked, autoSelectFamily: true }));
+    if (where === "here") for (const socket of [from, to]) toHere.add(socket.on("close", () => toHere.delete(socket)));
     to.once("connect", () => {
       answer(0);
       from.pipe(to).pipe(from);
@@ -117,6 +121,10 @@ export async function openWay(): Promise<Way> {
     where: async (host) => (await look(host)).where,
     local: false,
     allows: (where) => where === "web" || (where === "here" && way.local),
+    leave: () => {
+      way.local = false;
+      for (const socket of toHere) socket.destroy();
+    },
     close: () => {
       server.close();
       for (const socket of open) socket.destroy();

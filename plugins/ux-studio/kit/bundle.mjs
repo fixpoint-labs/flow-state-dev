@@ -318,6 +318,7 @@ async function openWay() {
     return there;
   };
   const open2 = /* @__PURE__ */ new Set();
+  const toHere = /* @__PURE__ */ new Set();
   const hold = (socket) => {
     open2.add(socket);
     socket.on("close", () => open2.delete(socket)).on("error", () => socket.destroy());
@@ -355,6 +356,7 @@ async function openWay() {
     }
     const checked = (_host, _options, done) => done(null, addresses);
     const to = hold(connect({ host: "checked.invalid", port, lookup: checked, autoSelectFamily: true }));
+    if (where === "here") for (const socket of [from, to]) toHere.add(socket.on("close", () => toHere.delete(socket)));
     to.once("connect", () => {
       answer2(0);
       from.pipe(to).pipe(from);
@@ -373,6 +375,10 @@ async function openWay() {
     where: async (host) => (await look(host)).where,
     local: false,
     allows: (where) => where === "web" || where === "here" && way.local,
+    leave: () => {
+      way.local = false;
+      for (const socket of toHere) socket.destroy();
+    },
     close: () => {
       server.close();
       for (const socket of open2) socket.destroy();
@@ -499,6 +505,7 @@ var QUIET = `new Promise((done) => {
   watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 })`;
 var asRoot = () => process.getuid?.() === 0;
+var HERE_ONLY = "Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.";
 var NOTHING = { html: "", css: "", assets: [] };
 async function photographApp(url, size, localOnly) {
   const { host, hostname } = new URL(url);
@@ -507,7 +514,7 @@ async function photographApp(url, size, localOnly) {
     const where = await way.where(hostname);
     if (where === "nowhere") throw new Refused(`Nothing answers at ${url}. Start the app, then try again.`);
     if (where === "private") throw new Refused(`${host} is on a private network. UX Studio opens apps on this computer and pages on the web. Give it an image of this one instead.`);
-    if (where === "web" && asRoot()) throw new Refused("Workstation runs as root here, where Chrome can't be shut in, so UX Studio opens only apps on this computer. Give it an image instead.");
+    if (where === "web" && asRoot()) throw new Refused(HERE_ONLY);
     way.local = where === "here";
     return await withTab(way.flags, 6e4, async (tab) => {
       await sized(tab, size);
@@ -519,8 +526,12 @@ async function photographApp(url, size, localOnly) {
         const answer2 = async () => {
           const to = new URL(request.url);
           const there = frameId === frameTree.frame.id ? await way.where(to.hostname) : void 0;
-          if (there === void 0 || there === "nowhere" || (localOnly ? there === "here" : way.allows(there))) return tab.send("Fetch.continueRequest", { requestId });
-          stopped = `${host} sends the browser on to ${to.host}, and UX Studio doesn't follow it there. ${localOnly ? "The user can type that address in UX Studio, or give it an image." : "Give it an image instead."}`;
+          const shut = there === "web" && !localOnly && asRoot();
+          if (there === void 0 || there === "nowhere" || !shut && (localOnly ? there === "here" : way.allows(there))) {
+            if (there === "web") way.leave();
+            return tab.send("Fetch.continueRequest", { requestId });
+          }
+          stopped = shut ? `${host} sends the browser on to ${to.host}. ${HERE_ONLY}` : `${host} sends the browser on to ${to.host}, and UX Studio doesn't follow it there. ${localOnly ? "The user can type that address in UX Studio, or give it an image." : "Give it an image instead."}`;
           return tab.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
         };
         answer2().catch(() => void 0);
@@ -540,7 +551,7 @@ async function photographApp(url, size, localOnly) {
         awaitPromise: true,
         returnByValue: true
       });
-      return { ...picture2, copy: exceptionDetails === void 0 && result.value !== void 0 ? result.value : NOTHING, title };
+      return { ...picture2, copy: way.local && exceptionDetails === void 0 && result.value !== void 0 ? result.value : NOTHING, title };
     });
   } finally {
     way.close();
