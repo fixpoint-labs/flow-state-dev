@@ -187,7 +187,7 @@ describe("buttonScript", () => {
     const apps = [
       { id: "testbed", title: "Testbed", prefix: "/testbed", status: "running" },
       { id: "workstation", title: "Workstation", prefix: "/workstation", status: "running" },
-      { id: "testbed", title: "Testbed", prefix: "/testbed", status: "stopped" },
+      { id: "notes", title: "Notes", prefix: "/notes", status: "stopped" },
     ];
 
     button.onclick();
@@ -200,9 +200,9 @@ describe("buttonScript", () => {
     assert.match(row("Testbed").textContent, /here$/);
     assert.equal(row("Workstation").tagName, "A");
     assert.equal(row("Workstation").href, "/workstation/");
-    assert.equal(row("Testbed").tagName, "DIV", "a stopped app isn't a link");
-    assert.equal(row("Testbed").attrs["aria-disabled"], "true");
-    assert.match(row("Testbed").textContent, /stopped$/);
+    assert.equal(row("Notes").tagName, "DIV", "a stopped app isn't a link");
+    assert.equal(row("Notes").attrs["aria-disabled"], "true");
+    assert.match(row("Notes").textContent, /stopped$/);
     assert.equal(row("All apps").href, "/");
 
     dispatch("keydown", { key: "Escape" });
