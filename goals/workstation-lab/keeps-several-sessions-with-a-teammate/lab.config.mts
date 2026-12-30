@@ -5,6 +5,8 @@
  * - Every line the run sends carries a word of its own, `w-…`; the answer names it. What the model
  *   was handed for it is appended to `GOAL_CALLS`, one JSON line each: a session's history is graded by that.
  * - *Remember that X.*: the memory observer keeps X, without the line's word.
+ * - The model that names a session answers what the line says it is about, *About X*, the line's word left
+ *   out, and nothing for a line that is only a greeting.
  * - *File T to W*: files task T on W with the teammate's own `createTask`. W's turn on it waits for
  *   the file `GOAL_GATES/T`, then asks the user a question with its own `askUser`.
  */
@@ -45,6 +47,12 @@ const model = scriptedModels(
       if (!acted) appendFileSync(calls, `${JSON.stringify({ word, said })}\n`);
       if (file !== null && !acted) return { call: { name: "createTask", args: { title: file[1], goal: `Look into ${file[1]}.`, assignee: file[2] } } };
       return { text: `Heard ${word ?? "it"}.` };
+    },
+    "session-title:generate": ({ said }) => {
+      const messages = JSON.parse(said) as { role: string; content: unknown }[];
+      const lines = messages.filter((m) => m.role === "user").flatMap((m) => [...JSON.stringify(m.content).matchAll(/([A-Z][^"\\]*?)\.? w-[a-z0-9]+/g)].map((found) => found[1]!));
+      const about = lines.find((line) => line !== "Hello");
+      return { output: { title: about === undefined ? "" : `About ${about}` } };
     },
     "memory/observe": ({ said }) => {
       const kept = [...said.matchAll(/Remember that ([^.]+)\./g)].at(-1)?.[1];

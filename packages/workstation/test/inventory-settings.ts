@@ -74,6 +74,7 @@ export const workstation: AppInventory = {
         reason: "What the panel works out from the coding board's rows: each pull request a run session's record holds (the row's `recordedPullRequests`), once, joined to the newest task whose run recorded it.",
       },
     ],
+    "src/lib/rail.ts": [{ name: "RailPin", reason: "A pin as the rail draws it: an id kept in this browser, joined to the teammate or the session it names." }],
     "src/lib/status.ts": ["StatusInputs", "Status", "Need"],
     "src/lib/task-presentation.ts": ["TaskPresentation"],
     "src/lib/theme.ts": ["Theme"],

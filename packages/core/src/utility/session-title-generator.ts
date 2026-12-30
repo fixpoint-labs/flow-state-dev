@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { generator, handler, sequencer } from "../blocks";
+import { requestHostOf } from "../types/request-host";
+import type { BlockContext } from "../types";
 
 const titleSchema = z.object({
   title: z.string()
@@ -8,6 +10,14 @@ const titleSchema = z.object({
 export interface SessionTitleGeneratorConfig {
   name: string;
   model?: string;
+  /**
+   * Title the session once, for a session whose user can name it too. A session that
+   * has a title, whoever gave it, is left alone and costs no call, also when it got one
+   * while this one was being written. Messages that don't say what the session is about,
+   * a greeting say, leave it untitled for the next turn. Default `false`: every run may
+   * improve the title.
+   */
+  once?: boolean;
 }
 
 /**
@@ -43,6 +53,7 @@ const TITLE_TURN_LIMIT = 4;
  */
 export function sessionTitleGenerator(config: SessionTitleGeneratorConfig) {
   const modelId = config.model ?? "openai/gpt-6-luna";
+  const once = config.once === true;
 
   const titleGenerator = generator({
     name: `${config.name}:generate`,
@@ -53,6 +64,12 @@ export function sessionTitleGenerator(config: SessionTitleGeneratorConfig) {
     history: { limit: TITLE_TURN_LIMIT },
     user: (_input, ctx) => {
       const currentTitle = ctx.session.metadata.title;
+      const standing = once
+        ? `- Name the subject, not the request: "Rival pricing comparison", not "Can you compare our rivals' prices"
+- When the messages don't say yet what the conversation is about, such as a greeting or a thank you, answer with an empty title`
+        : `- Do not change the current title if it is already descriptive and appropriate
+
+Current title: ${currentTitle ?? "(none)"}`;
       return `Generate a title for this conversation based on the conversation messages.
 
 Rules:
@@ -61,9 +78,7 @@ Rules:
 - Use sentence case (capitalize first word only, unless proper nouns)
 - Do not use quotes, periods, or other punctuation
 - Do not prefix with "Session:" or similar labels
-- Do not change the current title if it is already descriptive and appropriate
-
-Current title: ${currentTitle ?? "(none)"}`;
+${standing}`;
     }
   });
 
@@ -72,13 +87,21 @@ Current title: ${currentTitle ?? "(none)"}`;
     inputSchema: titleSchema,
     execute: async (input, ctx) => {
       const newTitle = input.title.trim();
-      if (newTitle.length > 0 && newTitle !== ctx.session.metadata.title) {
-        await ctx.session.setMetadata({ title: newTitle });
-      }
+      if (newTitle.length === 0 || newTitle === ctx.session.metadata.title) return;
+      if (once && (await titledMeanwhile(ctx))) return;
+      await ctx.session.setMetadata({ title: newTitle });
     }
   });
 
-  return sequencer({ name: config.name, inputSchema: z.unknown() })
-    .step(titleGenerator)
-    .tap(persistTitle);
+  const run = sequencer({ name: config.name, inputSchema: z.unknown() });
+  if (!once) return run.step(titleGenerator).tap(persistTitle);
+  const write = sequencer({ name: `${config.name}:once`, inputSchema: z.unknown() }).step(titleGenerator).tap(persistTitle);
+  return run.tapIf((_input, ctx) => ctx.session.metadata.title === undefined, write);
+}
+
+/** Whether the session has a title now. The turn's own copy of the session is from when it started, so a name the user gave since is read from the store. */
+async function titledMeanwhile(ctx: BlockContext): Promise<boolean> {
+  const id = ctx.session.identity.id;
+  const listed = await requestHostOf(ctx)?.sessions?.list({ ids: [id] });
+  return listed?.sessions.some((session) => session.id === id && session.title !== undefined) ?? false;
 }
