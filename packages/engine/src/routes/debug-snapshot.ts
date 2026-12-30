@@ -255,7 +255,7 @@ function countMatchingKeys(
  * fall back to `text/plain` otherwise. Refined further by per-content
  * sniffing in the future if needed.
  */
-export function deriveContentType(
+function deriveContentType(
   config: ResourceConfig | ResourceCollectionConfig
 ): string {
   const declared = (config as { contentType?: unknown }).contentType;
