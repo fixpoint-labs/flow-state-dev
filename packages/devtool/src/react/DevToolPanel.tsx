@@ -4,7 +4,7 @@
  * fills its container with the same nav + workspace + detail layout the
  * standalone `fsdev dev` shell renders.
  *
- * Embedded hosts (kitchen-sink, custom apps) typically pass
+ * Embedded hosts (testbed, custom apps) typically pass
  * `userIdControl="host"` so the panel doesn't expose its own userId editor.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

@@ -103,7 +103,7 @@ describe("the sandbox a codexHarness() run works in", () => {
   });
 
   it("writes the git dirs its runner feeds, but never an object store's packs or its alternates", async () => {
-    const gitDirs = vi.fn(() => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/teammates"]);
+    const gitDirs = vi.fn(() => ["/repo/.git/worktrees/run", "/repo/.git/objects", "/repo/.git/refs/heads/workstation"]);
     codexHarness().agent({ ...feeds, gitDirs } as never);
     const { entries } = await profileOf(seen.options[0]!);
     expect(gitDirs).toHaveBeenCalledWith(ctx);
@@ -117,7 +117,7 @@ describe("the sandbox a codexHarness() run works in", () => {
       "/repo/.git/objects": "write",
       "/repo/.git/objects/info": "read",
       "/repo/.git/objects/pack": "read",
-      "/repo/.git/refs/heads/teammates": "write",
+      "/repo/.git/refs/heads/workstation": "write",
     });
   });
 

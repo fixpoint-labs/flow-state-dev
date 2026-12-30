@@ -1,7 +1,7 @@
 /**
  * The inventory rules every app on workforce is graded by, read off its files,
  * and the ratchet that holds each app to a checked-in allowlist that only
- * shrinks. Claude Code-style, Teammates and Shift Manager each call it from
+ * shrinks. Claude Code-style, Workstation and Shift Manager each call it from
  * their `pnpm test` with their own settings ({@link AppInventory}), and the
  * epic's closure goal (`goals/kits/an-app-is-config-ui-and-small-flows/`)
  * grades the same rules, so an app has one inventory, not two.
@@ -58,7 +58,7 @@ export interface ScreenType {
 
 /** One app's settings: where it is, which rules it meets, and what its screen computes itself. */
 export interface AppInventory {
-  /** The app's folder from the repository root, e.g. `packages/teammates`: where the merge-base is read. */
+  /** The app's folder from the repository root, e.g. `packages/workstation`: where the merge-base is read. */
   path: string;
   /** The folder graded; the app's own checkout unless a control grades a copy. */
   root?: string;

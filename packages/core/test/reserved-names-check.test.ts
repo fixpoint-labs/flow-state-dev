@@ -59,7 +59,7 @@ describe("scan surface", () => {
     ["packages/workforce/src/loader/segments.ts"],
     ["packages/claude-code/test/sdk/agent.spec.ts"],
     ["scripts/some-other-guard.mjs"],
-    ["apps/kitchen-sink/app/page.tsx"],
+    ["apps/testbed/app/page.tsx"],
   ])("scans %s", (path) => {
     expect(scanned(path)).toBe(true);
   });

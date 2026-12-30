@@ -4,7 +4,7 @@
  *
  * The person's repository is a real clone of a real bare upstream over
  * `file://`, listed in `localRepositories` with no remote allowed, as the
- * Teammates lab builds its host. `gh` is a script that logs what it was asked
+ * Workstation lab builds its host. `gh` is a script that logs what it was asked
  * and prints a pull request link. Every assertion reads git or that log, not
  * only what the host reports.
  */
@@ -330,16 +330,16 @@ describe("the pull request already open from a run's branch, asked before its re
 
   it("finds the one open from the branch the run's work is on, in the remote's GitHub repository", async () => {
     const { h, place } = await runWithCommit();
-    git(place.cwd, "branch", "-m", "fsd/run-1", "teammates/tidy-task-list");
+    git(place.cwd, "branch", "-m", "fsd/run-1", "workstation/tidy-task-list");
     ghOnPath('[{"number":5027,"url":"https://github.com/acme/widgets/pull/5027"}]');
 
     expect(await h.existingPullRequest!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit })).toEqual({
       url: "https://github.com/acme/widgets/pull/5027",
       number: 5027,
-      branch: "teammates/tidy-task-list",
+      branch: "workstation/tidy-task-list",
     });
     expect(ghCalls()).toEqual([
-      `pr list --repo ${GITHUB_REPO} --head teammates/tidy-task-list --state open --json number,url,baseRefName,isCrossRepository,headRefOid --limit 20`,
+      `pr list --repo ${GITHUB_REPO} --head workstation/tidy-task-list --state open --json number,url,baseRefName,isCrossRepository,headRefOid --limit 20`,
     ]);
   });
 
@@ -814,10 +814,10 @@ describe("landing a run whose work moved off its branch", () => {
     ["into the run's base", "main"],
     ["into another base: the push would reach it all the same", "release"],
   ])("refuses, pushing nothing, when the branch its checkout is on has someone else's pull request open %s", async (_, into) => {
-    const foreignTip = upstream.commit("teammates/other-feature", "theirs.txt", "someone else's work\n");
+    const foreignTip = upstream.commit("workstation/other-feature", "theirs.txt", "someone else's work\n");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "fetch", "-q", "origin", "teammates/other-feature");
-    git(place.cwd, "checkout", "-q", "-b", "teammates/other-feature", "FETCH_HEAD");
+    git(place.cwd, "fetch", "-q", "origin", "workstation/other-feature");
+    git(place.cwd, "checkout", "-q", "-b", "workstation/other-feature", "FETCH_HEAD");
     writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
     git(place.cwd, "add", "more.txt");
     git(place.cwd, "commit", "-q", "-m", "More");
@@ -831,19 +831,19 @@ describe("landing a run whose work moved off its branch", () => {
       h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
     ).rejects.toMatchObject({
       reason: "foreign-pull-request",
-      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*#6001.*"teammates\/other-feature"/s),
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*#6001.*"workstation\/other-feature"/s),
     });
-    expect(upstream.rev("refs/heads/teammates/other-feature")).toBe(foreignTip);
+    expect(upstream.rev("refs/heads/workstation/other-feature")).toBe(foreignTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
   // FIX-2992: a branch with no pull request open can still be someone's work in progress. Pushing
   // there adds the run's commits to it with the host's credentials, and opens a pull request of it.
   it("refuses, pushing nothing, when the branch its checkout is on already exists on the remote with no pull request open", async () => {
-    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
+    const foreignTip = upstream.commit("workstation/wip", "theirs.txt", "someone else's work in progress\n");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
-    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    git(place.cwd, "fetch", "-q", "origin", "workstation/wip");
+    git(place.cwd, "checkout", "-q", "-b", "workstation/wip", "FETCH_HEAD");
     writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
     git(place.cwd, "add", "more.txt");
     git(place.cwd, "commit", "-q", "-m", "More");
@@ -853,9 +853,9 @@ describe("landing a run whose work moved off its branch", () => {
       h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
     ).rejects.toMatchObject({
       reason: "foreign-branch",
-      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"teammates\/wip".*already exists on/s),
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"workstation\/wip".*already exists on/s),
     });
-    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
+    expect(upstream.rev("refs/heads/workstation/wip")).toBe(foreignTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
@@ -891,10 +891,10 @@ describe("landing a run whose work moved off its branch", () => {
 
   // The push itself checks the branch is new: global config can aim a separate look at another repository.
   it("refuses, leaving the branch as it was, when global config sends the push somewhere other than a look would go", async () => {
-    const foreignTip = upstream.commit("teammates/wip", "theirs.txt", "someone else's work in progress\n");
+    const foreignTip = upstream.commit("workstation/wip", "theirs.txt", "someone else's work in progress\n");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "fetch", "-q", "origin", "teammates/wip");
-    git(place.cwd, "checkout", "-q", "-b", "teammates/wip", "FETCH_HEAD");
+    git(place.cwd, "fetch", "-q", "origin", "workstation/wip");
+    git(place.cwd, "checkout", "-q", "-b", "workstation/wip", "FETCH_HEAD");
     writeFileSync(join(place.cwd, "more.txt"), "the run's work, on their branch\n");
     git(place.cwd, "add", "more.txt");
     git(place.cwd, "commit", "-q", "-m", "More");
@@ -910,7 +910,7 @@ describe("landing a run whose work moved off its branch", () => {
     await expect(
       h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseCommit: place.repo!.baseCommit }, { kind: "pull-request", title: "t", body: "b", gh }),
     ).rejects.toMatchObject({ reason: "foreign-branch" });
-    expect(upstream.rev("refs/heads/teammates/wip")).toBe(foreignTip);
+    expect(upstream.rev("refs/heads/workstation/wip")).toBe(foreignTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
@@ -949,7 +949,7 @@ describe("landing a run whose work moved off its branch", () => {
 
   it("takes the pull request already open from that branch, and opens no second one", async () => {
     const { h, place, commit } = await runWithCommit();
-    git(place.cwd, "branch", "-m", "fsd/run-1", "teammates/tidy-task-list");
+    git(place.cwd, "branch", "-m", "fsd/run-1", "workstation/tidy-task-list");
     // The run pushed it and opened its pull request itself, and its manager knows it (`ownPullRequests`).
     writeFileSync(
       gh,
@@ -961,10 +961,10 @@ describe("landing a run whose work moved off its branch", () => {
       { kind: "pull-request", title: "t", body: "b", gh },
     );
 
-    expect(landed).toMatchObject({ kind: "pull-request", number: 5027, branch: "teammates/tidy-task-list", existing: true });
+    expect(landed).toMatchObject({ kind: "pull-request", number: 5027, branch: "workstation/tidy-task-list", existing: true });
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
     // The branch is still pushed, so a commit made since reaches the pull request.
-    expect(upstream.rev("refs/heads/teammates/tidy-task-list")).toBe(commit);
+    expect(upstream.rev("refs/heads/workstation/tidy-task-list")).toBe(commit);
   });
 
   it("lands only on that pull request when asked to (onlyExisting): gone, it pushes nothing and opens none", async () => {
@@ -1000,14 +1000,14 @@ describe("landing a run whose work moved off its branch", () => {
 
   it("takes that pull request when the push is refused but the remote's branch already holds the run's commit", async () => {
     const { h, place, commit } = await runWithCommit();
-    git(place.cwd, "branch", "-m", "fsd/run-1", "teammates/tidy-task-list");
+    git(place.cwd, "branch", "-m", "fsd/run-1", "workstation/tidy-task-list");
     // The run pushed its commit and one more on top: a push of the checkout's tip would not fast-forward.
     git(repo, "checkout", "-q", "-b", "ahead", commit);
     writeFileSync(join(repo, "other.txt"), "pushed by the run\n");
     git(repo, "add", "other.txt");
     git(repo, "commit", "-q", "-m", "Ahead");
-    git(repo, "push", "-q", "origin", "ahead:refs/heads/teammates/tidy-task-list");
-    const remoteTip = upstream.rev("refs/heads/teammates/tidy-task-list");
+    git(repo, "push", "-q", "origin", "ahead:refs/heads/workstation/tidy-task-list");
+    const remoteTip = upstream.rev("refs/heads/workstation/tidy-task-list");
     writeFileSync(
       gh,
       `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\nif [ "$2" = "list" ]; then echo '[{"number":5027,"url":"https://github.com/acme/widgets/pull/5027"}]'; else echo '${PR_URL}'; fi\n`,
@@ -1019,20 +1019,20 @@ describe("landing a run whose work moved off its branch", () => {
     );
 
     expect(landed).toMatchObject({ kind: "pull-request", number: 5027 });
-    expect(upstream.rev("refs/heads/teammates/tidy-task-list")).toBe(remoteTip);
+    expect(upstream.rev("refs/heads/workstation/tidy-task-list")).toBe(remoteTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
   // The open pull request lacks the reviewed commit, so it is not the landing.
   it("refuses with push-failed when the push is refused and the remote's branch lacks the run's commit", async () => {
     const { h, place } = await runWithCommit();
-    git(place.cwd, "branch", "-m", "fsd/run-1", "teammates/tidy-task-list");
+    git(place.cwd, "branch", "-m", "fsd/run-1", "workstation/tidy-task-list");
     git(repo, "checkout", "-q", "-b", "elsewhere");
     writeFileSync(join(repo, "other.txt"), "pushed by the run\n");
     git(repo, "add", "other.txt");
     git(repo, "commit", "-q", "-m", "Elsewhere");
-    git(repo, "push", "-q", "origin", "elsewhere:refs/heads/teammates/tidy-task-list");
-    const remoteTip = upstream.rev("refs/heads/teammates/tidy-task-list");
+    git(repo, "push", "-q", "origin", "elsewhere:refs/heads/workstation/tidy-task-list");
+    const remoteTip = upstream.rev("refs/heads/workstation/tidy-task-list");
     writeFileSync(
       gh,
       `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\nif [ "$2" = "list" ]; then echo '[{"number":5027,"url":"https://github.com/acme/widgets/pull/5027"}]'; else echo '${PR_URL}'; fi\n`,
@@ -1044,7 +1044,7 @@ describe("landing a run whose work moved off its branch", () => {
         { kind: "pull-request", title: "t", body: "b", gh },
       ),
     ).rejects.toMatchObject({ reason: "push-failed" });
-    expect(upstream.rev("refs/heads/teammates/tidy-task-list")).toBe(remoteTip);
+    expect(upstream.rev("refs/heads/workstation/tidy-task-list")).toBe(remoteTip);
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
   });
 
@@ -1066,10 +1066,10 @@ describe("landing a run whose work moved off its branch", () => {
   });
 
   it("refuses to merge someone else's branch its checkout is on, and leaves the base as it was", async () => {
-    const foreignTip = upstream.commit("teammates/other-feature", "theirs.txt", "someone else's work\n");
+    const foreignTip = upstream.commit("workstation/other-feature", "theirs.txt", "someone else's work\n");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "fetch", "-q", "origin", "teammates/other-feature");
-    git(place.cwd, "checkout", "-q", "-b", "teammates/other-feature", "FETCH_HEAD");
+    git(place.cwd, "fetch", "-q", "origin", "workstation/other-feature");
+    git(place.cwd, "checkout", "-q", "-b", "workstation/other-feature", "FETCH_HEAD");
     git(place.cwd, "branch", "-D", "fsd/run-1");
     const before = git(repo, "rev-parse", "main");
 
@@ -1077,7 +1077,7 @@ describe("landing a run whose work moved off its branch", () => {
       h.land!({ cwd: place.cwd, branch: "fsd/run-1", baseRef: "HEAD", baseCommit: place.repo!.baseCommit }, { kind: "merge" }),
     ).rejects.toMatchObject({
       reason: "moved-branch",
-      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"teammates\/other-feature".*nothing was merged/s),
+      message: expect.stringMatching(/"fsd\/run-1" no longer exists.*"workstation\/other-feature".*nothing was merged/s),
     });
     expect(git(repo, "rev-parse", "main")).toBe(before);
     expect(() => git(repo, "merge-base", "--is-ancestor", foreignTip, "refs/heads/main")).toThrow();
@@ -1102,10 +1102,10 @@ describe("landing a run whose work moved off its branch", () => {
     writeFileSync(join(repo, "theirs.txt"), "an earlier branch's work\n");
     git(repo, "add", "theirs.txt");
     git(repo, "commit", "-q", "-m", "Theirs");
-    git(repo, "branch", "-m", "fsd/run-1", "teammates/old-run");
+    git(repo, "branch", "-m", "fsd/run-1", "workstation/old-run");
     git(repo, "checkout", "-q", "main");
     const { h, place } = await runWithCommit();
-    git(place.cwd, "checkout", "-q", "teammates/old-run");
+    git(place.cwd, "checkout", "-q", "workstation/old-run");
     git(place.cwd, "branch", "-D", "fsd/run-1");
     const before = git(repo, "rev-parse", "main");
 
@@ -1250,7 +1250,7 @@ describe("landing a run that committed on a branch of its own beside the task's"
   async function runOnItsOwnBranch() {
     const h = host();
     const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
-    git(place.cwd, "checkout", "-q", "-b", "teammates/its-own-name");
+    git(place.cwd, "checkout", "-q", "-b", "workstation/its-own-name");
     writeFileSync(join(place.cwd, "change.txt"), "the run's change\n");
     git(place.cwd, "add", "change.txt");
     git(place.cwd, "commit", "-q", "-m", "The run's change");
@@ -1310,12 +1310,12 @@ describe("landing a run that committed on a branch of its own beside the task's"
   // and a second pull request of the same commits from the task's branch is never opened.
   it("lands on the pull request the run opened from its own branch, when it is recorded as the run's, moving and pushing nothing", async () => {
     const { h, place, target, commit } = await runOnItsOwnBranch();
-    git(place.cwd, "push", "-q", "origin", "teammates/its-own-name");
-    ghListing("teammates/its-own-name", commit);
+    git(place.cwd, "push", "-q", "origin", "workstation/its-own-name");
+    ghListing("workstation/its-own-name", commit);
 
     const landed = await h.land!({ ...target, ownPullRequests: [OWN_5946] }, { kind: "pull-request", title: "t", body: "b", gh });
 
-    expect(landed).toMatchObject({ kind: "pull-request", url: "https://github.com/acme/widgets/pull/5946", number: 5946, branch: "teammates/its-own-name", existing: true });
+    expect(landed).toMatchObject({ kind: "pull-request", url: "https://github.com/acme/widgets/pull/5946", number: 5946, branch: "workstation/its-own-name", existing: true });
     expect(ghCalls().filter((call) => call.startsWith("pr create"))).toEqual([]);
     expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(place.repo!.baseCommit);
     expect(() => upstream.rev("refs/heads/fsd/run-1")).toThrow();
@@ -1324,7 +1324,7 @@ describe("landing a run that committed on a branch of its own beside the task's"
   // A pull request whose head is HEAD may be someone else's the run checked out: only a recorded one is the run's.
   it("refuses a pull request open from the checkout's branch that isn't recorded as the run's, pushing and opening nothing", async () => {
     const { h, place, target, commit } = await runOnItsOwnBranch();
-    ghListing("teammates/its-own-name", commit);
+    ghListing("workstation/its-own-name", commit);
 
     await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({
       reason: "foreign-pull-request",
@@ -1338,8 +1338,8 @@ describe("landing a run that committed on a branch of its own beside the task's"
   it("refuses a run with no commits before adopting a pull request open from its branch", async () => {
     const h = host();
     const place = await h.provision({ kind: "repo", repo }, { place: ["run-1"], branch: "fsd/run-1" });
-    git(place.cwd, "checkout", "-q", "-b", "teammates/its-own-name");
-    ghListing("teammates/its-own-name", place.repo!.baseCommit!);
+    git(place.cwd, "checkout", "-q", "-b", "workstation/its-own-name");
+    ghListing("workstation/its-own-name", place.repo!.baseCommit!);
     const target = { cwd: place.cwd, branch: "fsd/run-1", baseRef: place.repo!.baseRef, baseCommit: place.repo!.baseCommit, ownPullRequests: [OWN_5946] };
 
     await expect(h.land!(target, { kind: "pull-request", title: "t", body: "b", gh })).rejects.toMatchObject({ reason: "no-commits" });
@@ -1430,12 +1430,12 @@ describe("landing a run that committed on a branch of its own beside the task's"
     git(place.cwd, "checkout", "-q", "fsd/run-1");
     git(place.cwd, "commit", "-q", "--allow-empty", "-m", "Only on the task's branch");
     const taskTip = git(place.cwd, "rev-parse", "HEAD");
-    git(place.cwd, "checkout", "-q", "teammates/its-own-name");
+    git(place.cwd, "checkout", "-q", "workstation/its-own-name");
 
     for (const request of [{ kind: "pull-request", title: "t", body: "b", gh }, { kind: "merge" }] as const) {
       await expect(h.land!(target, request)).rejects.toMatchObject({
         reason: "off-branch",
-        message: expect.stringMatching(/"teammates\/its-own-name".*"fsd\/run-1"/s),
+        message: expect.stringMatching(/"workstation\/its-own-name".*"fsd\/run-1"/s),
       });
     }
     expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).toBe(taskTip);
@@ -1449,31 +1449,31 @@ describe("landing a run that committed on a branch of its own beside the task's"
     const { h, target, commit } = await runOnItsOwnBranch();
     writeFileSync(
       gh,
-      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\ncase "$*" in *"--head teammates/its-own-name "*) echo '[{"number":5946,"url":"https://github.com/acme/widgets/pull/5946","headRefOid":"${commit}"}]';; *) echo '[]';; esac\n`,
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${ghLog}'\ncase "$*" in *"--head workstation/its-own-name "*) echo '[{"number":5946,"url":"https://github.com/acme/widgets/pull/5946","headRefOid":"${commit}"}]';; *) echo '[]';; esac\n`,
     );
     vi.stubEnv("PATH", `${join(gh, "..")}:${process.env.PATH ?? ""}`);
 
     expect(await h.existingPullRequest!(target)).toEqual({
       url: "https://github.com/acme/widgets/pull/5946",
       number: 5946,
-      branch: "teammates/its-own-name",
+      branch: "workstation/its-own-name",
       tip: "pushed",
       unreachable: true,
     });
-    expect(ghCalls().map((call) => call.split(" --head ")[1]?.split(" ")[0])).toEqual(["fsd/run-1", "teammates/its-own-name"]);
+    expect(ghCalls().map((call) => call.split(" --head ")[1]?.split(" ")[0])).toEqual(["fsd/run-1", "workstation/its-own-name"]);
     // Asking moves nothing.
     expect(git(repo, "rev-parse", "refs/heads/fsd/run-1")).not.toBe(commit);
   });
 
   it("names the branch the checkout switched to only when a landing would catch the task's branch up to it", async () => {
     const { place, target } = await runOnItsOwnBranch();
-    expect(await switchedBranch(target)).toBe("teammates/its-own-name");
+    expect(await switchedBranch(target)).toBe("workstation/its-own-name");
 
     // Diverged: the task's branch has a commit the switched branch lacks, so a landing refuses it.
     git(place.cwd, "checkout", "-q", "fsd/run-1");
     expect(await switchedBranch(target)).toBeNull();
     git(place.cwd, "commit", "-q", "--allow-empty", "-m", "Only on the task's branch");
-    git(place.cwd, "checkout", "-q", "teammates/its-own-name");
+    git(place.cwd, "checkout", "-q", "workstation/its-own-name");
     expect(await switchedBranch(target)).toBeNull();
 
     git(place.cwd, "checkout", "-q", "--detach");
@@ -1620,7 +1620,7 @@ describe("a git probe that fails while a landing is judged", () => {
 // A task that names an open pull request works on that one: its run starts from the pull request's head on a branch
 // of its own, so an earlier task's checkout already on that branch is no obstacle, and its work lands there.
 describe("a run started on an open pull request", () => {
-  const HEAD = "teammates/earlier-work";
+  const HEAD = "workstation/earlier-work";
   const URL_42 = "https://github.com/acme/widgets/pull/42";
 
   /** `gh` answering for #42: `api` reads it, `pr list` lists it with `open`. */

@@ -200,7 +200,7 @@ describe("doctor", () => {
     expect(code).toBe(0);
   });
 
-  // FIX-3258: a row may depend on the folder (Teammates' coding state does), so readiness is asked for it.
+  // FIX-3258: a row may depend on the folder (Workstation's coding state does), so readiness is asked for it.
   it("asks the app's readiness for the folder doctor opened", async () => {
     await cli().run(["init", box.root], io());
     const readiness = vi.fn(async () => []);
@@ -462,7 +462,7 @@ describe("init with gitRepository", () => {
 
     it("refuses a folder whose .git file points at the home repository", async () => {
       execFileSync("git", ["init", "-q", box.home]);
-      const folder = join(box.home, "Teammates");
+      const folder = join(box.home, "Workstation");
       mkdirSync(folder);
       writeFileSync(join(folder, ".git"), "gitdir: ../.git\n");
       await refused(folder);

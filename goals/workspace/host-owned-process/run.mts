@@ -8,7 +8,7 @@
  * that answers with its own process id, and ignores SIGTERM in the worktree
  * that is removed), started, listed, stopped and removed through the real
  * `fsdev worktrees` command, each call its own short-lived process, as a turn
- * or a terminal is. The live-checkout legs drive Kitchen Sink's worktree
+ * or a terminal is. The live-checkout legs drive Testbed's worktree
  * helper and the real `--preview`. Every verdict probes the port and the
  * process table; the host's listing is only ever compared against them.
  *
@@ -24,7 +24,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { localWorkspaceHost, occupyWorktree, releaseLock, stopProcessGroups } from "@flow-state-dev/workspace";
-import { locateSessionWorktree, provisionSessionWorktree, worktreeRoot } from "../../../apps/kitchen-sink/lib/harness-worktree.ts";
+import { locateSessionWorktree, provisionSessionWorktree, worktreeRoot } from "../../../apps/testbed/lib/harness-worktree.ts";
 import { loadFixture } from "../../lib/index.mts";
 import { goal } from "../../lib/goal.mts";
 
@@ -68,7 +68,7 @@ const runningIn = (pgid: number) =>
 /** The port `fsdev worktrees --serve` said it started on. */
 const portIn = (output: string) => Number(/port (\d+)/.exec(output)?.[1] ?? NaN);
 
-// ---- the repository: the user's checkout the host lists, as Kitchen Sink lists its own ----
+// ---- the repository: the user's checkout the host lists, as Testbed lists its own ----
 const repo = join(tmp("checkout"), "repo");
 git(join(repo, ".."), "init", "-q", "-b", "main", repo);
 writeFileSync(join(repo, "README.md"), "hello\n");
@@ -170,9 +170,9 @@ await goal("workspace › it keeps a worktree's process running until it is stop
         `port ${port} answers after: ${await answersNow(port)}; group ${group} runs ${group === null ? "?" : runningIn(group)}`,
     );
 
-    // ---- the live checkout, through Kitchen Sink's worktree helper ----
+    // ---- the live checkout, through Testbed's worktree helper ----
     const state = tmp("state");
-    const env = { XDG_STATE_HOME: state, KITCHEN_SINK_HARNESS_LIVE_USER: fixture.liveUser };
+    const env = { XDG_STATE_HOME: state, TESTBED_HARNESS_LIVE_USER: fixture.liveUser };
     const place = (userId: string, sessionId: string) => ({ flowKind: "claude-code-session", sessionId, userId });
     const livePlace = place(fixture.liveUser, "s-live");
     const statusBefore = git(repo, "status", "--porcelain");

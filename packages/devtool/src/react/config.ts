@@ -73,7 +73,7 @@ export function readBearerToken(): string | undefined {
 
 /**
  * The path prefix the page is served under, from its `<base href>`: `""` at the
- * root of its origin, `"/teammates"` when a proxy serves it at `/teammates/`.
+ * root of its origin, `"/workstation"` when a proxy serves it at `/workstation/`.
  * Prefix the API's `baseUrl` and the page's own addresses with it. `""` with no
  * `window` or no `<base>` element.
  */

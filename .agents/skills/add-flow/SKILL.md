@@ -31,7 +31,7 @@ Before writing, read at least one existing flow:
 | Flow | What to learn from it |
 |------|----------------------|
 | `examples/hello-chat/src/flows/hello-chat/flow.ts` | Minimal single-action flow, session state, userMessage, history |
-| `apps/kitchen-sink/flows/chat-agent/` | Multi-action flow, resources, client views, mixins |
+| `apps/testbed/flows/chat-agent/` | Multi-action flow, resources, client views, mixins |
 
 Also read:
 - `docs/architecture/flows-and-actions.md` — Flow definition contract
