@@ -120,8 +120,8 @@ layout go. *If wrong:* someone who liked a window with no rail loses it.
 
 1. **[D1](DECISIONS.md#d1) · A plugin's teammate goes in the list its setting names, under *From
    plugins*.** *If wrong:* a plugin can put its teammate among your direct reports.
-2. **[D2](DECISIONS.md#d2) · A new hire starts under *Sessions*, and so do the teammates we ship, except
-   Chief of Staff.** Moving a shipped one, such as Researcher, is an edit: it makes your own copy, and
+2. **[D2](DECISIONS.md#d2) · A new hire starts under *Sessions*, and so do Researcher and Writer.
+   Chief of Staff and Plugin Manager are direct reports.** Moving a shipped one, such as Researcher, is an edit: it makes your own copy, and
    later changes to the shipped one don't reach it. *If wrong:* a new user's *Direct Reports* has one
    name in it and looks empty, and filling it costs a copy each.
 3. **[D3](DECISIONS.md#d3) · The rail always shows, with Chief of Staff pinned. Pins and the
