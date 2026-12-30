@@ -631,7 +631,7 @@ export function scriptedServer(options: ScriptedOptions = {}): ScriptedServer {
       const w = workers.get(id);
       return w === undefined || w.teammate.takesTasks
         ? []
-        : [{ id: w.sessionId, title: "Untitled", worker: id, updatedAt: w.lastActiveAt, running: w.turns.some((t) => t.status === "in_progress"), state: {}, isDefault: true, waiting: [] }];
+        : [{ id: w.sessionId, title: "Untitled", worker: id, updatedAt: w.lastActiveAt, running: w.turns.some((t) => t.status === "in_progress"), state: {}, isDefault: true, closed: false }];
     },
     sessionTurns,
     workerMessages,
