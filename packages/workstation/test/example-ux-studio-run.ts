@@ -20,7 +20,7 @@ export type Brainstorm = { id: string; title: string; screens: { id: string }[];
 export type Answer = { one?: Brainstorm; refused?: string; file?: { title: string; goal: string; key: string }; folder?: string; build?: string };
 
 /** The project the open plugin works in (`example-plugin-host.ts` puts it beside the home folder it sets). */
-export const project = () => join(dirname(process.env.HOME!), "repo");
+const project = () => join(dirname(process.env.HOME!), "repo");
 export async function open(model?: ModelResolver) {
   const app = await openPlugin(SLUG, model === undefined ? {} : { model });
   const git = (...args: string[]) => execFileSync("git", ["-C", project(), "-c", "user.name=t", "-c", "user.email=t@example.test", ...args]);
