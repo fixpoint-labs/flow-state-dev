@@ -1,0 +1,202 @@
+/** One review: how far it is, what each model found, and the findings by who found them. */
+import { useState } from "react";
+import { useAct } from "./api";
+import { compared, type Finding, isDisputed, isRunning, leading, lineLink, type Reviewed, type Run, severityOf, tally } from "./rules";
+import { Announce, Button, Problem } from "./shared/parts";
+import { count, findingMarkdown, foundBy, modelName, modelNames, moment, reviewMarkdown, SEVERITY_WORDS, TOPIC_WORDS, VOTE_WORDS } from "./words";
+
+interface Props {
+  readonly run: Run;
+  readonly reviewed: Reviewed;
+  /** The newest version. Undefined once the pull request isn't open any more. */
+  readonly head: string | undefined;
+  readonly repository: string;
+  readonly n: number;
+  readonly live: boolean;
+  readonly onChanged: () => void;
+}
+export function RunView({ run, reviewed, head, repository, n, live, onChanged }: Props) {
+  const { act, busy, problem } = useAct();
+  const going = isRunning(run);
+  const open = run.findings.filter((one) => one.settled === null).length;
+  const send = (action: string, input: Record<string, unknown>) => void act(action, { n, run: run.id, ...input }).then(onChanged);
+  return (
+    <div className="prm-run">
+      <p className="prm-quiet">
+        {moment(run.at)}, {modelNames(run.models)}, version {run.head.slice(0, 7)}. {count(run.read, "file")} read{run.unread.length === 0 ? "" : `, ${run.unread.length} not`}.
+        {run.note === "" ? "" : ` Your instructions: “${run.note}”`}
+      </p>
+      <Announce>{going ? "The review is running." : run.state === "done" ? `The review is done. ${count(run.findings.length, "finding")}.` : ""}</Announce>
+      {going ? (
+        <div className="prm-note">
+          <span>
+            {run.state === "reading" ? `${modelNames(run.models)} ${run.models.length > 1 ? "are" : "is"} reading the change` : run.models.length > 1 ? "Checking what the others found" : "Going through its findings again"}: {run.done} of {count(run.total, "answer")} in.
+          </span>
+          <progress value={run.done} max={run.total} aria-label="Answers in" />
+          <Button onClick={() => send("stop", {})} disabled={busy}>
+            Stop
+          </Button>
+        </div>
+      ) : null}
+      {run.state === "failed" ? <Problem>No model gave an answer, so this says nothing about the pull request.</Problem> : null}
+      {run.state === "stopped" ? <p className="prm-note">This review was stopped before its end, so what is below isn’t all.</p> : null}
+      {head !== undefined && head !== run.head && !going ? <p className="prm-note">The pull request changed since this review. Review it again to cover what is new.</p> : null}
+      {run.trouble.map((one) => (
+        <p key={`${one.model} ${one.why}`} className="prm-note" data-tone="problem">
+          <span>
+            {one.model === "" ? "" : `${modelName(one.model)} left something unanswered. `}
+            {one.why}
+          </span>
+        </p>
+      ))}
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      {run.models.length > 1 && run.findings.length > 0 ? <Tally run={run} /> : null}
+      {run.state === "done" && run.findings.length === 0 ? <p className="prm-empty">{run.trouble.length === 0 ? "No finding" : "No finding in the parts that were answered"}. That isn’t proof that nothing is wrong.</p> : null}
+      {compared(run).map((group) => (
+        <section key={group.key} aria-label={foundBy(group.models, run.models)}>
+          <h4>
+            {foundBy(group.models, run.models)} <span className="prm-quiet">{group.findings.length}</span>
+          </h4>
+          <ul className="prm-findings">
+            {group.findings.map((finding) => (
+              <Card key={finding.id} finding={finding} run={run} repository={repository} busy={busy || !live} onSettle={(as) => send("settle", { id: finding.id, as })} />
+            ))}
+          </ul>
+        </section>
+      ))}
+      {run.unread.length === 0 && run.dropped === 0 ? null : (
+        <details className="prm-coverage">
+          <summary>
+            {[run.unread.length > 0 ? `${count(run.unread.length, "file")} not read` : "", run.dropped > 0 ? `${count(run.dropped, "finding")} dropped` : ""].filter(Boolean).join(", ")}
+          </summary>
+          {run.dropped > 0 ? <p className="prm-quiet">A finding is dropped when the lines it quotes aren’t in the change.</p> : null}
+          <ul>
+            {run.unread.map((file) => (
+              <li key={file.path}>
+                <code>{file.path}</code> <span className="prm-quiet">{file.why}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {open > 0 && !going ? <Copy label="Copy the open findings as Markdown" text={() => reviewMarkdown(reviewed, run)} /> : null}
+    </div>
+  );
+}
+
+function Tally({ run }: { run: Run }) {
+  return (
+    <table className="prm-tally">
+      <thead>
+        <tr>
+          <th scope="col">Model</th>
+          <th scope="col">Found</th>
+          <th scope="col">Must fix</th>
+          <th scope="col">Only this one</th>
+          <th scope="col">Of those, disputed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tally(run).map((one) => (
+          <tr key={one.model}>
+            <th scope="row">{modelName(one.model)}</th>
+            <td>{one.found}</td>
+            <td>{one.must}</td>
+            <td>{one.alone}</td>
+            <td>{one.disputed}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+function Card({ finding, run, repository, busy, onSettle }: { finding: Finding; run: Run; repository: string; busy: boolean; onSettle: (as: "fixed" | "dismissed" | null) => void }) {
+  const lead = leading(finding);
+  const others = finding.said.filter((one) => one !== lead);
+  const severity = severityOf(finding);
+  const done = finding.settled !== null;
+  return (
+    <li className="prm-finding" data-severity={severity} data-done={done || undefined}>
+      <header>
+        <span className="prm-tag" data-severity={severity}>
+          {SEVERITY_WORDS[severity]}
+        </span>
+        <span className="prm-tag" data-tone={lead.topic === "security" ? "problem" : undefined}>
+          {TOPIC_WORDS[lead.topic]}
+        </span>
+        {isDisputed(finding) ? <span className="prm-tag">Disputed</span> : null}
+        {done ? <span className="prm-tag">{finding.settled!.as === "fixed" ? "Fixed" : "Not a problem"}</span> : null}
+      </header>
+      <h5>{lead.title}</h5>
+      <a href={lineLink(repository, run.head, finding.path, finding.line)} target="_blank" rel="noreferrer">
+        {finding.path}, line {finding.line}
+      </a>
+      <pre>{finding.quote}</pre>
+      <p>{lead.why}</p>
+      {lead.fix === "" ? null : (
+        <p>
+          <strong>Suggested.</strong> {lead.fix}
+        </p>
+      )}
+      {others.length + finding.votes.length === 0 ? null : (
+        <ul className="prm-said">
+          {others.map((one) => (
+            <li key={one.model}>
+              <strong>{modelName(one.model)}</strong> found it too{one.severity === lead.severity ? "" : `, as “${SEVERITY_WORDS[one.severity].toLowerCase()}”`}: {one.title}. {one.why}
+            </li>
+          ))}
+          {finding.votes.map((vote) => (
+            <li key={vote.model} data-says={vote.says}>
+              <strong>{modelName(vote.model)}</strong> {finding.said.some((one) => one.model === vote.model) ? `checked it again and ${{ agrees: "stands by it", disagrees: "takes it back", unsure: "can’t tell" }[vote.says]}` : `checked it and ${VOTE_WORDS[vote.says]}`}: {vote.why}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="prm-buttons">
+        {done ? (
+          <Button disabled={busy} onClick={() => onSettle(null)}>
+            Open again
+          </Button>
+        ) : (
+          <>
+            <Button disabled={busy} onClick={() => onSettle("fixed")}>
+              Fixed
+            </Button>
+            <Button disabled={busy} onClick={() => onSettle("dismissed")}>
+              Not a problem
+            </Button>
+          </>
+        )}
+        <Copy label="Copy" text={() => findingMarkdown(finding, repository, run.head)} />
+      </div>
+    </li>
+  );
+}
+
+/** Copies, or shows the text to copy by hand where the browser doesn't allow it. */
+function Copy({ label, text }: { label: string; text: () => string }) {
+  const [state, setState] = useState<"copied" | { text: string }>();
+  const copy = async () => {
+    const all = text();
+    try {
+      await navigator.clipboard.writeText(all);
+      setState("copied");
+    } catch {
+      setState({ text: all });
+    }
+  };
+  return (
+    <>
+      <Button look="quiet" onClick={() => void copy()}>
+        {state === "copied" ? "Copied" : label}
+      </Button>
+      {typeof state === "object" ? (
+        <label className="prm-byhand">
+          This browser didn’t allow copying. Copy it from here:
+          <textarea className="prm-field" readOnly rows={8} value={state.text} onFocus={(event) => event.target.select()} />
+        </label>
+      ) : null}
+    </>
+  );
+}

@@ -1,0 +1,197 @@
+/** One pull request: what is outstanding, what to look at closely, and its reviews. */
+import { useEffect, useRef, useState } from "react";
+import { useAct, useLook, useReviewed } from "./api";
+import { NewReview } from "./new-review";
+import { type Board, isRunning, type Item, type Kind, KINDS, linkTo, type Reviewed, type Row, rowsOf } from "./rules";
+import { RunView } from "./run-view";
+import { Button, Loading, Problem } from "./shared/parts";
+import { ago, count, KIND_WORDS, modelNames, moment, sizeOf, STATE_ONE, whoWrote } from "./words";
+
+interface Props {
+  readonly n: number;
+  readonly board: Board;
+  readonly now: number;
+  readonly onOpen: (n?: number) => void;
+  /** In the sample: its reviews, and nothing that needs the server. */
+  readonly sample?: Reviewed | null;
+}
+export function PullPage({ n, board, now, onOpen, sample }: Props) {
+  const row = rowsOf(board).find((one) => one.pull.n === n);
+  const top = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    top.current?.focus({ preventScroll: true });
+  }, [n]);
+  return (
+    <>
+      <div>
+        <button type="button" className="prm-link" onClick={() => onOpen()}>
+          All pull requests
+        </button>
+      </div>
+      <h2 ref={top} tabIndex={-1} className="prm-title">
+        {row?.pull.title ?? `Pull request ${n}`} <span className="prm-quiet">#{n}</span>
+      </h2>
+      {row === undefined ? (
+        <p>
+          {board.at === null ? "GitHub hasn’t been read yet. " : "It isn’t among the open pull requests any more. "}
+          <a href={linkTo(board.repository!, n)} target="_blank" rel="noreferrer">
+            Open on GitHub
+          </a>
+        </p>
+      ) : (
+        <Facts row={row} board={board} now={now} onOpen={onOpen} live={sample === undefined} />
+      )}
+      {sample !== undefined ? sample === null ? <p className="prm-empty">Not reviewed in this sample. Number 214 is.</p> : <Reviews n={n} row={row} board={board} reviewed={sample} live={false} /> : <Live n={n} row={row} board={board} />}
+    </>
+  );
+}
+
+function Facts({ row: { pull, stands }, board, now, onOpen, live }: { row: Row; board: Board; now: number; onOpen: (n: number) => void; live: boolean }) {
+  const { act, busy, problem } = useAct();
+  const repository = board.repository!;
+  const entry = (one: Item) => (
+    <li key={one.id}>
+      {one.to === "" ? (
+        <a href="#prm-reviews">{one.text}</a>
+      ) : one.id === "stack" ? (
+        <button type="button" className="prm-link" onClick={() => onOpen(Number(one.to))}>
+          {one.text}
+        </button>
+      ) : (
+        <a href={linkTo(repository, pull.n, one.to.slice(String(pull.n).length))} target="_blank" rel="noreferrer">
+          {one.text}
+        </a>
+      )}
+    </li>
+  );
+  const HOW: Partial<Record<typeof pull.kindBy, string>> = { title: "from its title", label: "from its label", files: "from its files", branch: "from its branch", model: "sorted by a model", you: "your choice" };
+  return (
+    <>
+      <p className="prm-quiet">
+        {whoWrote(pull)} · {sizeOf(pull)} · opened {ago(pull.created, now)}, touched {ago(pull.updated, now)}
+        {pull.labels.length === 0 ? "" : ` · ${pull.labels.join(", ")}`}
+      </p>
+      <div className="prm-buttons">
+        <a className="prm-btn" href={linkTo(repository, pull.n)} target="_blank" rel="noreferrer">
+          Open on GitHub
+        </a>
+        <label className="prm-inline">
+          Category
+          <select className="prm-field" value={pull.kind} disabled={busy || !live} onChange={(event) => void act("setKind", { n: pull.n, kind: event.target.value as Kind })}>
+            {KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {KIND_WORDS[kind][0]}
+              </option>
+            ))}
+          </select>
+          <span className="prm-quiet">{HOW[pull.kindBy] ?? ""}</span>
+          {pull.kindBy === "you" && live ? (
+            <button type="button" className="prm-link" onClick={() => void act("setKind", { n: pull.n, kind: null })}>
+              Undo
+            </button>
+          ) : null}
+        </label>
+      </div>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <section className="prm-stands" data-state={stands.state} aria-label="Where it stands">
+        <h3>{STATE_ONE[stands.state]}</h3>
+        {stands.items.length === 0 ? null : <ul>{stands.items.map(entry)}</ul>}
+        {stands.waits.length === 0 ? null : (
+          <>
+            <p className="prm-quiet">Will pass by itself</p>
+            <ul>{stands.waits.map(entry)}</ul>
+          </>
+        )}
+        {stands.notes.map((note) => (
+          <p key={note} className="prm-quiet">
+            {note}
+          </p>
+        ))}
+        {pull.touches.length === 0 && !(pull.whose === "outside") ? null : (
+          <p>
+            <strong>Look closely.</strong> {pull.touches.length > 0 ? `It changes: ${pull.touches.join(", ").toLowerCase().replace("github", "GitHub")}. ` : ""}
+            {pull.whose === "outside" ? `It comes from outside your team${pull.first ? ", and is the author’s first here" : ""}.` : ""}
+          </p>
+        )}
+      </section>
+      {live ? <Look n={pull.n} head={pull.head} /> : null}
+    </>
+  );
+}
+
+function Look({ n, head }: { n: number; head: string }) {
+  const { looked, problem, retry } = useLook(n, head);
+  if (looked === undefined) return problem === undefined ? <Loading label="Loading the description" /> : <Problem onRetry={retry}>The description didn’t load. {problem}</Problem>;
+  return (
+    <div className="prm-look">
+      <details>
+        <summary>Description</summary>
+        <pre>{looked.body === "" ? "It has none." : looked.body}</pre>
+      </details>
+      <details>
+        <summary>{looked.more ? `The first ${looked.files.length} files` : count(looked.files.length, "file")}</summary>
+        <ul>
+          {looked.files.map((file) => (
+            <li key={file.path}>
+              <code>{file.path}</code>{" "}
+              <span className="prm-quiet">
+                {file.status === "modified" ? "" : `${file.status}, `}+{file.added} −{file.removed}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+    </div>
+  );
+}
+
+function Live({ n, row, board }: { n: number; row: Row | undefined; board: Board }) {
+  const { value, failed, refresh } = useReviewed(n);
+  if (value === undefined) return failed === undefined ? <Loading label="Loading the reviews" /> : <Problem onRetry={refresh}>The reviews didn’t load.</Problem>;
+  return <Reviews n={n} row={row} board={board} reviewed={value} live onChanged={refresh} />;
+}
+
+function Reviews({ n, row, board, reviewed, live, onChanged = () => {} }: { n: number; row: Row | undefined; board: Board; reviewed: Reviewed | null; live: boolean; onChanged?: () => void }) {
+  const runs = reviewed?.runs ?? [];
+  const [picked, setPicked] = useState<string>();
+  const [again, setAgain] = useState(false);
+  const running = runs.find(isRunning);
+  const run = runs.find((one) => one.id === picked) ?? runs.at(-1);
+  const canReview = live && row !== undefined && running === undefined;
+  const form = row === undefined ? null : (
+    <NewReview
+      pull={row.pull}
+      onStarted={() => {
+        setAgain(false);
+        setPicked(undefined);
+        onChanged();
+      }}
+    />
+  );
+  return (
+    <section id="prm-reviews" className="prm-reviews" aria-label="Reviews">
+      <header className="prm-head">
+        <h3>Reviews</h3>
+        {runs.length > 1 ? (
+          <label className="prm-inline">
+            <span className="prm-hidden">Which review</span>
+            <select className="prm-field" value={run?.id} onChange={(event) => setPicked(event.target.value)}>
+              {[...runs].reverse().map((one) => (
+                <option key={one.id} value={one.id}>
+                  {moment(one.at)}, {modelNames(one.models)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
+        {run !== undefined && canReview ? (
+          <Button aria-expanded={again} onClick={() => setAgain(!again)}>
+            {again ? "Cancel" : "Review again"}
+          </Button>
+        ) : null}
+      </header>
+      {canReview && (run === undefined || again) ? form : null}
+      {run === undefined ? (canReview ? null : <p className="prm-empty">Nobody reviewed it here.</p>) : <RunView key={run.id} run={run} reviewed={reviewed!} head={row?.pull.head} repository={board.repository!} n={n} live={live} onChanged={onChanged} />}
+    </section>
+  );
+}

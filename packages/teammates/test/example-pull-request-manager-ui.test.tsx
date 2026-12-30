@@ -1,0 +1,163 @@
+/** The `pull-request-manager` plugin's page and list, built as Teammates builds them, over the real host and a stand-in GitHub. */
+import "./example-plugin-dom"; // First: the DOM testing-library looks for.
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { provideHostLibraries } from "@flow-state-dev/app/react";
+import { FlowProvider } from "@flow-state-dev/react";
+import { closePlugins, loadScreen, type OpenedPlugin, openPlugin } from "./example-plugin-host";
+import { claim, fakeGitHub, type FakePull, FINE, JOIN, reviewers, SOL, SONNET } from "./example-pull-request-manager-world";
+
+const SLUG = "pull-request-manager";
+// The shared host names no models beside the team's. Here Settings has one more.
+vi.mock("../host.mts", async (original) => {
+  const host = await original<typeof import("../host.mts")>();
+  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, models: ["openai/gpt-6-sol", "anthropic/claude-sonnet-5-6"] }) };
+});
+const SLOW = { timeout: 8_000 };
+beforeAll(() => provideHostLibraries({}));
+afterEach(async () => {
+  cleanup();
+  localStorage.clear();
+  await closePlugins();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+const press = (name: string | RegExp, at: HTMLElement = document.body) => fireEvent.click(within(at).getByRole("button", { name }));
+const list = () => screen.getByRole("navigation", { name: "Pull requests" });
+const main = () => screen.getByRole("main");
+/** The page and the list beside it, as Teammates draws them: what is open is the address's. */
+async function draw(pulls: FakePull[], script: Parameters<typeof reviewers>[0] = { find: () => [] }): Promise<{ app: OpenedPlugin; calls: ReturnType<typeof reviewers>["calls"]; world: ReturnType<typeof fakeGitHub> }> {
+  const world = fakeGitHub(pulls);
+  const { resolver, calls } = reviewers(script);
+  const [app, Page, List] = await Promise.all([openPlugin(SLUG, { model: resolver }), loadScreen<Record<string, unknown>>(SLUG, "main-page.tsx"), loadScreen<Record<string, unknown>>(SLUG, "main-list.tsx")]);
+  function Opened() {
+    const [item, setItem] = useState<string>();
+    const openPage = (_page: string, next?: string) => setItem(next);
+    return (
+      <>
+        <List page={{ key: SLUG, item }} openPage={openPage} />
+        <main>
+          <Page item={item} openPage={openPage} />
+        </main>
+      </>
+    );
+  }
+  render(
+    <FlowProvider userId="alice" baseUrl="" fetcher={app.fetcher}>
+      <Opened />
+    </FlowProvider>,
+  );
+  return { app, calls, world };
+}
+const setUp = async () => {
+  fireEvent.change(await screen.findByLabelText("GitHub repository", undefined, SLOW), { target: { value: "acme/shop" } });
+  press("Show its pull requests");
+  await within(main()).findByRole("heading", { level: 2, name: "Acme/shop" }, SLOW);
+};
+
+describe("pull-request-manager screens", () => {
+  it("shows a labelled sample with two models compared, and leaves it in one press", async () => {
+    const { world } = await draw([]);
+    fireEvent.click(await screen.findByRole("button", { name: "Show me a sample" }, SLOW));
+    expect(screen.getByText("Sample.")).toBeTruthy();
+    press(/^feat\(teams\): invite people by email/);
+    expect(screen.getByRole("heading", { name: /^Both found/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /^Only GPT-6 Sol found/ })).toBeTruthy();
+    expect(screen.getByRole("row", { name: "Claude Sonnet 5.6 2 1 1 0" })).toBeTruthy();
+    // Nothing in it can be pressed to change anything, and GitHub isn't asked.
+    expect(screen.getAllByRole<HTMLButtonElement>("button", { name: "Not a problem" }).every((one) => one.disabled)).toBe(true);
+    press("Remove sample");
+    expect(await screen.findByRole("button", { name: "Show me a sample" })).toBeTruthy();
+    expect(world.asked).toEqual([]);
+  });
+
+  it("goes from a repository's name to the list, filters it, and opens one from the sidebar", async () => {
+    await draw([JOIN, FINE, { n: 10, title: "docs: carts", node: { mergeable: "CONFLICTING", isCrossRepository: true, authorAssociation: "NONE", author: { __typename: "User", login: "lu" } } }]);
+    await setUp();
+    expect(await screen.findByRole("button", { name: "2 Ready to merge" }, SLOW)).toBeTruthy();
+    const listed = () => [...main().querySelectorAll(".prm-rows strong")].map((one) => one.textContent);
+    expect(listed()).toEqual(["feat: join a team", "fix: one receipt for each order", "docs: carts"]);
+    expect(within(main()).getByRole("button", { name: /^docs: carts/ }).textContent).toContain("Conflicts with main");
+    press("Docs 1", main());
+    expect(listed()).toEqual(["docs: carts"]);
+    press(/^2 Ready to merge|^0 Ready to merge/, main());
+    expect(listed()).toEqual([]);
+    press("Show all 3", main());
+    fireEvent.change(screen.getByLabelText("From"), { target: { value: "outside" } });
+    expect(listed()).toEqual(["docs: carts"]);
+
+    fireEvent.click(await within(list()).findByRole("button", { name: /^docs: carts/ }, SLOW));
+    const heading = await within(main()).findByRole("heading", { level: 2, name: "docs: carts #10" });
+    expect(document.activeElement).toBe(heading);
+    expect(within(list()).getByRole("button", { name: /^docs: carts/ }).getAttribute("aria-current")).toBe("page");
+    expect(within(main()).getByRole("link", { name: "Conflicts with main" }).getAttribute("href")).toBe("https://github.com/Acme/shop/pull/10");
+    expect(within(main()).getByText(/comes from outside your team/)).toBeTruthy();
+  }, 30_000);
+
+  it("lets the user choose the models, compares them, and settles a finding", async () => {
+    const { calls } = await draw([JOIN], {
+      find: (model) => (model === SOL ? [claim()] : [claim(), claim({ topic: "tests", severity: "minor", title: "No test", quote: "return { ok: true, id };", line: 3 })]),
+    });
+    await setUp();
+    fireEvent.click(await within(main()).findByRole("button", { name: /^feat: join a team/ }, SLOW));
+    const second = await within(main()).findByRole<HTMLInputElement>("checkbox", { name: /^Claude Sonnet 5.6/ }, SLOW);
+    expect(within(main()).getByRole<HTMLInputElement>("checkbox", { name: /^GPT-6 Sol/ }).checked).toBe(true);
+    // Until it is chosen, nothing goes to it.
+    expect(calls).toEqual([]);
+    expect(within(main()).getByText(/are sent to GPT-6 Sol\./)).toBeTruthy();
+    fireEvent.click(second);
+    expect(within(main()).getByText(/are sent to GPT-6 Sol and Claude Sonnet 5.6\./)).toBeTruthy();
+    fireEvent.change(within(main()).getByLabelText(/^Special instructions/), { target: { value: "Mind the ids." } });
+    press("Review with 2 models", main());
+
+    expect(await within(main()).findByRole("heading", { name: /^Both found/ }, SLOW)).toBeTruthy();
+    expect(within(main()).getByRole("heading", { name: /^Only Claude Sonnet 5.6 found/ })).toBeTruthy();
+    expect(within(main()).getByText(/Your instructions: “Mind the ids.”/)).toBeTruthy();
+    expect(new Set(calls.map((call) => call.model))).toEqual(new Set([SOL, SONNET]));
+    expect(within(main()).getByRole("link", { name: "src/join.ts, line 2" }).getAttribute("href")).toBe("https://github.com/Acme/shop/blob/head12/src/join.ts#L2");
+    expect(await within(main()).findByText("Something is outstanding", undefined, SLOW)).toBeTruthy();
+
+    const writeText = vi.fn(async (_text: string) => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    press("Copy the open findings as Markdown", main());
+    await waitFor(() => expect(writeText.mock.calls[0]![0]).toContain("### Both found"));
+
+    press("Not a problem", within(main()).getByText("Anyone can join").closest("li")!);
+    expect(await within(main()).findByText("Ready to merge", undefined, SLOW)).toBeTruthy();
+    expect(await within(main()).findByRole("button", { name: "Open again" }, SLOW)).toBeTruthy();
+  }, 40_000);
+
+  it("says when a review is of an older version, and gives a failure its real reason", async () => {
+    const pull = { ...JOIN };
+    let fail = false;
+    const { world } = await draw([pull], {
+      find: () => {
+        if (fail) throw new Error("Your credit balance is too low.");
+        return [];
+      },
+    });
+    await setUp();
+    fireEvent.click(await within(main()).findByRole("button", { name: /^feat: join a team/ }, SLOW));
+    fireEvent.click(await within(main()).findByRole("button", { name: "Review" }, SLOW));
+    expect(await within(main()).findByText(/^No finding\./, undefined, SLOW)).toBeTruthy();
+    pull.head = "newer";
+    press("All pull requests", main());
+    press("Refresh", main());
+    expect(await within(main()).findByText("Reviewed, nothing open, on an older version", undefined, SLOW)).toBeTruthy();
+    fireEvent.click(within(main()).getByRole("button", { name: /^feat: join a team/ }));
+    expect(await within(main()).findByText(/changed since this review/, undefined, SLOW)).toBeTruthy();
+    fail = true;
+    press("Review again", main());
+    fireEvent.click(await within(main()).findByRole("button", { name: "Review" }, SLOW));
+    expect(await within(main()).findByText(/credit balance is too low/, undefined, SLOW)).toBeTruthy();
+    expect(within(main()).getByLabelText<HTMLSelectElement>("Which review").options).toHaveLength(2);
+    world.fail = { status: 403, body: { message: "Blocked by SSO" } };
+    press("All pull requests", main());
+    press("Refresh", main());
+    expect(await within(main()).findByText(/Blocked by SSO/, undefined, SLOW)).toBeTruthy();
+    // What was read before is still there.
+    expect(within(main()).getByRole("button", { name: /^feat: join a team/ })).toBeTruthy();
+  }, 40_000);
+});

@@ -1,0 +1,104 @@
+/** The plugin's page in the main area (`teammates.pages`). The address names the pull request that is open. */
+import { type FormEvent, useState } from "react";
+import { PAGE, useAct, useBoard, useFreshBoard, useNow, useOwnRepository } from "./api";
+import { Overview } from "./overview";
+import { PullPage } from "./pull-page";
+import { SAMPLE_BOARD, sampleReviewed } from "./sample";
+import { Button, Loading, Problem, SampleNote, Welcome } from "./shared/parts";
+import type { Links } from "./shared/page";
+import "./pull-request-manager.css";
+
+export default function MainPage({ item, openPage }: Links & { readonly item?: string }) {
+  const read = useBoard();
+  const now = useNow();
+  const [sample, setSample] = useState(false);
+  const [sampleOpen, setSampleOpen] = useState<number>();
+  const [choosing, setChoosing] = useState(false);
+  const { act, busy, problem } = useAct();
+  const board = read.value;
+  useFreshBoard(sample ? undefined : board, now);
+  const open = (n?: number) => openPage(PAGE, n === undefined ? undefined : String(n));
+  const n = item !== undefined && /^\d{1,9}$/.test(item) ? Number(item) : undefined;
+
+  if (sample)
+    return (
+      <div className="prm-root prm-page">
+        <SampleNote onRemove={() => (setSample(false), setSampleOpen(undefined))}>A made-up project. Open number 214 to see two models compared.</SampleNote>
+        {sampleOpen === undefined ? <Overview board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} /> : <PullPage n={sampleOpen} board={SAMPLE_BOARD} now={now} onOpen={setSampleOpen} sample={sampleReviewed(sampleOpen)} />}
+      </div>
+    );
+  const chosen = () => {
+    setChoosing(false);
+    read.refresh();
+    void act("refresh").then(read.refresh);
+  };
+  return (
+    <div className="prm-root prm-page">
+      {read.failed === undefined ? null : <Problem onRetry={read.refresh}>{board === undefined ? `This didn’t load. ${read.failed}` : "This may be out of date. Teammates isn’t answering."}</Problem>}
+      {board === undefined ? (
+        read.failed === undefined ? <Loading label="Loading pull requests" /> : null
+      ) : board.repository === null ? (
+        <Welcome
+          title="Which pull requests can you merge?"
+          body={<Choose label="Show its pull requests" onDone={chosen} />}
+          actions={
+            <Button look="quiet" onClick={() => setSample(true)}>
+              Show me a sample
+            </Button>
+          }
+        >
+          Every open pull request, yours and outside ones, with what each still needs. Have one or several models review one, and compare what they found.
+        </Welcome>
+      ) : (
+        <>
+          {n === undefined ? (
+            <header className="prm-head">
+              <h2>{board.repository}</h2>
+              <Button onClick={() => void act("refresh").then(read.refresh)} disabled={busy || board.reading}>
+                {busy || board.reading ? "Reading GitHub…" : "Refresh"}
+              </Button>
+              <Button look="quiet" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+                Change repository
+              </Button>
+            </header>
+          ) : null}
+          {choosing && n === undefined ? <Choose label="Use this repository" now={board.repository} onDone={chosen} onCancel={() => setChoosing(false)} /> : null}
+          {board.trouble !== null ? <Problem>{board.trouble.said}</Problem> : problem === undefined ? null : <Problem>{problem}</Problem>}
+          {n === undefined ? <Overview key={board.repository} board={board} now={now} onOpen={open} /> : <PullPage key={`${board.repository} ${n}`} n={n} board={board} now={now} onOpen={open} />}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Which repository to read: the one the team works in, unless the user says another. */
+function Choose({ label, now, onDone, onCancel }: { label: string; now?: string; onDone: () => void; onCancel?: () => void }) {
+  const own = useOwnRepository();
+  const [typed, setTyped] = useState<string>();
+  const { act, busy, problem } = useAct();
+  const value = typed ?? now ?? own ?? "";
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    void act("choose", { repository: value }).then((ok) => ok && onDone());
+  };
+  return (
+    <form className="prm-choose" onSubmit={send}>
+      <label>
+        GitHub repository
+        <input className="prm-field" value={value} placeholder={own === undefined ? "Looking for your project’s…" : "owner/name"} autoComplete="off" spellCheck={false} maxLength={300} onChange={(event) => setTyped(event.target.value)} />
+      </label>
+      <p className="prm-quiet">Read with the GitHub sign-in this Teammates already has. Nothing is written to GitHub.</p>
+      {problem === undefined ? null : <Problem>{problem}</Problem>}
+      <div className="prm-buttons">
+        <Button type="submit" look="primary" disabled={busy || value.trim() === ""}>
+          {busy ? "Looking…" : label}
+        </Button>
+        {onCancel === undefined ? null : (
+          <Button look="quiet" onClick={onCancel}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

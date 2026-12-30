@@ -1,0 +1,274 @@
+/** What the plugin needs from GitHub, read with the sign-in Teammates already has. It only ever reads. */
+import { execFile } from "node:child_process";
+import { isAbsolute } from "node:path";
+import { promisify } from "node:util";
+import { mapLimit } from "@flow-state-dev/core/helpers";
+import { readOperatorGitHubToken } from "@flow-state-dev/workforce";
+import { kindOf, MOST, type Pull, repositoryIn, touchesOf, type Whose } from "../ui/rules";
+import type { Changed } from "./change";
+
+/** GitHub can't be read, in words for the user. */
+export class Unread extends Error {}
+/** GitHub gave up on a question that was too big. */
+class TooMuch extends Error {}
+
+const SIGN_IN = "Sign in with `gh auth login` in a terminal, or set GITHUB_TOKEN in Settings, then restart Teammates.";
+const API = "https://api.github.com";
+let token: string | undefined;
+
+async function call(path: string, body?: unknown): Promise<unknown> {
+  // Kept while it works: asking `gh` starts a program.
+  token ??= readOperatorGitHubToken().token;
+  if (token === undefined) throw new Unread(`Teammates has no GitHub sign-in. ${SIGN_IN}`);
+  let answer: Response;
+  try {
+    answer = await fetch(`${API}${path}`, {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+      signal: AbortSignal.timeout(30_000),
+      ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new Unread("GitHub didn’t answer. Check the connection and try again.");
+  }
+  if (answer.ok) return answer.json();
+  const said = await answer.json().then((json: { message?: unknown }) => (typeof json.message === "string" ? ` GitHub says: ${json.message.slice(0, 200)}` : ""), () => "");
+  if (answer.status === 401) {
+    token = undefined;
+    throw new Unread(`GitHub refused the sign-in Teammates has. ${SIGN_IN}`);
+  }
+  if (answer.status === 429 || (answer.status === 403 && (answer.headers.get("x-ratelimit-remaining") === "0" || answer.headers.has("retry-after")))) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
+  if (answer.status === 403) throw new Unread(`The sign-in Teammates has may not read this.${said}`);
+  if (answer.status === 404) throw new Unread("GitHub doesn’t show that to the sign-in Teammates has. Check the name, and that the sign-in can read it.");
+  if (answer.status >= 502 && answer.status <= 504) throw new TooMuch("GitHub took too long to answer. Try again in a moment.");
+  throw new Unread(`GitHub answered with an error (${answer.status}). Try again in a moment.${said}`);
+}
+
+/** The repository `folder` came from, when its `origin` is on GitHub. */
+export async function repositoryOf(folder: string): Promise<string | undefined> {
+  if (!isAbsolute(folder)) return undefined;
+  try {
+    const { stdout } = await promisify(execFile)("git", ["-C", folder, "remote", "get-url", "origin"], { timeout: 5_000 });
+    return /github\.com[/:]/i.test(stdout) ? repositoryIn(stdout) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** Its name as GitHub writes it. */
+export const repositoryNamed = async (repository: string): Promise<string> => ((await call(`/repos/${repository}`)) as { full_name: string }).full_name;
+
+// --- Every open pull request ----------------------------------------------------------------------
+
+export const PULLS = `query Pulls($owner: String!, $name: String!, $first: Int!, $after: String) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    defaultBranchRef { name }
+    pullRequests(states: OPEN, first: $first, after: $after, orderBy: { field: UPDATED_AT, direction: DESC }) {
+      totalCount
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id number title isDraft baseRefName headRefName headRefOid createdAt updatedAt additions deletions changedFiles
+        isCrossRepository authorAssociation mergeable mergeStateStatus reviewDecision
+        author { __typename login }
+        labels(first: 20) { nodes { name } }
+        files(first: 100) { nodes { path } }
+        latestOpinionatedReviews(first: 20) { nodes { state author { login } } }
+        reviewThreads(first: 100) { totalCount nodes { isResolved } }
+        commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) {
+          checkRunCountsByState { state count }
+          statusContextCountsByState { state count }
+          nodes { __typename ... on CheckRun { name conclusion } ... on StatusContext { context state } }
+        } } } } }
+      }
+    }
+  }
+}`;
+/** GitHub works out whether a pull request can merge only once somebody asks, so the ones it didn't know are asked again. */
+export const AGAIN = `query Again($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { number headRefOid mergeable mergeStateStatus } } }`;
+
+type Nodes<T> = { readonly nodes: readonly (T | null)[] | null } | null;
+type Count = readonly { readonly state: string; readonly count: number }[] | null;
+interface Node {
+  readonly id: string;
+  readonly number: number;
+  readonly title: string;
+  readonly isDraft: boolean;
+  readonly baseRefName: string;
+  readonly headRefName: string;
+  readonly headRefOid: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly additions: number;
+  readonly deletions: number;
+  readonly changedFiles: number;
+  readonly isCrossRepository: boolean;
+  readonly authorAssociation: string;
+  readonly mergeable: string;
+  readonly mergeStateStatus: string;
+  readonly reviewDecision: string | null;
+  readonly author: { readonly __typename: string; readonly login: string } | null;
+  readonly labels: Nodes<{ readonly name: string }>;
+  readonly files: Nodes<{ readonly path: string }>;
+  readonly latestOpinionatedReviews: Nodes<{ readonly state: string; readonly author: { readonly login: string } | null }>;
+  readonly reviewThreads: ({ readonly totalCount: number } & NonNullable<Nodes<{ readonly isResolved: boolean }>>) | null;
+  readonly commits: Nodes<{ readonly commit: { readonly statusCheckRollup: { readonly state: string; readonly contexts: { readonly checkRunCountsByState: Count; readonly statusContextCountsByState: Count } & NonNullable<Nodes<{ readonly __typename: string; readonly name?: string; readonly conclusion?: string | null; readonly context?: string; readonly state?: string }>> } | null } }>;
+}
+interface Page {
+  readonly viewer: { readonly login: string };
+  readonly repository: { readonly defaultBranchRef: { readonly name: string } | null; readonly pullRequests: { readonly totalCount: number; readonly pageInfo: { readonly hasNextPage: boolean; readonly endCursor: string | null }; readonly nodes: readonly (Node | null)[] } } | null;
+}
+interface Asked<T> {
+  readonly data: T;
+  /** The parts of the answer GitHub refused, by their place in it. */
+  readonly refused: readonly { readonly path: readonly (string | number)[]; readonly said: string }[];
+}
+async function ask<T>(query: string, variables: Record<string, unknown>): Promise<Asked<T>> {
+  const { data, errors = [] } = (await call("/graphql", { query, variables })) as { data?: T | null; errors?: { message: string; type?: string; path?: (string | number)[] }[] };
+  if (errors.some((one) => one.type === "RATE_LIMITED")) throw new Unread("GitHub has had too many requests from this sign-in. Try again in a few minutes.");
+  if (data === undefined || data === null) throw new Unread(`GitHub didn’t answer the question. GitHub says: ${errors[0]?.message.slice(0, 200) ?? "nothing"}`);
+  return { data, refused: errors.map((one) => ({ path: one.path ?? [], said: one.message.slice(0, 200) })) };
+}
+
+const FAILED = new Set(["FAILURE", "ERROR", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "CANCELLED"]);
+const RUNNING = new Set(["QUEUED", "IN_PROGRESS", "PENDING", "EXPECTED", "WAITING", "REQUESTED"]);
+const OURS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+const list = <T>(nodes: Nodes<T>): T[] => (nodes?.nodes ?? []).filter((one): one is NonNullable<typeof one> => one !== null) as T[];
+const fitsOf = (mergeable: string): Pull["fits"] => (mergeable === "MERGEABLE" ? "yes" : mergeable === "CONFLICTING" ? "no" : "unknown");
+
+export function pullOf(node: Node, viewer: string, withheld: boolean): Pull {
+  const login = node.author?.login ?? "ghost";
+  const whose: Whose = node.author?.__typename === "Bot" ? "bot" : login === viewer || OURS.has(node.authorAssociation) ? "ours" : "outside";
+  const labels = list(node.labels).map((label) => label.name);
+  const paths = list(node.files).map((file) => file.path);
+  const sorted = kindOf({ title: node.title, labels, branch: node.headRefName, paths, allPaths: paths.length === node.changedFiles });
+  const rollup = list(node.commits)[0]?.commit.statusCheckRollup ?? null;
+  const counts = [...(rollup?.contexts.checkRunCountsByState ?? []), ...(rollup?.contexts.statusContextCountsByState ?? [])];
+  const of = (states: ReadonlySet<string>) => counts.reduce((sum, one) => sum + (states.has(one.state) ? one.count : 0), 0);
+  const threads = list(node.reviewThreads);
+  const reviews = list(node.latestOpinionatedReviews);
+  const by = (state: string) => reviews.filter((review) => review.state === state).map((review) => review.author?.login ?? "ghost");
+  // GitHub's own verdict on the checks counts, should its numbers say nothing.
+  const failed = Math.max(of(FAILED), rollup !== null && FAILED.has(rollup.state) ? 1 : 0);
+  return {
+    n: node.number,
+    title: node.title.slice(0, 300),
+    author: login,
+    whose,
+    first: node.authorAssociation === "FIRST_TIMER" || node.authorAssociation === "FIRST_TIME_CONTRIBUTOR",
+    fork: node.isCrossRepository,
+    draft: node.isDraft,
+    base: node.baseRefName,
+    branch: node.headRefName,
+    head: node.headRefOid,
+    created: Date.parse(node.createdAt),
+    updated: Date.parse(node.updatedAt),
+    added: node.additions,
+    removed: node.deletions,
+    files: node.changedFiles,
+    labels,
+    fits: fitsOf(node.mergeable),
+    verdict: node.mergeStateStatus,
+    decision: node.reviewDecision === "APPROVED" ? "approved" : node.reviewDecision === "CHANGES_REQUESTED" ? "changes" : node.reviewDecision === "REVIEW_REQUIRED" ? "needed" : null,
+    approvedBy: by("APPROVED"),
+    changesBy: by("CHANGES_REQUESTED"),
+    threads: threads.filter((thread) => !thread.isResolved).length,
+    threadsMore: (node.reviewThreads?.totalCount ?? 0) > threads.length,
+    failing: list(rollup?.contexts ?? null).filter((one) => FAILED.has(one.conclusion ?? one.state ?? "")).map((one) => one.name ?? one.context ?? "").slice(0, 5),
+    failed,
+    running: Math.max(of(RUNNING), rollup !== null && failed === 0 && RUNNING.has(rollup.state) ? 1 : 0),
+    kind: sorted.kind,
+    kindBy: sorted.by,
+    touches: touchesOf(paths),
+    withheld,
+  };
+}
+
+export interface Listed {
+  readonly main: string;
+  readonly pulls: readonly Pull[];
+  readonly total: number;
+}
+/** Every open pull request of `repository`, the most recently touched first. `wait`: how long GitHub gets to work out what it didn't know. */
+export async function openPulls(repository: string, wait = 3_000): Promise<Listed> {
+  const [owner, name] = repository.split("/");
+  const found = new Map<number, { node: Node; withheld: boolean }>();
+  let [first, after, main, total, viewer] = [25, null as string | null, "main", 0, ""];
+  for (;;) {
+    let page: Asked<Page>;
+    try {
+      page = await ask<Page>(PULLS, { owner, name, first, after });
+    } catch (error) {
+      if (!(error instanceof TooMuch)) throw error;
+      if (first <= 5) throw new Unread(error.message);
+      first = first === 25 ? 10 : 5;
+      continue;
+    }
+    const { data, refused } = page;
+    if (data.repository === null) throw new Unread(`GitHub doesn’t show ${repository} to the sign-in Teammates has. Check the name, and that the sign-in can read it.`);
+    const { pullRequests, defaultBranchRef } = data.repository;
+    [main, total, viewer] = [defaultBranchRef?.name ?? main, pullRequests.totalCount, data.viewer.login];
+    pullRequests.nodes.forEach((node, at) => {
+      // A refusal is told by its place: repository, pullRequests, nodes, and which one. One without a place is about them all.
+      if (node !== null) found.set(node.number, { node, withheld: refused.some(({ path }) => path.length < 4 || path[3] === at) });
+    });
+    after = pullRequests.pageInfo.endCursor;
+    if (!pullRequests.pageInfo.hasNextPage || after === null || found.size >= MOST.pulls) break;
+  }
+  const unsure = [...found.values()].filter(({ node }) => node.mergeable === "UNKNOWN").map(({ node }) => node.id);
+  if (unsure.length > 0) {
+    await new Promise((done) => setTimeout(done, wait));
+    for (let at = 0; at < unsure.length; at += 100) {
+      // Only a second look: without it, the first one stands.
+      const again = await ask<{ nodes: readonly (Pick<Node, "number" | "headRefOid" | "mergeable" | "mergeStateStatus"> | null)[] }>(AGAIN, { ids: unsure.slice(at, at + 100) }).catch(() => undefined);
+      for (const one of again?.data.nodes ?? []) {
+        const known = one === null ? undefined : found.get(one.number);
+        if (one !== null && known?.node.headRefOid === one.headRefOid) found.set(one.number, { ...known, node: { ...known.node, mergeable: one.mergeable, mergeStateStatus: one.mergeStateStatus } });
+      }
+    }
+  }
+  return { main, total, pulls: [...found.values()].slice(0, MOST.pulls).map(({ node, withheld }) => pullOf(node, viewer, withheld)) };
+}
+
+// --- One pull request -----------------------------------------------------------------------------
+
+export interface Opened {
+  readonly title: string;
+  readonly author: string;
+  readonly body: string;
+  readonly head: string;
+  readonly files: readonly Changed[];
+  /** GitHub lists no more than so many files. */
+  readonly more: boolean;
+}
+interface One {
+  readonly title: string;
+  readonly body: string | null;
+  readonly user: { readonly login: string } | null;
+  readonly head: { readonly sha: string };
+  readonly changed_files: number;
+}
+/** Pull request `n` with every file it changes, all of one version. */
+export async function openPull(repository: string, n: number): Promise<Opened> {
+  const at = `/repos/${repository}/pulls/${n}`;
+  for (let tries = 0; ; tries += 1) {
+    const one = (await rest(at)) as One;
+    const files: Changed[] = [];
+    for (let page = 1; files.length === (page - 1) * 100 && page <= 30; page += 1) files.push(...((await rest(`${at}/files?per_page=100&page=${page}`)) as Changed[]));
+    const { head } = (await rest(at)) as One;
+    if (head.sha === one.head.sha) return { title: one.title, author: one.user?.login ?? "ghost", body: one.body ?? "", head: head.sha, files, more: files.length < one.changed_files };
+    if (tries === 2) throw new Unread("This pull request keeps changing while it is read. Try again in a moment.");
+  }
+}
+/** The files' text as the pull request leaves them, by path. One that can't be read is missing. */
+export async function textsOf(repository: string, files: readonly Changed[]): Promise<ReadonlyMap<string, string>> {
+  const texts = await mapLimit([...files], 8, (file) =>
+    rest(`/repos/${repository}/git/blobs/${file.sha}`).then(
+      (blob) => Buffer.from((blob as { content: string }).content, "base64").toString("utf8"),
+      () => undefined,
+    ),
+  );
+  return new Map(files.flatMap((file, at) => (texts[at] === undefined ? [] : [[file.filename, texts[at]!] as const])));
+}
+const rest = (path: string) =>
+  call(path).catch((error: unknown) => {
+    throw error instanceof TooMuch ? new Unread(error.message) : error;
+  });
