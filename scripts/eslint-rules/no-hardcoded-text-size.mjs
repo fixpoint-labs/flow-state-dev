@@ -26,13 +26,12 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** Where the rule reads: the three labs' source, Shift Manager's, and the registry's components. */
+/** Where the rule reads: the labs' source, Workstation's, and the registry's components. */
 export const TYPE_SCALE_SOURCE = {
   // A lab or app outside these paths that imports type.css adds its source here, or the rule never reads it.
   files: [
     "labs/*/src/**/*.{ts,tsx}",
     "packages/workstation/src/**/*.{ts,tsx}",
-    "packages/shift-manager/src/**/*.{ts,tsx}",
     "packages/ui/registry/components/**/*.{ts,tsx}",
   ],
   ignores: ["**/*.test.{ts,tsx}", "**/*.stories.tsx"],

@@ -2,19 +2,18 @@
 
 **Issue:** FIX-3134 (child of FIX-3130). The spec's goal check.
 
-**Outcome:** Memory is one mixin in Workstation, the devteam and Testbed. Listed once, it reads and records each answer through an answer point declared on one block per flow, and `afterAnswer` and `beforeAnswer` are gone. The Claude Code-style lab's sessions still get a title, now from a fill on `answerCompleted`.
+**Outcome:** Memory is one mixin in Workstation, the devteam and Testbed. Listed once, it reads and records each answer through an answer point declared on one block per flow, and `afterAnswer` and `beforeAnswer` are gone.
 
 **Input:** held out. A made-up word is drawn per run. Session 1 mentions it in passing ("my favourite word is …") beside an unrelated question; session 2, same user, a new session, asks for it. Each app runs on its own fsdev config from its own folder: Testbed's `chat-agent` (its local SQLite profile), Workstation's Chief of Staff on `agent` (a scratch store and a scratch git working folder), and the devteam's Shift Coordinator on `coordinator` (a scratch store, `DEVTEAM_MEMORY_CAPTURE=1`).
 
 **Signal:**
 - **a:recalled** — per app, session 2's answer holds the word. A session 1 that files a standing rule fails the leg: a rule would carry the word without memory.
 - **b:once** — per app, the memory observer (`memory/observe`) runs exactly once for session 1's one answer.
-- **c:listed-once** — a source check: the three apps' files name no `captureFromItems`, `afterAnswer` or `beforeAnswer`, nor does the lab's host; Workstation's host and the devteam's memory pack list `mem.mixin` on one line.
-- **d:titled** — the lab's `agent` (researcher) and `coordinator` (lead) sessions have a stored title after one turn.
+- **c:listed-once** — a source check: the three apps' files name no `captureFromItems`, `afterAnswer` or `beforeAnswer`; Workstation's host and the devteam's memory pack list `mem.mixin` on one line.
 
-**Anti-game:** Graded on session 2's answer and the stored session title, never on the memory store or a fill's output. The word is drawn per run, so a store left by an earlier run cannot answer, and the answering model never sees it in session 2's own input. Leg b counts the observer's traces in session 1's capture, a real run per answer, not a resolved list. Every graded list is floored with `tell.over`.
+**Anti-game:** Graded on session 2's answer, never on the memory store or a fill's output. The word is drawn per run, so a store left by an earlier run cannot answer, and the answering model never sees it in session 2's own input. Leg b counts the observer's traces in session 1's capture, a real run per answer, not a resolved list. Every graded list is floored with `tell.over`.
 
-**Model:** real — `openai/gpt-6-luna` for memory's observer and the Testbed, Workstation and lab answers; the devteam's Shift Coordinator answers on its file's model.
+**Model:** real — `openai/gpt-6-luna` for memory's observer and the Testbed and Workstation answers; the devteam's Shift Coordinator answers on its file's model.
 
 **Run:** `pnpm tsx goals/memory/capture-rides-the-mixin/run.mts` (needs `AI_GATEWAY_API_KEY`)
 

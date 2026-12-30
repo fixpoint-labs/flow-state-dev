@@ -17,5 +17,6 @@ export default defineConfig({
   // same build serves at the root of its origin and under a proxy's sub-route
   // (`apps/super-app`), which rewrites that `<base>` to its prefix.
   base: "./",
-  build: { outDir: "dist-client" },
+  // Two pages: the app, and the DevTool its tab frames, whose stylesheet would restyle the app's.
+  build: { outDir: "dist-client", rollupOptions: { input: ["index.html", "devtool.html"].map((page) => fileURLToPath(new URL(page, import.meta.url))) } },
 });

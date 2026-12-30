@@ -19,7 +19,7 @@ describe("the sidebar role label", () => {
     expect(roleLabel(rosterEntry({ id: "artifacts-maker", name: "Maker" }), "Artifacts")).toBeUndefined();
     expect(roleLabel(rosterEntry({ id: "field-crew-lead", name: "Head Surveyor" }), "Field Crew")).toBe("lead");
     // Under another heading its whole role stands.
-    expect(roleLabel(rosterEntry({ id: "artifacts-maker", name: "Maker" }), "Experts")).toBe("artifacts maker");
+    expect(roleLabel(rosterEntry({ id: "artifacts-maker", name: "Maker" }), "Sessions")).toBe("artifacts maker");
     // Words that only begin alike are not the heading's.
     expect(roleLabel(rosterEntry({ id: "artifactsmith", name: "Sam" }), "Artifacts")).toBe("artifactsmith");
   });

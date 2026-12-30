@@ -1,17 +1,15 @@
 /**
  * live read › one loop, every watcher (FIX-2551).
  *
- * One `serve()` host on a bound port with Testbed's workforce tree and
- * claude-code-style's pins resource, on the crossing double, so push covers
- * every topic and no timer runs. Five watchers, each through its own caller's
+ * One `serve()` host on a bound port with Testbed's workforce tree and a pins
+ * resource of the goal's own, on the crossing double, so push covers every
+ * topic and no timer runs. Three watchers, each through its own caller's
  * code, each on its own credential so its reads are counted at its fetcher
  * (requests the server answers, never `read` calls against a fake):
  *
  *   rp  React's `Roster` panel, live, rendered by react-dom over happy-dom, read off the rows it draws
  *   rw  Workforce's `watchRoster`, read off what it reports (it, and tm, read the roster view)
- *   sm  Shift Manager's roster watch (`useRoster`), under its real `LabProvider`, read off what it reports
  *   tm  the Workstation lab's list's roster watch (`useWorkforce` under its `AppProvider`)
- *   cc  the claude-code-style lab's `watchPins`
  *
  * Alice's other tab writes as an app does, with no roster session: hires
  * through the workforce client, on the roster flow the workers collection's
@@ -21,13 +19,12 @@
  *
  * It writes:
  *
- *   a  — a burst: 50 hires (the roster) and 50 pins (your user resource), each
- *        landing while every watcher's read is held in flight. Each watcher
- *        of what changed reads at most twice for its burst; each watcher of
- *        the other makes 0 reads; once quiet, each shows what the store holds.
- *   b  — one failed read: each watcher's next read answers 503, one write
- *        wakes it (a hire, then a pin), and no notice follows. Each shows
- *        the change within 2 s.
+ *   a  — a burst: 50 hires (the roster), each landing while every watcher's
+ *        read is held in flight, then 50 pins (a user resource no watcher
+ *        shows). Each watcher reads at most twice for the hires and never for
+ *        the pins; once quiet, each shows what the store holds.
+ *   b  — one failed read: each watcher's next read answers 503, one hire
+ *        wakes it, and no notice follows. Each shows the change within 2 s.
  *
  * Controls (each runs this file again with a patch applied as it loads):
  *   GOAL_CONTROL=no-coalesce   every notice reads at once: a:burst must FAIL.
@@ -37,8 +34,8 @@
  * Built on the goal DSL: setup serves the host and mounts the watchers; legs a
  * and b write, and each check is a tag naming its watcher (`a:burst rp`).
  */
+import "../../lib/react-global.mts";
 import { Window } from "happy-dom";
-import * as React from "react";
 import { createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createClient, type Client } from "@flow-state-dev/client";
@@ -51,14 +48,12 @@ import { PROJECTS_FLOW } from "@flow-state-dev/projects/browser";
 import { crossingBus } from "../../lib/crossing-bus.mts";
 import { kitFlows, type ModulePatch } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { testbedWorkforce } from "../../../apps/testbed/lib/workforce-kit.ts";
-import { LabProvider } from "../../../packages/shift-manager/src/lib/lab-data.tsx";
-import { useRoster } from "../../../packages/shift-manager/src/lib/roster.ts";
+import { testbedFolders, testbedWorkforce } from "../../../apps/testbed/lib/workforce-kit.ts";
 import { AppProvider as TmAppProvider } from "../../../packages/workstation/src/app/index.ts";
 import { useWorkforce as useTmWorkforce } from "../../../packages/workstation/src/lib/roster.ts";
-import { AppProvider as CcAppProvider, usePins as useCcPins } from "../../../labs/claude-code-style/src/app/index.ts";
 import { defineFlow } from "@flow-state-dev/core";
-import { appPins } from "../../../labs/claude-code-style/flows/user-marks.mts";
+import { defineResource } from "@flow-state-dev/core/types";
+import { z } from "zod";
 import { sleep } from "../../lib/time.mts";
 
 const BURST = 50;
@@ -69,6 +64,15 @@ const QUIET_MS = 200;
 /** ...or this long after the write, whichever comes first. */
 const CLOSE_CAP_MS = 3_000;
 const ORG = "acme";
+
+/** A user resource no watcher shows, written through the default write flow as an app's own marks are. */
+const appPins = defineResource({
+  ref: "goal-pins",
+  scope: "user",
+  stateSchema: z.object({ pinned: z.array(z.string()).default([]) }),
+  client: { expose: ["pinned"] },
+  runBy: "default",
+});
 
 const PATCHES: Record<string, ModulePatch[]> = {
   // No queue: every notice heard starts a read of its own.
@@ -87,25 +91,22 @@ const PATCHES: Record<string, ModulePatch[]> = {
 
 const happy = new Window();
 // tsx compiles the apps' `.tsx` files with the classic JSX transform, which calls the global `React`.
-Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false, React });
+Object.assign(globalThis, { window: happy, document: happy.document, IS_REACT_ACT_ENVIRONMENT: false });
 
 // ---------------------------------------------------------------------------
 // Each watcher's credential, and the one request that is its read
 // ---------------------------------------------------------------------------
 
-type Watcher = "rp" | "rw" | "sm" | "tm" | "cc";
-const WATCHERS: readonly Watcher[] = ["rp", "rw", "sm", "tm", "cc"];
-const ROSTER_WATCHERS: readonly Watcher[] = ["rp", "rw", "sm", "tm"];
-const TOKENS: Record<string, string> = { "tok-rp": "alice", "tok-rw": "alice", "tok-sm": "alice", "tok-tm": "alice", "tok-cc": "alice", "tok-tab": "alice" };
+type Watcher = "rp" | "rw" | "tm";
+const WATCHERS: readonly Watcher[] = ["rp", "rw", "tm"];
+const TOKENS: Record<string, string> = { "tok-rp": "alice", "tok-rw": "alice", "tok-tm": "alice", "tok-tab": "alice" };
 const tokenOf = (w: Watcher) => `tok-${w}`;
 
 /**
  * Whether `url` is one read of what watcher `w` shows: the panel's read of the roster's own
- * collection, a roster view call (each roster watch follows the view, FIX-2623, Shift Manager's
- * among them), the pins read.
+ * collection, or a roster view call (each roster watch follows the view, FIX-2623).
  */
 function isReadOf(w: Watcher, url: string): boolean {
-  if (w === "cc") return url.includes("/resources/user/lab-pins");
   if (w === "rp") return url.includes("workforceWorkers") && !url.includes("workforceStandardWorkers");
   return url.includes(`/api/flows/${rosterView.flow}/views/${rosterView.view}`);
 }
@@ -169,10 +170,10 @@ WebSocket.prototype.send = function (this: WebSocket, data: Parameters<WebSocket
 type Host = { handle: ServeHandle; base: string; stores: StoreRegistry };
 
 async function host(): Promise<Host> {
-  const copies = await kitFlows([testbedWorkforce()]);
+  const copies = await kitFlows([testbedWorkforce()], undefined, testbedFolders());
   const registry = createFlowRegistry();
   for (const copy of copies) registry.register(copy);
-  // The lab's pins: a user resource the host declares, written through the default write flow.
+  // The pins: a user resource the host declares, written through the default write flow.
   registry.register(defineFlow({ kind: PROJECTS_FLOW, resources: { appPins }, actions: {} } as never)() as never);
   const stores: StoreRegistry = { ...createInMemoryStores(), bus: crossingBus() };
   const router = createFlowApiRouter({
@@ -229,19 +230,6 @@ function mount(on: Host, rosterSession: string): () => void {
     show("rw", entries.filter((e) => !e.standard).map((e) => e.id)),
   );
 
-  // Shift Manager: its roster watch under its real provider, read off what it reports.
-  function Probe() {
-    const roster = useRoster();
-    const entries = roster !== undefined && "entries" in roster ? roster.entries : undefined;
-    useEffect(() => {
-      if (entries !== undefined) show("sm", entries.filter((e) => !e.standard).map((e) => e.id));
-    }, [entries]);
-    return null;
-  }
-  const smContainer = happy.document.createElement("div");
-  const smRoot: Root = createRoot(smContainer as unknown as Element);
-  smRoot.render(createElement(LabProvider, { connection: { userId: "alice", bearerToken: tokenOf("sm"), baseUrl: on.base }, children: createElement(Probe) }));
-
   // Workstation: its roster screen's watch, under its provider.
   function TmRoster() {
     const workforce = useTmWorkforce();
@@ -253,25 +241,11 @@ function mount(on: Host, rosterSession: string): () => void {
   tmRoot.render(createElement(TmAppProvider, { client: tmClient, children: createElement(TmRoster) }));
   const stopTm = () => tmRoot.unmount();
 
-  // claude-code-style: your pins, as its screen's `usePins` reads them.
-  function CcPins() {
-    const pins = useCcPins();
-    useEffect(() => {
-      if (pins !== undefined) show("cc", pins);
-    }, [pins]);
-    return null;
-  }
-  const ccRoot: Root = createRoot(happy.document.createElement("div") as unknown as Element);
-  ccRoot.render(createElement(CcAppProvider, { client: clientOf(on, tokenOf("cc")), children: createElement(CcPins) }));
-  const stopCc = () => ccRoot.unmount();
-
   return () => {
     clearInterval(rpTimer);
     rpRoot.unmount();
-    smRoot.unmount();
     stopRw();
     stopTm();
-    stopCc();
   };
 }
 
@@ -285,8 +259,6 @@ async function quiet(quietMs = 400): Promise<void> {
     await sleep(wait);
   }
 }
-
-const readsSince = (w: Watcher, from: number) => reads.get(w)!.filter((at) => at >= from).length;
 
 async function waitFor(check: () => boolean, withinMs: number): Promise<boolean> {
   const deadline = Date.now() + withinMs;
@@ -309,16 +281,15 @@ const checker =
     check(name, ok, detail);
   };
 
-const ROSTER_TAGS = (what: string) => ROSTER_WATCHERS.map((w) => `${what} ${w}`);
 const ALL_TAGS = (what: string) => WATCHERS.map((w) => `${what} ${w}`);
 
 await goal("live-read › one loop, every watcher", { model: "n/a", issue: "FIX-2551" })
   .control("no-coalesce", { patches: PATCHES["no-coalesce"], mustFail: ALL_TAGS("a:burst") })
-  // The path rule now gates every watcher's read, the pins watcher's too: every read stops, so every check goes red.
+  // The path rule gates every watcher's read: every read stops, so every check goes red.
   .control("rule-says-no", {
     patches: PATCHES["rule-says-no"],
-    mustFail: ROSTER_TAGS("a:equals-store"),
-    alsoRed: [...ALL_TAGS("a:burst"), "a:equals-store cc", ...ALL_TAGS("b:failed"), ...ALL_TAGS("b:recovers")],
+    mustFail: ALL_TAGS("a:equals-store"),
+    alsoRed: [...ALL_TAGS("a:burst"), ...ALL_TAGS("b:failed"), ...ALL_TAGS("b:recovers")],
   })
   .control("no-retry", { patches: PATCHES["no-retry"], mustFail: ALL_TAGS("b:recovers") })
   .setup(async ({ defer }) => {
@@ -336,14 +307,14 @@ await goal("live-read › one loop, every watcher", { model: "n/a", issue: "FIX-
 
     const unmount = mount(on, rosterSession.id);
     defer(unmount);
-    const mounted = await waitFor(() => ROSTER_WATCHERS.every((w) => reads.get(w)!.length > 0) && reads.get("cc")!.length > 0, 15_000);
+    const mounted = await waitFor(() => WATCHERS.every((w) => reads.get(w)!.length > 0), 15_000);
     if (!mounted) throw new Error(`setup: not every watcher read on open (${WATCHERS.map((w) => `${w}:${reads.get(w)!.length}`).join(" ")})`);
     await quiet();
-    return { tab, tabWorkforce, hire, pin, storeRoster: [] as string[] };
+    return { tabWorkforce, hire, pin, storeRoster: [] as string[] };
   })
-  .leg("a", "a burst of 50 writes each reads at most twice per watcher of what changed, none for the other, and every watcher ends equal to the store", async (ctx) => {
+  .leg("a", "a burst of 50 hires reads at most twice per watcher, 50 pins none, and every watcher ends equal to the store", async (ctx) => {
     const check = checker("a", ctx);
-    const { tab, tabWorkforce, hire, pin } = ctx;
+    const { tabWorkforce, hire, pin } = ctx;
     // a — two bursts, each landing while every read is held in flight.
     const burst = async (what: string, write: (i: number) => Promise<unknown>) => {
       held = new Promise<void>((resolve) => (release = resolve));
@@ -363,35 +334,25 @@ await goal("live-read › one loop, every watcher", { model: "n/a", issue: "FIX-
     const roster = await burst("roster", (i) => hire(`w${String(i).padStart(2, "0")}`));
     const pins = await burst("pins", (i) => pin(`t${String(i).padStart(2, "0")}`));
 
-    for (const w of ROSTER_WATCHERS) {
+    for (const w of WATCHERS) {
       const n = reads.get(w)!.filter((at) => at >= roster.from && at < pins.from).length;
       check(`burst ${w}`, n >= 1 && n <= MAX_READS_PER_BURST, `${n} reads for ${BURST} hires`);
       const m = reads.get(w)!.filter((at) => at >= pins.from).length;
-      // A pin is no roster write: the pins burst is unrelated to every roster watcher.
+      // A pin is no roster write: the pins burst is unrelated to every watcher.
       check(`unrelated ${w}`, m === 0, `${m} reads for ${BURST} pins${m > 0 ? ` (at +${reads.get(w)!.filter((at) => at >= pins.from).map((at) => at - pins.from).join(", +")} ms; burst took ${pins.done - pins.from} ms)` : ""}`);
     }
-    {
-      const n = readsSince("cc", pins.from);
-      check("burst cc", n >= 1 && n <= MAX_READS_PER_BURST, `${n} reads for ${BURST} pins`);
-      const m = reads.get("cc")!.filter((at) => at >= roster.from && at < pins.from).length;
-      check("unrelated cc", m === 0, `${m} reads for ${BURST} hires`);
-    }
-
     const storeRoster = (await tabWorkforce.roster()).filter((e) => !e.standard).map((e) => e.id).sort();
     ctx.storeRoster.push(...storeRoster);
-    const storePins = [...(await tab.resource(appPins).state()).pinned].sort();
     check("equals-store rp", rpCount === storeRoster.length, `drew ${rpCount} rows for ${storeRoster.length} workers`);
-    for (const w of ["rw", "sm", "tm"] as const) {
+    for (const w of ["rw", "tm"] as const) {
       const ids = shown.get(w)!.ids;
       check(`equals-store ${w}`, JSON.stringify(ids) === JSON.stringify(storeRoster), `shows ${ids.length} of ${storeRoster.length} workers`);
     }
-    check("equals-store cc", JSON.stringify(shown.get("cc")!.ids) === JSON.stringify(storePins), `shows ${shown.get("cc")!.ids.length} of ${storePins.length} pins`);
   })
   .leg("b", "after one failed read, woken by one write and no notice after, each watcher shows the change within 2 s", async (ctx) => {
     const check = checker("b", ctx);
-    const { hire, pin, storeRoster } = ctx;
-    // b — one failed read each, woken by one write, and then no notice: the roster's watchers by a
-    // hire, then the pins' watcher by a pin.
+    const { hire, storeRoster } = ctx;
+    // b — one failed read each, woken by one hire, and then no notice.
     const recover = async (who: readonly Watcher[], write: () => Promise<unknown>, shows: (w: Watcher) => boolean) => {
       for (const w of who) {
         failing.add(w);
@@ -442,9 +403,8 @@ await goal("live-read › one loop, every watcher", { model: "n/a", issue: "FIX-
     };
 
 
-    await recover(ROSTER_WATCHERS, () => hire("after-failure"), (w) =>
+    await recover(WATCHERS, () => hire("after-failure"), (w) =>
       w === "rp" ? rpCount === storeRoster.length + 1 : shown.get(w)!.ids.includes("after-failure"),
     );
-    await recover(["cc"], () => pin("after-failure"), () => shown.get("cc")!.ids.includes("after-failure"));
   })
   .run();

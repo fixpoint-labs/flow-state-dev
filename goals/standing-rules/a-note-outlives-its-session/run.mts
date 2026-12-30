@@ -12,11 +12,11 @@ import { WORKER_ID_STATE_KEY, createWorkforceClient, type StandingRulesActionOut
 import { REPO_ROOT, goalTmpDir } from "../../lib/index.mts";
 import { type ModulePatch } from "../../lib/module-patch.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
-import { labRoutes, startShiftManager, type LabRoutes, type ServedShiftManager, type StoredItem } from "../../lib/shift-manager.mts";
+import { labRoutes, serveLab, type LabRoutes, type ServedLab, type StoredItem } from "../../lib/lab-server.mts";
 import { sleep } from "../../lib/time.mts";
 
 const SCRATCH = goalTmpDir("standing-rules");
-const DEVTEAM = join(REPO_ROOT, "packages", "shift-manager", "teams", "devteam");
+const DEVTEAM = join(REPO_ROOT, "goals", "lib", "devteam");
 const CONFIG = join(DEVTEAM, "fsdev.config.mts");
 
 /** The input: two notes, each a marker the replies must carry exactly. */
@@ -118,7 +118,7 @@ class SignedIn {
     return found;
   }
 
-  /** A brand-new conversation with `worker`, opened as Shift Manager opens one. */
+  /** A brand-new conversation with `worker`, opened as a person's page opens one. */
   async fresh(worker: { id: string; flow: string }): Promise<string> {
     const sessionId = `conv_goal_${Math.random().toString(16).slice(2, 14)}`;
     await this.client.flow(worker.flow).createSession({ sessionId, state: { [WORKER_ID_STATE_KEY]: worker.id } });
@@ -163,16 +163,16 @@ async function threeFresh(user: SignedIn, worker: { id: string; flow: string }, 
 
 const quoteReply = (t: Turn) => `${t.status}: ${JSON.stringify(t.reply.slice(0, 160))}`;
 
-type People = { alice: Person; bob: Person; pages: string; log: Record<string, unknown> };
+type People = { alice: Person; bob: Person; log: Record<string, unknown> };
 
 /** One worker: notes given in words outlive the session, stay the person's, and change in words or on the page. */
-async function workerLeg(workerName: string, { alice, bob, pages, log, control, fail, evidence }: People & LegContext) {
+async function workerLeg(workerName: string, { alice, bob, log, control, fail, evidence }: People & LegContext) {
   const asks = ASKS[workerName];
   if (asks === undefined) throw new Error(`setup: no asks for ${workerName}`);
   const store = join(SCRATCH, "stores", workerName);
   mkdirSync(store, { recursive: true });
-  const boot = (label: string): Promise<ServedShiftManager> =>
-    startShiftManager({ scratch: SCRATCH, label: `${workerName}-${label}`, config: CONFIG, pages, env: { DEVTEAM_STORE: join(store, "devteam.sqlite") }, timeoutMs: 180_000 });
+  const boot = (label: string): Promise<ServedLab> =>
+    serveLab({ scratch: SCRATCH, label: `${workerName}-${label}`, config: CONFIG, env: { DEVTEAM_STORE: join(store, "devteam.sqlite") }, timeoutMs: 180_000 });
   const record: Record<string, unknown> = {};
   log[workerName] = record;
 
@@ -269,17 +269,12 @@ const game = goal("standing-rules › it keeps a note past its session", { model
     const alice: Person = { label: "Alice", ...host.LAB_USERS.owner };
     const bob: Person = { label: "Bob", ...host.LAB_USERS.member };
 
-    // This goal reads no page (PR B's browser check does); the command still wants a pages directory.
-    const pages = join(SCRATCH, "pages");
-    mkdirSync(pages, { recursive: true });
-    writeFileSync(join(pages, "index.html"), "<!doctype html><title>goal</title>");
-
     const log: Record<string, unknown> = {};
     defer(() => {
       writeFileSync(join(SCRATCH, "turns.json"), JSON.stringify(log, null, 2));
       console.error(`turns: ${join(SCRATCH, "turns.json")}`);
     });
-    return { alice, bob, pages, log };
+    return { alice, bob, log };
   });
 for (const workerName of WORKERS) {
   game.leg(workerName, `${workerName}: notes follow the next sessions, stay Alice's, and change in words or on the page`, (ctx) => workerLeg(workerName, ctx));

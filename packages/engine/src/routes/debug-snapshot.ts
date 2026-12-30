@@ -47,7 +47,7 @@ import {
   type ResourceOwnerFlow,
   type ResourcePersistenceContext
 } from "../resources/internal";
-import { describeContentFile } from "../resources/resource-content";
+import { describeContentFile, type splitStoredContent } from "../resources/resource-content";
 import { resourceStorageKeys } from "../resources/storage-keys";
 import type { SessionRecord } from "../stores/types";
 import { resolveRecordOwner } from "../context/record-owner";
@@ -143,7 +143,7 @@ function describeClientConfig(
  * model-write door to describe, so the key stays absent rather than inventing
  * an answer.
  */
-function describePermissions(
+export function describePermissions(
   config: ResourceConfig | ResourceCollectionConfig
 ): { writable?: boolean; llmWritable?: boolean } {
   if (isProjectedResourceCollection(config)) {
@@ -157,7 +157,7 @@ function describePermissions(
   };
 }
 
-interface ResourceGroup {
+export interface ResourceGroup {
   config: ResourceConfig | ResourceCollectionConfig;
   aliases: string[];
   scope: ResolvedResourceScope;
@@ -172,7 +172,7 @@ interface ResourceGroup {
  * aliases preserves declaration order so `aliases[0]` is the first-encountered
  * name (the panel's primary label).
  */
-function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
+export function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
   const resources = flow.resources;
   if (
     resources === undefined ||
@@ -216,7 +216,7 @@ function groupResources(flow: ResourceFlowLike): ResourceGroup[] {
  * it. A run in the same session sees exactly these keys through the resource
  * handle.
  */
-function collectionKeyVisible(
+export function collectionKeyVisible(
   config: ResourceCollectionConfig,
   storageKey: string,
   userId: string
@@ -410,9 +410,8 @@ const MAX_PAGE_LIMIT = 500;
 const DEFAULT_PAGE_LIMIT = 50;
 
 /**
- * Build a paginated debug listing of a collection's items. Topic filter is a
- * case-sensitive substring match on the bare topic. Pagination uses an opaque
- * base64 cursor encoding the last-yielded storage key in sorted order.
+ * Build a paginated debug listing of a collection's items, a page at a time
+ * ({@link pageDebugKeys}).
  */
 export async function buildDebugCollectionResources(opts: {
   sessionId: string;
@@ -457,7 +456,6 @@ export async function buildDebugCollectionResources(opts: {
     return { ok: false, kind: "not_collection" };
   }
   const config = group.config;
-  const pattern = config.pattern;
 
   const persisted = await getPersistedData(
     ctx,
@@ -474,39 +472,66 @@ export async function buildDebugCollectionResources(opts: {
     };
   }
 
-  const allKeys = Object.keys(persisted.resources)
-    .filter((k) => collectionKeyVisible(config, k, session.userId))
-    .sort();
-  const startIdx =
-    after === null ? 0 : findCursorIndex(allKeys, after);
-  const filter = opts.topicFilter ?? "";
-  const items: DebugCollectionResource[] = [];
-  let scanned = startIdx;
-  for (; scanned < allKeys.length && items.length < limit; scanned++) {
-    const storageKey = allKeys[scanned]!;
-    const topic = extractBareTopic(pattern, storageKey);
-    if (filter.length > 0 && !topic.includes(filter)) continue;
-    const rawState = persisted.resources[storageKey];
-    const raw: JsonObject | null = isJsonObject(rawState) ? (rawState as JsonObject) : null;
-    const state = raw === null ? null : omitSecretFields(config, raw);
-    items.push({
-      topic,
-      storageKey,
-      state,
-      clientView: computeClientView(config, raw),
-      ...contentSummary(persisted, storageKey, config),
-      contentVisibleToClient: config.client?.content?.read === true
-    });
-  }
-
-  const nextCursor =
-    scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null;
+  const { page, nextCursor } = pageDebugKeys({
+    keys: Object.keys(persisted.resources).filter((k) => collectionKeyVisible(config, k, session.userId)),
+    topicOf: (storageKey) => extractBareTopic(config.pattern, storageKey),
+    topicFilter: opts.topicFilter,
+    limit,
+    after
+  });
+  const items = page.map((one) =>
+    describeDebugRecord(config, one, persisted.resources[one.storageKey], persisted)
+  );
   return { ok: true, data: { items, nextCursor } };
 }
 
-function clampLimit(raw: number | null): number | null {
+/**
+ * One page of `keys` in key order, each with its topic, for either debug
+ * listing. `topicFilter` keeps the topics that contain it, in any case. The
+ * cursor is opaque: the last key looked at, in base64url.
+ */
+export function pageDebugKeys(opts: {
+  keys: string[];
+  topicOf: (storageKey: string) => string;
+  topicFilter: string | null;
+  limit: number;
+  after: string | null;
+}): { page: Array<{ topic: string; storageKey: string }>; nextCursor: string | null } {
+  const { limit, after } = opts;
+  const wanted = (opts.topicFilter ?? "").toLowerCase();
+  const allKeys = [...opts.keys].sort();
+  const page: Array<{ topic: string; storageKey: string }> = [];
+  let scanned = after === null ? 0 : findCursorIndex(allKeys, after);
+  for (; scanned < allKeys.length && page.length < limit; scanned++) {
+    const storageKey = allKeys[scanned]!;
+    const topic = opts.topicOf(storageKey);
+    if (topic.toLowerCase().includes(wanted)) page.push({ topic, storageKey });
+  }
+  return { page, nextCursor: scanned < allKeys.length ? encodeCursor(allKeys[scanned - 1]!) : null };
+}
+
+/** One stored record as the debug reads send it: `secret` fields left out, content by size only. */
+export function describeDebugRecord(
+  config: ResourceConfig | ResourceCollectionConfig,
+  { topic, storageKey }: { topic: string; storageKey: string },
+  rawState: JsonObject | undefined,
+  stored: StoredContent
+): DebugCollectionResource {
+  const raw: JsonObject | null = isJsonObject(rawState) ? rawState : null;
+  return {
+    topic,
+    storageKey,
+    state: raw === null ? null : omitSecretFields(config, raw),
+    clientView: computeClientView(config, raw),
+    ...contentSummary(stored, storageKey, config),
+    contentVisibleToClient: config.client?.content?.read === true
+  };
+}
+
+/** A page size within the debug listings' bounds, the default when absent, `null` when out of them. */
+export function clampLimit(raw: number | null): number | null {
   if (raw === null) return DEFAULT_PAGE_LIMIT;
-  if (!Number.isFinite(raw) || raw <= 0 || raw > MAX_PAGE_LIMIT) return null;
+  if (!Number.isFinite(raw) || raw < 1 || raw > MAX_PAGE_LIMIT) return null;
   return Math.floor(raw);
 }
 
@@ -525,7 +550,7 @@ const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
  * ignores invalid characters rather than throwing, so try/catch is not enough
  * to enforce a well-formed cursor.
  */
-function decodeCursor(raw: string | null): string | null | undefined {
+export function decodeCursor(raw: string | null): string | null | undefined {
   if (raw === null) return null;
   if (raw.length === 0 || !BASE64URL_RE.test(raw)) return undefined;
   return Buffer.from(raw, "base64url").toString("utf-8");
@@ -618,9 +643,12 @@ export async function lookupDebugContent(opts: {
   return contentBody(persisted, group.storageKey, group.config);
 }
 
+/** Content rows after {@link splitStoredContent}: the text each holds, or the file each names. */
+type StoredContent = ReturnType<typeof splitStoredContent>;
+
 /** A key's content as the panels list it: whether there is any, its size and its type. A file's are its own. */
 function contentSummary(
-  persisted: PersistedScope | null,
+  persisted: StoredContent | null,
   storageKey: string,
   config: Parameters<typeof deriveContentType>[0]
 ): { hasContent: boolean; contentByteLength: number | undefined; contentType: string | undefined } {
@@ -632,8 +660,8 @@ function contentSummary(
 }
 
 /** A key's content as the panels show it: its text, or one line naming the file it is. */
-function contentBody(
-  persisted: PersistedScope,
+export function contentBody(
+  persisted: StoredContent,
   storageKey: string,
   config: Parameters<typeof deriveContentType>[0]
 ): DebugContentResult {

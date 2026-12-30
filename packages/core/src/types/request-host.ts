@@ -370,6 +370,13 @@ export type ListedSession = {
    * readonly fields only, and filters by {@link SessionListQuery.fields}.
    */
   readonly state: Readonly<Record<string, unknown>>;
+  // FIX-3168.
+  /**
+   * What the session's owner filed on it through the metadata call that sets
+   * its title, once anything is. Display data, for a label or a mark an app
+   * keeps: the caller writes it, so no access or routing decision reads it.
+   */
+  readonly metadata?: Readonly<Record<string, unknown>>;
 };
 
 /** The running principal's top-level sessions, newest first. */

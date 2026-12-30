@@ -26,7 +26,7 @@ import { deepEqual, isPlainObject } from "@flow-state-dev/contracts/helpers/deep
 import { TaskWriteRefusedError } from "@flow-state-dev/orchestration/tasks";
 import type { Task } from "@flow-state-dev/orchestration/tasks";
 import type { ZodIssue } from "zod";
-import type { TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
+import type { TaskInputCheckContext, TaskInputSchema, TaskInputRecord, TaskInputWorker } from "./declaration";
 import { errorText } from "@flow-state-dev/core/helpers";
 
 // FIX-2894.
@@ -90,12 +90,20 @@ export interface FilingCheck {
   readonly hasProject?: (input: TaskInputRecord) => Promise<boolean>;
   /** The `no_project` refusal's text, for a declaration that requires a project. */
   readonly noProject?: () => string;
+  /**
+   * The write is a worker's own turn's, so the flow's `confirm` is read.
+   * `after` is the stored task it carries on from (the one an edit changes, a
+   * follow-up's root): what that one was already filed for needs no second yes.
+   */
+  readonly byWorker?: { readonly after?: Pick<Task, "input" | "metadata"> };
 }
 
 /** What the check stores: the input, and the row's stamp. */
 export interface CheckedInput {
   readonly input: TaskInputRecord;
   readonly filledFor: FilledFor;
+  /** What the user is asked before the task starts; absent when it may start as filed. */
+  readonly confirm?: string;
 }
 
 const NOTHING_FILED = "Nothing was filed.";
@@ -152,7 +160,23 @@ export async function checkFiling(run: FilingCheck): Promise<CheckedInput> {
   if (declaration.project === "required" && run.hasProject !== undefined && !(await run.hasProject(checked))) {
     throw new TaskWriteRefusedError("no_project", run.noProject?.() ?? `"${assignee}" works in a project's files, and this task has no project for it to work in. ${NOTHING_FILED}`);
   }
-  return { input: checked, filledFor: { flow, declaration: declaration.fingerprint } };
+  const confirm = await confirmOf(run, checked, hooks, uncopied);
+  return { input: checked, filledFor: { flow, declaration: declaration.fingerprint }, ...(confirm === undefined ? {} : { confirm }) };
+}
+
+/** What the flow's `confirm` asks of `checked`, unless the task it carries on from was already filed for the same. */
+async function confirmOf(
+  { declaration, worker, byWorker }: FilingCheck,
+  checked: TaskInputRecord,
+  hooks: TaskInputCheckContext,
+  uncopied: (what: string) => Error
+): Promise<string | undefined> {
+  if (byWorker === undefined || declaration.confirm === undefined) return undefined;
+  const asked = await declaration.confirm(clone(checked, uncopied), hooks);
+  const { after } = byWorker;
+  if (asked === undefined || after === undefined || !stampMatches(after, worker.flow, declaration)) return asked;
+  const before = asRecord(after.input);
+  return before !== undefined && (await declaration.confirm(clone(before, uncopied), hooks)) === asked ? undefined : asked;
 }
 
 /** The facts every claim is held to, declared flow or not. */

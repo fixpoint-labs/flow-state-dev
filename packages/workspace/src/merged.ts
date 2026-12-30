@@ -44,7 +44,7 @@ import { pinnedDefaultBranch, readRemoteHead, singleRemote } from "./remote-defa
 import { pinFetchSettings } from "./repository";
 import { checkRemoteShape } from "./remotes";
 import { hostGitText } from "./host-git";
-import { firstLine, isAncestor, isStrictlyInside } from "./worktree";
+import { firstLine, isAncestor, isStrictlyInside, reflogCut } from "./worktree";
 
 /** Options for {@link workMerged}. */
 export interface WorkMergedOptions {
@@ -104,16 +104,6 @@ export type MergedProof =
     };
 
 type Git = (args: string[]) => Promise<string>;
-
-/** The commit the branch was created at, from its first reflog entry; `undefined` when the reflog doesn't say. */
-async function reflogCut(git: Git, branch: string): Promise<string | undefined> {
-  const entries = (await git(["reflog", "show", "--format=%H%x09%gs", `refs/heads/${branch}`]).catch(() => "")).split("\n").filter(Boolean);
-  const first = entries.at(-1);
-  if (first === undefined) return undefined;
-  const [commit, subject = ""] = first.split("\t");
-  // An expired reflog's oldest entry is some later move, not the cut.
-  return subject.startsWith("branch: Created from") ? commit : undefined;
-}
 
 /**
  * Whether `branch`'s work has merged, by the three gates in this file's

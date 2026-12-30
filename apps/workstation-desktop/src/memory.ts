@@ -1,11 +1,44 @@
-import { readFileSync } from "node:fs";
+/**
+ * What the app keeps between launches, in its `desktop.json`: the team folder it opened last, and
+ * the ports that folder's page was served on. The browser keeps a page's choices (pins, theme, what
+ * is read) by its address, port included, so the next launch asks for the same port.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
-/** The folder a `desktop.json` holds, or `undefined` when there is none or it doesn't read. */
-export function folderIn(file: string): string | undefined {
+/** What a `desktop.json` holds. */
+export interface Memory {
+  readonly folder?: string;
+  /** The first one served on first: tried in this order, so a port that was busy once is gone back to. */
+  readonly ports: readonly number[];
+}
+
+const isPort = (value: unknown): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= 65535;
+
+/** What `file` holds; nothing of it when there is no file or it doesn't read. */
+export function memoryIn(file: string): Memory {
   try {
-    const { folder } = JSON.parse(readFileSync(file, "utf8")) as { folder?: unknown };
-    return typeof folder === "string" ? folder : undefined;
+    const { folder, ports } = JSON.parse(readFileSync(file, "utf8")) as { folder?: unknown; ports?: unknown };
+    return { ...(typeof folder === "string" ? { folder } : {}), ports: Array.isArray(ports) ? ports.filter(isPort) : [] };
   } catch {
-    return undefined;
+    return { ports: [] };
   }
+}
+
+/** Keep `folder` in `file`. Another folder's ports go: its page's choices aren't this one's. */
+export function rememberFolder(file: string, folder: string): void {
+  const had = memoryIn(file);
+  write(file, { folder, ports: had.folder === folder ? had.ports : [] });
+}
+
+/** Keep the `port` that `folder`'s page is served on in `file`, after the ones it has. */
+export function rememberPort(file: string, folder: string, port: number): void {
+  const had = memoryIn(file);
+  const ports = had.folder === folder ? had.ports : [];
+  if (had.folder !== folder || !ports.includes(port)) write(file, { folder, ports: [...ports, port] });
+}
+
+function write(file: string, memory: Memory): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(memory)}\n`);
 }
