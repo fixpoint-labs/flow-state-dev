@@ -54,16 +54,15 @@ and both jobs must then land in it.
 Left is today and right is after. A teammate's sessions sit under its name, and the composer says
 which one you are writing in.
 
-What an app writes. The view and the naming call exist; the green lines are new:
+What an app writes. The view and the naming call exist:
 
 ```diff
  const { value } = useView(workerSessionsViewRef(), { worker });
 -// each: id, title, isDefault, running, waiting, updatedAt
-+// each: id, title, isDefault, running, waiting, updatedAt, closed
++// each: id, title, isDefault, running, updatedAt, closed
  await workforce.startSession(worker);
  await client.sessions.updateMetadata(id, { title: "Pricing page" });
 +await workforce.closeSession(id);    // leaves the list, deletes nothing
-+await workforce.reopenSession(id);
  await workforce.send(id, "…");       // now also opens a closed one again
 ```
 
@@ -88,11 +87,12 @@ worker's sessions, and the epic's release issue covers Workstation.
 
 | Already here | What this does with it |
 |---|---|
-| `workerSessionsViewRef()`: your sessions with a worker, live, the main one first. The app reads it today and uses one row | **Extends** with `closed`. No second list. [FIX-2402](https://linear.app/fixpoint-labs/issue/FIX-2402), in the backlog, wants the same from Workforce, and this covers that half |
+| `workerSessionsViewRef()`: your sessions with a worker, live, the main one first. The app reads it today and uses one row | **Extends** with `closed`, and **removes** its `waiting`, which no app reads. No second list. [FIX-2402](https://linear.app/fixpoint-labs/issue/FIX-2402), in the backlog, wants the same from Workforce, and this covers that half |
 | `startSession` on Workforce's client | **Builds on.** Workstation is its first screen |
 | A session's title, and the call that changes it | **Builds on** |
 | A session's `metadata`, which that same call merges and nothing in the view reads | **Builds on.** It holds the closed mark |
-| `inboxViewRef()`: everything that waits on you, by session | **Builds on.** It alone says what waits on you: the marks, whether *Close* is offered, and when a closed session comes back. The sessions view's own `waiting` also counts failed tasks |
+| `inboxViewRef()`: everything that waits on you, by session | **Builds on.** It alone says what waits on you, in every session, open or not: the marks, the count, *Notify me*, whether *Close* is offered, and when a closed session comes back |
+| `needsOf` in Workstation, which reads the same from the open conversation and its tasks | **Replaces** its source with `inboxViewRef()`. Two sources would disagree as you switch sessions |
 | `?worker=` and `&session=` in the address, where `session` counts only beside a task | **Extends.** Alone, it names the open session. Old links work |
 | `sessions: Record<worker, session>` in `App.tsx`, which finds a task's teammate by its one session | **Replaces** |
 | The prompt line "Each teammate has one main session, its conversation with the user" | **Amends.** It has a main session, and may have others |
@@ -101,18 +101,19 @@ worker's sessions, and the epic's release issue covers Workstation.
 
 | Adds | Existing piece considered | Why it doesn't fit, or how it's composed |
 |---|---|---|
-| `closeSession` and `reopenSession` on Workforce's client | `sessions.delete` | It removes the words, and the tasks filed there lose their session. **Composed** from the metadata call |
-| `metadata` on the server's session listing (`core`, `engine`) | The listing's `state` and `title` | **Extends** it, so the view can answer `closed`. State needs an action on every worker flow |
+| `closeSession` on Workforce's client, and `send` clearing its mark | `sessions.delete` | It removes the words, and the tasks filed there lose their session. **Composed** from the metadata call |
+| `metadata` on `ListedSession`, what a view's `sessions.list` answers (`core`, `engine`) | Its `state` and `title`; the HTTP list has `metadata` already | **Extends** it, so the view can answer `closed`. State needs an action on every worker flow |
 | The composer's session menu | The notch over the conversation; its ⋯ menu | The notch is about the teammate. **Composed** from the menu parts in the app |
 | Sessions in ⌘K | `Switcher`'s groups | **Extends** with one group |
 
 | The debt | |
 |---|---|
-| **Removes** | The app's rule that a teammate is one conversation · the Threads plugin's own `title` and `closedAt`, before they reach `main` |
+| **Removes** | The app's rule that a teammate is one conversation · the Threads plugin's own `title` and `closedAt`, before they reach `main` · the sessions view's `waiting`, a second rule for what waits on you, and its read of each session's board |
 | **Adds** | None |
 | **Leaves** | The view answers a teammate's 100 latest sessions, closed ones included, so the 101st can't be found · a plugin can open a teammate but can't name the session |
 
-**Net: less.** One assumption and a second name and mark go; two calls and one field on two reads come.
+**Net: less.** One assumption, a thread's second name and mark, and a second rule for waits go. One call and one
+field on two reads come.
 
 ## Sequence
 
@@ -120,12 +121,13 @@ A session owns its name and its closed mark, so Threads waits for them.
 
 ```mermaid
 flowchart LR
-  A["1 · Workforce part · closed, closeSession, reopenSession, send reopens"] --> T["#6803 · Threads uses them, drops its own"]
+  A["1 · Workforce part · closed, closeSession, send reopens, no waiting"] --> T["#6803 · Threads uses them, drops its own"]
   A --> W["2 · Workstation part · the screens"]
   S["the sidebar · #7041"] --> W
 ```
 
-1. **The Workforce part** is its own pull request: `metadata` on the listing, `closed`, the two calls, and `send`.
+1. **The Workforce part** is its own pull request: `metadata` on the listing, `closed` in and `waiting` out
+   of the view, `closeSession`, and `send`.
 2. **[#6803](https://github.com/fixpoint-labs/flow-state-dev/pull/6803) is blocked on it.** It then drops `title` and
    `closedAt` from its store, writes through these calls, and its *Closed* list becomes a filter on the view.
 3. **The Workstation part** doesn't wait for #6803. The thread step of `a:direct` lands with whichever of the two merges second.
@@ -142,7 +144,7 @@ could have. Someone with more than 100 sessions with one teammate, closed ones i
 oldest from view, though not from the server.
 
 1. **[D1](DECISIONS.md#d1) · A teammate's list decides whether it offers sessions.** Under *Sessions*
-   it does, and a direct report stays one conversation. *If wrong:* someone wants a one-off session
+   it does, and a direct report stays one conversation until you start a thread from it. *If wrong:* someone wants a one-off session
    with Chief of Staff and has to change its list first.
 2. **[D2](DECISIONS.md#d2) · Closing hides a session and deletes nothing.** *If wrong:* someone
    thinks closed means gone, and it isn't.

@@ -39,7 +39,7 @@ screen has nothing to manage.
 |---|---|
 | **Instead of** | Closing deletes the session |
 | **Because** | The epic is not done if "a teammate's earlier session can't be found". Tasks also link to the session that filed them and answer there. A deleted one leaves them with nowhere to go |
-| **Locks in** | A closed session leaves the list and sits under *Closed*, at its end. ⌘K finds it. Writing in it from any app opens it again; a teammate's message to it doesn't. Its tasks go on. A session that is answering or waits on you can't be closed. If a closed one waits on you later, it is back in the list until you answer. There is no delete here |
+| **Locks in** | A closed session leaves the list and sits under *Closed*, at its end. ⌘K finds it. Writing in it through Workforce's `send`, as Workstation and Threads do, opens it again; a teammate's message to it doesn't. Its tasks go on. A session that is answering or waits on you can't be closed. If a closed one waits on you later, it is back in the list until you answer. There is no delete here |
 
 **What would change my mind:** people ask to remove a session's words for good. That is a delete, with
 its own warning, and not a meaning of *Close*.
@@ -52,7 +52,7 @@ It comes down to a task filed in the session: its question and its answer both n
 |---|---|
 | **Who owns the mark?** | The person whose session it is |
 | **Where is it kept?** | On the session, on the server, so each window and app agrees |
-| **Who can change it?** | That person, through the call that renames a session today. No teammate can |
+| **Who can change it?** | That person, through the call that renames a session today. No teammate is given a tool that does. That is a convention, not a guard: a block that runs in the session could |
 | **Which apps read it?** | Any app or plugin that reads the worker sessions view. Threads keeps no name or mark of its own ([Sequence](SPEC.md#sequence)) |
 | **What happens to today's values?** | A session with no mark is open |
 
@@ -76,13 +76,17 @@ It comes down to a message that arrives on its own: it needs one known place tha
 
 - **The name is the first line you write,** cut to fit. No model writes it: that is a paid call after
   each answer, and core's title block may replace a name you gave. Renaming to nothing keeps the old name.
-- **Picking a teammate opens the session you last had open with it** in this browser, else *Main*.
+- **Picking a teammate opens the session you last had open with it** since the page loaded, else *Main*. Nothing is saved.
 - **An empty new session is reused.** *New session* pressed twice doesn't make two.
 - **The list under a teammate** shows *Main* and the five latest, then *Show all*, then *Closed*.
 - **A session that isn't open says two things:** that it is answering, and that it waits on you. *Main*
   keeps its unread count. The view has no time for the last answer, only for the last change, and a
   rename or a task moves that.
-- **Workforce's `send` reopens,** so each app that writes gets it. Workstation gives the name.
+- **Workforce's `send` reopens,** so each app that writes gets it. It clears the mark first, so a failed send
+  leaves the session open and never loses it. There is no separate call to reopen: nothing would use it.
+  Workstation gives the name.
+- **What waits on you has one source,** `inboxViewRef()`, for each session, open or not. The feed gives the words and
+  the unread count. The sessions view's `waiting` goes: it also counted failed tasks, and it read a board per session.
 - **Memory stays shared.** It is what the teammate knows about the person, and D1's one long
   conversation has the same. A session without it is another setting, and nobody has asked for it.
 - **The page keeps a live feed** for each main session, as today, and for the open one. The rest are
@@ -99,6 +103,9 @@ It comes down to a message that arrives on its own: it needs one known place tha
 | Threads merges first with its own mark, and this build moves it over | A thread closed in one place would show open in the other until then, and saved threads would need the move |
 | A record of sessions in Workstation | The epic: no second list. The view already answers it |
 | The closed mark as a workforce session field | Those are written once and by an action each worker flow must have. An app's own flow has none |
+| Closed worked out from the time it was closed and your last turn since | The browser's clock would write one and the server's the other, so a slow clock could make *Close* do nothing. It also needs a rule for which kinds of turn are yours |
+| A closed session that waits on you is marked open for good | Something must write that, with no person there. Reading it from the two views needs no write |
+| Threads left out of the list and menu | One that waits on you would have no mark there, and ⌘K couldn't find it |
 | The closed mark kept in the browser | Another window would still show it, and FIX-3286 shows how such choices get lost |
 | The list only in the composer | With the sidebar open, you couldn't see which session waits on you |
 | The list only in the sidebar | It folds away, and *Direct Reports* doesn't have one |
@@ -121,7 +128,8 @@ Necessity: yes. Ergonomics: two calls and one field; naming stays on the plain c
 
 For the implementer, from the analysis:
 
-- Each run of the sessions view reads the board of every session it lists. That was one, and can now be 100.
+- Dropping `waiting` from the sessions view also drops its board reads, one per listed session. It is a published type, so it needs a changeset.
+- `needsOf`'s keys drive *Notify me*. When it moves to the inbox, a wait already seen must not notify again.
 - `taskIn` in `App.tsx` drops a task link whose session isn't a main one. Each row's notifications read one session.
 - The metadata call merges, so reopening writes a value. Leaving the key out changes nothing.
 - Alt+↑ and Alt+↓ still step by teammate.
@@ -134,6 +142,8 @@ From review, for #6803:
 
 ## How it got here
 
+- **Second review, 2026-12-30** — one source for what waits on you, no `waiting` on the view, no `reopenSession`,
+  and nothing saved about the last open session.
 - **Review, 2026-12-30** — the draft let Threads keep its own name and mark and called the gap debt. Now the
   session owns both, and #6803 waits for the Workforce part.
 - **Draft** — one conversation per teammate is an assumption in the app, not on the server. The
