@@ -22,7 +22,7 @@ import { resolveTrust } from "../../trust";
 import type { FolderTrust } from "../../where";
 import { appAdmin, type AppAdmin, type AppAdminOptions } from "../../admin/flow";
 import { AppHostError } from "../server/host-error";
-import { requestRestart } from "../server/restart-parent";
+import { reportSettingsApplied, requestRestart } from "../server/restart-parent";
 import { buildUiFills, serveUiFills, type BuildUiFillsOptions } from "../ui-fills";
 
 /** A kit whose `config` is the app's settings. */
@@ -197,6 +197,7 @@ export async function openAppFolder<C extends z.ZodTypeAny>(o: {
       principals: o.principals,
       dotenv: o.dotenv ?? [],
       restart: requestRestart,
+      onApplied: reportSettingsApplied,
       ...(o.startSecret === undefined ? {} : { startSecret: o.startSecret }),
       signsIn: o.signsIn === true,
       gitSources: o.gitSources === true,

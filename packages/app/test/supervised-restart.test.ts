@@ -361,6 +361,24 @@ describe("a requested restart that fails with settings all that changed since th
   });
 });
 
+describe("a setting the last good server applied as it was saved", () => {
+  const box = useSandbox();
+
+  it("is still there after a restart that fails for another reason", async () => {
+    const file = join(box.root, ".flow-state", "settings.json");
+    box.plant(box.root, { ".flow-state/settings.json": "{}\n" });
+    const applied = `{"note-app":{"labels":["a"]}}\n`;
+    vi.stubEnv("FIXTURE_APPLIES", JSON.stringify({ folder: join(box.root, ".flow-state"), path: file, text: applied }));
+    const launcher = fakeLauncher();
+    const restarts = restartPutBack({ app: "note-app", workingRoot: box.root, principals: "single", dataRoot: join(box.root, ".flow-state", "data", "note-app") });
+    await supervise(["serve-apply-then-restart", "exit", "serve"], { launcher: launcher.channel, restarts });
+    await until(() => launcher.events.filter((event) => event.event === "ready").length === 2);
+
+    expect(starts().at(-1)!.child.recovering).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe(applied);
+  });
+});
+
 describe("review round 1: the restart's edges", () => {
   const box = useSandbox();
   const flowState = () => join(box.root, ".flow-state");

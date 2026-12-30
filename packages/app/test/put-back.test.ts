@@ -102,6 +102,27 @@ describe("a failed restart's settings", () => {
     expect(readFileSync(failure.rolledBack![0]!.failedCopy!, "utf8")).toBe(bad);
   });
 
+  // A setting that applied as it was saved ran on that server: a restart that fails for another reason must not take it back.
+  it("keeps what the last good server applied as it was saved, and undoes only what was saved after", async () => {
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    box.plant(box.root, { ".flow-state/settings.json": `{"note-app":{"title":"A"}}\n` });
+    const hooks = putBack();
+    await hooks.onReady();
+    const applied = `{"note-app":{"title":"A","labels":["a"]}}\n`;
+    writeFileSync(folderFile(), applied);
+    hooks.onSettingsApplied!(folderFlowState(), applied);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("the port is taken");
+    expect(readFileSync(folderFile(), "utf8")).toBe(applied);
+    expect(readLastFailure(dataRoot())!.rolledBack).toBeUndefined();
+
+    writeFileSync(folderFile(), `{"note-app":{"title":-5,"labels":["a"]}}\n`);
+    await hooks.onOldChildExited();
+    await hooks.onRestartFailed("title must be a string");
+    expect(readFileSync(folderFile(), "utf8")).toBe(applied);
+    expect(readLastFailure(dataRoot())!.rolledBack![0]!.settings).toEqual(["note-app.title"]);
+  });
+
   it("removes a settings file that the last start that worked didn't have", async () => {
     vi.spyOn(process.stderr, "write").mockReturnValue(true);
     const hooks = putBack();
