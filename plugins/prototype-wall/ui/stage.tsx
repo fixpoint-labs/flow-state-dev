@@ -75,7 +75,7 @@ function Trial({ held, version, size }: { held: Held; version: Version; size: Si
   useEffect(() => {
     if (!failed && broke === undefined) return;
     let timer: ReturnType<typeof setTimeout>;
-    // Until Teammates answers: nothing else would take this version any further.
+    // Until Workstation answers: nothing else would take this version any further.
     const say = () => {
       if (broke === undefined) return retry();
       void tried({ id, take }, broke).catch(() => (timer = setTimeout(say, 3_000)));
@@ -109,7 +109,7 @@ export function Stage(props: StageProps) {
   if (held)
     return (
       <Blank>
-        <p>Paused. Teammates stopped answering while this one was running.</p>
+        <p>Paused. Workstation stopped answering while this one was running.</p>
         <Button
           onClick={() => {
             forgive(props.id);

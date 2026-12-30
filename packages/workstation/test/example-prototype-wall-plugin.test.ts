@@ -1,4 +1,4 @@
-/** The Prototype Wall plugin in the real Teammates host: what is packed, a round from a conversation, changes, mixes, and what a prototype may hold. Its screens: `example-prototype-wall-ui.test.tsx`. */
+/** The Prototype Wall plugin in the real Workstation host: what is packed, a round from a conversation, changes, mixes, and what a prototype may hold. Its screens: `example-prototype-wall-ui.test.tsx`. */
 import { afterEach, describe, expect, it } from "vitest";
 import { type Client, viewRef } from "@flow-state-dev/client";
 import type { GeneratorModel, ModelResolver } from "@flow-state-dev/core/types";

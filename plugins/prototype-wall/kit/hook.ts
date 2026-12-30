@@ -5,7 +5,7 @@ import { builderIn, conversationIn } from "./mixin";
 import { BUILDERS, LONGEST, turnOf } from "../ui/rules";
 import { editWall, resources } from "./store";
 
-/** Why a turn failed, as Teammates says it: "it couldn't finish" alone leaves the user pressing Try again. */
+/** Why a turn failed, as Workstation says it: "it couldn't finish" alone leaves the user pressing Try again. */
 const because = (error: unknown): string => {
   const text = String((error as { message?: unknown } | undefined)?.message ?? "").replace(/\s+/g, " ").trim();
   return text === "" ? "." : `: ${text}`;

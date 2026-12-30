@@ -80,7 +80,7 @@ export function FullWindow({ title, onClose, children }: { title: string; onClos
         }
       }
     };
-    // With the keyboard on the page's body, Teammates would take Escape for its own.
+    // With the keyboard on the page's body, Workstation would take Escape for its own.
     const onLost = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || document.activeElement !== document.body) return;
       event.stopImmediatePropagation();

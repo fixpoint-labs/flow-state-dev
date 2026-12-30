@@ -26,7 +26,7 @@ export interface Held {
   /** Hang empty versions and put each builder to work. The new versions' ids and whether they were stored, or nothing when it was refused at once. */
   readonly build: (idea: Idea, orders: readonly Order[]) => { readonly ids: readonly string[]; readonly held: Promise<boolean> } | undefined;
   readonly retry: (version: Version) => void;
-  /** Say how the first loading of one take went: the error it showed, or nothing. Its builder repairs the first that broke. Rejects when Teammates doesn't answer. */
+  /** Say how the first loading of one take went: the error it showed, or nothing. Its builder repairs the first that broke. Rejects when Workstation doesn't answer. */
   readonly tried: (version: Pick<Version, "id" | "take">, broke: string) => Promise<void>;
   readonly undo: Undo | undefined;
   readonly takeBack: () => void;
@@ -112,7 +112,7 @@ export function useStoredWall(): Held & { readonly loaded: boolean; readonly fai
           if (!held) setProblem(answer.refused);
         } catch (error) {
           // It may have been stored and only the answer lost, so the next read decides.
-          setProblem(`Teammates didn’t confirm that change. The wall shows what is saved. ${errorText(error)}`);
+          setProblem(`Workstation didn’t confirm that change. The wall shows what is saved. ${errorText(error)}`);
           refresh();
         }
         if (!held) setUndo((now) => (now === back ? undefined : now));

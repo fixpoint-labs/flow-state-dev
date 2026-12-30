@@ -81,7 +81,7 @@ export function Decision({ held, idea, version }: { held: Held; idea: Idea; vers
   );
 }
 
-/** The flow of a worker that takes coding tasks. Teammates keeps it off the team list: it has no conversation to write to. */
+/** The flow of a worker that takes coding tasks. Workstation keeps it off the team list: it has no conversation to write to. */
 const CODER_FLOW = "coder";
 
 /** Give the decision to a teammate, as a message the user reads, may change, and sends. */

@@ -80,7 +80,7 @@ const wall = async (app: Awaited<ReturnType<typeof openPlugin>>) => (await app.c
 async function openWall(model?: ModelResolver, through: (fetcher: Fetch) => Fetch = (fetcher) => fetcher) {
   const [app, Page] = await Promise.all([openPlugin(SLUG, model ? { model } : {}), loadScreen<PageProps>(SLUG, "wall-page.tsx")]);
   const went: (string | undefined)[] = [];
-  /** The page as Teammates draws it: what is open in it is held outside it, in the address. */
+  /** The page as Workstation draws it: what is open in it is held outside it, in the address. */
   const Main = () => {
     const [item, setItem] = useState<string>();
     const openPage = (key: string, to?: string) => {

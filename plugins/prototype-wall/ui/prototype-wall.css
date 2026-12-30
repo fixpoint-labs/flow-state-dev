@@ -1,4 +1,4 @@
-/* The wall. Every class starts with "pw-"; colours are Teammates' variables. A prototype brings its own. */
+/* The wall. Every class starts with "pw-"; colours are Workstation's variables. A prototype brings its own. */
 .pw-root {
   container-type: inline-size;
 }

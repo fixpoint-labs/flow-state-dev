@@ -6,8 +6,8 @@ Settle how a screen should work before anyone builds it. Write a short brief: th
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/prototype-wall --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/prototype-wall-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/prototype-wall --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/prototype-wall-1.2.0.fsd-plugin`, approve it and restart.
 3. Press the **Prototype Wall** tab on the left rail. The sample works: press **Compare 1, 2, 3**, then a name to see one alone. **Full window** shows it at its own size.
 4. Write your own brief and press **Build three versions**. In our runs all three landed in about a minute.
 5. Mark what each version does, press **Choose this one**, say why, and hand it over.
@@ -28,13 +28,13 @@ Or ask in a conversation. Tell **Essential**, **Guided** or **Detailed** "Show m
 
 ## What a prototype can do
 
-A prototype is code a model wrote, so it runs in a closed box: two sandboxed frames. It can’t read or change Teammates, load or send anything, store anything, open a window or go to another page. It uses made-up data and forgets everything when you close it.
+A prototype is code a model wrote, so it runs in a closed box: two sandboxed frames. It can’t read or change Workstation, load or send anything, store anything, open a window or go to another page. It uses made-up data and forgets everything when you close it.
 
 One thing the box can’t stop: a browser may look up a web address, or connect to it, before it refuses to go there, so hostile code could pass a few letters to a server that listens. Don’t type anything secret into a prototype.
 
 The message that hands a screen over holds nothing from a prototype: no title, no note, no code and no error text. If you gave the brief in a conversation, a teammate worded it for you, so you confirm those words before you can send them. A teammate that wants to see how the prototype works can ask the one that built it, or you press **Copy code** and give it yourself.
 
-A prototype that never stops can freeze the tab in some browsers. Open Teammates and the wall again. If it happened during the check, that version goes back to its builder once, and after a second time it is never run. A version that froze the tab later waits until you press **Run it**.
+A prototype that never stops can freeze the tab in some browsers. Open Workstation and the wall again. If it happened during the check, that version goes back to its builder once, and after a second time it is never run. A version that froze the tab later waits until you press **Run it**.
 
 ## Remove it
 

@@ -475,18 +475,18 @@ var taskEnded = handler3({
 });
 
 // ../../plugins/prototype-wall/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses", requestFinished: "workforce.hooks.requestFinished", taskSettled: "workforce.hooks.taskSettled" } };
 var CARDS = { kitName: "item-renderers", slots: { renderers: "item-renderers.renderers" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "prototype-wall",
-  requires: [TEAMMATES, WORKFORCE, CARDS],
+  requires: [WORKSTATION, WORKFORCE, CARDS],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
     [WORKFORCE.slots.requestFinished]: [turnEnded],
     [WORKFORCE.slots.taskSettled]: [taskEnded],
-    [TEAMMATES.slots.pages]: { "prototype-wall": { title: "Prototype Wall", icon: "layout-grid", entry: ui("wall-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "prototype-wall": { title: "Prototype Wall", icon: "layout-grid", entry: ui("wall-page.tsx") } },
     [CARDS.slots.renderers]: { "data:prototype-wall:versions": { entry: ui("versions-card.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
