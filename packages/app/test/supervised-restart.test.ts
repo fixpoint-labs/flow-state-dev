@@ -395,7 +395,7 @@ describe("a setting the last good server applied as it was saved", () => {
   // This test's own process has a channel, to the test runner, which rejects a message it doesn't know.
   it("isn't reported to a process that isn't the server's restart parent", () => {
     expect(process.connected).toBe(true);
-    const send = vi.spyOn(process, "send").mockReturnValue(true);
+    const send = vi.spyOn(process as Required<typeof process>, "send").mockReturnValue(true);
     reportSettingsApplied(box.root, "{}\n");
     const sent = [...send.mock.calls];
     send.mockRestore(); // Before anything can await: the runner needs the channel back.
