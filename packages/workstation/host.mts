@@ -21,7 +21,7 @@ import { appContextFlow, gitHubProblem } from "./flows/lab-context.mts";
 import { codingAgents } from "./src/lib/coding-harnesses.ts";
 import { errorText, modelKey } from "@flow-state-dev/core/helpers";
 import type { CodingState } from "./server/coding-state.ts";
-import { codersMixin } from "./server/coders.ts";
+import { codersMixin, codingPlaceOf, type CodingPlaceOptions } from "./server/coders.ts";
 import { codingOffMixin, codingWorkspace } from "./server/coding-off.ts";
 import { packageRoot } from "./server/package-root.ts";
 import { openBuiltInTeam, type PluginManagerHost } from "./server/built-in-team.ts";
@@ -36,7 +36,7 @@ export const REVIEWERS_EDIT_MODEL = "typesafe-ai/jev";
 const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it, so it keeps the name it was made with.
 
 /** What {@link openWorkstation} builds the host from; the README's "The host" says what each sets. */
-export interface WorkstationOptions {
+export interface WorkstationOptions extends CodingPlaceOptions {
   store: string;
   model: string;
   /** The only models the app calls (`createModelResolver`'s `allow`) beside `model`, and the ones a teammate can be given with it. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
@@ -130,8 +130,9 @@ export async function openWorkstation(options: WorkstationOptions) {
   const mem = system({ model: options.model, working: { capacity: 7 }, episodic: true, semantic: true });
   // Coding off withholds: no agent's package loaded, no worktree cut (`server/coding-off.ts`).
   const agents = coding.on ? await codingAgents(options.agentGitHub, options.pass, { claudeUserSettings: options.claudeUserSettings === true, codexSandbox: options.codexSandbox === true }) : undefined;
-  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
+  const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, live: { userId: options.userId }, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
+  const destination = codingPlaceOf(options);
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
   // The team's own first: Settings can save another and turn this one off, and this server answers on it until it restarts.
   const listed = () => [...new Set([options.model, ...(typeof options.models === "function" ? options.models() : (options.models ?? []))])];
@@ -161,7 +162,7 @@ export async function openWorkstation(options: WorkstationOptions) {
         retiredSettings: ["harness", { name: "model", drops: namesGateway }],
         model: options.model,
         catalog: { ...projectSourceTools(runProjectLookup, workspace), search: search(), fetch: fetch() },
-        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation)] : [codingOffMixin(coding)])],
+        uses: [mem.mixin.with({ recall: false, connect: false, semantic: true, episodic: true }), reviewers.mixin, mainSessionMixin, ...(coding.on ? [codersMixin(() => installation, destination)] : [codingOffMixin(coding)])],
         maxSteps: 100,
       },
       routines: { index: sqliteScheduleIndex({ filename: beside("clock") }), providers: [github], poll: { index: sqliteScheduleIndex({ filename: beside("poll") }) } },
@@ -171,6 +172,7 @@ export async function openWorkstation(options: WorkstationOptions) {
     harnesses({
       ...(coding.on ? { workspace } : {}),
       review: true,
+      destination,
       checks,
       // The screenshot command reaches a pre-installed browser the way the goals do; nothing else of the host's environment.
       ...(options.screenshots === undefined ? {} : { screenshots: { commands: [options.screenshots], ...(process.env.PLAYWRIGHT_BROWSERS_PATH === undefined ? {} : { env: { PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } }) } }),

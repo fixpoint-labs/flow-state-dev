@@ -12,6 +12,7 @@ import { workstation } from "../kit.mts";
 import { DEFAULT_MODEL, ROUTES, WORK_MODELS, type WorkModelSetting } from "./work-models.ts";
 import { HARNESS_SETTING_GONE } from "./config-schema.ts";
 import { enabledModels } from "./model-list.ts";
+import type { LandOn, WorkIn } from "@flow-state-dev/harness-manager/kit";
 
 /** The port `flow-state start` listens on when `--port` names none. */
 export const DEFAULT_PORT = 4400;
@@ -49,6 +50,8 @@ const SETTING_VARIABLES = {
   pass: "WORKSTATION_PASS",
   claudeUserSettings: "WORKSTATION_CLAUDE_USER_SETTINGS",
   codexSandbox: "WORKSTATION_CODEX_SANDBOX",
+  codingWorkIn: "WORKSTATION_CODING_WORK_IN",
+  codingLandOn: "WORKSTATION_CODING_LAND_ON",
   runTimeoutMs: "WORKSTATION_RUN_TIMEOUT_MS",
   devtool: "WORKSTATION_DEVTOOL",
   user: "WORKSTATION_USER",
@@ -86,6 +89,9 @@ export interface ResolvedSettings {
   readonly claudeUserSettings: boolean;
   /** Whether Codex runs are sandboxed to their checkout. */
   readonly codexSandbox: boolean;
+  /** Where a coding task works, and where its commits go, when it doesn't say. */
+  readonly codingWorkIn: WorkIn;
+  readonly codingLandOn: LandOn;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
   /** Whether the DevTool has a tab. */
@@ -155,6 +161,8 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
     pass: s.pass ?? [],
     claudeUserSettings: s.claudeUserSettings ?? false,
     codexSandbox: s.codexSandbox ?? false,
+    codingWorkIn: s.codingWorkIn ?? "worktree",
+    codingLandOn: s.codingLandOn ?? "pull-request",
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
     devtool: s.devtool ?? false,
