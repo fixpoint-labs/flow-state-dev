@@ -7,6 +7,7 @@ import type {
   GeneratorModelStreamChunk,
   GeneratorModelTimeout,
   GeneratorModelTool,
+  GeneratorModelUsage,
   GeneratorModelToolCall,
   GeneratorSearchConfig,
   GeneratorStepResult,
@@ -31,6 +32,7 @@ import { moveOnFor } from "./move-on";
 import { isListCall } from "./prepared-model";
 import { attemptUsageOf, isNoRestart, markNoRestart, setAttemptUsage } from "./step-attempt";
 import { redactSecrets } from "../errors/serialize-error";
+import { cutOffAnswerError } from "../errors/cut-off-answer";
 import { sanitizeToolName, ensureUniqueAlias } from "../helpers/tool-name";
 import { errorText } from "@flow-state-dev/contracts/helpers/error-text";
 
@@ -1314,10 +1316,10 @@ function createGeneratorModelFromAiSdk(
               : describeProviderError(providerError),
           { cause }
         );
-        wrapped.name = "ModelStreamError";
-        if (providerError !== undefined && errorAfterOutput) midAnswerErrors.add(wrapped);
-        if (toolFailedInside) markNoRestart(wrapped);
-        throw wrapped;
+        throw failedAttempt(wrapped, {
+          retryOnStep: providerError !== undefined && errorAfterOutput,
+          toolFailedInside
+        });
       }
       // Refine identity with the provider-reported model id, when present.
       resolvedIdentity = buildResolvedIdentity(
@@ -1332,12 +1334,22 @@ function createGeneratorModelFromAiSdk(
       // rides on the error, so it is still counted.
       if (streamError !== undefined && finishChunk.finishReason === "error") {
         const providerError = streamError instanceof Error ? streamError : new Error(String(streamError));
-        const wrapped = new Error(describeProviderError(providerError), { cause: providerError });
-        wrapped.name = "ModelStreamError";
-        setAttemptUsage(wrapped, finishChunk.usage);
-        if (errorAfterOutput) midAnswerErrors.add(wrapped);
-        if (toolFailedInside) markNoRestart(wrapped);
-        throw wrapped;
+        throw failedAttempt(new Error(describeProviderError(providerError), { cause: providerError }), {
+          usage: finishChunk.usage,
+          retryOnStep: errorAfterOutput,
+          toolFailedInside
+        });
+      }
+      // A cut-off answer (finish reason `interrupted`: the provider's stream
+      // ended with no completion signal) is a provider failure too, whether or
+      // not text had shown, so the half answer is never passed off as whole.
+      if (finishChunk.finishReason === "interrupted") {
+        const cutOff = cutOffAnswerError();
+        throw failedAttempt(new Error(cutOff.message, { cause: cutOff }), {
+          usage: finishChunk.usage,
+          retryOnStep: true,
+          toolFailedInside
+        });
       }
       if (finishChunk.fullResult !== undefined) {
         finishChunk.fullResult.resolvedIdentity = resolvedIdentity;
@@ -1380,11 +1392,28 @@ function createGeneratorModelFromAiSdk(
 }
 
 /**
- * The `ModelStreamError`s an error part ended after the provider had started
- * its answer. Only these are retried mid-answer: an error before any output
- * already had the SDK's `maxRetries`.
+ * The `ModelStreamError`s `streamStep` may retry once: an error part that
+ * ended the call after the provider had started its answer, and a cut-off
+ * answer. An error part before any output already had the SDK's `maxRetries`.
  */
-const midAnswerErrors = new WeakSet<Error>();
+const stepRetryable = new WeakSet<Error>();
+
+/**
+ * Ends a streamed call that failed: names `error` a `ModelStreamError`, puts
+ * the attempt's usage on it so it is still counted, marks it for the step's
+ * retry, and, when a provider-run tool failed inside the call, marks it so no
+ * fallback list restarts the step.
+ */
+function failedAttempt(
+  error: Error,
+  attempt: { usage?: GeneratorModelUsage; retryOnStep: boolean; toolFailedInside: boolean }
+): Error {
+  error.name = "ModelStreamError";
+  setAttemptUsage(error, attempt.usage);
+  if (attempt.retryOnStep) stepRetryable.add(error);
+  if (attempt.toolFailedInside) markNoRestart(error);
+  return error;
+}
 
 /** The wait before the mid-answer retry when the provider names none. */
 const MID_ANSWER_RETRY_DELAY_MS = 2_000;
@@ -1392,10 +1421,10 @@ const MID_ANSWER_RETRY_DELAY_MS = 2_000;
 const MID_ANSWER_RETRY_MAX_DELAY_MS = 30_000;
 
 /**
- * One model step, streamed, with one retry for a provider error mid-answer.
- * The attempt is read to its end; when it ended on a retryable
- * error part (the shared {@link isRetryableError} rule), the first one this
- * step, and nothing ran inside it, the step waits, yields `step_reset` (with
+ * One model step, streamed, with one retry for a provider error mid-answer
+ * or a cut-off answer. The attempt is read to its end; when it ended on a
+ * retryable error part (the shared {@link isRetryableError} rule) or was cut
+ * off, the first such failure this step, and nothing ran inside it, the step waits, yields `step_reset` (with
  * the withdrawn attempt's usage) and makes the same call again. Once a
  * `tool_result` has streamed, something ran inside the call (a provider-run
  * tool, or a `providerTools` entry with its own `execute`): the error is
@@ -1423,7 +1452,7 @@ async function* streamStepWithRetry(
         !ranInside &&
         err instanceof Error &&
         !isNoRestart(err) &&
-        midAnswerErrors.has(err) &&
+        stepRetryable.has(err) &&
         isRetryableError(err);
       if (!retryable) throw err;
       retried = true;
