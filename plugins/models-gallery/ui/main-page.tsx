@@ -1,4 +1,4 @@
-/** The gallery (`teammates.pages`): models worth trying, every model by rank, and yours. Opened on one model, it is that model. */
+/** The gallery (`workstation.pages`): models worth trying, every model by rank, and yours. Opened on one model, it is that model. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { type Enabled, type Gallery, type Shown, useFetched, useGallery } from "./api";
 import { Add, State } from "./add";
@@ -61,7 +61,7 @@ function Overview({ gallery, at, busy, problem, onFetch, onOpen }: { gallery: Ga
         <div>
           <h2>{featured.length === 0 ? "You have the models worth having" : "Worth trying"}</h2>
           <p className="mg-dim">
-            {mine.length === 1 ? "Teammates is set up with one model." : `Teammates is set up with ${mine.length} models.`} {models.length} on OpenRouter can run a teammate{fresh === 0 ? "" : `, ${fresh} of them added in the last two weeks`}.
+            {mine.length === 1 ? "Workstation is set up with one model." : `Workstation is set up with ${mine.length} models.`} {models.length} on OpenRouter can run a teammate{fresh === 0 ? "" : `, ${fresh} of them added in the last two weeks`}.
           </p>
         </div>
         <span className="mg-when">

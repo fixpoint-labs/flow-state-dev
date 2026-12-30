@@ -1,4 +1,4 @@
-/** What the page reads and changes: the public list, the models Teammates may use (its own setting), and which teammate runs on which. */
+/** What the page reads and changes: the public list, the models Workstation may use (its own setting), and which teammate runs on which. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { viewRef } from "@flow-state-dev/client";
 import { type Account, type Catalog, type Mine, type Model, sameModel, type Saved, savedLists, type Served, STALE, withModel } from "./rules";
@@ -54,7 +54,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
   const client = usePageClient();
   const runRoster = useRun(ROSTER);
   const context = useLive<Context>("lab-context", "context");
-  // Only whoever runs Teammates may read these. Everyone else is refused, and can look and not change the list.
+  // Only whoever runs Workstation may read these. Everyone else is refused, and can look and not change the list.
   const settings = useLive<Settings>("app-admin", "settings");
   const { user, folder } = settings.value?.app ?? {};
   const order = folder?.routeOrder ?? user?.routeOrder;
@@ -70,12 +70,12 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
         const now = (await client.view(viewRef("app-admin", "settings"), {} as never)).value as Settings;
         const save = async (flow: string) =>
           (await client.flow(flow).send("saveSettings", { scope: "folder", value: withModel(now.app, id, on, first) }, { sessionId: newId("models-gallery") })).result({ pollMs: 100 });
-        // The guarded save applies at once. A Teammates without it, or a page opened without its start secret, waits for a restart.
+        // The guarded save applies at once. A Workstation without it, or a page opened without its start secret, waits for a restart.
         const live = await save("app-admin-guarded").catch(() => undefined);
         const done = live?.status === "completed" ? live : await save("app-admin");
-        return done.status === "completed" ? undefined : (done.error?.message ?? "Teammates didn't save that.");
+        return done.status === "completed" ? undefined : (done.error?.message ?? "Workstation didn't save that.");
       } catch (error) {
-        return `Teammates didn't confirm that. ${errorText(error)}`;
+        return `Workstation didn't confirm that. ${errorText(error)}`;
       } finally {
         settings.refresh();
         context.refresh();
@@ -115,7 +115,7 @@ export function useGallery(): { readonly gallery: Gallery | undefined; readonly 
       teamModel,
       locked:
         settings.value === undefined
-          ? "Only whoever runs Teammates can add a model."
+          ? "Only whoever runs Workstation can add a model."
           : settings.value.folderTrusted
             ? null
             : "This folder isn't trusted yet, so its settings can't be changed. You can trust it in Settings.",

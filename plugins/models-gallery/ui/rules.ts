@@ -92,7 +92,7 @@ export const isNew = (model: Model, now: number) => model.added !== null && now 
 export const bare = (id: string) => id.replace(/^[^:/]+:/, "").replace(/:.*$/, "").replace(/^.*\//, "").toLowerCase().replace(/\./g, "-");
 export const sameModel = (a: string, b: string) => bare(a) === bare(b);
 
-/** Teammates' saved settings, as far as the gallery reads them: the folder's stand in for the user's own, one setting at a time. */
+/** Workstation's saved settings, as far as the gallery reads them: the folder's stand in for the user's own, one setting at a time. */
 export interface Saved {
   readonly user: Readonly<Record<string, unknown>> | null;
   readonly folder: Readonly<Record<string, unknown>> | null;
@@ -129,7 +129,7 @@ export function lineOf(id: string): string {
 export const cost = ({ price: [read, written] }: Model) => read * 0.9 + written * 0.1;
 const overall = (model: Model) => model.scores.overall;
 
-/** A model Teammates is set up with, and who runs on it. */
+/** A model Workstation is set up with, and who runs on it. */
 export interface Mine {
   readonly id: string;
   /** Names of the teammates on it. */

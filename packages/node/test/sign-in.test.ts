@@ -2,7 +2,7 @@
  * The shared sign-in, through `createSignIn` in front of a real server: where a sign-in may send the
  * browser on to, and whose failed attempts count together. Its page, cookie and lockout are tested
  * through the two servers that put it in front: `apps/super-app/proxy.test.mjs` (with a user name)
- * and Teammates' `gateway.test.ts` (password only, and behind a proxy on the same machine).
+ * and Workstation's `gateway.test.ts` (password only, and behind a proxy on the same machine).
  */
 import { createHash, createHmac } from "node:crypto";
 import { createServer, type Server } from "node:http";

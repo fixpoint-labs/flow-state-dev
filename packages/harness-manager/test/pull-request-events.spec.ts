@@ -84,7 +84,7 @@ const senderFlow = defineFlow({
   },
 } as never)({ id: "event-sender" } as never);
 
-/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. `durable` as Teammates runs: the host keeps wakes. */
+/** An app whose conversation filed one coding task, which ran, opened pull request 7 and now waits on it. `durable` as Workstation runs: the host keeps wakes. */
 async function waitingTask(options: { durable?: boolean } = {}) {
   const root = mkdtempSync(join(tmpdir(), "fsd-pr-events-"));
   dirs.push(root);

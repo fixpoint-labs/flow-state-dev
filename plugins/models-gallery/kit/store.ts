@@ -1,4 +1,4 @@
-/** What the gallery keeps: the list last fetched, one per user. Which models are on is Teammates' own setting, never kept here. */
+/** What the gallery keeps: the list last fetched, one per user. Which models are on is Workstation's own setting, never kept here. */
 import { defineResource } from "@flow-state-dev/core";
 import type { BlockContext } from "@flow-state-dev/core/types";
 import { z } from "zod";

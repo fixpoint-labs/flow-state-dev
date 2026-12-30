@@ -9,7 +9,7 @@ const usd = (amount: number) => `$${amount >= 0.1 || amount === 0 ? amount.toFix
 export const price = ({ price: [read, written] }: Model) => `${usd(read)} / ${usd(written)}`;
 export const tokens = (count: number) => (count >= 1e6 ? `${Number((count / 1e6).toFixed(1))}M` : `${Math.round(count / 1e3)}K`);
 
-/** The makers Teammates can use with a key of their own. */
+/** The makers Workstation can use with a key of their own. */
 const OWN: Readonly<Record<string, string>> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google" };
 /** Why a model can't be added with the keys there are, or `null` when it can. */
 export function why(model: Shown): { readonly short: string; readonly long: string } | null {

@@ -104,7 +104,7 @@ function Give({ model, as, gallery }: { model: Shown; as: string; gallery: Galle
   };
   return (
     <section>
-      <h3>Teammates on it</h3>
+      <h3>Workstation on it</h3>
       <p className="mg-dim">{on.length === 0 ? "None yet. Choose who should run on it." : `${list(on.map((one) => one.name))}.`}</p>
       {failed === undefined ? null : <Problem>{failed}</Problem>}
       {gave === undefined ? null : (

@@ -79,6 +79,8 @@ function makeWritableRegistry(options: {
       (async (key, value) => {
         content[key] = value;
       }),
+    persistResourceFileKey: async () => {},
+    readResourceFileKey: async () => undefined,
     deleteResourceContentKey: async (key) => {
       delete content[key];
     }

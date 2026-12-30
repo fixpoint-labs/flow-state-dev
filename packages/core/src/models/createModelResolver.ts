@@ -10,7 +10,7 @@
  */
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import type { GeneratorModel, ModelResolver, ResolveModelCallOptions } from "../types/model";
+import type { GeneratorModel, ModelAccount, ModelResolver, ResolveModelCallOptions } from "../types/model";
 import type { EvaluationModel } from "../types/evaluation";
 import type {
   ModelRetryPolicy,
@@ -34,7 +34,8 @@ import { createFallbackModel, type FallbackModelEntry } from "./fallbackModel";
 import { modelKey, routesInOrder } from "./model-list";
 import { moveOnFor, Rests, type ModelFallback } from "./move-on";
 import { wrapAiSdkModel } from "./createAiSdkModelResolver";
-import { markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
+import { keyEnding, paidFrom } from "./model-account";
+import { markEvaluationModelAccount, markEvaluationModelGateway, onEvaluationFailure } from "./evaluationModelGateway";
 import { reorderByPreference, normalizePreference } from "./reorderByPreference";
 import { warnOnceDev } from "../helpers/deprecation";
 import { UnresolvedIntentError } from "../errors/unresolved-intent-error";
@@ -1014,12 +1015,12 @@ export function createModelResolver(
     identity: { requested: string; gateway: string },
     missingKeyMessage: string
   ): GeneratorModel {
+    const account = gatewayAccount(gwType, apiKey);
     const cachedGateway = gatewayCache.get(cacheKey);
     if (cachedGateway !== undefined) {
-      return wrapAiSdkModel(
-        gatewayLanguageModel(cachedGateway, gatewayModelId),
-        modelString,
-        identity
+      return paidFrom(
+        wrapAiSdkModel(gatewayLanguageModel(cachedGateway, gatewayModelId), modelString, identity),
+        account
       );
     }
 
@@ -1028,7 +1029,7 @@ export function createModelResolver(
     }
 
     ensureGatewayPackageAvailable(gwType);
-    return createLazyGeneratorModel(modelString, async () => {
+    const model = createLazyGeneratorModel(modelString, async () => {
       const entry = await loadGateway(cacheKey, gwType, apiKey);
       return wrapAiSdkModel(
         gatewayLanguageModel(entry, gatewayModelId),
@@ -1036,6 +1037,23 @@ export function createModelResolver(
         identity
       );
     });
+    return paidFrom(model, account);
+  }
+
+  // FIX-3430.
+  /** The account a gateway's calls are paid from. An instance the app built hides its key. */
+  function gatewayAccount(gwType: string, apiKey: string | undefined): ModelAccount {
+    return { provider: gwType, key: keyEnding(apiKey) };
+  }
+
+  /**
+   * The account a provider's own calls are paid from. An instance the app
+   * built hides its key, so it is named only by one the app gives in `keys`,
+   * never by an environment variable the instance may not use.
+   */
+  function providerAccount(name: string): ModelAccount {
+    const given = hasRoute(options?.keys, name) ? options!.keys![name] : undefined;
+    return { provider: name, key: keyEnding(given ?? (explicitProviders?.has(name) ? undefined : availability.get(name)?.apiKey)) };
   }
 
   /** The cache key, gateway type and key behind a gateway route name. */
@@ -1073,13 +1091,14 @@ export function createModelResolver(
   ): GeneratorModel {
     const explicit = explicitProviders?.get(name);
     if (explicit !== undefined) {
-      return wrapAiSdkModel(explicit(modelId), modelString, identity);
+      return paidFrom(wrapAiSdkModel(explicit(modelId), modelString, identity), providerAccount(name));
     }
     if (!(hasRoute(options?.providers, name) && options!.providers![name] !== undefined) && isPackageProviderAvailable(name)) {
-      return createLazyGeneratorModel(modelString, async () => {
+      const model = createLazyGeneratorModel(modelString, async () => {
         const providerResolver = await loadPackageProvider(name);
         return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
       });
+      return paidFrom(model, providerAccount(name));
     }
     throw pinnedProviderError(name, modelId, modelString);
   }
@@ -1176,14 +1195,15 @@ export function createModelResolver(
       }
 
       if (explicit !== undefined && directError === undefined) {
-        model = wrapAiSdkModel(directLanguageModel, modelString, identity);
+        model = paidFrom(wrapAiSdkModel(directLanguageModel, modelString, identity), providerAccount(providerName));
       } else if (explicit === undefined && isPackageProviderAvailable(providerName)) {
         // Auto-loaded provider package: available on disk, executed lazily
         // (dynamic import) on first generate/stream.
-        model = createLazyGeneratorModel(modelString, async () => {
+        const loaded = createLazyGeneratorModel(modelString, async () => {
           const providerResolver = await loadPackageProvider(providerName);
           return wrapAiSdkModel(providerResolver(modelId), modelString, identity);
         });
+        model = paidFrom(loaded, providerAccount(providerName));
       } else {
         // Direct path unavailable (no package, or the explicit factory threw
         // in a bundled runtime). Fall through to any configured/auto-detected
@@ -1520,16 +1540,13 @@ export function createModelResolver(
   ): Promise<EvaluationModel | undefined> {
     const explicit = hasRoute(options?.providers, name) ? options!.providers![name] : undefined;
     if (explicit !== undefined) {
-      return evaluationModelFrom(explicit, modelId, `Provider "${name}"`, modelString);
+      return markEvaluationModelAccount(evaluationModelFrom(explicit, modelId, `Provider "${name}"`, modelString), providerAccount(name));
     }
     if (isPackageProviderAvailable(name)) {
       const provider = await loadPackageProvider(name);
-      return evaluationModelFrom(
-        provider,
-        modelId,
-        `Provider "${name}"`,
-        modelString,
-        PROVIDER_PACKAGES[name]?.pkg
+      return markEvaluationModelAccount(
+        evaluationModelFrom(provider, modelId, `Provider "${name}"`, modelString, PROVIDER_PACKAGES[name]?.pkg),
+        providerAccount(name)
       );
     }
     return undefined;
@@ -1545,9 +1562,12 @@ export function createModelResolver(
         `No API key found for gateway "${route.name}". ` +
           `Set ${GATEWAY_ENV_VARS[gwType] ?? `the ${route.name} gateway API key`} environment variable.`
       );
-      return markEvaluationModelGateway(
-        evaluationModelFrom(gateway, route.modelId, `Gateway "${route.name}"`, modelString, gatewayPackageName(cacheKey, gwType)),
-        gwType
+      return markEvaluationModelAccount(
+        markEvaluationModelGateway(
+          evaluationModelFrom(gateway, route.modelId, `Gateway "${route.name}"`, modelString, gatewayPackageName(cacheKey, gwType)),
+          gwType
+        ),
+        gatewayAccount(gwType, apiKey)
       );
     }
     const fromProvider = await evaluationFromProvider(route.name, route.modelId, modelString);
@@ -1629,15 +1649,18 @@ export function createModelResolver(
       gw.apiKey,
       `No API key found for gateway "${gw.gatewayType}" while falling back from direct "${providerName}".`
     );
-    return markEvaluationModelGateway(
-      evaluationModelFrom(
-        gateway,
-        `${providerName}/${modelId}`,
-        `Gateway "${gw.gatewayType}"`,
-        modelString,
-        gatewayPackageName(gw.cacheKey, gw.gatewayType)
+    return markEvaluationModelAccount(
+      markEvaluationModelGateway(
+        evaluationModelFrom(
+          gateway,
+          `${providerName}/${modelId}`,
+          `Gateway "${gw.gatewayType}"`,
+          modelString,
+          gatewayPackageName(gw.cacheKey, gw.gatewayType)
+        ),
+        gw.gatewayType
       ),
-      gw.gatewayType
+      gatewayAccount(gw.gatewayType, gw.apiKey)
     );
   }
 

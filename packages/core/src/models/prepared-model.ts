@@ -23,6 +23,19 @@ export const PREPARE_EACH_CANDIDATE = Symbol.for("fsd.prepareEachCandidate");
 /** The call-option key a fallback group reads the run's prepare from. */
 export const CANDIDATE_PREPARE = Symbol.for("fsd.candidatePrepare");
 
+/**
+ * The call-option key a fallback list sets (`true`) on each single-step call
+ * it makes to one of its models. The list counts that model's attempts, so
+ * the AI SDK adapter makes exactly one provider call for a marked call: no
+ * SDK `maxRetries`, and no mid-answer retry of its own.
+ */
+export const LIST_CALL = Symbol.for("fsd.listCall");
+
+/** Whether a fallback list made this call ({@link LIST_CALL}). */
+export function isListCall(options: object): boolean {
+  return (options as Record<symbol, unknown>)[LIST_CALL] === true;
+}
+
 const CALLS = new Set(["generate", "stream", "generateStep", "streamStep"]);
 
 /**

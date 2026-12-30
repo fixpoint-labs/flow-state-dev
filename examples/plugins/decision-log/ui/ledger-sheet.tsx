@@ -1,5 +1,5 @@
 /**
- * Full interactive Decision Log sheet (`teammates.slots.sheets` → `decision-log/ledger`).
+ * Full interactive Decision Log sheet (`workstation.slots.sheets` → `decision-log/ledger`).
  * Lets you search, filter by status or tag, record a new decision inline,
  * accept/reject/reopen decisions, copy ADR markdown, or remove entries.
  */

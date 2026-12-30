@@ -127,12 +127,12 @@ const REJECTION_IMPL_FILES = new Set([
   // The tests that pin the slash multi-hop form's rejection: they quote the
   // removed form because asserting that it throws is their whole job.
   "packages/core/test/models/slash-multi-hop-rejection.test.ts",
-  // Pins that Teammates turns the dotted Anthropic id into the one Anthropic
+  // Pins that Workstation turns the dotted Anthropic id into the one Anthropic
   // serves, so it has to quote the dotted form as its input.
-  "packages/teammates/test/app-folder/direct-providers.test.ts",
+  "packages/workstation/test/app-folder/direct-providers.test.ts",
   // The Models Gallery reads OpenRouter's and Vercel's public lists, which spell
   // Anthropic's ids with a dot: this test's input is those lists as they come.
-  "packages/teammates/test/example-models-gallery-plugin.test.ts",
+  "packages/workstation/test/example-models-gallery-plugin.test.ts",
   // Pins that a gateway model, which reports the dotted Anthropic id, still
   // gets the thinking binding, so it has to quote the dotted form as its input.
   "packages/core/test/models/thinking-binding.test.ts",
@@ -163,7 +163,7 @@ export function isRetainedHistory(relPath) {
  * enumerated the roots that were *in*, and that enumeration was wrong twice:
  * it missed `.agents` (a skill is a template an agent copies, so a stale
  * `preset/*` there keeps writing the removed syntax into new blocks) and then
- * `apps/kitchen-sink` (a reference app whose flows execute real model
+ * `apps/testbed` (a reference app whose flows execute real model
  * configuration, where a bad string is a runtime throw, not a stale page).
  *
  * Two misses in one list is a property of the list. An inclusion list has to

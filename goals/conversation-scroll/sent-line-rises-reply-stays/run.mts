@@ -19,8 +19,8 @@
  *   claude-code-style/thread         the Claude Code-style lab's main thread
  *   claude-code-style/task-thread    a task's thread
  *   claude-code-style/task-panel     the task panel's sheet (never sends: b, d, e)
- *   teammates/conversation           the Teammates lab's conversation
- *   teammates/popup                  a session popup (never sends: b, d, e)
+ *   workstation/conversation           the Workstation lab's conversation
+ *   workstation/popup                  a session popup (never sends: b, d, e)
  *
  * Signals, read off rendered boxes and `scrollTop`, never the hook:
  *
@@ -59,9 +59,9 @@ const SCRATCH = goalTmpDir("sent-line-rises");
 const say = (s: string) => console.error(`[sent-line-rises] ${s}`);
 /** How far below the feed's top a risen line may sit. */
 const NEAR_TOP = 48;
-/** Teammates' notch needs a larger gap (`Conversation.tsx`'s `gapAboveLine`). */
-const NEAR_TOP_TEAMMATES = 72;
-const NEAR_TOP_FOR = (surfaceId: string) => (surfaceId.startsWith("teammates/") ? NEAR_TOP_TEAMMATES : NEAR_TOP);
+/** Workstation's notch needs a larger gap (`Conversation.tsx`'s `gapAboveLine`). */
+const NEAR_TOP_WORKSTATION = 72;
+const NEAR_TOP_FOR = (surfaceId: string) => (surfaceId.startsWith("workstation/") ? NEAR_TOP_WORKSTATION : NEAR_TOP);
 /** The commit before FIX-2456's registry change: what `main-registry` installs the registry items from. */
 const REGISTRY_BEFORE = "f459e5fce";
 /**
@@ -109,7 +109,7 @@ const APPS: App[] = [
   { name: "devtool", dir: repoPath("apps", "devtool"), entry: "src/goal/devtool.tsx", aliases: { "@devtool-src": repoPath("packages", "devtool", "src") } },
   { name: "shift-manager", dir: repoPath("packages", "shift-manager"), entry: "src/goal/shift-manager/main.tsx" },
   { name: "claude-code-style", dir: repoPath("labs", "claude-code-style"), entry: "src/goal/claude-code.tsx" },
-  { name: "teammates", dir: repoPath("labs", "teammates"), entry: "src/goal/teammates.tsx" },
+  { name: "workstation", dir: repoPath("packages", "workstation"), entry: "src/goal/workstation.tsx" },
 ];
 
 /** How a surface sends: through its own composer, or as the app learns of a send from elsewhere (`goal.send`). */
@@ -139,8 +139,8 @@ const SURFACES: Surface[] = [
   // The labs' `SessionOverlay`: its feed is the dialog's scrolling `div`; its `footer` scrolls on its own too.
   { id: "claude-code-style/task-thread", app: "claude-code-style", query: "task-thread", feed: '[role="dialog"] > div.overflow-y-auto', send: { composer: '[aria-label="Message this task"]', key: "ControlOrMeta+Enter" } },
   { id: "claude-code-style/task-panel", app: "claude-code-style", query: "task-panel", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
-  { id: "teammates/conversation", app: "teammates", query: "conversation", feed: "[data-scroller]", send: { composer: '[aria-label="Message Helper"]', key: "Enter" } },
-  { id: "teammates/popup", app: "teammates", query: "popup", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
+  { id: "workstation/conversation", app: "workstation", query: "conversation", feed: "[data-scroller]", send: { composer: '[aria-label="Message Helper"]', key: "Enter" } },
+  { id: "workstation/popup", app: "workstation", query: "popup", feed: '[role="dialog"] > div.overflow-y-auto', send: "none" },
 ];
 
 // ---- building and serving ----------------------------------------------------------

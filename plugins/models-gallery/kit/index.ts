@@ -4,16 +4,16 @@ import { fileURLToPath } from "node:url";
 import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
 const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 
 export default defineKit({
   name: "models-gallery",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "models-gallery": { title: "Models Gallery", icon: "library", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "models-gallery": { title: "Models Gallery", icon: "library", entry: ui("main-page.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

@@ -181,13 +181,13 @@ var show = defineView({
 var createFlow = () => defineFlow({ kind: "models-gallery", actions: { refresh: { inputSchema: z3.object({}), block: refresh } }, views: { show } })({ id: "models-gallery" });
 
 // ../../plugins/models-gallery/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var ui = (file) => join(dirname(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "models-gallery",
-  requires: [TEAMMATES],
+  requires: [WORKSTATION],
   contributes: () => ({
-    [TEAMMATES.slots.pages]: { "models-gallery": { title: "Models Gallery", icon: "library", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "models-gallery": { title: "Models Gallery", icon: "library", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

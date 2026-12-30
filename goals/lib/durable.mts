@@ -4,7 +4,7 @@
  * Six goals hand-rolled this ceremony before the migration. Only TWO consume
  * these helpers now — the `continue-interrupted-run` pair, which run in-process.
  * The four suspension goals still hand-roll it inside their `harness.mts`,
- * because a harness executes from `apps/kitchen-sink` and cannot import
+ * because a harness executes from `apps/testbed` and cannot import
  * `goals/lib`.
  *
  * That is below the README's own "reach for a helper at the third goal" bar on
@@ -12,7 +12,7 @@
  * real and pre-existing, and `approvePending` encodes the listSuspended → find →
  * suspend triple that was copy-pasted five times. If the harness-side copies are
  * ever worth deduping, the place for it is an importable helper under
- * `apps/kitchen-sink`, not here.
+ * `apps/testbed`, not here.
  */
 import {
   createCheckpointDurabilityProvider,
