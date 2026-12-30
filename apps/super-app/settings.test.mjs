@@ -48,6 +48,15 @@ describe("PORT", () => {
   }
 });
 
+describe("Workstation's own DevTool", () => {
+  // It would open the debug reads, which show everything the server holds, to whoever signs in from elsewhere.
+  it("stays off behind the sign-in, whatever its settings say, and is the folder's choice without one", () => {
+    assert.deepEqual(resolveSettings("serve", { ...creds, SUPER_APP_SECURE_COOKIE: "1" }).appEnv, { WORKSTATION_DEVTOOL: "false" });
+    assert.deepEqual(resolveSettings("dev", { ...creds, HOST: "0.0.0.0", SUPER_APP_ALLOW_HTTP: "1" }).appEnv, { WORKSTATION_DEVTOOL: "false" });
+    assert.deepEqual(resolveSettings("dev", {}).appEnv, {});
+  });
+});
+
 describe("the sign-in", () => {
   it("is required to serve", () => {
     assert.equal(resolveSettings("serve", { SUPER_APP_SECURE_COOKIE: "1" }).exitCode, 3);
