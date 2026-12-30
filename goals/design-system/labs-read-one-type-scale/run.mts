@@ -51,7 +51,7 @@ import { createClient } from "@flow-state-dev/client";
 import { createInboxClient, inboxItems, taskActionName, taskListViewRef, type InboxTaskInput } from "@flow-state-dev/orchestration/inbox";
 import { createWorkforceClient } from "@flow-state-dev/workforce/browser";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { startWorkstation } from "../../workstation-lab/lab.mts";
+import { openTeammate, startWorkstation } from "../../workstation-lab/lab.mts";
 import { goalTmpDir, modulePatchEnv, REPO_ROOT, repoPath, stopProcessGroup } from "../../lib/index.mts";
 import { goal, type LegContext } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
@@ -478,7 +478,7 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
     const second = names.find((n) => n !== filer.name);
     if (second === undefined) throw new Error("setup [Workstation]: the roster lists no second teammate");
     for (const who of [filer.name, second]) {
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
+      await openTeammate(page, who);
       // Its composer is named by a label element, not an aria-label.
       const box = page.getByLabel(`Message ${who}`, { exact: true });
       await box.fill(`A note for ${who}: read the README before the next task, and say what is out of order.`);
@@ -489,7 +489,7 @@ async function workstation(browser: Browser, built: ReturnType<typeof buildLab>,
     const conversation = (who: string) => async (page: Page) => {
       if (!page.url().startsWith(lab.origin)) await page.goto(lab.origin);
       await page.keyboard.press("Escape");
-      await page.locator(`nav[aria-label="Workers"] button[data-worker="${who}"]`).click();
+      await openTeammate(page, who);
       await page.locator("[data-entry=user]").first().waitFor();
     };
     const panel = (page: Page) => page.locator(`aside[aria-label="${filer.name}'s panel"]`);

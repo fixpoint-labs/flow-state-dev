@@ -397,7 +397,8 @@ function refresh(path: string, token: string): void {
   }
 }
 
-function holds(path: string, token: string): boolean {
+/** Whether the lock at `path` is still the acquisition `token` names. */
+export function holds(path: string, token: string): boolean {
   try {
     return (JSON.parse(readFileSync(path, "utf8")) as { token?: unknown }).token === token;
   } catch {

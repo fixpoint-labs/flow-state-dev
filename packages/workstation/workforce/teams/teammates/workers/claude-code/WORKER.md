@@ -2,6 +2,7 @@
 name: Claude Code
 description: Runs coding tasks in the background, in the team's working folder, on Claude Code.
 flow: coder
+userSession: none
 harness: claude-code
 ---
 

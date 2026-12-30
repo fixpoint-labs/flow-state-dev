@@ -7,7 +7,7 @@
 | Someone who… | Today | After this epic |
 |---|---|---|
 | **asks for a code change** | Only an open pull request can be named. Everything else ends on a branch of its own and waits for a press, so work nobody comes back to never arrives. A run that dies can leave the task with nothing to press | Says where the work goes when they file it: an open pull request, a new one, or a local branch. The work arrives there. *Stop* and *Try again* are there whenever they're needed |
-| **reads what came back** | The finished task asks how to deliver the work, beside *Done*, *Request changes* and *Close task now*. It shows no checks or reviews | Sees the ask, the result, and the pull request with its checks and reviews. One button says *Accept*, and becomes *Ask for changes* when they type |
+| **reads what came back** | The finished task asks how to deliver the work, beside *Done*, *Request changes* and *Close task now*. It shows no checks or reviews | Sees the ask, the result, and the pull request with its checks and reviews. One button says *Accept*, or *View PR* while a pull request is open, and becomes *Ask for changes* when they type |
 | **works with several teammates** | Every worker gets one long conversation. The app guesses who is an *expert* and lists them apart | *Direct Reports* are the people they talk to all the time. *Sessions* holds the rest, and they can start, name, find and close each one |
 | **keeps what a teammate makes** | A good brief scrolls away up the conversation | Keeps it as an artifact, with every version |
 | **tries it for the first time** | Needs a model key for the first answer, and a signed-in coding agent for the first change. The app isn't on npm | Runs a demo with no keys, then installs the app and follows one path in the docs |
@@ -43,7 +43,7 @@ The ten asks prove the app does the job. The new person proves someone else can 
 | How we verify | |
 |---|---|
 | **Goal check** | The closure issue, in two parts. A scripted check in `goals/workstation-lab/` files one task for each place and reads where the work landed. It also files the wider places as a teammate, and expects each to wait for a yes. Then the owner runs the ten asks on the packed app |
-| **Signal** | Four new changes, split between Claude and Codex · two fixes to pull requests that are already open · two pieces of research or writing, one kept as an artifact · one task stopped partway and tried again · one result sent back with changes. One of the two fixes meets a branch that moved in the meantime. Each ask ends accepted, in the place chosen when it was filed; a pull request also ends merged |
+| **Signal** | Four new changes, split between Claude and Codex · two fixes to pull requests that are already open · two pieces of research or writing, one kept as an artifact · one task stopped partway and tried again · one result sent back with changes. One of the two fixes meets a branch that moved in the meantime. Each ask ends accepted, in the place chosen when it was filed. A pull request is accepted by merging it, and research or writing once its task has ended and you can open what it wrote |
 | **Input** | Asks from the real backlog. The list is written down before the first one is filed. For the new person: a machine with Node and nothing of ours, a model key, and the public docs |
 | **Anti-game** | An ask can't be swapped once the list is written. One rescue, or one trip to a terminal, starts the count again at zero. Where work landed is read from GitHub and from the repository, never from the teammate's own summary |
 | **Control that must fail** | The scripted check on `a31c74e71f`, before #6993: a task for a new pull request, with nobody pressing anything, opens none. A task can't name a local branch at all |
@@ -64,7 +64,7 @@ A snapshot; Linear holds the live state. *New* means no issue is filed yet.
 | Issue | What it delivers | Why the set needs it | Status |
 |---|---|---|---|
 | [FIX-3110](https://linear.app/fixpoint-labs/issue/FIX-3110), with FIX-3109, FIX-3340, FIX-3428 and FIX-2297 | **Coding tasks land.** Each task says where it works and where its work goes, and can always be stopped or tried again | The goal's first half | In review · [#6993](https://github.com/fixpoint-labs/flow-state-dev/pull/6993) |
-| FIX-XXX · **new** · task screen | **One task screen:** the ask, the result with its steps folded away, one button. It leaves a place for phase 1's pull request panel. A task on a local branch has no pull request, so that place shows the branch's name and no badge. The screen opens in a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)'s part for tasks) | You can't accept what you can't read | Not filed |
+| [FIX-3461](../../issues/FIX-3461/SPEC.md) · task screen | **One task screen:** the ask, the result with its steps folded away, one button. It leaves a place for phase 1's pull request panel. A task on a local branch has no pull request, so that place shows the branch's name and no badge. The screen opens in a sheet ([FIX-3275](https://linear.app/fixpoint-labs/issue/FIX-3275)'s part for tasks) | You can't accept what you can't read | Spec merged 2026-12-30 |
 | FIX-XXX · **new** · sidebar | **Direct Reports and Sessions**, sorted by each worker's own setting. The list is open only while its rail item is selected. You can drag the rail into your own order. *Hire* and *Edit* let you choose which list a teammate is in. *Experts* goes | The guess is why the sidebar feels messy | Not filed |
 | [FIX-3286](https://linear.app/fixpoint-labs/issue/FIX-3286) | The desktop app keeps your pins, order and theme after a restart | An order that resets each morning isn't yours | Backlog |
 | [FIX-3168](https://linear.app/fixpoint-labs/issue/FIX-3168) | **Several sessions with one teammate:** start, name, find and close them | Artifacts' own teammate, and every worker outside Direct Reports, needs it | Todo |
@@ -84,7 +84,7 @@ the release but doesn't hold it: if everything else is ready first, it ships rig
 
 ```mermaid
 flowchart LR
-  L["FIX-3110 · coding tasks land"] -->|"the place, chosen when filed"| S["FIX-XXX · task screen"]
+  L["FIX-3110 · coding tasks land"] -->|"the place, chosen when filed"| S["FIX-3461 · task screen"]
   S -->|"the screen its panel sits on"| W["FIX-3435 phase 1 · consumed"]
   W -.->|"the npm packages it frees"| T
   B["FIX-XXX · sidebar"] -->|"where many-session workers show"| M["FIX-3168 · sessions"]

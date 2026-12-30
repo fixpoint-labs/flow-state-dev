@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { useCommandState } from "cmdk";
 import type { RosterEntry } from "@flow-state-dev/workforce/browser";
 import { displayName } from "../lib/roster";
-import { TEAM_TAB, type RailTab } from "./rail-tabs";
+import { tabId, type RailTab } from "./rail-tabs";
 import { TabIcon } from "./TabIcon";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -37,7 +37,6 @@ function BestFirst({ groups }: { groups: readonly Results[] }) {
 }
 const HIRE = "Hire a teammate";
 const wordsOf = (w: RosterEntry) => [displayName(w), w.description ?? ""];
-const tabId = (tab: RailTab) => `${tab.kind}:${tab.key}`;
 const best = (scores: readonly number[]) => Math.max(0, ...scores);
 
 /**
@@ -56,14 +55,14 @@ export function Switcher({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   teammates: RosterEntry[];
-  /** The rail's tabs; the team's own is left out, as its teammates are listed. */
+  /** The rail's tabs; the built-in lists are left out, as their teammates are listed. */
   tabs?: readonly RailTab[];
   onPickTab?: (tab: RailTab) => void;
   onPick: (worker: string) => void;
   onHire: () => void;
 }) {
   const focus = useFocusReturn(open);
-  const plugins = tabs.filter((tab) => tab !== TEAM_TAB);
+  const plugins = tabs.filter((tab) => tab.list === undefined);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent

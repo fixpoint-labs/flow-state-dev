@@ -70,8 +70,12 @@ export interface RepoRunSource {
    * `locate`'s `cwd`) while the run works, as it does a worktree's: that lock
    * is what keeps a second run and the preview build out of it. Answer it only
    * for the one user the operator named, from the verified principal.
+   *
+   * `"if-asked"` allows it without choosing it: a caller whose run asked for
+   * the checkout itself answers `live: true` in its place, and every other run
+   * gets a worktree. A host makes a worktree for it.
    */
-  live?: boolean;
+  live?: boolean | "if-asked";
 }
 
 /**
