@@ -39,7 +39,7 @@ const LAB_ORG = "teammates-lab"; // Stored: every conversation is kept under it,
 export interface WorkstationOptions {
   store: string;
   model: string;
-  /** The only models the app calls (`createModelResolver`'s `allow`), and the ones a teammate can be given beside `model`. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
+  /** The only models the app calls (`createModelResolver`'s `allow`) beside `model`, and the ones a teammate can be given with it. A function is asked each time, for a list that changes while the server runs. Unset: any is called, and a teammate can be given `model`. */
   models?: readonly string[] | (() => readonly string[]);
   userId: string; user?: (context: PrincipalResolutionContext) => string | undefined;
   /** The folder the team works in: the repository's top when one holds it, else the folder Workstation opened. */
@@ -64,7 +64,7 @@ export interface WorkstationOptions {
   github?: OperatorGitHubTokenRead;
   /**
    * The model each type of work runs on (`intent/<name>`), by intent: `utility` is helper calls (a consult, a
-   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list is passed over.
+   * title), by default `openai/gpt-6-luna`. One with none, or whose model no key reaches, runs on `model`. Of several, one not on the `models` list, so also one turned off, is passed over.
    */
   workModels?: Readonly<Record<string, string | readonly string[]>>;
   /** The providers called on this server's own keys, by maker. Unset: whatever core finds by its keys. */
@@ -133,8 +133,9 @@ export async function openWorkstation(options: WorkstationOptions) {
   const workspace = codingWorkspace(coding, { runsRoot: options.runsRoot, workdir, ...(options.setup === undefined ? {} : { setup: options.setup }), ...(agents === undefined ? {} : { agents: agents.workspace }) });
   const runTimeoutMs = options.runTimeoutMs; // Unset: no lab cap; harness-manager's idle window and default cap govern.
   const checks = { commands: options.checks ?? [], timeoutMs: 10 * 60_000 };
-  const listed = () => (typeof options.models === "function" ? options.models() : (options.models ?? []));
-  const models = () => [...new Set([options.model, ...listed()])].filter(canReply);
+  // The team's own first: Settings can save another and turn this one off, and this server answers on it until it restarts.
+  const listed = () => [...new Set([options.model, ...(typeof options.models === "function" ? options.models() : (options.models ?? []))])];
+  const models = () => listed().filter(canReply);
   const routeOrder = options.routeOrder ?? ROUTES;
   // Coding off: no repository check.
   const folderProblem = !coding.on ? Promise.resolve(null) : workspace.checkRepository!(workdir, { ignored: ASK_MARKER_IGNORED }).then(
