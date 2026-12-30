@@ -42,3 +42,4 @@ Not here yet: a thread started from a direct report's reply gives it the menu, a
 | 2026-12-30 | FIX-3168 (pre-push) | scripted | PASS | all eight signals, with names written by the title model and pinned sessions |
 | 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `pins-the-teammate`: a:pinned only |
 | 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `name-from-latest-line`, now a page that renames after each line: a:named only |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | PASS | all eight signals, with names as topics |

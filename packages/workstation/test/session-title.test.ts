@@ -55,16 +55,16 @@ async function openTitled(...titles: string[]) {
 
 describe("the name of a session the user starts", () => {
   it("says what it is about, from the first line, and a later line writes none", async () => {
-    const host = await openTitled("Rival pricing comparison");
+    const host = await openTitled("Competitor Pricing");
     const { id } = await host.workforce.startSession(RESEARCHER);
     await host.workforce.send(id, "Can you compare our rivals' prices for me?");
     await host.settled(id, 1);
-    expect(await host.titleOf(id)).toBe("Rival pricing comparison");
+    expect(await host.titleOf(id)).toBe("Competitor Pricing");
     expect(host.asked[0]).toContain("Can you compare our rivals' prices for me?");
     await host.workforce.send(id, "Add the yearly ones.");
     await host.settled(id, 2);
     expect(host.asked).toHaveLength(1);
-    expect(await host.titleOf(id)).toBe("Rival pricing comparison");
+    expect(await host.titleOf(id)).toBe("Competitor Pricing");
   });
 
   it("waits for a line that says something: a greeting leaves it unnamed", async () => {
@@ -79,7 +79,7 @@ describe("the name of a session the user starts", () => {
   });
 
   it("is the user's own when they gave one, also while the other was being written", async () => {
-    const host = await openTitled("Rival pricing comparison");
+    const host = await openTitled("Competitor Pricing");
     const { id } = await host.workforce.startSession(RESEARCHER);
     const release = host.hold();
     await host.workforce.send(id, "Compare our rivals' prices");

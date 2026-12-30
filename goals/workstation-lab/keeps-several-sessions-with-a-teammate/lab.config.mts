@@ -5,8 +5,8 @@
  * - Every line the run sends carries a word of its own, `w-…`; the answer names it. What the model
  *   was handed for it is appended to `GOAL_CALLS`, one JSON line each: a session's history is graded by that.
  * - *Remember that X.*: the memory observer keeps X, without the line's word.
- * - The model that names a session answers what the line says it is about, *About X*, the line's word left
- *   out, and nothing for a line that is only a greeting.
+ * - The model that names a session answers the line's topic (`TOPICS`, else the line without its word), and
+ *   nothing for a line that is only a greeting.
  * - *File T to W*: files task T on W with the teammate's own `createTask`. W's turn on it waits for
  *   the file `GOAL_GATES/T`, then asks the user a question with its own `askUser`.
  */
@@ -16,6 +16,9 @@ import type { ModelResolver } from "@flow-state-dev/core/types";
 import * as contractModule from "../../../labs/test-support/contract.ts";
 import { workstationApp } from "../../../packages/workstation/server/app.ts";
 import { openWorkstationFolder } from "../../../packages/workstation/server/kit.ts";
+
+/** The topics of the lines the run opens a session with. */
+const TOPICS: Readonly<Record<string, string>> = { "Plan the trip": "Trip Planning", "Book the berth": "Berth Booking", "Compare our rivals' prices": "Competitor Pricing" };
 
 // `contract.ts` sits under no `type: module` package, so it loads as CommonJS: its functions are then on the default export.
 const { scriptedModels, waitFor } = ((contractModule as { default?: typeof contractModule }).default ?? contractModule) as typeof contractModule;
@@ -52,7 +55,7 @@ const model = scriptedModels(
       const messages = JSON.parse(said) as { role: string; content: unknown }[];
       const lines = messages.filter((m) => m.role === "user").flatMap((m) => [...JSON.stringify(m.content).matchAll(/([A-Z][^"\\]*?)\.? w-[a-z0-9]+/g)].map((found) => found[1]!));
       const about = lines.find((line) => line !== "Hello");
-      return { output: { title: about === undefined ? "" : `About ${about}` } };
+      return { output: { title: about === undefined ? "" : (TOPICS[about] ?? about.replace("Remember that the boat is", "Boat")) } };
     },
     "memory/observe": ({ said }) => {
       const kept = [...said.matchAll(/Remember that ([^.]+)\./g)].at(-1)?.[1];

@@ -74,7 +74,7 @@ It comes down to a message that arrives on its own: it needs one known place tha
 
 ## Decided, not asked
 
-- **A small model names a session by what it is about,** from the first line that says so ("Hi" doesn't). It
+- **A small model names a session by its topic,** in a few words ("Trip Planning"), from the first line that says one ("Hi" doesn't). It
   runs beside the answer, on the model Settings has for small helper jobs, until the session has a name:
   one call for most sessions. A name you gave stands, also one given meanwhile. Renaming to nothing keeps the old name.
 - **A session can be pinned to the rail,** several of one teammate's beside its own pin. *Pin* over the

@@ -249,7 +249,7 @@ await goal("workstation-lab › it keeps several sessions with a teammate", { mo
       const now = await until(() => nameOf(session), (name) => name === kept, { ms: 5_000 });
       await reload(page, who.name);
       await entry(page, session).waitFor({ state: "attached", timeout: WAIT });
-      equal("named", [greeted, first, now, await nameOf(session)], ["Untitled", "About Compare our rivals' prices", kept, kept], `${who.name}: the session's name after a greeting, after a line that says what it is about, then renamed with two more lines, then after a reload`);
+      equal("named", [greeted, first, now, await nameOf(session)], ["Untitled", "Competitor Pricing", kept, kept], `${who.name}: the session's name after a greeting, after a line that says what it is about, then renamed with two more lines, then after a reload`);
       evidence(`named: "${first}", then "${kept}" held through two more lines and a reload`);
       return kept;
     };

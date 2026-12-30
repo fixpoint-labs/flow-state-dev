@@ -11,7 +11,7 @@ export interface SessionTitleGeneratorConfig {
   name: string;
   model?: string;
   /**
-   * Title the session once, for a session whose user can name it too. A session that
+   * Title the session once, with its topic in a few words, for a session whose user can name it too. A session that
    * has a title, whoever gave it, is left alone and costs no call, also when it got one
    * while this one was being written. Messages that don't say what the session is about,
    * a greeting say, leave it untitled for the next turn. Default `false`: every run may
@@ -64,12 +64,16 @@ export function sessionTitleGenerator(config: SessionTitleGeneratorConfig) {
     history: { limit: TITLE_TURN_LIMIT },
     user: (_input, ctx) => {
       const currentTitle = ctx.session.metadata.title;
-      const standing = once
-        ? `- Name the subject, not the request: "Rival pricing comparison", not "Can you compare our rivals' prices"
-- When the messages don't say yet what the conversation is about, such as a greeting or a thank you, answer with an empty title`
-        : `- Do not change the current title if it is already descriptive and appropriate
+      if (once) {
+        return `Name the topic of this conversation based on the conversation messages.
 
-Current title: ${currentTitle ?? "(none)"}`;
+Rules:
+- Output the topic alone, as a short noun phrase in Title Case, 2-4 words: "Trip Planning", "Competitor Pricing", "Login Bug"
+- Name the topic, not the request: for "Can you compare our rivals' prices" answer "Competitor Pricing", not "Compare Rivals' Prices"
+- Do not start with a verb, "About" or "Session"
+- Do not use quotes, periods, or other punctuation
+- When the messages don't say yet what the conversation is about, such as a greeting or a thank you, answer with an empty title`;
+      }
       return `Generate a title for this conversation based on the conversation messages.
 
 Rules:
@@ -78,7 +82,9 @@ Rules:
 - Use sentence case (capitalize first word only, unless proper nouns)
 - Do not use quotes, periods, or other punctuation
 - Do not prefix with "Session:" or similar labels
-${standing}`;
+- Do not change the current title if it is already descriptive and appropriate
+
+Current title: ${currentTitle ?? "(none)"}`;
     }
   });
 

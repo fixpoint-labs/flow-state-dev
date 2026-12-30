@@ -8,7 +8,7 @@
 |---|---|---|
 | **gives one teammate two unrelated jobs** | Both go in one endless conversation, and each answer is written with the other job in view | Starts a session for each. A session's history is its own. What the teammate remembers about them still carries over |
 | **comes back to a job from last week** | Scrolls | Finds it by name under the teammate, in the composer's menu or with ⌘K |
-| **starts a session and says nothing about its name** | — | Sees it named by what it is about, a moment after their first line says so, and can rename it |
+| **starts a session and says nothing about its name** | — | Sees it named by its topic, such as "Trip Planning", a moment after their first line says one, and can rename it |
 | **is done with a job** | Can't put it away | Closes it. It leaves the list, stays findable, and opens again when they write in it |
 | **has a session waiting on them that isn't open** | Can't happen: there is one | Sees *you* on that session and its teammate, and picks it to answer |
 | **talks to a direct report all day** | One conversation | The same one conversation. Nothing new on screen |
