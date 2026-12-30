@@ -406,8 +406,8 @@ export interface PluginApproveOutcome {
 
 /** The plugin steps {@link usePluginChanges} answers. Each rejects with the server's own words. */
 export interface PluginChangeSteps {
-  /** Stage `source` into the folder's one preview slot, through the guarded stage. A git address carrying a credential never leaves the page. */
-  stage(source: PluginStageSource): Promise<void>;
+  /** Stage `source` into the folder's one preview slot, through the guarded stage, and answer where it came from, as {@link PluginChangeSteps.stagedInstall} names it while the slot still holds it. A git address carrying a credential never leaves the page. */
+  stage(source: PluginStageSource): Promise<string>;
   /** Stage a picked pack through the upload route. */
   upload(file: File): Promise<void>;
   /** The staged tree, previewed, as an install: Apply names its hash and lands it in its scope (a draft's own, else the folder). */
@@ -432,14 +432,15 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
   const turnOn = useGuarded<TurnOnAnswer>(APP_PLUGIN_ON);
   const turnOff = useGuarded(APP_PLUGIN_OFF);
   const remove = useGuarded(APP_PLUGIN_REMOVE);
-  const stageAction = useGuarded(APP_PLUGIN_STAGE);
+  const stageAction = useGuarded<{ source: string }>(APP_PLUGIN_STAGE);
   return {
     stage: async (source) => {
       if ("git" in source) {
         const unsendable = unsendableGit(source.git);
         if (unsendable !== undefined) throw new Error(unsendable);
       }
-      await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
+      const staged = await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
+      return staged.source;
     },
     upload: async (file) => {
       const sent = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(file.name)}`, {
