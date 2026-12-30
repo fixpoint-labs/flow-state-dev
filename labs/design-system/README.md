@@ -1,6 +1,6 @@
 # Design system
 
-The look of Shift Manager, the Labs' app: three themes (day, evening and night) over the tokens FSD's components
+The Flow State look for an app: three themes (day, evening and night) over the tokens FSD's components
 already read. It holds values only. There are no components here; the app gets those from
 `@flow-state-dev/react` and the `@flow-state-dev/ui` registry, unedited.
 
@@ -50,7 +50,7 @@ Components keep writing the steps, and in the Labs each step is a role:
 
 A step's line height comes with it; a `leading-*` class still overrides. Change a size here and
 every lab moves. A hard-coded size (`text-[11px]`, `[font-size:…]`, `fontSize` in a style) fails
-the `fsd/no-hardcoded-text-size` lint in the labs, Shift Manager and the registry; a glyph drawn
+the `fsd/no-hardcoded-text-size` lint in the labs, Workstation and the registry; a glyph drawn
 to fit a fixed box takes a reasoned `eslint-disable-next-line` on its line. The goal check
 `goals/design-system/labs-read-one-type-scale/` reads the sizes each lab's browser computes.
 

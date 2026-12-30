@@ -1,5 +1,5 @@
 /**
- * The scripted model both labs' configs answer on (`labs/test-support`'s
+ * The scripted model the lab's config answers on (`labs/test-support`'s
  * `scriptedModels`, as the labs' contract tests use it). Only the model is
  * scripted: every tool runs for real, and a coding task runs on
  * harness-manager's scripted coder.

@@ -5,6 +5,5 @@
  */
 declare module "@flow-state-dev/workstation/sidebar" {
   export const WorkersSection: unknown;
-  export const ContributorsSection: unknown;
   export const PluginTeammatesSection: unknown;
 }

@@ -1,7 +1,7 @@
 /**
  * The goal-local Lab: a coordinator conversation's board handing tasks to
  * `desk.ops`, an `agent` worker on a real model, on the real engine and a
- * SQLite store, served by Shift Manager's own command over HTTP. One person
+ * SQLite store, served by `fsdev dev` over HTTP. One person
  * signs in with a verified bearer (`people.mts`).
  *
  * - `desk.lead`, the coordinator, files nothing itself: the check files

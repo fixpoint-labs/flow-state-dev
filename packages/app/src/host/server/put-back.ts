@@ -12,7 +12,9 @@
  * When that undoes nothing, the settings saved since the last ready are all
  * this start had that the last good one didn't, and starting on them again
  * would fail again. The settings files then go back to the copy taken at that
- * ready, so a bad save or a bad hand edit doesn't take the app down.
+ * ready, so a bad save or a bad hand edit doesn't take the app down. A setting
+ * applied as it was saved is no such guess: that server ran on it, so the
+ * parent copies the file again when told of it (`onSettingsApplied`).
  *
  * The allow file is copied whole at that same point, and comes back as it
  * stood then (trust the failing child granted is undone; another process's
@@ -83,23 +85,24 @@ export interface PutBackOptions {
   readonly dataRoot: string;
 }
 
-/** One settings file's copy: its text (`null`: none), or no copy when it was a link or couldn't be read. */
+/** One settings file's copy: its text (`null`: none) and when it was taken, or no copy when it was a link or couldn't be read. */
 interface SettingsCopy {
   readonly file: StartSettingsFile;
   readonly text: string | null;
+  readonly at: string;
 }
 
-/** Every settings file as it stood `at` one moment, and why each file with no copy has none. */
+/** Every settings file as it stood at one moment, and why each file with no copy has none. */
 interface SettingsCopies {
   readonly copies: readonly SettingsCopy[];
   readonly skipped: readonly string[];
-  readonly at: string;
 }
 
 /** Copy `files` as they stand now. A link gets no copy: its target's bytes are never copied into this scope's records. */
 function copySettings(files: readonly StartSettingsFile[]): SettingsCopies {
   const copies: SettingsCopy[] = [];
   const skipped: string[] = [];
+  const at = new Date().toISOString();
   for (const file of files) {
     const path = join(file.folder, SETTINGS_FILE);
     if (settingsFileIsLink(file.folder)) {
@@ -107,12 +110,12 @@ function copySettings(files: readonly StartSettingsFile[]): SettingsCopies {
       continue;
     }
     try {
-      copies.push({ file, text: readSettingsText(file.folder) });
+      copies.push({ file, text: readSettingsText(file.folder), at });
     } catch (error) {
       skipped.push(`No undo for ${path}: ${errorText(error)}`);
     }
   }
-  return { copies, skipped, at: new Date().toISOString() };
+  return { copies, skipped };
 }
 
 /**
@@ -121,14 +124,14 @@ function copySettings(files: readonly StartSettingsFile[]): SettingsCopies {
  * new child's start, and, when
  * that restart's child fails, put both back, record the failure with what was
  * put back, and start once more. With nothing to put back, the settings files go
- * back to their copy at the last ready. A put-back that fails part way is
+ * back to their copy at the last ready, with what that server applied since. A put-back that fails part way is
  * recorded and starts nothing more.
  */
 export function restartPutBack(options: PutBackOptions): RestartSupervision {
   const files = startSettingsFiles(options.app, options.workingRoot, options.principals);
   let enables: EnablesCopy | undefined;
   let allowFile: AllowFileCopy | undefined;
-  // The settings the last good server came up with, and those the failing one was started on.
+  // The settings the last good server came up with or applied since, and those the failing one was started on.
   let atReady: SettingsCopies | undefined;
   let atExit: SettingsCopies | undefined;
 
@@ -142,6 +145,15 @@ export function restartPutBack(options: PutBackOptions): RestartSupervision {
         // An allow file that doesn't read enables nothing; the copy from the ready before stands.
         process.stderr.write(`Couldn't copy the enabled plugins this start came up with: ${errorText(error)}\n`);
       }
+    },
+    onSettingsApplied(folder, text) {
+      // The child's word only says which file to look at. The copy is read here, as every other copy is,
+      // and only when it holds what the child applied: a later write to the file still waits for a restart.
+      const file = files.find((known) => realOrResolved(known.folder) === realOrResolved(folder));
+      if (file === undefined || atReady === undefined) return;
+      const [now] = copySettings([file]).copies;
+      if (now === undefined || now.text !== text) return;
+      atReady = { ...atReady, copies: atReady.copies.map((copy) => (copy.file === file ? now : copy)) };
     },
     async onOldChildExited() {
       try {
@@ -210,7 +222,7 @@ async function treeOutcome(path: string, enable: { readonly hash: string }): Pro
  * stops neither the others nor the enables.
  */
 async function putBackSettings(settings: SettingsCopies | undefined, rolledBack: RolledBackFile[], errors: unknown[]): Promise<void> {
-  for (const { file, text } of settings?.copies ?? []) {
+  for (const { file, text, at } of settings?.copies ?? []) {
     try {
       const linked = settingsFileIsLink(file.folder);
       // The link itself goes, never its target; what is read below is then no file, never the target's bytes.
@@ -228,7 +240,7 @@ async function putBackSettings(settings: SettingsCopies | undefined, rolledBack:
         return text;
       });
       if (failed === undefined) continue;
-      rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: linked ? null : changedSettings(failed, text), savedAt: settings!.at, failedCopy });
+      rolledBack.push({ scope: file.scope, file: join(file.folder, SETTINGS_FILE), settings: linked ? null : changedSettings(failed, text), savedAt: at, failedCopy });
     } catch (error) {
       errors.push(error);
     }

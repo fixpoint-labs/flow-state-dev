@@ -3,7 +3,7 @@
  * host.
  *
  * A session's items come back oldest first. A reader that starts at offset 0
- * and stops after a few pages (the Shift Manager's stopped at 1,000) shows a
+ * and stops after a few pages (one stopped at 1,000) shows a
  * long conversation's beginning and never its newest reply. The session
  * window reads the last page first and earlier pages only when asked, so the
  * newest reply is in the first read however long the session is.
