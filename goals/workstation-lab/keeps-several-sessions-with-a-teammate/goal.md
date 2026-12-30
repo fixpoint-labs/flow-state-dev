@@ -29,3 +29,11 @@ Not here yet: a thread started from a direct report's reply gives it the menu, a
 ## Verdict log
 | Date | Commit | Model | Verdict | Notes |
 |------|--------|-------|---------|-------|
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | PASS | all seven signals |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `one-conversation`: a:apart and a:switched, and with them the other five |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `name-from-latest-line`: a:named only |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `latest-few`: a:found only |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `close-deletes`: a:found, and with it a:waits and a:linked |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `watch-only-main`: a:waits, and with it a:linked |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `link-opens-main`: a:linked only |
+| 2026-12-30 | FIX-3168 (pre-push) | scripted | FAIL (expected) | `sessions-for-everyone`: a:direct only |
