@@ -180,16 +180,17 @@ export async function ledgerFromBirthState(ctx: BlockContext): Promise<TaskColle
  * session whose board holds it: one store query a page
  * (`ctx.resources.acrossSessions()`), admitted as `ctx.resources.at` admits,
  * and in a view heard on the owner's change topic. `where` narrows it in the
- * store's query; `enough` stops paging once that many rows are read. `reach` is
- * `ctx.resources` for a search a model's or a caller's id starts, which a run
- * outside text started is refused.
+ * store's query; `enough` stops paging once that many rows are read. A run a
+ * webhook started is refused, unless `reach` is `heldSessionReach`'s: only for
+ * a read that starts from what the server recorded, never from an id a model
+ * or a caller named.
  */
 export async function boardEntriesAcrossSessions(
   ctx: BlockContext,
   ledgerId: string,
   where?: AcrossSessionsWhere,
   enough = Number.POSITIVE_INFINITY,
-  reach: Pick<HeldSessionSeam, "acrossSessions"> = heldSessionReach(ctx)
+  reach: Pick<HeldSessionSeam, "acrossSessions"> = ctx.resources
 ): Promise<AcrossSessionsEntry[]> {
   const across = reach.acrossSessions()[ledgerId];
   if (across === undefined) return [];
@@ -218,7 +219,7 @@ export async function boardTasksIn(ctx: BlockContext, ledgerId: string, session:
  * board, so the task's cascade reaches them here.
  */
 async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promise<string[]> {
-  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId });
+  const entries = await boardEntriesAcrossSessions(ctx, CONVERSATION_LEDGER_ID, { index: TASK_PARENT_INDEX, value: taskId }, undefined, heldSessionReach(ctx));
   return [...new Set(entries.map((entry) => entry.session))];
 }
 
@@ -232,7 +233,7 @@ async function sessionsHoldingChildren(ctx: BlockContext, taskId: string): Promi
  */
 export async function sessionsHoldingTask(ctx: BlockContext, ledgerId: string, taskId: string): Promise<string[]> {
   if (taskId.length === 0) return [];
-  return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2, ctx.resources)).map((entry) => entry.session);
+  return (await boardEntriesAcrossSessions(ctx, ledgerId, { key: `${ledgerId}/${taskId}` }, 2)).map((entry) => entry.session);
 }
 
 // FIX-1802 S4; FIX-2080; FIX-2106; FIX-2161; FIX-2894.
