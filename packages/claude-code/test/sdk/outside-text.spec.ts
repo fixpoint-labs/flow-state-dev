@@ -16,7 +16,6 @@ import { utility } from "@flow-state-dev/core";
 import type { EvaluationModel } from "@flow-state-dev/core/types";
 import { testBlock } from "@flow-state-dev/testing";
 import { claudeCodeAgent } from "../../src/sdk/agent";
-import { claudeCodeHarness } from "../../src/sdk/harness";
 import type { ClaudeCodeQueryOptions, ClaudeCodeSdkMessage, ResolveClaudeCodeAgent } from "../../src/sdk/types";
 
 const RESULT: ClaudeCodeSdkMessage = { type: "result", subtype: "success", result: "done", session_id: "s1" };
