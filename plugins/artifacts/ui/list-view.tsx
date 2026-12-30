@@ -1,9 +1,9 @@
-/** Everything kept as a gallery, newest change first, and the ways to add to it. The names alone are in the list beside the page. */
+/** The page: a box to have something made, what is kept as a gallery, newest change first, and the templates. The names alone are in the list beside the page. */
 import { useEffect, useId, useRef, useState } from "react";
-import { Button, Problem, SampleNote, Welcome, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
-import { PluginIcon } from "./icon";
+import { Button, Problem, SampleNote, errorText, type WorkstationLinks } from "@flow-state-dev/workstation/plugin-ui";
 import { forget, useAct, useMatches, useModels, useNames, useOrders, useSend, useStanding, useTemplates, useWords, type Order } from "./api";
-import { MakerForm, Progress, Tasks } from "./maker";
+import { Make, Nothing } from "./make";
+import { Progress, Tasks } from "./maker";
 import { exactly, settleOn, useEscape, when } from "./bits";
 import { useKinds } from "./kinds";
 import { Preview } from "./preview";
@@ -12,23 +12,22 @@ import { isSameModel, shortModel, type Template } from "./templates";
 
 /** With this many, a list needs a search. */
 const MANY = 6;
-/** How the list was left, for coming back to it: what it was narrowed to, and the row that was opened. */
-const left: { search: string; only: string; row?: { id: string; at: number } } = { search: "", only: "" };
+/** The gallery starts with this many, so the templates are in reach. Whole lines at two, three, four and six across. */
+const FIRST = 12;
+/** How the list was left, for coming back to it: what it was narrowed to, whether all of it was shown, and the row that was opened. */
+const left: { search: string; only: string; whole: boolean; row?: { id: string; at: number } } = { search: "", only: "", whole: false };
 
-/** `asking` starts on the form for something new, with the template `from`. Closing that goes back to the list's own address. */
+/** `asking` starts in the box for something new, with the template `from`. Sending that goes back to the list's own address. */
 export function ListView({ artifacts, asking = false, from = "", openTask, onOpen, onChanged, onSample }: { artifacts: readonly Listed[]; asking?: boolean; from?: string; openTask: WorkstationLinks["openTask"]; onOpen: (id?: string) => void; onChanged: () => void; onSample: (action: "loadSample" | "clearSample") => void }) {
   const kinds = useKinds();
   const names = useNames();
   const orders = useOrders();
   const send = useSend("");
-  /** The conversation of Maker's that the form answers in. */
+  /** The conversation of Maker's that the box answers in. */
   const [answering, setAnswering] = useState<string>();
-  const [adding, setAdding] = useState<"ask" | "file" | undefined>(asking ? "ask" : undefined);
-  const close = () => {
-    setAnswering(undefined);
-    if (asking) onOpen();
-    else setAdding(undefined);
-  };
+  const [adding, setAdding] = useState(false);
+  /** Each new number puts the keyboard in the box. */
+  const [start, setStart] = useState(0);
   const [draft, setDraft] = useWords("");
   const [as, setAs] = useState("");
   const { templates = [] } = useTemplates();
@@ -38,6 +37,7 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
   const off = useWhyOff(template);
   const [search, setSearch] = useState(left.search);
   const [picked, setOnly] = useState(left.only);
+  const [whole, setWhole] = useState(left.whole);
   const list = useRef<HTMLUListElement>(null);
 
   const sample = artifacts.some((one) => one.sample);
@@ -45,8 +45,10 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
   // The last of its kind may be gone.
   const only = there.some((kind) => kind.id === picked) ? picked : "";
   const { found, searching, around } = useMatches(artifacts, search);
-  const shown = found.filter((one) => only === "" || one.kind === only);
+  const fitting = found.filter((one) => only === "" || one.kind === only);
+  const shown = whole || search.trim() !== "" ? fitting : fitting.slice(0, FIRST);
   useEffect(() => {
+    left.whole = whole;
     left.search = search;
     left.only = only;
   });
@@ -65,10 +67,51 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
     left.row = { id, at: shown.findIndex((one) => one.id === id) };
     onOpen(id);
   };
-  useEscape(adding === "ask", close);
+  const choose = (next: { kind?: string; template?: string }) => {
+    setAnswering(undefined);
+    setAs(next.kind ?? "");
+    setChosen(next.template ?? "");
+    setOwn(false);
+    setStart((n) => n + 1);
+  };
 
-  const forms = (
+  return (
     <>
+      <Make
+        kind={as}
+        onKind={(kind) => choose({ kind })}
+        template={template}
+        answering={answering !== undefined}
+        onClear={() => (answering === undefined ? choose({}) : setAnswering(undefined))}
+        text={draft}
+        onText={setDraft}
+        autoFocus={asking}
+        start={start}
+        busy={answering === undefined && off !== undefined && !own}
+        onSend={async (text) => {
+          const kind = kinds.find((one) => one.id === as);
+          if (answering !== undefined) await send(text, text, { ran: answering });
+          else if (template !== undefined) await send(text, `Make this from template ${template.id} and save it as a new artifact.${own ? " Make it on your own model this time, not the template's." : ""}\n\n${text}`);
+          else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
+          setAnswering(undefined);
+          setAs("");
+          setChosen("");
+          if (asking) onOpen();
+        }}
+      >
+        {answering !== undefined || template === undefined ? null : off === undefined ? (
+          <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
+        ) : (
+          <div className="wsp-note" data-tone={own ? undefined : "problem"} role="status">
+            <span>{own ? "Maker will make it on its own model this time." : off}</span>
+            <Button aria-pressed={own} onClick={() => setOwn(!own)}>
+              Use Maker’s model this time
+            </Button>
+            <Button onClick={() => onOpen(template.id)}>Choose another model</Button>
+          </div>
+        )}
+      </Make>
+      {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
       <Tasks openTask={openTask} />
       {orders.map((order) => (
         <Outcome
@@ -80,177 +123,86 @@ export function ListView({ artifacts, asking = false, from = "", openTask, onOpe
           onReply={(ran) => {
             forget(order);
             setAnswering(ran);
-            setAdding("ask");
+            setStart((n) => n + 1);
           }}
         />
       ))}
-      {adding === "ask" ? (
-        <div className="af-panel">
-          <MakerForm
-            label={answering !== undefined ? "Reply to Maker" : "What do you need?"}
-            hint={answering !== undefined ? "Your answer" : "A one-page brief for the spring launch, from the notes in this folder"}
-            button={answering !== undefined ? "Send" : "Ask Maker"}
-            text={draft}
-            onText={setDraft}
-            autoFocus
-            busy={(answering === undefined && off !== undefined && !own)}
-            onSend={async (text) => {
-              const kind = kinds.find((one) => one.id === as);
-              if (answering !== undefined) await send(text, text, { ran: answering });
-              else if (template !== undefined) await send(text, `Make this from template ${template.id} and save it as a new artifact.${own ? " Make it on your own model this time, not the template's." : ""}\n\n${text}`);
-              else await send(text, `Make ${kind === undefined ? "this" : `this, as kind ${kind.id},`} and save it as a new artifact:\n\n${text}`);
-              close();
-            }}
-          >
-            {answering !== undefined || templates.length === 0 ? null : (
-              <select
-                className="af-select"
-                aria-label="Template"
-                value={template?.id ?? ""}
-                onChange={(event) => {
-                  setChosen(event.target.value);
-                  setOwn(false);
-                }}
-              >
-                <option value="">No template</option>
-                {templates.map((one) => (
-                  <option key={one.id} value={one.id}>
-                    {one.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {answering !== undefined || template !== undefined ? null : (
-              <select className="af-select" aria-label="Kind" value={as} onChange={(event) => setAs(event.target.value)}>
-                <option value="">Any kind</option>
-                {kinds.map((kind) => (
-                  <option key={kind.id} value={kind.id}>
-                    {kind.title}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button look="quiet" onClick={() => setAdding("file")}>
-              Add a file instead
-            </Button>
-            <Button look="quiet" onClick={close}>
-              Cancel
-            </Button>
-          </MakerForm>
-          {answering !== undefined || template === undefined ? null : off === undefined ? (
-            <p className="af-quiet">{template.model === "" ? "Maker makes it on its own model." : `Made with ${shortModel(template.model)}, like the one you saved.`}</p>
-          ) : (
-            <div className="wsp-note" data-tone={own ? undefined : "problem"} role="status">
-              <span>{own ? "Maker will make it on its own model this time." : off}</span>
-              <Button aria-pressed={own} onClick={() => setOwn(!own)}>
-                Use Maker’s model this time
-              </Button>
-              <Button onClick={() => onOpen(template.id)}>Choose another model</Button>
-            </div>
-          )}
-        </div>
-      ) : adding === "file" ? (
+      {adding ? (
         <AddFile
-          onClose={close}
+          onClose={() => setAdding(false)}
           onSaved={(id) => {
             onChanged();
             onOpen(id);
           }}
         />
       ) : null}
-    </>
-  );
-
-  const kept =
-    templates.length === 0 ? null : (
-      <section aria-labelledby="af-templates">
-        <h3 id="af-templates">Templates</h3>
-        <ul className="af-gallery">
-          {templates.map((one) => (
-            <li key={one.id}>
-              <Preview kind={one.kind} version={one.key} />
-              <button type="button" onClick={() => onOpen(one.id)}>
-                <span title={one.name}>{one.name}</span>
-                <span className="af-quiet" title={one.use}>
-                  {one.use}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </section>
-    );
-
-  if (artifacts.length === 0)
-    return (
-      <>
-        {adding !== undefined ? null : (
-          <Welcome
-            icon={<PluginIcon size={64} />}
-            title="Keep what your teammates make"
-            actions={
-              <>
-                <Button look="primary" onClick={() => setAdding("ask")}>
-                  Ask for something
-                </Button>
-                <Button onClick={() => setAdding("file")}>Add a file</Button>
-                <Button look="quiet" onClick={() => onSample("loadSample")}>
-                  Show me a sample
-                </Button>
-              </>
-            }
-          >
-            Documents, small apps, screen designs and drawings, with every version. Save one from any reply, or ask for it here.
-          </Welcome>
-        )}
-        {forms}
-        {kept}
-      </>
-    );
-
-  return (
-    <>
-      {sample ? <SampleNote onRemove={() => onSample("clearSample")}>Made-up work, to look around in.</SampleNote> : null}
-      <div className="af-bar">
-        {artifacts.length < MANY ? null : <input type="search" className="wsp-field af-search" data-held={search !== "" || undefined} aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
-        {there.length < 2 ? null : (
-          <div className="af-choice" role="group" aria-label="Kind">
-            {[{ id: "", plural: "All" }, ...there].map((kind) => (
-              <button key={kind.id} type="button" aria-pressed={only === kind.id} onClick={() => setOnly(kind.id)}>
-                {kind.plural}
-              </button>
-            ))}
-          </div>
-        )}
-        {adding !== undefined ? null : (
-          <Button look="primary" className="af-new" onClick={() => setAdding("ask")}>
-            New
-          </Button>
-        )}
-      </div>
-      {forms}
-      {shown.length === 0 ? (
-        <p className="af-quiet" role="status">{searching ? "Searching" : "Nothing here matches."}</p>
+      {artifacts.length === 0 ? (
+        adding ? null : <Nothing onFile={() => setAdding(true)} onSample={() => onSample("loadSample")} />
       ) : (
-        <ul ref={list} className="af-gallery">
-          {shown.map((one) => (
-            <li key={one.id}>
-              <Preview kind={one.kind} version={one.key} />
-              <button type="button" data-id={one.id} onClick={() => open(one.id)}>
-                <span title={one.title}>{one.title}</span>
-                <span className="af-quiet">
-                  {around(one) ?? `${kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"} by ${names(one.by)}`}
-                  {one.n === 1 ? "" : `, version ${one.n}`}
-                </span>
-                <time className="af-quiet" dateTime={new Date(one.at).toISOString()} title={exactly(one.at)}>
-                  {when(one.at)}
-                </time>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <section aria-labelledby="af-recent">
+          <div className="af-bar">
+            <h3 id="af-recent">Recent</h3>
+            {artifacts.length < MANY ? null : <input type="search" className="wsp-field af-search" data-held={search !== "" || undefined} aria-label="Search" placeholder="Search titles and contents" value={search} onChange={(event) => setSearch(event.target.value)} />}
+            {there.length < 2 ? null : (
+              <div className="af-choice" role="group" aria-label="Show">
+                {[{ id: "", plural: "All" }, ...there].map((kind) => (
+                  <button key={kind.id} type="button" aria-pressed={only === kind.id} onClick={() => setOnly(kind.id)}>
+                    {kind.plural}
+                  </button>
+                ))}
+              </div>
+            )}
+            {adding ? null : <Button onClick={() => setAdding(true)}>Add a file</Button>}
+          </div>
+          {shown.length === 0 ? (
+            <p className="af-quiet" role="status">{searching ? "Searching" : "Nothing here matches."}</p>
+          ) : (
+            <ul ref={list} className="af-gallery">
+              {shown.map((one) => (
+                <li key={one.id}>
+                  <Preview kind={one.kind} version={one.key} />
+                  <button type="button" data-id={one.id} onClick={() => open(one.id)}>
+                    <span title={one.title}>{one.title}</span>
+                    <span className="af-quiet" title={`By ${names(one.by)}, version ${one.n}, ${exactly(one.at)}`}>
+                      {around(one) ?? (
+                        <>
+                          {kinds.find((kind) => kind.id === one.kind)?.title ?? "Unknown kind"}, <time dateTime={new Date(one.at).toISOString()}>{when(one.at)}</time>
+                        </>
+                      )}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {shown.length === fitting.length ? null : (
+            <Button className="af-all" onClick={() => setWhole(true)}>
+              Show all {fitting.length}
+            </Button>
+          )}
+        </section>
       )}
-      {kept}
+      {templates.length === 0 ? null : (
+        <section aria-labelledby="af-templates">
+          <h3 id="af-templates">Start from a template</h3>
+          <ul className="af-templates">
+            {templates.map((one) => (
+              <li key={one.id} data-on={one === template || undefined}>
+                <div>
+                  <button type="button" onClick={() => choose({ template: one.id })}>
+                    {one.name}
+                  </button>
+                  <p title={one.use}>{one.use}</p>
+                  <Button look="quiet" aria-label={`Edit ${one.name}`} onClick={() => onOpen(one.id)}>
+                    Edit
+                  </Button>
+                </div>
+                <Preview kind={one.kind} version={one.key} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

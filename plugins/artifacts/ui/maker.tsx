@@ -18,11 +18,11 @@ export interface MakerFormProps {
   readonly autoFocus?: boolean;
   /** Each new number puts the keyboard at the end of the words. */
   readonly start?: number;
-  /** More to choose, beside the button. */
-  readonly children?: ReactNode;
+  /** What the words are for, in the box before them. With this, even `null`, the button is an arrow in the box. */
+  readonly chip?: ReactNode;
 }
 
-export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, children }: MakerFormProps) {
+export function MakerForm({ label, hint, button, text, onText, onSend, busy = false, autoFocus, start, chip }: MakerFormProps) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
   // Words put in from elsewhere: go on writing after them.
@@ -56,26 +56,32 @@ export function MakerForm({ label, hint, button, text, onText, onSend, busy = fa
       }}
     >
       <label htmlFor={id}>{label}</label>
-      <textarea
-        ref={box}
-        id={id}
-        className="wsp-field"
-        rows={2}
-        value={text}
-        placeholder={hint}
-        autoFocus={autoFocus}
-        maxLength={4_000}
-        onChange={(event) => onText(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          void send();
-        }}
-      />
-      <div className="af-maker-foot">
-        {children}
-        <Button type="submit" look="primary" disabled={!ready}>
-          {sending ? "Sending" : button}
+      <div className={chip === undefined ? "af-maker" : "af-box"}>
+        {chip}
+        <textarea
+          ref={box}
+          id={id}
+          className="wsp-field"
+          rows={chip === undefined ? 2 : 1}
+          value={text}
+          placeholder={hint}
+          autoFocus={autoFocus}
+          maxLength={4_000}
+          onChange={(event) => onText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            void send();
+          }}
+        />
+        <Button type="submit" look="primary" disabled={!ready} aria-label={chip === undefined ? undefined : button} title={chip === undefined ? undefined : button}>
+          {chip === undefined ? (
+            sending ? "Sending" : button
+          ) : (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M8 13V3.5M3.8 7.5L8 3.3l4.2 4.2" />
+            </svg>
+          )}
         </Button>
       </div>
       {problem === undefined ? null : <Problem>{problem}</Problem>}
