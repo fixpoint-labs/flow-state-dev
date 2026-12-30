@@ -152,7 +152,7 @@ describe("a tool limit stops the tool", () => {
     await vi.advanceTimersByTimeAsync(5_000);
 
     expect((await single as Error).message).toBe('tool "deaf-alone" timed out after 1s');
-    await expect(retried).resolves.toBe("retried");
+    await expect(retried).resolves.toEqual({ output: "retried" });
   });
 
   /** A limit on a call that answered must not stay armed: one leaked timer per tool call. */
@@ -206,7 +206,7 @@ describe("a tool limit stops the tool", () => {
     const tool = makeTool("quick", async () => "done");
     const execute = buildToolExecutor(tool, config({ timeoutMs: 60_000 }), scopedContext().ctx);
 
-    await expect(execute({})).resolves.toBe("done");
+    await expect(execute({})).resolves.toEqual({ output: "done" });
     expect(vi.getTimerCount()).toBe(0);
   });
 });
