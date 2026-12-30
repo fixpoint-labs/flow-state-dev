@@ -134,17 +134,17 @@ export const hold = (
     unanswerable,
   }) as InboxHold;
 
-/** What the inbox view answers of the board rows: each open one, and an item for each that holds something for you, in the session it was filed in. */
+/** What the inbox view answers of the board tasks: each open one, and an item for each that holds something for you, in the session it was filed in. */
 export function inboxOfBoard(board: Record<string, CodingBoardTask[]>): Pick<InboxViewValue, "items" | "tasks"> {
-  const open = Object.entries(board).flatMap(([sessionId, rows]) => rows.filter((row) => !["done", "completed", "cancelled"].includes(row.status)).map((row) => ({ row, sessionId, boardRef: `${sessionId}.tasks` })));
+  const open = Object.entries(board).flatMap(([sessionId, tasks]) => tasks.filter((task) => !["done", "completed", "cancelled"].includes(task.status)).map((task) => ({ task, sessionId, boardRef: `${sessionId}.tasks` })));
   return {
     items: open
-      .filter(({ row }) => row.asks.length > 0)
-      .map(({ row, boardRef }) => {
-        const holds = row.asks as InboxViewValue["items"][number]["holds"];
-        return { id: `${boardRef}/${row.id}`, task: { board: boardRef, taskId: row.id, title: row.title, assignee: row.assignee ?? null }, holds, since: holds[0]!.openedAt, answerable: true, unanswerable: null };
+      .filter(({ task }) => task.asks.length > 0)
+      .map(({ task, boardRef }) => {
+        const holds = task.asks as InboxViewValue["items"][number]["holds"];
+        return { id: `${boardRef}/${task.id}`, task: { board: boardRef, taskId: task.id, title: task.title, assignee: task.assignee ?? null }, holds, since: holds[0]!.openedAt, answerable: true, unanswerable: null };
       }),
-    tasks: open.map(({ row, sessionId, boardRef }) => ({ boardRef, ownerSessionId: sessionId, id: row.id, title: row.title, status: row.status })) as unknown as InboxViewValue["tasks"],
+    tasks: open.map(({ task, sessionId, boardRef }) => ({ boardRef, ownerSessionId: sessionId, id: task.id, title: task.title, status: task.status })) as unknown as InboxViewValue["tasks"],
   };
 }
 
@@ -392,10 +392,10 @@ function mergedClient(server: ScriptedServer, stand: Client): Client {
   const merged = {
     ...own,
     view: async (ref: { view: string }, input: unknown, options?: unknown) => {
-      // What waits on you is on both: the scripted conversations' own, and the stand-in's board rows.
+      // What waits on you is on both: the scripted conversations' own, and the stand-in's board tasks.
       if (ref.view === "inbox") {
-        const [mine, rows] = (await Promise.all([own, stand].map((from) => from.view(ref as never, input as never)))) as unknown as { value: InboxViewValue; topics: [] }[];
-        return { ...mine!, value: { items: [...mine!.value.items, ...rows!.value.items], tasks: rows!.value.tasks } };
+        const [mine, onBoard] = (await Promise.all([own, stand].map((from) => from.view(ref as never, input as never)))) as unknown as { value: InboxViewValue; topics: [] }[];
+        return { ...mine!, value: { items: [...mine!.value.items, ...onBoard!.value.items], tasks: onBoard!.value.tasks } };
       }
       return (ref.view === "codingBoard" || ref.view === "recordedWork" ? stand : own).view(ref as never, input as never, options as never);
     },
