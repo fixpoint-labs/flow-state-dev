@@ -2,7 +2,7 @@
  * A new app on the app kit, for the goal check: one kit whose `config` is its
  * settings and which declares a UI slot, a plugin kit that fills it, one flow
  * that answers what the server opened, and a way to ask for a restart. It
- * imports the kit, core, engine and a store, and nothing from Teammates or fsdev.
+ * imports the kit, core, engine and a store, and nothing from Workstation or fsdev.
  */
 import { z } from "zod";
 import { join } from "node:path";

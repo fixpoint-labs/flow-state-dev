@@ -2,7 +2,7 @@
 
 **Issue:** FIX-3413
 **Outcome:** A person presses a plugin's card in a conversation and lands on that card's record in the plugin's page.
-**Input:** `fixtures/lab.config.mts`: Teammates' own host (`packages/teammates/host.mts`) on a fresh store and a scripted model, with one plugin, `quotes`: a tool that writes a quote's card, the card, and a page. Quoter, a teammate in the fixture's folder, has the tool and is asked for two quotes. Teammates' pages are built once from a copy of its source and know no plugin. Held-out: any other quote must pass too, and `openSheet`, `openTeammate` and `openTask` reach a card the same way.
+**Input:** `fixtures/lab.config.mts`: Workstation's own host (`packages/workstation/host.mts`) on a fresh store and a scripted model, with one plugin, `quotes`: a tool that writes a quote's card, the card, and a page. Quoter, a teammate in the fixture's folder, has the tool and is asked for two quotes. Workstation's pages are built once from a copy of its source and know no plugin. Held-out: any other quote must pass too, and `openSheet`, `openTeammate` and `openTask` reach a card the same way.
 **Signal:**
 - `a:open`: the second card's button opens the page on the second quote.
 - `a:back`: Back is the conversation again, with both cards.

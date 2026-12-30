@@ -58,7 +58,7 @@ export type JumpToLatestOptions = {
   resetKey?: string | null;
   /**
    * How far below the feed's top edge a risen user line rests, in pixels.
-   * Larger when a header floats over the feed, such as Teammates'
+   * Larger when a header floats over the feed, such as Workstation's
    * conversation notch.
    */
   gapAboveLine?: number;

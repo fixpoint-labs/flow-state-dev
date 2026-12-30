@@ -6,7 +6,7 @@
   "tasks": {
     "build": {
       "dependsOn": [
-        "@flow-state-dev/kitchen-sink#build"
+        "@flow-state-dev/testbed#build"
       ],
       "cache": false,
       "outputs": []

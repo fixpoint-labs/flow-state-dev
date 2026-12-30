@@ -2,7 +2,7 @@
 /**
  * The fixture host: the workforce kit and `relay`, and nothing that reads a
  * file. Its own worker (this folder's `workforce/`) is built in: read once and
- * filled in code under a root of its own, as Teammates fills its team, so the
+ * filled in code under a root of its own, as Workstation fills its team, so the
  * one folder scope stays the working root's. Its folders are the scopes
  * `@flow-state-dev/app/host`'s `resolveScopes` gives for the working root,
  * answered from the host's own records: the trust record, the enables `add`

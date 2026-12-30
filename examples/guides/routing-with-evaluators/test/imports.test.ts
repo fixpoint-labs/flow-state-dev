@@ -1,7 +1,7 @@
 // The example is what a reader copies, so it may only import what a reader
 // can install: published `@flow-state-dev/*` packages, `ai`, a provider
 // package, `zod`, Node built-ins, and its own files. An import that reaches
-// into the kitchen-sink, a lab, the goals or a package's source would teach an
+// into the testbed, a lab, the goals or a package's source would teach an
 // API nobody can install. Test files and the vitest config may also import
 // `vitest`.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -90,9 +90,9 @@ describe("import fence", () => {
     expect(violations(exampleDir)).toEqual([]);
   });
 
-  it("refuses a kitchen-sink import in src/", () => {
-    const root = plant({ "src/leak.ts": importOf("../../../apps/kitchen-sink/lib/x") });
-    expect(violations(root)).toEqual([`${path.join("src", "leak.ts")}: ../../../apps/kitchen-sink/lib/x`]);
+  it("refuses a testbed import in src/", () => {
+    const root = plant({ "src/leak.ts": importOf("../../../apps/testbed/lib/x") });
+    expect(violations(root)).toEqual([`${path.join("src", "leak.ts")}: ../../../apps/testbed/lib/x`]);
   });
 
   it("refuses a lab import in fsdev.config.ts", () => {

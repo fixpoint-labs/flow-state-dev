@@ -167,7 +167,7 @@ describe("readBasePath — the sub-route a proxy serves the page under", () => {
   });
 
   it("is the prefix, without its trailing slash, when a proxy rewrote the <base>", () => {
-    base("/teammates/");
-    expect(readBasePath()).toBe("/teammates");
+    base("/workstation/");
+    expect(readBasePath()).toBe("/workstation");
   });
 });

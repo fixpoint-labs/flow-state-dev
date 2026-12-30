@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import type { GeneratorModel, GeneratorModelResult } from "@flow-state-dev/core/types";
 import { createFallbackModel, isRetryableError } from "../../src/models/fallbackModel";
 import type { FallbackModelEntry } from "../../src/models/fallbackModel";
-import { markNoRestart, setAttemptUsage } from "../../src/models/step-attempt";
+import { attemptUsageOf, markNoRestart, setAttemptUsage } from "../../src/models/step-attempt";
+import { attemptAccountOf, setAttemptAccount } from "../../src/models/model-account";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -507,6 +508,38 @@ describe("createFallbackModel", () => {
       expect(chunks[2]?.textDelta).toBe("answer");
       // What the failed model spent rides on the reset, so it is counted.
       expect(chunks[1]?.usage).toEqual({ promptTokens: 4, completionTokens: 1, totalTokens: 5 });
+    });
+
+    // FIX-3430: a failed attempt's tokens count to its own account, not the one that answered.
+    it("counts what a model spent before it showed anything, to its own account", async () => {
+      const failing = (error: Error) =>
+        async function* (): AsyncGenerator<any> {
+          throw error;
+        };
+      const usage = { promptTokens: 4, completionTokens: 0, totalTokens: 4 };
+      const account = { provider: "anthropic", key: "x4Qa" };
+      const failure = () => {
+        const failed = retryableError("overloaded");
+        setAttemptUsage(failed, usage);
+        setAttemptAccount(failed, account);
+        return failed;
+      };
+      const list = (...streams: Array<() => AsyncGenerator<any>>) =>
+        createFallbackModel({
+          groupName: "fast",
+          models: streams.map((streamStep, i) => mockEntry(`openai/m${i}`, { streamStep })),
+          retryPolicy: FAST_RETRY,
+        });
+
+      const moved = await drain(list(failing(failure()), answering).streamStep!({ messages: [] }));
+      expect(moved.chunks.map((c) => c.type)).toEqual(["step_reset", "text_delta", "finish"]);
+      expect(moved.chunks[0]).toMatchObject({ usage, account });
+
+      // With no model left, the last one's is on the error that ends the call, and is not counted twice.
+      const ended = await drain(list(failing(failure()), failing(failure())).streamStep!({ messages: [] }));
+      expect(ended.chunks.map((c) => c.type)).toEqual(["step_reset"]);
+      expect(attemptUsageOf(ended.error)).toEqual(usage);
+      expect(attemptAccountOf(ended.error)).toEqual(account);
     });
 
     it("does not move on once something ran inside the failed call", async () => {

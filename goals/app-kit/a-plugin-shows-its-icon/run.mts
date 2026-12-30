@@ -3,7 +3,7 @@
  * without gets the page's plug, and an icon that carries a script and a remote picture runs and
  * loads nothing. See goal.md.
  *
- * Model-free. The real `teammates start` over a scratch trusted folder, serving the package's pages
+ * Model-free. The real `flow-state start` over a scratch trusted folder, serving the package's pages
  * built from this checkout. Headless Chromium picks each pack on the Settings screen. The drawn
  * pixels are read from a screenshot of the page, never from the address in the element.
  *
@@ -22,8 +22,8 @@ import { goal } from "../../lib/goal.mts";
 import { launchChromium } from "../../lib/playwright.mts";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
-const PACKAGE = repoPath("packages", "teammates");
-const BIN = join(PACKAGE, "bin", "teammates.mjs");
+const PACKAGE = repoPath("packages", "workstation");
+const BIN = join(PACKAGE, "bin", "flow-state.mjs");
 
 await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-3368" })
   // The server never reads the icon, so every plugin looks alike.
@@ -38,12 +38,12 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
     mkdirSync(home, { recursive: true });
     execFileSync("git", ["init", "-q", workdir]);
     const env = intentFreeEnv(process.env, { HOME: home, NO_COLOR: "1" });
-    for (const name of Object.keys(env)) if (/^TEAMMATES_/.test(name)) delete env[name];
-    const teammates = (...args: string[]) => {
+    for (const name of Object.keys(env)) if (/^WORKSTATION_/.test(name)) delete env[name];
+    const workstation = (...args: string[]) => {
       const ran = spawnSync(process.execPath, [BIN, ...args], { env, encoding: "utf8", timeout: 120_000 });
-      if (ran.status !== 0) throw new Error(`setup: teammates ${args[0]} exited ${ran.status}: ${`${ran.stdout}${ran.stderr}`.slice(-800)}`);
+      if (ran.status !== 0) throw new Error(`setup: workstation ${args[0]} exited ${ran.status}: ${`${ran.stdout}${ran.stderr}`.slice(-800)}`);
     };
-    teammates("init", workdir, "--trust");
+    workstation("init", workdir, "--trust");
 
     /** Every request an icon makes, by the marker in its address. */
     const hits: string[] = [];
@@ -56,7 +56,7 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
     const at = `http://127.0.0.1:${(beacon.address() as AddressInfo).port}`;
     const loud = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8" onload="fetch('${at}/onload')"><script>fetch("${at}/script")</script><rect width="8" height="8" fill="#ff0000"/><image href="${at}/image" width="8" height="8"/></svg>`;
 
-    say("building Teammates' pages");
+    say("building Workstation's pages");
     const built = spawnSync(join(PACKAGE, "node_modules", ".bin", "vite"), ["build", "--logLevel", "error"], { cwd: PACKAGE, encoding: "utf8", env: { ...process.env, NODE_ENV: "production" } });
     if (built.status !== 0) throw new Error(`setup: vite build failed: ${(built.stderr || built.stdout).slice(-1500)}`);
     const packs = join(scratch, "packs");
@@ -64,11 +64,11 @@ await goal("app-kit › a plugin shows its icon", { model: "n/a", issue: "FIX-33
       const source = join(scratch, "source", name);
       cpSync(from, source, { recursive: true, filter: (path) => !path.includes("node_modules") });
       if (name === "loud-icon") writeFileSync(join(source, "icon.svg"), loud);
-      teammates("pack", source, "--out", packs);
+      workstation("pack", source, "--out", packs);
     }
 
     const port = await freePort();
-    const host = await ctx.host({ name: "teammates start", command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/ });
+    const host = await ctx.host({ name: "flow-state start", command: process.execPath, args: [BIN, "start", workdir, "--port", String(port), "--no-open"], cwd: workdir, env, port, ready: "/api/flows", readyLog: /fsd-start-secret=/ });
     const address = /App:\s+(\S*fsd-start-secret=\S+)/.exec(host.log())![1]!;
     const browser = await launchChromium();
     defer(() => browser.close());

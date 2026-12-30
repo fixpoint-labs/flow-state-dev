@@ -51,13 +51,13 @@ async function runReporting(block: ReturnType<typeof claudeCodeAgent>, opts: { f
   return { reported, outcome, settled: settledOf(reported) };
 }
 
-/** The run's last report (the one that stands), with its run id checked and dropped. */
+/** The run's last report (the one that stands), its run id checked, and the run id, model and key dropped. */
 function settledOf(reported: HarnessRunSpend[]) {
   const last = reported.at(-1);
   if (last === undefined) return [];
   expect(new Set(reported.map((r) => r.runId)).size).toBe(1);
   expect(typeof last.runId).toBe("string");
-  const { runId: _runId, model: _model, ...rest } = last;
+  const { runId: _runId, model: _model, key: _key, ...rest } = last;
   return [rest];
 }
 
@@ -78,6 +78,18 @@ describe("claudeCodeAgent reports its run's spend", () => {
 
     expect(outcome).toBe("returned");
     expect(reported).toEqual([{ harness: "claude-code", inputTokens: 1000, outputTokens: 200, costUsd: 0.42, billing: "api-key" }]);
+  });
+
+  // FIX-3430: usage is counted per key, so a replaced key starts a count of its own.
+  it("names Claude Code's own key by its last four characters, and no key on a sign-in", async () => {
+    const env = { CLAUDE_CODE_API_KEY: "sk-ant-harness-c3d8", ANTHROPIC_API_KEY: "sk-ant-direct-zzzz" };
+    const run = async (account: Record<string, unknown>) =>
+      (await runReporting(claudeCodeAgent({ resolveClaudeAgent: scripted([RESULT], account), detached: true, env }))).reported.at(-1);
+
+    const onKey = await run({ apiKeySource: "ANTHROPIC_API_KEY" });
+    expect(onKey?.key).toBe("c3d8");
+    expect(JSON.stringify(onKey)).not.toContain("harness-c3d8");
+    expect((await run({ apiKeySource: "none", email: "me@example.test", subscriptionType: "max" }))?.key).toBeNull();
   });
 
   it("reports subscription billing for a signed-in plan, keeping the cost Claude Code sent for the writer to judge", async () => {

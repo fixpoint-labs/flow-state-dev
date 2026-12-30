@@ -119,7 +119,7 @@ type RetryPolicy = {
 
 ### Moving to the next account or model
 
-A list of models (an array, an intent, or the routes and `backupModels` of a resolver with `routeOrder`) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
+A list of models (an array, an intent, or the routes and `backupModels` of a resolver with ordered routing) moves on by its own rule, `moveOnFor` in `core/src/models/move-on.ts`, the same for a streamed call and one that isn't:
 
 | The failure | What happens |
 |---|---|
@@ -128,7 +128,11 @@ A list of models (an array, an intent, or the routes and `backupModels` of a res
 | 408, any other 429, 5xx, no connection | Retried, then the next entry. That model rests there 1 minute |
 | Anything else: a bad request, a policy block (a 401 that names a rule and not the key included), a refusal, a cancel | The call fails. Nobody else is asked |
 
-A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with `routeOrder` or `backupModels` set. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+A resting entry is passed over; when every entry is resting, all are asked again. Rests are kept by the resolver, in memory, and only with ordered routing on, which setting any of `routeOrder`, `routeFirst`, `backupModels` or `allow` does. The answer's `ModelIdentity.fellBackFrom` lists what was passed over. A `name:model` string names its route and never moves.
+
+`routeFirst` gives one model its own first route, then the rest of `routeOrder`. A route that `routeOrder` leaves out is not asked.
+
+`allow` is the only place a model is refused for not being allowed, before a call is made: a direct string, an `openrouter:` string, an evaluator's model and a backup all pass through it. A list or an intent passes over a model that isn't allowed and fails when no other is left; an intent with only refused models doesn't fall back to the default. `MODEL_LIST` in `core/src/models/model-list.ts` is the list the framework ships. An app that sets no `allow` calls any model.
 
 ## Rescue Boundaries
 
