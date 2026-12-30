@@ -12,6 +12,7 @@
  *   (`harnesses(…).without(workforce.slots.workerFlows, "coder")`).
  * - which harnesses can run here, to `uses`, so a worker files coding work
  *   only on a ready one.
+ * - the delete of an ended task's screenshots, to `hooks.taskSettled`.
  *
  * It serves one flow of its own, `harnesses`, through workforce's `flows` slot,
  * whose `readiness` view has one entry per harness filled, read with no
@@ -41,6 +42,7 @@ import {
   type HarnessReadinessRead,
 } from "../readiness";
 import { coderWorkerFlow, codingModes, type CoderFlowOptions, type CoderWorkerExtension } from "./coder-flow";
+import { dropScreenshotsFill } from "./drop-screenshots";
 import { CODER_FLOW } from "../coder-flow-name";
 import { assertBranchPrefix } from "../workspace";
 import { workDestinationSchema } from "../work-destination";
@@ -212,6 +214,8 @@ export const harnesses = defineKit({
     return {
       [workforce.slots.workerFlows]: { [CODER_FLOW]: coderWorkerFlow({ ...config, workspace }, filled, readiness) },
       [workforce.slots.uses]: [harnessReadinessMixin(readiness)],
+      // A task you stop has no run left to settle it, so its conversation has its screenshots deleted.
+      [workforce.slots.hooks.taskSettled]: [dropScreenshotsFill],
       // Built on workforce's installation, so the coding board
       // reads the roster for a task's `harness:`.
       [workforce.slots.flows]: {

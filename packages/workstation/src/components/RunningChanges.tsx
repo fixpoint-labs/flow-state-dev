@@ -1,8 +1,8 @@
 /**
  * What a coding run has changed so far, while it works: one quiet collapsed
- * row ("5 files changed (+117 −9) · 2 commits") that opens to the review's own
+ * row ("5 files changed (+117 −9) · 2 commits") that opens to the result's own
  * Files list and commits (`RunChanges`, `Fold`, `CommitTimeline`), so the work can
- * be read before the run stops for review.
+ * be read before the run ends.
  *
  * Read live from the run's checkout through harness-manager's run changes
  * view, working tree included (`uncommitted`): a harness edits files well
@@ -16,33 +16,26 @@
  * nothing: "no changes" would be a claim nobody read.
  *
  * The popup owns `open`, so it outlives this row's re-renders and carries
- * over to the review's Files list when the run stops for review.
+ * over to the result's Files list once the run finishes.
  */
 import { useMemo } from "react";
-import { useView } from "@flow-state-dev/react";
-import { CODER_FLOW, runChangesViewRef, type CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
+import type { CodingBoardTask } from "@flow-state-dev/harness-manager/browser";
 import { ChevronRightIcon } from "lucide-react";
 import { useAppClient } from "../app";
 import { runPatchReader } from "../lib/run-patch";
 import { cn } from "../lib/utils";
 import { RunChanges } from "@flow-state-dev/ui/components/run-changes.tsx";
 import { CommitTimeline } from "./CommitTimeline";
-import { Fold } from "./TaskReview";
+import { Fold } from "./task-parts";
+import { useRunChanges } from "./use-run-changes";
 
 const OPEN_POLL_MS = 5_000;
 const FOLDED_POLL_MS = 30_000;
 
 export function RunningChanges({ task, open, onOpenChange }: { task: CodingBoardTask; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { client } = useAppClient();
-  const sessionId = task.run?.sessionId;
-  const readable = sessionId !== undefined && task.runFlow === CODER_FLOW;
-  const read = useView(
-    runChangesViewRef(),
-    { taskId: task.id, uncommitted: true },
-    { client, sessionId, pollIntervalMs: open ? OPEN_POLL_MS : FOLDED_POLL_MS, enabled: readable },
-  );
-  const loadPatch = useMemo(() => runPatchReader(client, task, { uncommitted: true }), [client, task.id, sessionId, task.runFlow]);
-  const answer = read.value;
+  const { readable, value: answer, refresh } = useRunChanges(task, { uncommitted: true, pollMs: open ? OPEN_POLL_MS : FOLDED_POLL_MS });
+  const loadPatch = useMemo(() => runPatchReader(client, task, { uncommitted: true }), [client, task.id, task.run?.sessionId, task.runFlow]);
   if (!readable || answer?.diff == null || !answer.diff.verified) return null;
   const { diff } = answer;
   const commits = answer.commits?.verified ? answer.commits : null;
@@ -51,7 +44,7 @@ export function RunningChanges({ task, open, onOpenChange }: { task: CodingBoard
     return <p data-running-changes className="px-1 text-xs text-text-3">No changes yet</p>;
   }
   const toggle = () => {
-    if (!open) read.refresh();
+    if (!open) refresh();
     onOpenChange(!open);
   };
   return (

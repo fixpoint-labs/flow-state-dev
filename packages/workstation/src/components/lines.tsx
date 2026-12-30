@@ -51,7 +51,7 @@ import { PluginDraftCard } from "./PluginDraftCard";
 import { PullRequestLink } from "./PullRequestLink";
 import { REPLY_BUTTON, ReplyButtons } from "./ReplyButtons";
 import { TaskCard } from "./TaskCard";
-import { CompactReport } from "./TaskReview";
+import { CompactReport } from "./task-parts";
 import {
   WorkerReplyCollapsibleBody,
   WorkerReplyStaticBody,
