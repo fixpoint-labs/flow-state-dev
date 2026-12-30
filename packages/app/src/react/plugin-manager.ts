@@ -242,6 +242,11 @@ function changeTitle(change: PluginChange): string {
   return `Remove ${change.name} (${change.scope}): its files are deleted`;
 }
 
+/** A shown tree's files as change lines: the plugin's own, then each working-root file it reads, marked as the folder's. */
+function shownFiles(shown: { readonly files: readonly string[]; readonly workingRootFiles: readonly string[] }): PluginChangeFile[] {
+  return [...shown.files, ...shown.workingRootFiles.map((file) => `this folder: ${file}`)].map((path) => ({ path, added: null, removed: null }));
+}
+
 /** One file's line: its path, what happens to it, and its line counts when counted. */
 function fileLine(file: PluginChangeFile, kind: PluginChange["kind"]): ReactNode {
   const counts = file.added === null || file.removed === null ? "" : ` +${file.added} −${file.removed}`;
@@ -406,8 +411,8 @@ export interface PluginApproveOutcome {
 
 /** The plugin steps {@link usePluginChanges} answers. Each rejects with the server's own words. */
 export interface PluginChangeSteps {
-  /** Stage `source` into the folder's one preview slot, through the guarded stage. A git address carrying a credential never leaves the page. */
-  stage(source: PluginStageSource): Promise<void>;
+  /** Stage `source` into the folder's one preview slot, through the guarded stage, and answer where it came from, as {@link PluginChangeSteps.stagedInstall} names it while the slot still holds it. A git address carrying a credential never leaves the page. */
+  stage(source: PluginStageSource): Promise<string>;
   /** Stage a picked pack through the upload route. */
   upload(file: File): Promise<void>;
   /** The staged tree, previewed, as an install: Apply names its hash and lands it in its scope (a draft's own, else the folder). */
@@ -432,14 +437,15 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
   const turnOn = useGuarded<TurnOnAnswer>(APP_PLUGIN_ON);
   const turnOff = useGuarded(APP_PLUGIN_OFF);
   const remove = useGuarded(APP_PLUGIN_REMOVE);
-  const stageAction = useGuarded(APP_PLUGIN_STAGE);
+  const stageAction = useGuarded<{ source: string }>(APP_PLUGIN_STAGE);
   return {
     stage: async (source) => {
       if ("git" in source) {
         const unsendable = unsendableGit(source.git);
         if (unsendable !== undefined) throw new Error(unsendable);
       }
-      await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
+      const staged = await stageAction("git" in source ? { git: source.git } : { draft: source.draft, scope: source.scope });
+      return staged.source;
     },
     upload: async (file) => {
       const sent = await fetcher(`${baseUrl.replace(/\/+$/, "")}${APP_PLUGIN_UPLOAD_PATH}?name=${encodeURIComponent(file.name)}`, {
@@ -463,7 +469,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
         hash: shown.hash,
         source: shown.source,
         ...(replaces === undefined ? {} : { replaces }),
-        files: shown.files.map((path) => ({ path, added: null, removed: null })),
+        files: shownFiles(shown),
         ...(shown.draft === undefined ? {} : { draft: { base: shown.draft.base, changes: shown.draft.changes, reach: shown.draft.reach } }),
         ...(shown.dependencies === undefined ? {} : { dependencies: shown.dependencies }),
         ...(shown.waiting === undefined ? {} : { waiting: shown.waiting }),
@@ -476,7 +482,7 @@ export function usePluginChanges(onRestart?: () => Promise<void>): PluginChangeS
     shownTurnOn: async (named) => {
       // Shown, not enabled: the tree as it is now, and its hash, which the approval enables.
       const shown = await turnOn(named);
-      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), hash: shown.hash, files: shown.files.map((path) => ({ path, added: null, removed: null })) };
+      return { kind: "on", ...named, ...(shown.icon === undefined ? {} : { icon: shown.icon }), hash: shown.hash, files: shownFiles(shown) };
     },
     approve: async (batch) => {
       let left = [...batch];

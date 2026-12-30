@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkPlugin, enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
+import { checkPlugin, disablePlugin, enablePlugin, pluginDraftsDir, readEnables } from "@flow-state-dev/app/host";
 import { createClient } from "@flow-state-dev/client";
 import { defineKit, slot, type KitInstance } from "@flow-state-dev/core";
 import { createInProcessFetch } from "@flow-state-dev/engine";
@@ -380,7 +380,7 @@ describe("Plugin Manager on the team", () => {
     await host.say(PLUGIN_BUILDER_WORKER, "hi");
     const reading = ["globWorkstationSource", "grepWorkstationSource", "listInstalledPluginFiles", "listInstalledPlugins", "listPluginDrafts", "listPluginSlots", "readInstalledPluginFile", "readPluginDraftFile", "readPluginSlot", "readWorkstationSource"];
     const everyWorkers = ["askSession", "askUser", "createTask", "getTask", "listDelegates", "listTasks", "loadSkill", "rules_add", "rules_change", "rules_read", "rules_remove", "tell", "updateTask"];
-    expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
+    expect(host.offered[PLUGIN_MANAGER_WORKER]).toEqual([...reading, "offerPluginAdd", "offerPluginChange", "offerPluginDraft", ...everyWorkers].sort());
     expect(host.offered[PLUGIN_BUILDER_WORKER]).toEqual([...reading, "checkPluginDraft", "deletePluginDraftFile", "startPluginDraft", "writePluginDraftFile", ...everyWorkers].sort());
     // The control: researcher, on the `agent` flow, is offered the web and project tools the builder isn't.
     await host.say("teammates.researcher", "hi");
@@ -491,6 +491,35 @@ describe("a builder turn", () => {
     expect(host.results.join("\n")).toContain("missing isn't installed in this folder");
     expect(Object.keys(await readEnables(join(s.repo, ".flow-state")))).toContain("weather");
     expect(existsSync(join(s.repo, ".flow-state", "plugins", "weather", "package.json"))).toBe(true);
+  });
+
+  // Turning one on and adding one put code in the app: the turn only offers the card, and the
+  // operator's press shows the files. An address with a password in it never reaches a card.
+  it("offers a card to turn a plugin on or add one from a git address, changing nothing itself, and none for an address it can't use", async () => {
+    const s = scratch();
+    await installed(s, "weather", "git https://example.test/weather");
+    await disablePlugin({ workingRoot: s.repo, trust: { trusted: true } }, "folder", "weather");
+    const host = await openHost({
+      folder: { workingRoot: s.repo, trusted: true, scopes: s.scopes },
+      calls: {
+        [PLUGIN_MANAGER_WORKER]: [
+          { toolName: "listInstalledPlugins", args: {} },
+          { toolName: "offerPluginChange", args: { plugin: "weather", scope: "folder", change: "on" } },
+          { toolName: "offerPluginAdd", args: { git: "https://example.test/tides.git" } },
+          { toolName: "offerPluginAdd", args: { git: "https://ada:s3cret@example.test/tides.git" } },
+          { toolName: "offerPluginAdd", args: { git: "/srv/tides" } },
+        ],
+      },
+    });
+    const { requestId } = await host.say(PLUGIN_MANAGER_WORKER, "Turn weather on, and add the tides plugin.");
+    const cards = (await host.items(requestId)).filter((item) => item.type === "data" && (item as { dataType?: string }).dataType === PLUGIN_CHANGE_DATA_TYPE);
+    expect(cards.map((card) => (card as { value?: unknown }).value)).toEqual([
+      { plugin: "weather", scope: "folder", change: "on" },
+      { change: "add", git: "https://example.test/tides.git" },
+    ]);
+    expect(host.results.join("\n"), "the listing says it is off").toContain('"on":false');
+    expect(Object.keys(await readEnables(join(s.repo, ".flow-state")))).not.toContain("weather");
+    expect(existsSync(join(s.repo, ".flow-state", "data", ".plugin-stage")), "nothing was fetched").toBe(false);
   });
 
   // b:check: the builder runs the stage's checks on its draft before the card is offered, so a kit

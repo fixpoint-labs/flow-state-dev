@@ -70,6 +70,7 @@ import { DEFAULT_IDLE_TIMEOUT_MS } from "../run-stops";
 import { NETWORK_CALL_TIMEOUT_MS } from "../timeouts";
 import { readClosedPullRequest } from "../await-pull-requests";
 import { checkTaskModel } from "./model-check";
+import { DROP_SCREENSHOTS, dropScreenshotsEntry } from "./drop-screenshots";
 import { harnessSessionDoor, harnessTalkTurn, SessionDoorRefused, sessionTask } from "../session-door";
 import { frozenRunSettingsOf, keptModelOf, readRunRecord, RUNS, chainRootOf, runRecordCollection, runTopic, type CollectionHoldingContext, type FrozenRunSettings } from "../run-record";
 import { followUpRootId, runTaskBoardSegment, runIssueSegment, taskIssueSegment } from "../workspace";
@@ -714,6 +715,7 @@ export function coderWorkerFlow(
         },
         internal: {
           actions: {
+            [DROP_SCREENSHOTS]: dropScreenshotsEntry,
             onMessageReceived: messageReceivedEntry({
               installation,
               flowKind: CODER_FLOW,

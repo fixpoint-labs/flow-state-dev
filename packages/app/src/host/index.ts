@@ -41,6 +41,7 @@ export { confirmTrust, terminalPrompt } from "./cli/confirm-trust";
 // Plugins (FIX-3173): package.json and the walk's plugin answer, the bundled kits the gate passed, and pack, share and add.
 export { checkPlugin, hostLibrariesFrom, pluginKits, type PluginKit } from "./plugins/manifest";
 export { startSources } from "./plugins/sources";
+export { admittedRemote } from "./plugins/fetch-tree";
 export { packPlugin, sharePlugin } from "./plugins/pack";
 export { PLUGIN_PACK_EXTENSION } from "../admin/contract";
 export { addPlugin, type AddPluginOptions, type PluginShown, type StagedPlugin } from "./plugins/add";

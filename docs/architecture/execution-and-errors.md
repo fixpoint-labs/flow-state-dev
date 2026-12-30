@@ -80,10 +80,10 @@ type FlowError = Error & {
 | `ValidationError` | No | Schema validation failure |
 | `NetworkError` | Yes | Network connectivity issues |
 | `TimeoutError` | Yes | Operation exceeded timeout |
-| `RateLimitError` | Yes | Provider rate limit hit |
+| `RateLimitError` | Yes | Provider rate limit hit. An account out of budget isn't one, though its status is 429 too: it stays a plain `execution_error`, not retryable |
 | `ModelError` | Yes | Model provider error |
 | `ContextLengthError` | No | Prompt exceeded the model's context window — resending the same input fails identically, so the caller must shrink it. Core's: the generator raises it at the model call (`firstModelCall` says whether a step or tool had run), so a flow can `.rescue` it by class; `historySummary`'s `answering` compacts and answers once more. The engine's classifier reports the same class for a raw provider error |
-| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure) |
+| `ProviderUnavailableError` | Yes | Transient upstream provider outage (5xx, gateway failure, no connection, a connection lost mid-answer) |
 | `ToolExecutionError` | Varies | Tool block execution failure |
 | `AmbiguousBlockNameError` | No | Block name resolution conflict |
 | `ConcurrentModificationError` | Yes | Version-checked write lost a race — either CAS driver (`runWithCAS` for scope state, `runResourceCAS` for resource state) exhausted its retry budget, or a version-checked resource `delete` conflicted, which is terminal on the first conflict (`attempts: 1`, no internal retry loop — a fact about the loop, not a claim about what a caller's own retry policy can do) |
@@ -116,6 +116,8 @@ type RetryPolicy = {
 **Defaults:**
 - Non-retryable: validation errors, schema failures, deterministic input failures
 - Retryable: network/timeout/rate limit/transient model failures
+
+**A queued turn.** A BullMQ job whose run ends in a retryable error runs again from its start, up to the queue's `attempts`. Not once the run called a tool: nothing it did is replayed, so the tool would run twice. The job then fails at once, with the same error, still marked `retryable`. That holds for a tool the AI SDK or the provider runs too, read off the items the run emitted. Two things do run again: a tool the provider ran in a generator that shows no items, which leaves nothing to read, and work a step does outside a tool. `ctx.runOnce` guards the second.
 
 ### Moving to the next account or model
 

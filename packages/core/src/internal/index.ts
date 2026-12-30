@@ -312,3 +312,6 @@ export type { ModelStall, ModelStallLimit } from "../errors/model-stall";
  * `provider_unavailable_error` through it.
  */
 export { cutOffAnswerError, isCutOffAnswer } from "../errors/cut-off-answer";
+
+/** What a failed model call says is out: the account, the model on it, or the model for the moment. */
+export { moveOnFor } from "../models/move-on";

@@ -24,8 +24,8 @@
  *      project anywhere on the screen, the run goes through
  *      Claude Code, a worktree of the checkout gets one commit that changes the
  *      README's first line and nothing else, the checkout itself is untouched
- *      until you accept the review from its popup (merge locally), which lands
- *      the checkout at that commit, and the result lands in lead's
+ *      until you accept the review from its popup, which ends the task and
+ *      leaves the commit on its branch, and the result lands in lead's
  *      conversation as the coding task's.
  *
  * Inputs are held out: the launch date is drawn at random and written into the
@@ -148,11 +148,6 @@ function scratchCheckout(dir: string, typo: Fixture["typos"][number], rest: stri
   writeFileSync(join(checkout, "README.md"), `${typo.readme}\n${rest}`);
   writeFileSync(join(checkout, ".gitignore"), ".flow-state/data/\n");
   git(checkout, "init", "-q", "-b", "main");
-  // Merge locally runs a plain `git merge`; a machine set to never fast-forward would make a merge
-  // commit, and step 5's "at the run's commit" would fail on the machine, not the lab. This checkout's
-  // own settings override the global ones.
-  git(checkout, "config", "merge.ff", "true");
-  git(checkout, "config", "branch.main.mergeOptions", "--ff");
   git(checkout, "-c", "user.email=goal@example.com", "-c", "user.name=goal", "add", ".");
   git(checkout, "-c", "user.email=goal@example.com", "-c", "user.name=goal", "commit", "-q", "-m", "init");
   return checkout;
@@ -509,7 +504,7 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
 
       let ended = await readUntil(page, (es) => cardsNow(es).some(settled) || reviewsNow(es).length > 0, fixture.runWithinMs);
       // A run that committed waits for your review. The disk is read first, while the work is the
-      // run's alone; then you accept it from its popup, as a person would, and it lands in your checkout.
+      // run's alone; then you accept it from its popup, as a person would, and the work stays on its branch.
       const waiting = cardsNow(ended.entries).findIndex((e) => e.status === "waiting on you");
       const reviewLine = reviewsNow(ended.entries).length > 0;
       let reviewed: { commit: string | undefined } | undefined;
@@ -518,13 +513,12 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
         // The card's Open and the line's Open open the same popup.
         if (waiting >= 0) await tasks.nth(earlier + waiting).click();
         else await reviews.nth(earlierReviews).getByRole("button", { name: /^Open review: / }).click();
-        const review = page.getByRole("dialog", { name: /^Coding task: / }).getByRole("region", { name: "Your review" });
-        // The lab's working folder has no remote, so the one way to land is a merge into it.
-        const accept = review.getByRole("button", { name: "Merge locally", exact: true });
+        const review = page.getByRole("dialog", { name: /^Coding task: / });
+        const accept = review.locator("[data-task-button]").getByText("Accept", { exact: true });
         if (await accept.waitFor({ timeout: 30_000 }).then(() => true, () => false)) {
           await accept.click();
-          evidence.push("5: the run waited for your review; accepted from its popup, merged locally");
-        } else fail("5", `the task waits on you, but its popup offers no "Merge locally"`);
+          evidence.push("5: the run waited for your review; accepted from its popup");
+        } else fail("5", `the task waits on you, but its popup offers no "Accept"`);
         await page.keyboard.press("Escape");
         ended = await readUntil(page, (es) => cardsNow(es).some((e) => e.status !== undefined && ENDED.test(e.status)), 120_000);
       }
@@ -559,11 +553,11 @@ await goal("workstation-lab › a worker talks to another while you talk", { mod
       }
       if (reviewed === undefined) runOnDisk();
       else if (reviewed.commit !== undefined) {
-        // Accepted and merged: the checkout is now at the run's commit, and holds nothing else.
-        const landed = diskOf(checkout);
-        if (landed.head !== reviewed.commit) fail("5", `after the merge the checkout is at ${landed.head.slice(0, 8)}, not the run's commit ${reviewed.commit.slice(0, 8)}`);
-        else if (landed.status !== before.status) fail("5", "after the merge the checkout's working tree holds more than the run's commit");
-        else evidence.push(`5: the checkout is at the run's commit ${reviewed.commit.slice(0, 8)}`);
+        // Accepting merges nothing: the checkout is where it was, and the run's commit is still on its branch.
+        const after = diskOf(checkout);
+        if (after.head !== before.head || after.status !== before.status) fail("5", `Accept changed the checkout: it is at ${after.head.slice(0, 8)}, was at ${before.head.slice(0, 8)}`);
+        else if (git(checkout, "for-each-ref", "--contains", reviewed.commit, "--format=%(refname:short)", "refs/heads").trim() === "") fail("5", `no branch holds the run's commit ${reviewed.commit.slice(0, 8)} after Accept`);
+        else evidence.push(`5: the checkout is untouched, and the run's commit ${reviewed.commit.slice(0, 8)} is still on its branch`);
       }
     } finally {
       await browser.close();

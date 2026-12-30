@@ -12,7 +12,6 @@ import {
   TOOL_GROUP_DISTINCT_CAP,
   TOOL_VERB_MAP,
   TOOL_GROUP_INTENT_CAP,
-  toolRunOpen,
   toolRunState,
   toolStepState,
   triedLabel,
@@ -187,12 +186,6 @@ describe("a run's state", () => {
     expect(withToolState("Read 6 files", "error", 1, 6)).toBe("Read 6 files (1 failed)");
     expect(withToolState("Ask for your answer", "waiting")).toBe("Ask for your answer (waiting)");
     expect(withToolState("Read a.ts", "completed")).toBe("Read a.ts");
-  });
-
-  // Steps show while a turn works and fold away once it is over, whatever the outcome.
-  it("is open only while running", () => {
-    expect(toolRunOpen("running")).toBe(true);
-    for (const state of ["completed", "error", "waiting"] as const) expect(toolRunOpen(state)).toBe(false);
   });
 
   // A failed call the agent then made again, and got through, was an attempt: the run is not failed for it.

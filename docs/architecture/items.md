@@ -324,6 +324,8 @@ const { state, items, dataByKey } = useContainerItems(containerItem, session);
 
 Primary output types (`message`, `reasoning`, `status`, `error`) always render in the main stream even when owned by a container.
 
+A container that names no `component`, such as the one a coding harness writes for each sub-agent, renders nothing. Its items render in the main stream.
+
 ### Data vs native types
 
 Use `data` for structured content: a record code reads, or output that needs custom UI native types can't express. For everything else, use the native type:
