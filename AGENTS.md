@@ -7,6 +7,7 @@ These instructions define the collaboration protocol for agent-driven work in th
 At the start of a new conversation in this repo, read:
 
 - `docs/philosophy.md` — how we build FSD: the tenets (the apex of the grounding)
+- `docs/objectives.md` — what we are building now and in what order: the objective, the ranked priorities and what is not now. Name the priority a piece of work serves before starting it
 - `CLAUDE.md` — project orientation and key constraints
 - `docs/contributing/best-practices.md` — implementation standards (the active BPs at the top of that file)
 - `docs/contributing/architecture-reference.md` — quick reference for locked contracts
