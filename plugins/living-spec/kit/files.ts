@@ -21,7 +21,7 @@ const SECRET = /^\.env(?!.*\.(?:example|sample|template)$)|\.(?:env|pem|key|p12|
 /** A file that isn't there, told apart from one that can't be read. */
 class Missing extends Refused {}
 
-/** The project: the folder Teammates is open on, or the repository that holds it. Never a whole home folder kept as a repository. */
+/** The project: the folder Workstation is open on, or the repository that holds it. Never a whole home folder kept as a repository. */
 export function projectFolder(ctx: { readonly dataRoot?: string }): string {
   const data = ctx.dataRoot ?? process.cwd();
   const at = `${data}${sep}`.lastIndexOf(`${sep}.flow-state${sep}`);

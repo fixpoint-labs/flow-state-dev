@@ -24,7 +24,7 @@ export function SpecScreen({ aside = false, opened, openTeammate, openTask }: Li
   const work = useWork(held);
   return (
     <>
-      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Teammates isn’t answering." : "The spec didn’t load."}</Problem>}
+      {held.failed === undefined ? null : <Problem onRetry={held.refresh}>{held.loaded ? "This may be out of date. Workstation isn’t answering." : "The spec didn’t load."}</Problem>}
       {!held.loaded ? held.failed === undefined ? <Loading label="Loading the spec" /> : null : held.spec.title === "" ? <Start held={held} work={work} openTeammate={openTeammate} /> : <Own held={held} work={work} aside={aside} opened={opened} openTeammate={openTeammate} openTask={openTask} />}
     </>
   );

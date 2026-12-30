@@ -791,15 +791,15 @@ var mixin = defineMixin({
 });
 
 // ../../plugins/living-spec/kit/index.ts
-var TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } };
+var WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } };
 var WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } };
 var ui = (file) => join2(dirname2(fileURLToPath(import.meta.url)), "..", "ui", file);
 var index_default = defineKit({
   name: "living-spec",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
-    [TEAMMATES.slots.pages]: { "living-spec": { title: "Living Spec", icon: "circle-check", waiting: "living-spec/broken", entry: ui("main-page.tsx") } }
+    [WORKSTATION.slots.pages]: { "living-spec": { title: "Living Spec", icon: "circle-check", waiting: "living-spec/broken", entry: ui("main-page.tsx") } }
   }),
   install: () => ({ flows: [createFlow()] })
 });

@@ -13,11 +13,11 @@ import { type Edit, type Spec, stampOf } from "../../../plugins/living-spec/ui/r
 import { closePlugins, loadScreen, openPlugin, type OpenedPlugin, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "living-spec";
-/** The folder Teammates is open on: its data folder is what tells the plugin where the project is, as in the real app. */
+/** The folder Workstation is open on: its data folder is what tells the plugin where the project is, as in the real app. */
 let project: string;
 vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
-  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, dataRoot: join(project, ".flow-state/data/teammates") }) };
+  return { ...host, openWorkstation: (options: Parameters<typeof host.openWorkstation>[0]) => host.openWorkstation({ ...options, dataRoot: join(project, ".flow-state/data/workstation") }) };
 });
 
 beforeAll(() => provideHostLibraries({}));
@@ -197,7 +197,7 @@ describe("living-spec screens", () => {
     await screen.findByText("Holds 10,000 rows.", {}, later);
     down = true;
     fireEvent.keyDown(change("Holds 10,000 rows.", "Holds 50,000 rows."), { key: "Enter" });
-    expect(await screen.findByText(/didn’t confirm that change.*Teammates isn't answering/, {}, later)).toBeTruthy();
+    expect(await screen.findByText(/didn’t confirm that change.*Workstation isn't answering/, {}, later)).toBeTruthy();
     expect(screen.queryByText(/Failed to fetch/)).toBeNull();
     await waitFor(() => expect(screen.getByText("Holds 10,000 rows.")).toBeTruthy());
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
@@ -306,7 +306,7 @@ describe("living-spec screens", () => {
     expect(asked()).toHaveLength(1);
   }, 40_000);
 
-  it("shows Spec Checker's answer, with a link to the conversation only where Teammates gives one", async () => {
+  it("shows Spec Checker's answer, with a link to the conversation only where Workstation gives one", async () => {
     const { app, show } = await open({ model: scriptedModel([say("One proven."), say("One proven.")]).resolver });
     await edit(app, [{ do: "start", title: "Exports", lines: [{ id: "a", text: "Holds rows." }] }]);
     const opened: string[] = [];

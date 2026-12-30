@@ -357,7 +357,7 @@ export function tally(verdicts: ReadonlyMap<string, Verdict>): Tally {
   return { all: verdicts.size, proven: count("proven"), yours: count("yours"), broken: count("broken"), untrue: count("untrue"), open: count("open") };
 }
 
-/** How a task stands, as Teammates tells it. */
+/** How a task stands, as Workstation tells it. */
 export type Tasks = Readonly<Record<string, { readonly status: string; readonly error?: string | null; /** The conversation it was started in. */ readonly ownerSessionId?: string } | undefined>>;
 /** The task that is on a line now, or the one that ended without a proof. A task for other words doesn't count. */
 export function jobOf(line: Line, tasks: Tasks): { readonly part: Job["part"]; readonly status: "going" | "waiting" | "done" | "failed"; readonly task: string } | null {

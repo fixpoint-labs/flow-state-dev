@@ -103,7 +103,7 @@ const useTasks = () => {
   return { tasks, known: value !== undefined || failed !== undefined, refresh };
 };
 
-/** The spec and what the files say about it. Teammates tells the page when the spec changes, but not when a file does, so this looks again every `everyMs` while the window is in view. */
+/** The spec and what the files say about it. Workstation tells the page when the spec changes, but not when a file does, so this looks again every `everyMs` while the window is in view. */
 export function useShown(everyMs: number) {
   const read = useLive<Shown>("living-spec", "show");
   const { refresh } = read;
@@ -150,7 +150,7 @@ export function useStoredSpec(): Held & { readonly loaded: boolean; readonly fai
         } catch (error) {
           // It may have been stored and only the answer lost, so the next read decides.
           refresh();
-          return `Teammates didn’t confirm that change. The spec shows what is saved. ${errorText(error)}`;
+          return `Workstation didn’t confirm that change. The spec shows what is saved. ${errorText(error)}`;
         }
       });
       line.current = sent;

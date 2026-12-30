@@ -1,5 +1,5 @@
 /**
- * The `living-spec` plugin in the real Teammates host: what is packed, the rules that give a
+ * The `living-spec` plugin in the real Workstation host: what is packed, the rules that give a
  * line its color, the project files a proof rests on, and what Spec Checker can and can't record. Its
  * screens: `example-living-spec-ui.test.tsx`.
  */
@@ -19,11 +19,11 @@ import { listFiles, readLines, searchFiles } from "../../../plugins/living-spec/
 import { callTool, closePlugins, openPlugin, type OpenedPlugin, packExample, say, scriptedModel } from "./example-plugin-host";
 
 const SLUG = "living-spec";
-/** The folder Teammates is open on: its data folder is what tells the plugin where the project is, as in the real app. */
+/** The folder Workstation is open on: its data folder is what tells the plugin where the project is, as in the real app. */
 let project: string;
 vi.mock("../host.mts", async (original) => {
   const host = await original<typeof import("../host.mts")>();
-  return { ...host, openTeammates: (options: Parameters<typeof host.openTeammates>[0]) => host.openTeammates({ ...options, dataRoot: join(project, ".flow-state/data/teammates") }) };
+  return { ...host, openWorkstation: (options: Parameters<typeof host.openWorkstation>[0]) => host.openWorkstation({ ...options, dataRoot: join(project, ".flow-state/data/workstation") }) };
 });
 const CHECKER = "living-spec.checker";
 

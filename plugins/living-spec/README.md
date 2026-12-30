@@ -12,8 +12,8 @@ A list of what your project must do, where each requirement is checked against t
 
 ## Try it in two minutes
 
-1. Pack it, from `packages/teammates`: `node bin/teammates.mjs pack ../../plugins/living-spec --out /tmp`
-2. In Teammates, open **Settings**, then **Plugins**. Add `/tmp/living-spec-1.1.0.fsd-plugin`, approve it and restart.
+1. Pack it, from `packages/workstation`: `node bin/flow-state.mjs pack ../../plugins/living-spec --out /tmp`
+2. In Workstation, open **Settings**, then **Plugins**. Add `/tmp/living-spec-1.1.1.fsd-plugin`, approve it and restart.
 3. Press **Living Spec** on the left rail. There is a labelled sample to try. Press **Change line 2 to 50,000**: two lines lose their proof, and two tasks are offered. **Undo** brings the proof back.
 4. Press **Draft it from this project** for a spec of your own, or **Write or paste a list**.
 5. Change the text that proves a line in your editor, and watch the line turn to **Broken**.
@@ -32,9 +32,9 @@ Living Spec has a tab on the left rail and fills the main area. The line you ope
 - **Spec Checker** reads your project and records proof. A **coder** (Claude Code, Codex or Cursor) makes changes: the one Chief of Staff prefers, or else the first that is ready. A line that isn't true may be the one that is wrong, so you decide for each whether to correct its words or send a coder. A finished task is never proof on its own: Spec Checker checks your folder afterwards. It does that by itself while the spec is open, and otherwise when you press the button.
 - Spec Checker can't start a task for a coder. You start them on the spec's screen, and they are kept in Chief of Staff's conversation, where a change waits for you.
 
-Spec Checker reads the project as it is on your disk: the folder Teammates is open on, or the whole repository around it. In a git repository it leaves out what git ignores, and reads nothing when git can't say what that is. It also leaves out files whose names suggest a secret, such as `.env` files and keys, but a secret in an ordinary file can be read. It can't run tests.
+Spec Checker reads the project as it is on your disk: the folder Workstation is open on, or the whole repository around it. In a git repository it leaves out what git ignores, and reads nothing when git can't say what that is. It also leaves out files whose names suggest a secret, such as `.env` files and keys, but a secret in an ordinary file can be read. It can't run tests.
 
-There is one spec, with up to 30 lines. Tasks for a coder need coding to be on in Teammates, and one coding agent that is ready.
+There is one spec, with up to 30 lines. Tasks for a coder need coding to be on in Workstation, and one coding agent that is ready.
 
 ## Teammate
 

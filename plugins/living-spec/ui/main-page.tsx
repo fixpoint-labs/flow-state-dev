@@ -1,4 +1,4 @@
-/** The Living Spec in the main content area (`teammates.pages`): the list, and beside it the open line and the work to do. `item` is the open line's id. */
+/** The Living Spec in the main content area (`workstation.pages`): the list, and beside it the open line and the work to do. `item` is the open line's id. */
 import { useEffect, useRef, useState } from "react";
 import type { Links } from "./shared/page";
 import { SpecScreen } from "./spec";

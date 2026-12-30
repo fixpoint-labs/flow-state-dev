@@ -5,7 +5,7 @@ import { defineKit } from "@flow-state-dev/core";
 import { createFlow } from "./flow";
 import { mixin } from "./mixin";
 
-const TEAMMATES = { kitName: "teammates", slots: { pages: "teammates.pages" } } as const;
+const WORKSTATION = { kitName: "workstation", slots: { pages: "workstation.pages" } } as const;
 const WORKFORCE = { kitName: "workforce", slots: { uses: "workforce.uses" } } as const;
 
 /** A screen's file in this plugin's `ui/`. */
@@ -13,10 +13,10 @@ const ui = (file: string) => join(dirname(fileURLToPath(import.meta.url)), "..",
 
 export default defineKit({
   name: "living-spec",
-  requires: [TEAMMATES, WORKFORCE],
+  requires: [WORKSTATION, WORKFORCE],
   contributes: () => ({
     [WORKFORCE.slots.uses]: [mixin],
-    [TEAMMATES.slots.pages]: { "living-spec": { title: "Living Spec", icon: "circle-check", waiting: "living-spec/broken", entry: ui("main-page.tsx") } },
+    [WORKSTATION.slots.pages]: { "living-spec": { title: "Living Spec", icon: "circle-check", waiting: "living-spec/broken", entry: ui("main-page.tsx") } },
   }),
   install: () => ({ flows: [createFlow()] }),
 });

@@ -1,4 +1,4 @@
-/* The plugin's own styles. Every class starts with "ls-"; colours are Teammates' variables. */
+/* The plugin's own styles. Every class starts with "ls-"; colours are Workstation's variables. */
 .ls-root {
   --ls-green: var(--done);
   gap: var(--s5);

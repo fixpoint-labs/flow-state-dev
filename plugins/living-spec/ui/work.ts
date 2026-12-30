@@ -22,7 +22,7 @@ function useCoder(): Coder | undefined {
   const team = useTeam();
   return useMemo(() => {
     if (context === undefined || (on && (agents === undefined || team === undefined))) return undefined;
-    if (!on) return { ready: false, why: "Coding is off in Teammates, so nobody here can change the project. Change it yourself, then have it checked." };
+    if (!on) return { ready: false, why: "Coding is off in Workstation, so nobody here can change the project. Change it yourself, then have it checked." };
     const { delegates, delegatesExcept, preferredCoder } = team!.find((one) => one.id === LEAD)?.settings ?? {};
     const able = team!.filter(
       ({ id, flow, settings }) =>
@@ -76,7 +76,7 @@ export function useWork(held: Held & { readonly tasksSeen: (ids: readonly string
       if (done.status !== "completed") setAnswer({ failed: `Spec Checker couldn’t finish. ${done.error?.message ?? "Its conversation says why."}` });
       else if (typeof done.output === "string" && done.output.trim() !== "") setAnswer({ said: done.output.trim().replace(/\*\*|`/g, "") });
     } catch (error) {
-      setAnswer({ failed: got ? `Teammates stopped answering while Spec Checker was at work. The list shows what it recorded. ${errorText(error)}` : `Spec Checker didn’t get that. ${errorText(error)}` });
+      setAnswer({ failed: got ? `Workstation stopped answering while Spec Checker was at work. The list shows what it recorded. ${errorText(error)}` : `Spec Checker didn’t get that. ${errorText(error)}` });
     }
     setSending(false);
     setChecking(new Set());
