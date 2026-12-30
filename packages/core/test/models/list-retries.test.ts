@@ -300,6 +300,16 @@ describe("the wait between a list's calls to one model", () => {
       expect(gaps(times)).toEqual([600]);
     });
 
+    it(`waits until the date a retry-after names, on ${path}`, async () => {
+      vi.setSystemTime(Date.UTC(2027, 0, 1, 12, 0, 0));
+      const inOneSecond = new Date(Date.now() + 1_000).toUTCString();
+      const { model, times } = timedModel([unavailable({ "retry-after": inOneSecond })]);
+      const fallback = createFallbackModel({ groupName: "chat", models: [entry("openai/first", model)], retryPolicy: policy(3) });
+      if (path === "generate") await settled(fallback.generate({ messages }));
+      else await settled(drain(fallback.streamStep!({ messages })));
+      expect(gaps(times)).toEqual([1_000]);
+    });
+
     it(`moves to the next model at once when the provider asks for longer than maxDelayMs, on ${path}`, async () => {
       const { model, times } = timedModel([unavailable({ "retry-after": "2" })]);
       const second = answering();
