@@ -182,6 +182,22 @@ describe("a fallback list's model that keeps failing", () => {
       expect(texts(chunks)).toBe("Second model answer.");
     });
 
+    it(`gets ${attempts} call(s) on streamStep when its answer is cut off, then the next model answers`, async () => {
+      const cutOff = async () =>
+        streamOf([
+          { type: "text-start", id: "t1" },
+          { type: "text-delta", id: "t1", delta: "half" },
+          { ...finishStop, finishReason: { unified: "interrupted", raw: undefined } }
+        ]);
+      const first = scripted(cutOff);
+      const second = scripted(before503, 0);
+      const { chunks, error } = await settled(drain(list(first, second, attempts).streamStep!({ messages })));
+      expect(error).toBeUndefined();
+      expect(first.doStreamCalls).toHaveLength(attempts);
+      const afterLastReset = chunks.slice(chunks.map((c) => c.type).lastIndexOf("step_reset") + 1);
+      expect(texts(afterLastReset)).toBe("Second model answer.");
+    });
+
     it(`gets ${attempts} call(s) on streamStep when it fails mid-answer, each half answer cleared first`, async () => {
       const first = scripted(midAnswer);
       const second = scripted(before503, 0);
