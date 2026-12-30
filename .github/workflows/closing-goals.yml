@@ -1,0 +1,31 @@
+name: Closing goals
+
+# Its own workflow, not a step in CI's Process guards, because it reads the PR
+# description: an edit has to re-run it, and CI's bare `pull_request:` trigger
+# does not fire on `edited`. No install.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  closing-goals:
+    name: A closed issue has its goal check
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The guard's own tests
+        run: node --test scripts/validate-closing-goals.test.mjs
+
+      # Reads GITHUB_EVENT_PATH for the description.
+      - name: A closed issue has its goal check
+        run: node scripts/validate-closing-goals.mjs

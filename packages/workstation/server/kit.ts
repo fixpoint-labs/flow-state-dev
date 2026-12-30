@@ -50,6 +50,7 @@ const SETTING_VARIABLES = {
   claudeUserSettings: "WORKSTATION_CLAUDE_USER_SETTINGS",
   codexSandbox: "WORKSTATION_CODEX_SANDBOX",
   runTimeoutMs: "WORKSTATION_RUN_TIMEOUT_MS",
+  devtool: "WORKSTATION_DEVTOOL",
   user: "WORKSTATION_USER",
 } as const satisfies Partial<Record<keyof WorkstationConfig, string>>;
 
@@ -87,6 +88,8 @@ export interface ResolvedSettings {
   readonly codexSandbox: boolean;
   readonly runTimeoutMs: number | undefined;
   readonly user: string;
+  /** Whether the DevTool has a tab. */
+  readonly devtool: boolean;
   /** Plugin Manager on the team. */
   readonly pluginManager: boolean;
   readonly pinned: readonly PinnedSetting[];
@@ -154,6 +157,7 @@ export function resolveSettings(settings: WorkstationConfig, launchEnv: Readonly
     codexSandbox: s.codexSandbox ?? false,
     runTimeoutMs: s.runTimeoutMs,
     user: s.user ?? "you",
+    devtool: s.devtool ?? false,
     pluginManager: s.pluginManager ?? true,
     pinned,
   };
@@ -173,6 +177,7 @@ function variableValue(setting: keyof WorkstationConfig, value: string): unknown
     case "coding":
     case "claudeUserSettings":
     case "codexSandbox":
+    case "devtool":
       return value === "true" ? true : value === "false" ? false : value;
     default:
       return value;
