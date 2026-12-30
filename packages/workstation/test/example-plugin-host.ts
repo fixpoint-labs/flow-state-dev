@@ -153,9 +153,12 @@ export async function openPlugin(slug: string, options: { config?: Record<string
 let evaluated = 0;
 /**
  * One of the plugin's screens, built as the host builds it and run against the libraries the page
- * supplies. Needs a DOM, and `provideHostLibraries({})` called first.
+ * supplies plugins (`src/main.tsx`). Needs a DOM.
  */
 export async function loadScreen<P extends object>(slug: string, file: string): Promise<ComponentType<P>> {
+  // Loaded here, not at the top: the host's own tests use this file with no DOM.
+  const [{ provideHostLibraries }, pluginUi, workforce] = await Promise.all([import("@flow-state-dev/app/react"), import("../plugin-ui"), import("@flow-state-dev/workforce/browser")]);
+  provideHostLibraries({ "@flow-state-dev/workstation/plugin-ui": pluginUi, "@flow-state-dev/workforce/browser": workforce });
   const outDir = mkdtempSync(join(tmpdir(), `workstation-${slug}-ui-`));
   cleanups.push(() => rmSync(outDir, { recursive: true, force: true }));
   const built = await bundleEntry({ entry: join(PLUGINS, slug, "ui", file), platform: "browser", outDir });
